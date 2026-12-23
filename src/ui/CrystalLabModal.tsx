@@ -247,10 +247,10 @@ export const CrystalLabModal: React.FC = () => {
       >
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Box className="w-5 h-5 text-sky-400 shrink-0" />
+            <Box className="w-5 h-5 cb-text-accent shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
-                晶体与 XRD
+                晶体与结构
               </h2>
               <p className="text-xs text-slate-400">
                 支持拖入或导入标准晶体学 CIF 文件，自动构建周期性超胞、计算配位数/理论密度并模拟粉末 X 射线衍射图谱
@@ -316,7 +316,7 @@ export const CrystalLabModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setCustomCif(null)}
-                    className="text-sky-400 hover:underline"
+                    className="cb-text-accent hover:underline"
                   >
                     切回内置库
                   </button>
@@ -377,7 +377,7 @@ export const CrystalLabModal: React.FC = () => {
                 </div>
                 <div className="bg-slate-900 border border-slate-800 rounded p-1.5">
                   <div className="text-slate-400">理论密度</div>
-                  <div className="text-emerald-300 font-semibold">{crystal.densityGcm3.toFixed(2)} g/cm³</div>
+                  <div className="cb-text-success font-semibold">{crystal.densityGcm3.toFixed(2)} g/cm³</div>
                 </div>
               </div>
 
@@ -404,7 +404,7 @@ export const CrystalLabModal: React.FC = () => {
             <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                 <div className="flex items-center gap-1.5">
-                  <Layers className="w-4 h-4 text-sky-400" />
+                  <Layers className="w-4 h-4 cb-text-accent" />
                   <span className="font-semibold text-slate-100">
                     3D 周期性晶胞（{supercell.na}×{supercell.nb}×{supercell.nc}，共 {supercell.atoms.length} 个原子 · {supercell.polyhedra.length} 个配位多面体）
                   </span>
@@ -470,7 +470,7 @@ export const CrystalLabModal: React.FC = () => {
             <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <Sparkles className="w-4 h-4 cb-text-warn" />
                   <span className="font-semibold text-slate-100">粉末 X 射线衍射图谱 (Powder XRD)</span>
                   <span className="text-slate-400 font-mono">({xrd.reflections.length} 条允许衍射峰)</span>
                 </div>

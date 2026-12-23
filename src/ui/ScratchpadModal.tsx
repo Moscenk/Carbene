@@ -344,7 +344,7 @@ async function captureViewportRegionToPng(sel: {
   return out.toDataURL('image/png');
 }
 
-export const ScratchpadModal: React.FC = () => {
+export const ScratchpadModal: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
   const setShowScratchpad = useWorkspaceStore((s) => s.setShowScratchpad);
   const docId = useWorkspaceStore((s) => s.doc.id);
@@ -370,6 +370,7 @@ export const ScratchpadModal: React.FC = () => {
   const [curvePending, setCurvePending] = useState<{ p0: Pt; p1: Pt } | null>(null);
   const [historyLen, setHistoryLen] = useState<{ undo: number; redo: number }>({ undo: 0, redo: 0 });
   const [showNodePicker, setShowNodePicker] = useState<boolean>(false);
+  const [showCanvasDir, setShowCanvasDir] = useState<boolean>(!embedded);
 
   // 拖拽接收主画布物质卡片
   const [dropHover, setDropHover] = useState<{ active: boolean; count: number }>({
@@ -677,7 +678,7 @@ export const ScratchpadModal: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [feedback]);
 
-  if (!showScratchpad) return null;
+  if (!embedded && !showScratchpad) return null;
 
   const isDrawingMode = tool !== 'select';
 
@@ -1149,8 +1150,8 @@ export const ScratchpadModal: React.FC = () => {
         className="fixed inset-0 z-[200] cursor-crosshair select-none"
         style={{ backgroundColor: selRect ? 'transparent' : 'rgba(15, 23, 42, 0.35)' }}
       >
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 px-3.5 py-1.5 bg-slate-900/95 text-slate-100 text-xs border border-sky-500/60 shadow-lg flex items-center gap-3 pointer-events-auto">
-          <Crop className="w-3.5 h-3.5 text-sky-400" />
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 px-3.5 py-1.5 bg-slate-900/95 text-slate-100 text-xs border cb-border-accent-soft shadow-lg flex items-center gap-3 pointer-events-auto">
+          <Crop className="w-3.5 h-3.5 cb-text-accent" />
           <span>按住鼠标左键拖动画框截取区域 · 按 Esc 取消</span>
           <button
             type="button"
@@ -1175,9 +1176,9 @@ export const ScratchpadModal: React.FC = () => {
               height: selRect.height,
               boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.45)',
             }}
-            className="border-2 border-sky-400 pointer-events-none"
+            className="border-2 cb-border-accent-soft pointer-events-none"
           >
-            <div className="absolute -top-6 left-0 px-1.5 py-0.5 bg-sky-600 text-white text-[10px] font-mono whitespace-nowrap">
+            <div className="absolute -top-6 left-0 px-1.5 py-0.5 cb-bg-accent-solid text-white text-[10px] font-mono whitespace-nowrap">
               {Math.round(selRect.width)} × {Math.round(selRect.height)} px
             </div>
           </div>
@@ -1189,31 +1190,40 @@ export const ScratchpadModal: React.FC = () => {
   return (
     <div
       ref={panelRef}
-      data-layer="modal"
+      data-layer={embedded ? 'drawer' : 'modal'}
       data-scratchpad-dropzone="true"
-      style={{
-        position: 'fixed',
-        left: pos?.x ?? 100,
-        top: pos?.y ?? 70,
-        width: Math.min(size.w, typeof window !== 'undefined' ? window.innerWidth - 24 : size.w),
-        height: Math.min(size.h, typeof window !== 'undefined' ? window.innerHeight - 64 : size.h),
-        zIndex: 60,
-      }}
-      className={`cb-bauhaus-card bg-[var(--cb-surface)] text-[var(--cb-ink)] shadow-2xl flex flex-col overflow-hidden transition-shadow ${
-        dropHover.active ? 'ring-2 ring-sky-500 shadow-sky-500/30' : ''
+      style={
+        embedded
+          ? undefined
+          : {
+              position: 'fixed',
+              left: pos?.x ?? 100,
+              top: pos?.y ?? 70,
+              width: Math.min(size.w, typeof window !== 'undefined' ? window.innerWidth - 24 : size.w),
+              height: Math.min(size.h, typeof window !== 'undefined' ? window.innerHeight - 64 : size.h),
+              zIndex: 60,
+            }
+      }
+      className={`${
+        embedded
+          ? 'relative flex-1 min-h-0 w-full h-full'
+          : 'cb-bauhaus-card shadow-2xl'
+      } bg-[var(--cb-surface)] text-[var(--cb-ink)] flex flex-col overflow-hidden transition-shadow ${
+        dropHover.active ? 'ring-2 cb-ring-accent shadow-sky-500/30' : ''
       }`}
     >
       {/* 拖入主画布物质卡片提示遮罩 */}
       {dropHover.active && (
-        <div className="absolute inset-0 z-40 bg-sky-500/15 backdrop-blur-[1px] border-2 border-dashed border-sky-500 flex items-center justify-center pointer-events-none">
-          <div className="px-4 py-2 bg-slate-900/95 text-sky-200 text-xs font-medium shadow-lg flex items-center gap-2">
-            <FlaskConical className="w-4 h-4 text-sky-400" />
+        <div className="absolute inset-0 z-40 cb-bg-accent-soft backdrop-blur-[1px] border-2 border-dashed cb-border-accent-soft flex items-center justify-center pointer-events-none">
+          <div className="px-4 py-2 bg-slate-900/95 cb-text-accent text-xs font-medium shadow-lg flex items-center gap-2">
+            <FlaskConical className="w-4 h-4 cb-text-accent" />
             松手即可将 {dropHover.count} 张物质卡片复制到当前草稿页
           </div>
         </div>
       )}
 
-      {/* 可拖拽标题栏 */}
+      {/* 可拖拽标题栏（嵌入槽位/浮窗时仅保留紧凑操作条） */}
+      {!embedded ? (
       <div
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
@@ -1228,9 +1238,9 @@ export const ScratchpadModal: React.FC = () => {
       >
         <div className="flex items-center gap-2 min-w-0">
           <GripHorizontal className="w-4 h-4 text-slate-400 shrink-0" />
-          <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <FileText className="w-3.5 h-3.5 cb-text-accent shrink-0" />
           <span className="text-xs font-semibold truncate">草稿纸 · {docTitle}</span>
-          {feedback && <span className="text-[11px] text-emerald-400 truncate">{feedback}</span>}
+          {feedback && <span className="text-[11px] cb-text-success truncate">{feedback}</span>}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <button
@@ -1253,13 +1263,50 @@ export const ScratchpadModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowScratchpad(false)}
-            className="p-1 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 transition-colors"
+            className="p-1 hover:cb-bg-danger-soft-hover text-slate-300 hover:cb-text-danger transition-colors"
             title="关闭草稿纸"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-[var(--cb-surface-alt)] border-b border-[color:var(--cb-border)] shrink-0 text-[11px]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setShowCanvasDir((v) => !v)}
+              className="px-1.5 py-0.5 bg-[var(--cb-surface)] border border-[color:var(--cb-border)] hover:border-[color:var(--cb-accent)] inline-flex items-center gap-1 shrink-0"
+              title="展开 / 折叠左侧分画布草稿目录"
+            >
+              <FolderOpen className="w-3 h-3" />
+              目录
+            </button>
+            <span className="text-[var(--cb-ink-muted)] truncate">
+              {feedback || `草稿页 · ${docTitle}`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleExportHtml()}
+              className="px-1.5 py-0.5 bg-[var(--cb-surface)] border border-[color:var(--cb-border)] hover:border-[color:var(--cb-accent)] inline-flex items-center gap-1"
+              title="导出为独立 HTML"
+            >
+              <Download className="w-3 h-3" />
+              HTML
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportMd()}
+              className="px-1.5 py-0.5 bg-[var(--cb-surface)] border border-[color:var(--cb-border)] hover:border-[color:var(--cb-accent)]"
+              title="导出为 Markdown"
+            >
+              MD
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 统一工具栏（同一页内自由混排：选择移动 + 绘图工具 + 插入文字/物质/截图） */}
       <div className="px-2.5 py-1.5 border-b border-[var(--cb-border)] bg-[var(--cb-surface-alt)] space-y-1.5 shrink-0 text-[11px]">
@@ -1328,7 +1375,7 @@ export const ScratchpadModal: React.FC = () => {
             <button
               type="button"
               onClick={handleClearDrawing}
-              className="cb-btn-secondary px-1.5 py-0.5 inline-flex items-center gap-0.5 text-rose-600"
+              className="cb-btn-secondary px-1.5 py-0.5 inline-flex items-center gap-0.5 cb-text-danger"
               title="仅清空手绘笔迹"
             >
               <Trash2 className="w-3 h-3" />
@@ -1350,7 +1397,7 @@ export const ScratchpadModal: React.FC = () => {
                 }}
                 className={`w-4 h-4 rounded-full border-2 transition-transform ${
                   isDrawingMode && tool !== 'eraser' && penColor.toLowerCase() === c.value
-                    ? 'scale-115 border-sky-500'
+                    ? 'scale-115 cb-border-accent-soft'
                     : 'border-slate-300'
                 }`}
                 style={{ backgroundColor: c.value }}
@@ -1358,7 +1405,7 @@ export const ScratchpadModal: React.FC = () => {
               />
             ))}
             <label
-              className="inline-flex items-center gap-1 px-1 py-0.5 border border-[var(--cb-border)] bg-[var(--cb-surface)] cursor-pointer hover:border-sky-400"
+              className="inline-flex items-center gap-1 px-1 py-0.5 border border-[var(--cb-border)] bg-[var(--cb-surface)] cursor-pointer hover:cb-border-accent-soft"
               title="自由取色"
             >
               <input
@@ -1381,7 +1428,7 @@ export const ScratchpadModal: React.FC = () => {
               step={0.5}
               value={penSize}
               onChange={(e) => setPenSize(Number(e.target.value))}
-              className="w-16 accent-sky-500 ml-1"
+              className="w-16 cb-accent-accent ml-1"
               title={`笔宽 ${penSize}px`}
             />
             <span className="font-mono text-[10px] text-[var(--cb-ink-muted)] w-6">{penSize}</span>
@@ -1404,7 +1451,7 @@ export const ScratchpadModal: React.FC = () => {
               className="cb-btn-secondary px-1.5 py-0.5 inline-flex items-center gap-1"
               title="在草稿页中添加可拖动文字框"
             >
-              <Type className="w-3 h-3 text-sky-500" />
+              <Type className="w-3 h-3 cb-text-accent" />
               +文字
             </button>
             <div className="relative">
@@ -1414,7 +1461,7 @@ export const ScratchpadModal: React.FC = () => {
                 className="cb-btn-secondary px-1.5 py-0.5 inline-flex items-center gap-1"
                 title="从当前画布添加物质卡片（也可直接从画布拖进来复制）"
               >
-                <FlaskConical className="w-3 h-3 text-emerald-500" />
+                <FlaskConical className="w-3 h-3 cb-text-success" />
                 +物质
               </button>
               {showNodePicker && (
@@ -1475,7 +1522,7 @@ export const ScratchpadModal: React.FC = () => {
         </div>
 
         {curvePending && (
-          <div className="text-[11px] text-sky-600 bg-sky-500/10 px-2 py-0.5 border border-sky-500/30">
+          <div className="text-[11px] cb-text-accent cb-bg-accent-soft px-2 py-0.5 border cb-border-accent-soft">
             曲线弯曲中：移动鼠标调整弧度，单击落笔确认（Esc 取消）
           </div>
         )}
@@ -1483,7 +1530,7 @@ export const ScratchpadModal: React.FC = () => {
 
   {/* 单页自由混排草稿画布（左侧分画布项目目录 + 右侧当前画布草稿区） */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        <ScratchpadCanvasDirectory />
+        {showCanvasDir && <ScratchpadCanvasDirectory />}
         <div
           ref={boardScrollRef}
           className="relative flex-1 overflow-auto bg-slate-100"
@@ -1514,7 +1561,7 @@ export const ScratchpadModal: React.FC = () => {
                 height: n.h,
                 zIndex: isDrawingMode ? 5 : 20,
               }}
-              className={`absolute flex flex-col bg-amber-50/95 border border-amber-300 shadow-sm text-slate-800 ${
+              className={`absolute flex flex-col cb-bg-warn-soft border cb-border-warn-soft shadow-sm text-slate-800 ${
                 isDrawingMode ? 'pointer-events-none' : ''
               }`}
             >
@@ -1534,13 +1581,13 @@ export const ScratchpadModal: React.FC = () => {
                     origH: n.h,
                   };
                 }}
-                className="flex items-center justify-between px-1.5 py-0.5 bg-amber-200/70 border-b border-amber-300 cursor-move select-none text-[10px] text-amber-900"
+                className="flex items-center justify-between px-1.5 py-0.5 cb-bg-warn-soft border-b cb-border-warn-soft cursor-move select-none text-[10px] cb-text-warn"
               >
                 <span>文字笔记</span>
                 <button
                   type="button"
                   onClick={() => syncMergedText(notes.filter((x) => x.id !== n.id))}
-                  className="p-0.5 hover:text-rose-600"
+                  className="p-0.5 hover:cb-text-danger"
                   title="删除文字块"
                 >
                   <X className="w-3 h-3" />
@@ -1623,7 +1670,7 @@ export const ScratchpadModal: React.FC = () => {
                             selectNode(card.sourceNodeId!);
                             setFeedback(`已定位「${card.title}」`);
                           }}
-                          className="px-1 py-0 text-[10px] bg-white border border-slate-300 hover:border-sky-400"
+                          className="px-1 py-0 text-[10px] bg-white border border-slate-300 hover:cb-border-accent-soft"
                           title="定位画布原节点"
                         >
                           定位
@@ -1634,7 +1681,7 @@ export const ScratchpadModal: React.FC = () => {
                             duplicateNodes([card.sourceNodeId!]);
                             setFeedback(`已复制「${card.title}」到画布`);
                           }}
-                          className="px-1 py-0 text-[10px] bg-white border border-slate-300 hover:border-sky-400"
+                          className="px-1 py-0 text-[10px] bg-white border border-slate-300 hover:cb-border-accent-soft"
                           title="复制到画布"
                         >
                           放回
@@ -1646,7 +1693,7 @@ export const ScratchpadModal: React.FC = () => {
                       onClick={() =>
                         updateDocScratchpad({ cards: cards.filter((x) => x.id !== card.id) })
                       }
-                      className="p-0.5 text-rose-500 hover:bg-rose-100"
+                      className="p-0.5 cb-text-danger hover:cb-bg-danger-soft-hover"
                       title="移除卡片"
                     >
                       <X className="w-3 h-3" />
@@ -1677,7 +1724,7 @@ export const ScratchpadModal: React.FC = () => {
                       });
                     }}
                     placeholder="备注…"
-                    className="w-full px-1 py-0.5 text-[10px] bg-slate-50 border border-slate-200 focus:outline-none focus:border-sky-400"
+                    className="w-full px-1 py-0.5 text-[10px] bg-slate-50 border border-slate-200 focus:outline-none focus:cb-border-accent"
                   />
                 </div>
               </div>
@@ -1730,7 +1777,7 @@ export const ScratchpadModal: React.FC = () => {
                     onClick={() =>
                       updateDocScratchpad({ images: images.filter((x) => x.id !== im.id) })
                     }
-                    className="p-0.5 text-rose-500 hover:bg-rose-100"
+                    className="p-0.5 cb-text-danger hover:cb-bg-danger-soft-hover"
                     title="删除图片"
                   >
                     <X className="w-3 h-3" />
@@ -1757,7 +1804,7 @@ export const ScratchpadModal: React.FC = () => {
                       origH: ih,
                     };
                   }}
-                  className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize bg-sky-500/20 hover:bg-sky-500/40"
+                  className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize cb-bg-accent-soft hover:cb-bg-accent-soft-hover"
                   title="拖动调整图片大小"
                 />
               </div>
@@ -1788,7 +1835,9 @@ export const ScratchpadModal: React.FC = () => {
       </div>
       </div>
 
-      {/* 右边缘、下边缘与右下角窗口自由缩放手柄 */}
+      {/* 右边缘、下边缘与右下角窗口自由缩放手柄（仅独立弹窗态） */}
+      {!embedded && (
+      <>
       <div
         onPointerDown={(e) => {
           e.preventDefault();
@@ -1801,7 +1850,7 @@ export const ScratchpadModal: React.FC = () => {
             origH: size.h,
           };
         }}
-        className="absolute top-10 right-0 bottom-3 w-1.5 cursor-ew-resize hover:bg-sky-500/30 transition-colors"
+        className="absolute top-10 right-0 bottom-3 w-1.5 cursor-ew-resize hover:cb-bg-accent-soft-hover transition-colors"
         title="调整宽度"
       />
       <div
@@ -1816,7 +1865,7 @@ export const ScratchpadModal: React.FC = () => {
             origH: size.h,
           };
         }}
-        className="absolute left-2 right-3 bottom-0 h-1.5 cursor-ns-resize hover:bg-sky-500/30 transition-colors"
+        className="absolute left-2 right-3 bottom-0 h-1.5 cursor-ns-resize hover:cb-bg-accent-soft-hover transition-colors"
         title="调整高度"
       />
       <div
@@ -1831,13 +1880,15 @@ export const ScratchpadModal: React.FC = () => {
             origH: size.h,
           };
         }}
-        className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize flex items-end justify-end p-0.5 text-slate-400 hover:text-sky-400"
+        className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize flex items-end justify-end p-0.5 text-slate-400 hover:cb-text-accent"
         title="拖动调整窗口大小"
       >
         <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" aria-hidden="true">
           <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
         </svg>
       </div>
+      </>
+      )}
     </div>
   );
 };
@@ -1855,7 +1906,7 @@ const ScratchpadCanvasDirectory: React.FC = () => {
     <aside className="w-44 shrink-0 border-r border-slate-800 bg-slate-950/80 flex flex-col min-h-0 select-none">
       <div className="px-2.5 py-2 border-b border-slate-800/80 flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
-          <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <FolderOpen className="w-3.5 h-3.5 cb-text-accent shrink-0" />
           <span
             className="text-[11px] font-semibold text-slate-200 truncate"
             title={projectName}
@@ -1866,7 +1917,7 @@ const ScratchpadCanvasDirectory: React.FC = () => {
         <button
           type="button"
           onClick={() => newTab()}
-          className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-sky-300 transition-colors shrink-0"
+          className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:cb-text-accent transition-colors shrink-0"
           title="在当前项目中新建画布"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -1900,7 +1951,7 @@ const ScratchpadCanvasDirectory: React.FC = () => {
               }}
               className={`w-full text-left px-2 py-1.5 rounded-md border transition-colors flex flex-col gap-0.5 ${
                 isActive
-                  ? 'bg-sky-500/15 border-sky-500/40 text-sky-100'
+                  ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
                   : 'bg-transparent border-transparent text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
               }`}
               title={`${title}${hasAnyDraft ? '（含草稿记录）' : '（暂无草稿）'}`}
@@ -1909,7 +1960,7 @@ const ScratchpadCanvasDirectory: React.FC = () => {
                 <span className="text-[11px] font-medium truncate">{title}</span>
                 {hasAnyDraft && (
                   <FileText
-                    className="w-3 h-3 text-amber-400 shrink-0"
+                    className="w-3 h-3 cb-text-warn shrink-0"
                     aria-label="此画布包含笔记或涂鸦"
                   />
                 )}

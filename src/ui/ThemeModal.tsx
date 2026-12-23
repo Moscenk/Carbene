@@ -23,26 +23,52 @@ import {
   UI_SCALE_PRESETS,
   exportThemeJson,
   parseImportedThemeJson,
+  resolveSemanticArrowsAndStates,
   resolveSemanticNodeBorders,
   resolveTheme,
   type CustomThemeColors,
 } from '../theme/themes';
 
 
-const CUSTOM_FIELDS: Array<{ key: keyof CustomThemeColors; label: string }> = [
-  { key: 'canvasBg', label: '画布底色' },
-  { key: 'surface', label: '面板底色' },
-  { key: 'ink', label: '主文字' },
-  { key: 'border', label: '分割线' },
-  { key: 'posterAccent', label: '大类强调色' },
-  { key: 'accent', label: '细分强调色' },
-  { key: 'viewer3dBg', label: '3D 背景' },
-  { key: 'nodeBorderNormal', label: '常规卡片边框' },
-  { key: 'nodeBorderCatalyst', label: '催化剂卡片边框' },
-  { key: 'nodeBorderSolventConflict', label: '溶剂冲突边框' },
-  { key: 'nodeBorderIntermediate', label: '中间体虚线边框' },
-  { key: 'nodeBorderTransitionState', label: '过渡态边框' },
-  { key: 'nodeBorderPhoton', label: '光波卡边框' },
+const CUSTOM_FIELD_GROUPS: Array<{
+  title: string;
+  fields: Array<{ key: keyof CustomThemeColors; label: string; desc: string }>;
+}> = [
+  {
+    title: '界面基础',
+    fields: [
+      { key: 'canvasBg', label: '画布底色', desc: '主画布背景纸面色' },
+      { key: 'surface', label: '面板底色', desc: '弹窗、侧栏与分子卡片底色' },
+      { key: 'ink', label: '主文字', desc: '正文、化学键线与元素符号' },
+      { key: 'border', label: '分割线', desc: '边框线与面板分割线' },
+      { key: 'posterAccent', label: '大类强调色', desc: '顶栏面板激活与一级分类高亮' },
+      { key: 'accent', label: '细分强调色', desc: '当前选中分子卡片框与细分类' },
+      { key: 'viewer3dBg', label: '3D 背景', desc: '3D 分子视窗背景色' },
+    ],
+  },
+  {
+    title: '画布卡片与反应箭头',
+    fields: [
+      { key: 'nodeBorderNormal', label: '常规卡片边框', desc: '未选中普通分子卡片外框' },
+      { key: 'nodeBorderCatalyst', label: '催化剂边框', desc: '催化剂/原位活化卡片边框' },
+      { key: 'nodeBorderSolventConflict', label: '溶剂冲突边框', desc: '高危不相容预警卡片边框' },
+      { key: 'nodeBorderIntermediate', label: '中间体边框', desc: '反应中间体虚线卡片边框' },
+      { key: 'nodeBorderTransitionState', label: '过渡态边框', desc: 'TS‡ 过渡态卡片边框' },
+      { key: 'nodeBorderPhoton', label: '光波卡边框', desc: '光化学激发光源卡片边框' },
+      { key: 'arrowDefault', label: '反应箭头默认色', desc: '普通/可逆反应箭头与箭头头' },
+      { key: 'arrowActive', label: '反应箭头选中/待重算色', desc: '打开详情或需重算的虚线箭头' },
+      { key: 'arrowNuclear', label: '核反应箭头色', desc: '核衰变与核反应双线箭头' },
+    ],
+  },
+  {
+    title: '全局语义状态色',
+    fields: [
+      { key: 'semSuccess', label: '成功 / 热力学有利', desc: '已优化、放能 ΔG 与通过徽标' },
+      { key: 'semWarning', label: '警示 / 宏观提醒', desc: '吸能接近平衡、待注意提示' },
+      { key: 'semDanger', label: '错误 / 拦截冲突', desc: '高危警报与违背守恒拦截' },
+      { key: 'semKinetics', label: '动力学 / 能垒高亮', desc: 'ΔG‡ 活化能垒与曲线标注' },
+    ],
+  },
 ];
 
 export const ThemeModal: React.FC = () => {
@@ -87,6 +113,13 @@ export const ThemeModal: React.FC = () => {
   const setAutoCheckUpdate = useWorkspaceStore((s) => s.setAutoCheckUpdate);
   const rememberLastWidgets = useWorkspaceStore((s) => s.rememberLastWidgets);
   const setRememberLastWidgets = useWorkspaceStore((s) => s.setRememberLastWidgets);
+  const startupLayoutPref = useWorkspaceStore((s) => s.startupLayoutPref);
+  const setStartupLayoutPref = useWorkspaceStore((s) => s.setStartupLayoutPref);
+  const canvasMinWidthPx = useWorkspaceStore((s) => s.canvasMinWidthPx);
+  const setCanvasMinWidthPx = useWorkspaceStore((s) => s.setCanvasMinWidthPx);
+  const autoComputeDeltaG = useWorkspaceStore((s) => s.autoComputeDeltaG);
+  const setAutoComputeDeltaG = useWorkspaceStore((s) => s.setAutoComputeDeltaG);
+  const resetWorkspaceLayout = useWorkspaceStore((s) => s.resetWorkspaceLayout);
   const rememberLastDisplay = useWorkspaceStore((s) => s.rememberLastDisplay);
   const setRememberLastDisplay = useWorkspaceStore((s) => s.setRememberLastDisplay);
   const autosaveIntervalSec = useWorkspaceStore((s) => s.autosaveIntervalSec);
@@ -173,17 +206,18 @@ export const ThemeModal: React.FC = () => {
   }, [modelMirrorUrls]);
 
   const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
-    { id: 'appearance', label: '外观与排版', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'canvas', label: '画布与显示', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'units', label: '单位与导出', icon: <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'compute', label: '计算与加速', icon: <Zap className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'network', label: '网络与镜像', icon: <Globe className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'data', label: '数据与关于', icon: <Database className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'appearance', label: '外观', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'canvas', label: '画布', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'units', label: '导出', icon: <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'compute', label: '计算', icon: <Zap className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'network', label: '网络', icon: <Globe className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'data', label: '系统', icon: <Database className="w-3.5 h-3.5 shrink-0" /> },
   ];
 
   if (!open) return null;
   const activeTheme = resolveTheme(themeId, customColors);
   const activeNodeBorders = resolveSemanticNodeBorders(activeTheme);
+  const activeArrowStates = resolveSemanticArrowsAndStates(activeTheme);
 
   const handleExportTheme = async () => {
     const json = exportThemeJson(activeTheme, styleTone);
@@ -356,7 +390,7 @@ export const ThemeModal: React.FC = () => {
           {/* 右侧内容区 + 置顶统一提示栏 */}
           <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
             {(themeNotice || configNotice) && (
-              <div className="shrink-0 px-4 py-2 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-emerald-300">
+              <div className="shrink-0 px-4 py-2 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-success">
                 <span className="truncate">{themeNotice || configNotice}</span>
                 <button
                   type="button"
@@ -595,42 +629,70 @@ export const ThemeModal: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {CUSTOM_FIELDS.map((field) => {
-                const value =
-                  field.key === 'nodeBorderNormal'
-                    ? activeNodeBorders.normal
-                    : field.key === 'nodeBorderCatalyst'
-                      ? activeNodeBorders.catalyst
-                      : field.key === 'nodeBorderSolventConflict'
-                        ? activeNodeBorders.solventConflict
-                        : field.key === 'nodeBorderIntermediate'
-                          ? activeNodeBorders.intermediate
-                          : field.key === 'nodeBorderTransitionState'
-                            ? activeNodeBorders.transitionState
-                            : field.key === 'nodeBorderPhoton'
-                              ? activeNodeBorders.photon
-                              : activeTheme[field.key];
-                return (
-                  <label
-                    key={field.key}
-                    className="flex items-center justify-between gap-2 bg-slate-950/60 px-3 py-2 cursor-pointer"
-                  >
-                    <div className="text-xs font-medium text-slate-100">{field.label}</div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 uppercase">
-                        {value}
-                      </span>
-                      <input
-                        type="color"
-                        value={value}
-                        onChange={(e) => updateCustomColor(field.key, e.target.value)}
-                        className="w-7 h-7 cursor-pointer cb-keep-border border border-[var(--cb-border)] bg-transparent p-0"
-                      />
-                    </div>
-                  </label>
-                );
-              })}
+            <div className="space-y-3">
+              {CUSTOM_FIELD_GROUPS.map((group) => (
+                <div key={group.title} className="space-y-1.5">
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-400">
+                    {group.title}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {group.fields.map((field) => {
+                      const value =
+                        field.key === 'nodeBorderNormal'
+                          ? activeNodeBorders.normal
+                          : field.key === 'nodeBorderCatalyst'
+                            ? activeNodeBorders.catalyst
+                            : field.key === 'nodeBorderSolventConflict'
+                              ? activeNodeBorders.solventConflict
+                              : field.key === 'nodeBorderIntermediate'
+                                ? activeNodeBorders.intermediate
+                                : field.key === 'nodeBorderTransitionState'
+                                  ? activeNodeBorders.transitionState
+                                  : field.key === 'nodeBorderPhoton'
+                                    ? activeNodeBorders.photon
+                                    : field.key === 'arrowDefault'
+                                      ? activeArrowStates.arrowDefault
+                                      : field.key === 'arrowActive'
+                                        ? activeArrowStates.arrowActive
+                                        : field.key === 'arrowNuclear'
+                                          ? activeArrowStates.arrowNuclear
+                                          : field.key === 'semSuccess'
+                                            ? activeArrowStates.semSuccess
+                                            : field.key === 'semWarning'
+                                              ? activeArrowStates.semWarning
+                                              : field.key === 'semDanger'
+                                                ? activeArrowStates.semDanger
+                                                : field.key === 'semKinetics'
+                                                  ? activeArrowStates.semKinetics
+                                                  : activeTheme[field.key];
+                      return (
+                        <label
+                          key={field.key}
+                          className="flex items-center justify-between gap-2 bg-slate-950/60 px-3 py-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-slate-100">{field.label}</div>
+                            <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
+                              {field.desc}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 uppercase">
+                              {value}
+                            </span>
+                            <input
+                              type="color"
+                              value={value}
+                              onChange={(e) => updateCustomColor(field.key, e.target.value)}
+                              className="w-7 h-7 cursor-pointer cb-keep-border border border-[var(--cb-border)] bg-transparent p-0"
+                            />
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
           {/* 横竖屏布局 */}
@@ -664,11 +726,16 @@ export const ThemeModal: React.FC = () => {
               ))}
             </div>
           </section>
-          {/* 卡片显示与状态指示灯设置 */}
-          <section className="pt-3 border-t border-slate-800 space-y-3">
+                </>
+              )}
+
+              {activeTab === 'canvas' && (
+                <>
+          {/* 卡片显示与状态指示灯设置（归入「画布」） */}
+          <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Type className="w-3.5 h-3.5 text-sky-400" />
+                <Type className="w-3.5 h-3.5 cb-text-accent" />
                 卡片显示与状态指示灯
               </div>
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
@@ -744,16 +811,178 @@ export const ThemeModal: React.FC = () => {
               </div>
             </div>
           </section>
-                </>
-              )}
 
-              {activeTab === 'canvas' && (
-                <>
+          {/* 工作区与默认布局（无冗余停靠策略） */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">
+              工作区与默认布局
+            </div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-slate-200">启动时默认布局</span>
+                <div className="inline-flex border border-[color:var(--cb-border)] overflow-hidden">
+                  {(
+                    [
+                      ['remember', '记忆上次'],
+                      ['fullscreen', '全屏'],
+                      ['single', '单栏'],
+                      ['multi', '多栏'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setStartupLayoutPref(id)}
+                      className={`px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors ${
+                        startupLayoutPref === id ? 'cb-block-active font-semibold' : 'bg-[var(--cb-surface)] text-[var(--cb-ink)] hover:bg-[var(--cb-surface-alt)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-slate-200">画布最小保护宽度</span>
+                <div className="inline-flex border border-[color:var(--cb-border)] overflow-hidden">
+                  {([360, 420, 520] as const).map((px) => (
+                    <button
+                      key={px}
+                      type="button"
+                      onClick={() => setCanvasMinWidthPx(px)}
+                      className={`px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono font-medium transition-colors ${
+                        canvasMinWidthPx === px ? 'cb-block-active font-semibold' : 'bg-[var(--cb-surface)] text-[var(--cb-ink)] hover:bg-[var(--cb-surface-alt)]'
+                      }`}
+                    >
+                      {px}px
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">打开反应边自动计算 ΔG</span>
+                <button
+                  type="button"
+                  onClick={() => setAutoComputeDeltaG(!autoComputeDeltaG)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
+                    autoComputeDeltaG ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {autoComputeDeltaG ? '开' : '关'}
+                </button>
+              </div>
+              <div className="pt-2 border-t border-slate-800/80 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => resetWorkspaceLayout()}
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  重置所有面板与浮窗位置
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* 启动记忆与自动保存（从旧数据栏归入「画布」） */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">
+              启动记忆与自动保存
+            </div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">保留上次启用的组件</span>
+                <button
+                  type="button"
+                  onClick={() => setRememberLastWidgets(!rememberLastWidgets)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
+                    rememberLastWidgets ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {rememberLastWidgets ? '开' : '关'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">保留上次设定的外观</span>
+                <button
+                  type="button"
+                  onClick={() => setRememberLastDisplay(!rememberLastDisplay)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
+                    rememberLastDisplay ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {rememberLastDisplay ? '开' : '关'}
+                </button>
+              </div>
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-300">自动保存间隔</span>
+                  <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                    {autosaveIntervalSec <= 0
+                      ? '关闭'
+                      : autosaveIntervalSec >= 60
+                        ? `${Math.round(autosaveIntervalSec / 60)} 分钟`
+                        : `${autosaveIntervalSec} 秒`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1">
+                  {(
+                    [
+                      [0, '关闭'],
+                      [15, '15 秒'],
+                      [30, '30 秒'],
+                      [60, '1 分钟'],
+                      [180, '3 分钟'],
+                      [300, '5 分钟'],
+                    ] as const
+                  ).map(([sec, lbl]) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setAutosaveIntervalSec(sec)}
+                      className={`px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-center transition-colors ${
+                        autosaveIntervalSec === sec
+                          ? 'cb-block-active font-semibold'
+                          : 'cb-btn-secondary'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-300">自动保存保留数量</span>
+                  <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                    {autosaveMaxCount} 份
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {([1, 3, 5, 10, 20] as const).map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={autosaveIntervalSec <= 0}
+                      onClick={() => setAutosaveMaxCount(cnt)}
+                      className={`px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-center transition-colors disabled:opacity-40 ${
+                        autosaveMaxCount === cnt
+                          ? 'cb-block-active font-semibold'
+                          : 'cb-btn-secondary'
+                      }`}
+                    >
+                      {cnt} 份
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
           {/* 画布与编辑设置（从计算与加速独立拆出） */}
           {!isMobile && (
           <section className="space-y-2.5 text-xs">
             <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
+              <SlidersHorizontal className="w-3.5 h-3.5 cb-text-accent" />
               画布与编辑设置
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
@@ -1079,7 +1308,7 @@ export const ThemeModal: React.FC = () => {
           <section className="space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-sky-400" />
+                <Zap className="w-3.5 h-3.5 cb-text-accent" />
                 计算与加速设置
               </div>
               {computeHardwareInfo && (
@@ -1325,7 +1554,7 @@ export const ThemeModal: React.FC = () => {
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-sky-400" />
+                <Globe className="w-3.5 h-3.5 cb-text-accent" />
                 网络代理
               </div>
               {isTauriRuntime() && (
@@ -1399,7 +1628,7 @@ export const ThemeModal: React.FC = () => {
                       }
                     }}
                     placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890"
-                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:cb-border-accent"
                   />
                   <button
                     type="button"
@@ -1438,7 +1667,7 @@ export const ThemeModal: React.FC = () => {
           <section className="pt-3 border-t border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                <Globe className="w-3.5 h-3.5 cb-text-success" />
                 模型下载与镜像加速
               </div>
               <button
@@ -1493,7 +1722,7 @@ export const ThemeModal: React.FC = () => {
                         }}
                         onBlur={() => setModelMirrorUrls(mirrorDrafts)}
                         placeholder="https://gh-proxy.com/"
-                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:cb-border-accent"
                       />
                       <button
                         type="button"
@@ -1502,7 +1731,7 @@ export const ThemeModal: React.FC = () => {
                           setMirrorDrafts(next);
                           setModelMirrorUrls(next);
                         }}
-                        className="cb-btn-ghost p-1 text-slate-400 hover:text-rose-400 shrink-0"
+                        className="cb-btn-ghost p-1 text-slate-400 hover:cb-text-danger shrink-0"
                         title="删除该镜像"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1527,7 +1756,7 @@ export const ThemeModal: React.FC = () => {
                       }
                     }}
                     placeholder="添加镜像前缀，例如 https://gh-proxy.com/"
-                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:cb-border-accent"
                   />
                   <button
                     type="button"
@@ -1590,105 +1819,11 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
           )}
-          {/* 启动记忆与自动保存 */}
-          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">
-              启动记忆与自动保存
-            </div>
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-200">保留上次启用的组件</span>
-                <button
-                  type="button"
-                  onClick={() => setRememberLastWidgets(!rememberLastWidgets)}
-                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
-                    rememberLastWidgets ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {rememberLastWidgets ? '开' : '关'}
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-200">保留上次设定的外观</span>
-                <button
-                  type="button"
-                  onClick={() => setRememberLastDisplay(!rememberLastDisplay)}
-                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
-                    rememberLastDisplay ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {rememberLastDisplay ? '开' : '关'}
-                </button>
-              </div>
-              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-300">自动保存间隔</span>
-                  <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                    {autosaveIntervalSec <= 0
-                      ? '关闭'
-                      : autosaveIntervalSec >= 60
-                        ? `${Math.round(autosaveIntervalSec / 60)} 分钟`
-                        : `${autosaveIntervalSec} 秒`}
-                  </span>
-                </div>
-                <div className="grid grid-cols-6 gap-1">
-                  {(
-                    [
-                      [0, '关闭'],
-                      [15, '15 秒'],
-                      [30, '30 秒'],
-                      [60, '1 分钟'],
-                      [180, '3 分钟'],
-                      [300, '5 分钟'],
-                    ] as const
-                  ).map(([sec, lbl]) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => setAutosaveIntervalSec(sec)}
-                      className={`px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-center transition-colors ${
-                        autosaveIntervalSec === sec
-                          ? 'cb-block-active font-semibold'
-                          : 'cb-btn-secondary'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-300">自动保存保留数量</span>
-                  <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                    {autosaveMaxCount} 份
-                  </span>
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {([1, 3, 5, 10, 20] as const).map((cnt) => (
-                    <button
-                      key={cnt}
-                      type="button"
-                      disabled={autosaveIntervalSec <= 0}
-                      onClick={() => setAutosaveMaxCount(cnt)}
-                      className={`px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-center transition-colors disabled:opacity-40 ${
-                        autosaveMaxCount === cnt
-                          ? 'cb-block-active font-semibold'
-                          : 'cb-btn-secondary'
-                      }`}
-                    >
-                      {cnt} 份
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </section>
           {/* 配置导入 / 导出 */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Star className="w-3.5 h-3.5 text-amber-400" />
+                <Star className="w-3.5 h-3.5 cb-text-warn" />
                 配置导入 / 导出
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
@@ -1774,7 +1909,7 @@ export const ThemeModal: React.FC = () => {
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <RefreshCw className="w-3.5 h-3.5 text-sky-400" />
+                <RefreshCw className="w-3.5 h-3.5 cb-text-accent" />
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">

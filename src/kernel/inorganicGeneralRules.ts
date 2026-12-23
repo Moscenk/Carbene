@@ -1152,7 +1152,7 @@ export function deduceGeneralInorganicAndOrganicRules(
           summary:
             '烃或含氧有机物在足量氧气中经点火克服引发能垒后，通过自由基链式氧化剧烈放热，完全燃烧生成 CO₂ 与 H₂O；若供氧或混合不足（尤其低 H/C 比烃类），易伴生不完全燃烧产物 CO 与积炭/烟炱。',
           stepLabel: '完全燃烧',
-          reagentsText: 'O₂ · 点燃',
+          reagentsText: '点燃',
           reactionClass: 'combustion',
           deltaGKjMol: -890,
           cond,

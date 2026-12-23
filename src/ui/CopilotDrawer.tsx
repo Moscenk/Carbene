@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Bot,
   BrainCircuit,
   Check,
@@ -50,6 +49,18 @@ import {
   type CustomAiPresetItem,
   type SavedEndpointSnapshot,
 } from '../store/useWorkspaceStore';
+import { ChemMarkdown } from './ChemMarkdown';
+import { DockablePanelShell } from './DockablePanelShell';
+
+interface ToolTraceItem {
+  id: string;
+  toolName?: string;
+  badge: string;
+  argsSummary?: string;
+  hitCount?: number;
+  status?: 'ok' | 'empty' | 'error';
+  resultPreview?: string;
+}
 
 interface ChatMsg {
   id: string;
@@ -63,7 +74,7 @@ interface ChatMsg {
   fromModel?: boolean;
   toolProposals?: CanvasToolProposal[];
   /** 已自动执行的只读化学知识库工具调用轨迹 */
-  toolTraces?: Array<{ badge: string }>;
+  toolTraces?: ToolTraceItem[];
 }
 
 type DeployMode = 'api' | 'local';
@@ -242,17 +253,6 @@ function readStored(key: string, legacyKey?: string): string {
   return localStorage.getItem(key) ?? (legacyKey ? localStorage.getItem(legacyKey) : null) ?? '';
 }
 
-function extractSmilesBlocks(text: string): string[] {
-  const out: string[] = [];
-  const regex = /```smiles\s*([\s\S]*?)```/gi;
-  let m: RegExpExecArray | null;
-  while ((m = regex.exec(text)) !== null) {
-    const s = m[1].trim().split(/\s+/)[0];
-    if (s) out.push(s);
-  }
-  return out;
-}
-
 function isLocalhostEndpoint(url: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(url.trim());
 }
@@ -356,7 +356,7 @@ function buildLocalChemAssistantReply(
   ].join('\n');
 }
 
-export const CopilotDrawer: React.FC = () => {
+export const CopilotDrawer: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const doc = useWorkspaceStore((s) => s.doc);
   const setDocAiChatHistory = useWorkspaceStore((s) => s.setDocAiChatHistory);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
@@ -367,27 +367,6 @@ export const CopilotDrawer: React.FC = () => {
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
 
   const [showSettings, setShowSettings] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(380);
-  const resizingSidebarRef = React.useRef<{ startX: number; origW: number } | null>(null);
-
-  useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      const r = resizingSidebarRef.current;
-      if (!r) return;
-      const maxW = Math.min(700, Math.round(window.innerWidth * 0.6));
-      const nextW = Math.max(300, Math.min(maxW, Math.round(r.origW + (r.startX - e.clientX))));
-      setSidebarWidth(nextW);
-    };
-    const onUp = () => {
-      resizingSidebarRef.current = null;
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    return () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-  }, []);
   const [customPresets, setCustomPresets] = useState<ProviderPreset[]>(() =>
     Array.isArray(persistedAiConfig?.customPresets)
       ? persistedAiConfig.customPresets.map(toProviderPreset)
@@ -548,6 +527,7 @@ export const CopilotDrawer: React.FC = () => {
     }
   }, [messages, streaming, doc.aiChatHistory, setDocAiChatHistory]);
   const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
+  const [expandedTraceIds, setExpandedTraceIds] = useState<Record<string, boolean>>({});
   /** 是否在对话中展示内置模型的思考过程（默认开启，可持久化关闭） */
   const [showReasoning, setShowReasoning] = useState<boolean>(() => {
     try {
@@ -1124,24 +1104,25 @@ export const CopilotDrawer: React.FC = () => {
       '【只读查询与内核自检工具（任何权限下均完全开放、免审批，系统自动执行并回传结果）】',
       '你可以随时直接调用以下只读工具获取实时应用状态、画布数据与化学事实，系统会自动执行并把确定性结果回传给你继续作答：',
       '- get_canvas_state(): 读取当前画布所有分子节点、反应边（含 edge_id）、选中状态与反应条件。',
-      '- get_app_state_and_settings(): 读取当前全部应用设置（主题、缩放、温压溶剂条件、自动检查更新）、所有工作区组件开关状态、草稿纸内容与收藏列表。',
-      '- lookup_substance_encyclopedia(query): 查本地物质百科（CAS、分子式、MW、熔沸点、pKa、溶解性、GHS 危害、安全要点、用途、SMILES）。',
-      '- search_reaction_mechanism_kb(query): 检索本地反应机理知识库（SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性与分步弯箭头）。',
-      '- run_chem_kernel_check(mode, reagents?): 调用确定性内核——同锅试剂安全红牌 / 当前分子 Eyring 反应边预测 / 精确质量与结构简式。',
-      '重要：凡是涉及当前界面状态/设置/草稿纸内容、具体试剂或溶剂的物性/安全/相容性、人名反应机理、合成路线规划，或你不确定的事实，**必须先调用上述只读工具核实**，再基于返回结果作答。不要凭记忆臆断。',
+      '- get_reaction_report(edge_id?): 读取当前活跃或指定反应边的完整推演报告、ΔG、ΔG‡、产物列表与安全冲突提示。',
+      '- get_app_state_and_settings(): 读取当前全部应用设置、组件布局状态、草稿纸内容与收藏列表。',
+      '- lookup_substance_encyclopedia(query): 查本地物质百科（Tier 0 + SQLite 56.7万库 + PubChem 在线，返回 CAS、熔沸点、pKa、GHS、SMILES）。',
+      '- search_reaction_mechanism_kb(query): 联合检索 189+ 反应机理知识库与 50 套教材级可视弯箭头机理图谱（支持多词分词与 EAS/SEAr/溴代/FeBr3 等同义词，返回 mechanism_atlas_id）。',
+      '- run_chem_kernel_check(mode, reagents?, edge_id?): 调用确定性内核——reagent_safety / reaction_edge / active_annotation / thermodynamics / pka_solvent / spectroscopy。',
+      '重要：凡是涉及当前界面状态/设置/反应报告/具体试剂物性/人名反应机理/合成路线，或你不确定的事实，**必须先调用上述只读工具核实**，再基于返回结果作答。不要凭记忆臆断。',
       '',
-      '【画布写入、组件控制与全局设置工具（受顶部权限模式控制：人工确认 / 完全权限）】',
-      '1. 你拥有最高级别的工作区控制与写入工具：',
-      '   - 组件开关控制：control_workspace_panel（打开/关闭/切换 3D 检视器、草稿纸、化学资料库、元素周期表、单位换算、实验报告、热力学图谱、设置面板、AI 侧边栏等任意组件）。',
-      '   - 应用设置修改：update_app_settings（修改主题 themeId、画布/节点缩放、反应温度/压强/溶剂/反应时间/相态等全局条件、自动检查更新开关）。',
-      '   - 草稿纸读写：update_scratchpad（替换、追加或清空草稿纸笔记）。',
-      '   - 画布编辑与反应笔记：add_molecule_node、add_reaction_route、connect_reaction_edge、delete_reaction_edges、edit_reaction_note、update_node_notes、replace_node_structure、delete_molecule_node、auto_layout_canvas 等。',
+      autoApplyTools
+        ? '【画布写入、组件控制与全局设置工具（当前已开启：完全权限 / 自动执行）】'
+        : '【画布写入、组件控制与全局设置工具（当前模式：人工确认）】',
+      '1. 你拥有工作区控制与写入工具：control_workspace_panel、update_app_settings、update_scratchpad、add_molecule_node、add_reaction_route、connect_reaction_edge、delete_reaction_edges、edit_reaction_note、update_node_notes、replace_node_structure、remove_canvas_nodes、optimize_canvas_nodes 等。',
       '2. 画布支持完整教材级化学方程式渲染（写入后自动分层排版）：',
-      '   - 多反应物/多产物（A + B ⟶ C + D）：在 add_reaction_route.steps 中优先使用 from_keys: ["n1","n2"]、to_keys: ["n3","n4"]（或在 connect_reaction_edge 用 from_node_ids/to_node_ids），把关键参与反应物画为独立卡片并用 "+" 相连，不要把核心反应物全塞进 reagents 文本。',
-      '   - 中间体与过渡态：节点设置 kind="intermediate"（自动渲染 [ ⋯ ] 方括号）或 kind="transition_state"（自动渲染 [ ⋯ ]‡），并可用 spin_label 标注电子/自旋态（如 "单线态 ↑↓"、"三线态 ↑↑"、"1,3-双自由基 ↑↑"）。',
-      '   - 箭头与分步机理图谱：步骤可设置 arrow_kind（"forward"/"equilibrium"/"resonance"/"retrosynthesis"）、step_label，并在匹配时绑定 mechanism_atlas_id（如 carbene_ccl2_generation、carbene_singlet_cyclopropanation、carbene_triplet_skell、sn2_walden、e2_anti、diels_alder_4_2、suzuki_miyaura_coupling、inorg_lewis_bf3_nh3 等 25 套内置教材图谱）。',
-      '3. 当用户要求操作组件、修改设置、读写草稿纸、画结构、写入路线、删除反应边或编辑反应笔记时，请直接调用对应工具，不必反复口头询问——在「人工确认」模式下会弹出审批卡片由用户把关，在「完全权限」模式下会自动执行。',
-      '4. 若用户只是提问、解释机理或核对数据，则不要调用写入/控制工具，仅调用只读工具并用文字回答即可。',
+      '   - 多反应物/多产物（A + B ⟶ C + D）：在 add_reaction_route.steps 中优先使用 from_keys / to_keys 把核心参与反应物画为独立卡片。',
+      '   - 中间体与过渡态：设置 kind="intermediate"（[⋯]）或 kind="transition_state"（[⋯]‡），并用 spin_label 标注电子/自旋态。',
+      '   - 机理图谱：绑定 search_reaction_mechanism_kb 返回的精确 mechanism_atlas_id。',
+      autoApplyTools
+        ? '3. 当用户要求画结构、写入路线、删除反应边、操作组件或修改设置时，请直接调用对应工具并简要汇报执行结果。**严禁**在回复正文中输出内部工具函数名（如 `add_reaction_route`），也**严禁**再询问用户「是否提交审批卡片」。'
+        : '3. 当用户要求画结构、写入路线、删除反应边、操作组件或修改设置时，请直接调用对应工具；系统会在界面弹出确认卡片供用户把关。',
+      '4. 若用户只是提问、解释机理或核对数据，不要调用写入/控制工具，仅调用只读工具并用规范 Markdown + 化学上下标回答。',
       '5. 填写 SMILES 时务必核对每个环编号成对闭合（如四氢萘为 C1CCCc2ccccc21，不是 C1CCCc2ccccc2）且碳链数目准确。',
       ...chemSkills
         .filter((sk) => activeSkillIds.includes(sk.id))
@@ -1154,7 +1135,7 @@ export const CopilotDrawer: React.FC = () => {
       ...messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
       { role: 'user', content: q },
     ];
-    const allTraces: Array<{ badge: string }> = [];
+    const allTraces: ToolTraceItem[] = [];
     const carriedWriteCalls: AiToolCall[] = [];
     let totalReasoning = '';
 
@@ -1253,7 +1234,17 @@ export const CopilotDrawer: React.FC = () => {
         const executed = await Promise.all(
           readOnlyCalls.map((c) => executeReadOnlyChemTool(c, activeNode?.graph ?? null))
         );
-        for (const tr of executed) allTraces.push({ badge: tr.badge });
+        for (const tr of executed) {
+          allTraces.push({
+            id: `${assistantId}-${tr.toolCallId}-${allTraces.length}`,
+            toolName: tr.toolName,
+            badge: tr.badge,
+            argsSummary: tr.argsSummary,
+            hitCount: tr.hitCount,
+            status: tr.status,
+            resultPreview: tr.resultPreview,
+          });
+        }
         setMessages((prev) =>
           prev.map((m) => (m.id === assistantId ? { ...m, toolTraces: [...allTraces] } : m))
         );
@@ -1323,60 +1314,30 @@ export const CopilotDrawer: React.FC = () => {
     !modelFilter.trim() ? true : id.toLowerCase().includes(modelFilter.trim().toLowerCase())
   );
 
-  return (
-    <aside
-      style={{ width: sidebarWidth }}
-      className="relative max-w-[92vw] h-full bg-slate-900 flex flex-col overflow-hidden text-xs shrink-0"
-    >
-      {/* 左侧边缘拖拽调宽手柄 */}
-      <div
-        onPointerDown={(e) => {
-          e.preventDefault();
-          resizingSidebarRef.current = { startX: e.clientX, origW: sidebarWidth };
-        }}
-        className="absolute top-0 left-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-sky-500/35 z-20 transition-colors"
-        title="向左/右拖动调整 AI 侧边栏宽度"
-      />
-      <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0 bg-slate-950/70">
-        <span className="font-semibold text-slate-100 flex items-center gap-1.5">
-          <Bot className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
-          AI 助手
-          <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-normal text-slate-400">
-            · 聊天随画布保存
-          </span>
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setShowSettings((v) => !v)}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
-              showSettings
-                ? 'cb-block-active'
-                : 'text-slate-300 border-slate-700 hover:bg-slate-800'
-            }`}
-            title="配置模型源（Gemini / DeepSeek / Qwen 本地 / 自定义）"
-          >
-            <Settings className="w-3 h-3" />
-            模型源
-          </button>
-          <button
-            type="button"
-            onClick={toggleCopilotDrawer}
-            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-            title="关闭 AI 助手（聊天记录将保留）"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+  const handleQuickPrompt = (text: string) => {
+    setPrompt(text);
+  };
 
-      {/* 当前模式与权限控制条（任何权限模式下均无限制允许读取） */}
-      <div className="px-3 py-1 border-b border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
-        <span className="inline-flex items-center gap-1 text-emerald-300 font-mono truncate min-w-0">
-          <Cpu className="w-3 h-3 shrink-0" />
-          <span className="truncate">{activeModeLabel}</span>
-        </span>
-        <div className="flex items-center gap-1.5 shrink-0">
+  const copilotBody = (
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--cb-surface)] text-[var(--cb-ink)] text-xs">
+      {/* 精简合并后的单行控制条（去除重复「模型源 / 配置」双入口） */}
+      <div className="px-2.5 py-1.5 border-b border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
+        <button
+          type="button"
+          onClick={() => setShowSettings((v) => !v)}
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border max-w-[52%] min-w-0 transition-colors ${
+            showSettings
+              ? 'cb-block-active font-semibold'
+              : 'bg-[var(--cb-surface)] border-[color:var(--cb-border)] hover:border-[color:var(--cb-accent)] text-[var(--cb-ink)]'
+          }`}
+          title="点击切换或配置模型源（Gemini / DeepSeek / Qwen 本地 / 自定义）"
+        >
+          <Cpu className="w-3 h-3 shrink-0 cb-text-success" />
+          <span className="truncate font-mono">{activeModeLabel}</span>
+          <Settings className="w-2.5 h-2.5 shrink-0 opacity-70" />
+        </button>
+
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={toggleAutoApplyTools}
@@ -1384,9 +1345,9 @@ export const CopilotDrawer: React.FC = () => {
             style={
               autoApplyTools
                 ? {
-                    background: 'transparent',
-                    borderColor: 'rgba(239, 68, 68, 0.45)',
-                    color: '#ef4444',
+                    background: 'var(--cb-danger-soft, transparent)',
+                    borderColor: 'var(--cb-danger)',
+                    color: 'var(--cb-danger)',
                   }
                 : {
                     background: 'var(--cb-toggle-off-bg)',
@@ -1396,8 +1357,8 @@ export const CopilotDrawer: React.FC = () => {
             }
             title={
               autoApplyTools
-                ? '当前为【完全权限】：AI 可直接写入画布、开关各组件窗口、修改草稿纸与应用设置（读取始终无限制放行）。点击切换为「人工确认」。'
-                : '当前为【人工确认】：读取操作始终自动放行，但写入画布、开关组件或修改设置需先由你点击确认。点击切换为「完全权限」。'
+                ? '当前为【完全权限】：AI 可直接写入画布与修改设置。点击切换为「人工确认」。'
+                : '当前为【人工确认】：写入画布或修改设置前需确认。点击切换为「完全权限」。'
             }
           >
             {autoApplyTools ? (
@@ -1405,7 +1366,7 @@ export const CopilotDrawer: React.FC = () => {
             ) : (
               <ShieldCheck className="w-2.5 h-2.5" />
             )}
-            {autoApplyTools ? '权限:完全权限' : '权限:人工确认'}
+            {autoApplyTools ? '完全权限' : '人工确认'}
           </button>
           {isRemoteModelActive && (
             <button
@@ -1425,18 +1386,23 @@ export const CopilotDrawer: React.FC = () => {
                       color: 'var(--cb-toggle-off-fg)',
                     }
               }
-              title="是否展示内置模型的思考过程（reasoning / thinking 流）"
+              title="显示 / 隐藏思考过程"
             >
               <BrainCircuit className="w-2.5 h-2.5" />
-              思考过程{showReasoning ? '·开' : '·关'}
+              思考
             </button>
           )}
           <button
             type="button"
-            onClick={() => setShowSettings((v) => !v)}
-            className="text-sky-400 hover:underline shrink-0"
+            disabled={messages.length === 0 && !streaming}
+            onClick={() => {
+              setMessages([]);
+              setDocAiChatHistory([]);
+            }}
+            className="cb-btn-ghost p-1 text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] disabled:opacity-40"
+            title="清空当前对话并开始新话题"
           >
-            {showSettings ? '收起配置' : '配置'}
+            <Eraser className="w-3 h-3" />
           </button>
         </div>
       </div>
@@ -1450,7 +1416,7 @@ export const CopilotDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => setAddingPreset((v) => !v)}
-              className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-400 hover:underline"
+              className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent hover:underline"
             >
               <Plus className="w-3 h-3" />
               {addingPreset ? '取消新增' : '新增预设'}
@@ -1477,7 +1443,7 @@ export const CopilotDrawer: React.FC = () => {
                     <div className="font-semibold truncate">{p.label}</div>
                     <div
                       className={`text-[calc(0.5625rem*var(--cb-text-scale))] truncate ${
-                        active ? 'text-sky-100' : 'text-emerald-400'
+                        active ? 'cb-text-accent' : 'cb-text-success'
                       }`}
                     >
                       {p.tag}
@@ -1489,7 +1455,7 @@ export const CopilotDrawer: React.FC = () => {
                       onClick={() => handleDeleteCustomPreset(p.id)}
                       title="删除此自定义预设"
                       className={`absolute top-1 right-1 p-0.5 rounded ${
-                        active ? 'text-sky-100 hover:bg-sky-700' : 'text-slate-500 hover:text-rose-400'
+                        active ? 'cb-text-accent hover:cb-bg-accent-soft-hover' : 'text-slate-500 hover:cb-text-danger'
                       }`}
                     >
                       <Trash2 className="w-2.5 h-2.5" />
@@ -1534,9 +1500,9 @@ export const CopilotDrawer: React.FC = () => {
           )}
 
           {addingPreset && (
-            <div className="p-2 rounded bg-slate-900 border border-sky-500/40 space-y-1.5">
+            <div className="p-2 rounded bg-slate-900 border cb-border-accent-soft space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-medium text-sky-300">新增自定义模型源</span>
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-medium cb-text-accent">新增自定义模型源</span>
                 <div className="inline-flex rounded bg-slate-950 p-0.5 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))]">
                   <button
                     type="button"
@@ -1639,7 +1605,7 @@ export const CopilotDrawer: React.FC = () => {
               type="button"
               disabled={fetchingModels || !baseUrl.trim()}
               onClick={() => void handleFetchRemoteList()}
-              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-sky-300 font-medium"
+              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 cb-text-accent font-medium"
               title="向当前 Base URL 的 /models 接口拉取在线可用模型列表"
             >
               {fetchingModels ? (
@@ -1653,7 +1619,7 @@ export const CopilotDrawer: React.FC = () => {
               type="button"
               disabled={fetchingModels || !baseUrl.trim()}
               onClick={() => void handleAddAllModels()}
-              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-emerald-300 font-medium"
+              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 cb-text-success font-medium"
               title="一键将在线拉取到的全部模型添加到当前源的已保存模型列表"
             >
               <ListPlus className="w-3 h-3" />
@@ -1663,7 +1629,7 @@ export const CopilotDrawer: React.FC = () => {
               type="button"
               disabled={fetchingModels || !baseUrl.trim()}
               onClick={() => void handlePruneInvalidModels()}
-              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-amber-300 font-medium"
+              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 cb-text-warn font-medium"
               title="重新检测可用模型并清理失效项"
             >
               <Eraser className="w-3 h-3" />
@@ -1675,9 +1641,9 @@ export const CopilotDrawer: React.FC = () => {
             <div
               className={`px-2 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
                 modelStatus.kind === 'err'
-                  ? 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+                  ? 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger'
                   : modelStatus.kind === 'ok'
-                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+                    ? 'cb-bg-success-soft cb-border-success-soft cb-text-success'
                     : 'bg-slate-900 border-slate-700 text-slate-300'
               }`}
             >
@@ -1693,7 +1659,7 @@ export const CopilotDrawer: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => updateCurrentSavedModels([])}
-                  className="text-slate-500 hover:text-rose-400"
+                  className="text-slate-500 hover:cb-text-danger"
                 >
                   清空
                 </button>
@@ -1707,7 +1673,7 @@ export const CopilotDrawer: React.FC = () => {
                       key={mId}
                       className={`inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
                         isInvalid
-                          ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                          ? 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger'
                           : isCurrent
                             ? 'cb-block-active'
                             : 'bg-slate-950 border-slate-700 text-slate-200'
@@ -1722,7 +1688,7 @@ export const CopilotDrawer: React.FC = () => {
                         {mId}
                       </button>
                       {isInvalid && (
-                        <span className="px-1 rounded bg-rose-500/30 text-[calc(0.5625rem*var(--cb-text-scale))] font-sans">
+                        <span className="px-1 rounded cb-bg-danger-soft text-[calc(0.5625rem*var(--cb-text-scale))] font-sans">
                           失效
                         </span>
                       )}
@@ -1745,9 +1711,9 @@ export const CopilotDrawer: React.FC = () => {
 
           {/* 在线拉取的模型候选列表（搜索过滤 + 单项添加/切换） */}
           {hasRemoteForCurrentUrl && remoteModels && remoteModels.length > 0 && (
-            <div className="p-2 rounded bg-slate-900/90 border border-sky-500/30 space-y-1.5">
+            <div className="p-2 rounded bg-slate-900/90 border cb-border-accent-soft space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
-                <span className="text-sky-300 font-medium">
+                <span className="cb-text-accent font-medium">
                   在线可用模型 ({filteredRemoteModels.length}/{remoteModels.length})
                 </span>
                 <button
@@ -1774,7 +1740,7 @@ export const CopilotDrawer: React.FC = () => {
                   return (
                     <div
                       key={mId}
-                      className="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-800 hover:border-sky-500/40 text-[calc(0.625rem*var(--cb-text-scale))] font-mono"
+                      className="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-800 hover:cb-border-accent-soft text-[calc(0.625rem*var(--cb-text-scale))] font-mono"
                     >
                       <button
                         type="button"
@@ -1785,7 +1751,7 @@ export const CopilotDrawer: React.FC = () => {
                           }
                         }}
                         className={`flex-1 text-left truncate ${
-                          isCurrent ? 'text-sky-300 font-semibold' : 'text-slate-200'
+                          isCurrent ? 'cb-text-accent font-semibold' : 'text-slate-200'
                         }`}
                         title={`选用 ${mId}`}
                       >
@@ -1796,7 +1762,7 @@ export const CopilotDrawer: React.FC = () => {
                         onClick={() => handleToggleSingleModel(mId)}
                         className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-sans text-[calc(0.5625rem*var(--cb-text-scale))] shrink-0 ${
                           isAdded
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            ? 'cb-bg-success-soft cb-text-success border cb-border-success-soft'
                             : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
                         }`}
                       >
@@ -1851,12 +1817,11 @@ export const CopilotDrawer: React.FC = () => {
       {/* 对话区 */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
         {messages.length === 0 && (
-          <div className="text-slate-400 text-center py-8 leading-relaxed">
-            未配置模型时可使用<strong>本地离线分析</strong>；点击右上角「配置」可接入在线 API 或本地模型。
+          <div className="text-[var(--cb-ink-muted)] text-center py-8 leading-relaxed">
+            未配置模型时可使用<strong className="text-[var(--cb-ink)]">本地离线分析</strong>；点击上方模型名称可接入在线 API 或本地模型。
           </div>
         )}
         {messages.map((m) => {
-          const smilesCards = m.role === 'assistant' ? extractSmilesBlocks(m.content) : [];
           const proposals = m.toolProposals ?? [];
           const pendingProposals = proposals.filter(
             (p) => p.status === 'pending' || p.status === 'error'
@@ -1866,7 +1831,7 @@ export const CopilotDrawer: React.FC = () => {
               key={m.id}
               className={`rounded-lg p-2.5 ${
                 m.role === 'user'
-                  ? 'bg-sky-500/15 border border-sky-500/30 text-slate-100 ml-6'
+                  ? 'cb-bg-accent-soft border cb-border-accent-soft text-slate-100 ml-6'
                   : 'bg-slate-950 border border-slate-800 text-slate-200'
               }`}
             >
@@ -1917,36 +1882,86 @@ export const CopilotDrawer: React.FC = () => {
                 </div>
               )}
 
-              <div className="whitespace-pre-wrap leading-relaxed">
-                {m.content || (m.reasoning ? '（正在思考…）' : '思考中…')}
-              </div>
-
-              {/* 已自动执行的只读知识库工具轨迹（免审批） */}
+              {/* 已自动执行的只读知识库工具轨迹（置顶于正文上方，点击展开细节） */}
               {m.toolTraces && m.toolTraces.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {m.toolTraces.map((tr, i) => (
-                    <span
-                      key={i}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
-                      style={{
-                        background: 'var(--cb-toggle-on-bg)',
-                        borderColor: 'var(--cb-toggle-on-border)',
-                        color: 'var(--cb-toggle-on-fg)',
-                      }}
-                    >
-                      <Wrench className="w-2.5 h-2.5" />
-                      {tr.badge}
-                    </span>
-                  ))}
+                <div className="mb-2 space-y-1">
+                  {m.toolTraces.map((tr, i) => {
+                    const tid = tr.id || `${m.id}-tr-${i}`;
+                    const isOpen = Boolean(expandedTraceIds[tid]);
+                    const dotColor =
+                      tr.status === 'error'
+                        ? 'var(--cb-danger)'
+                        : tr.status === 'empty'
+                          ? 'var(--cb-warn)'
+                          : 'var(--cb-success)';
+                    return (
+                      <div
+                        key={tid}
+                        className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface)] overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedTraceIds((prev) => ({ ...prev, [tid]: !prev[tid] }))
+                          }
+                          className="w-full px-2 py-1 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] hover:bg-[var(--cb-surface-alt)] text-left"
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <span
+                              style={{ backgroundColor: dotColor }}
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                            />
+                            <Wrench className="w-2.5 h-2.5 shrink-0 text-[var(--cb-ink-muted)]" />
+                            <span className="truncate font-mono text-[var(--cb-ink)]">{tr.badge}</span>
+                          </span>
+                          {isOpen ? (
+                            <ChevronDown className="w-3 h-3 shrink-0 text-[var(--cb-ink-muted)]" />
+                          ) : (
+                            <ChevronRight className="w-3 h-3 shrink-0 text-[var(--cb-ink-muted)]" />
+                          )}
+                        </button>
+                        {isOpen && (tr.argsSummary || tr.resultPreview) && (
+                          <div className="px-2 py-1.5 border-t border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] space-y-1 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">
+                            {tr.argsSummary && (
+                              <div className="break-all">
+                                <span className="font-semibold text-[var(--cb-ink)]">参数: </span>
+                                {tr.argsSummary}
+                              </div>
+                            )}
+                            {tr.resultPreview && (
+                              <div className="whitespace-pre-wrap break-words max-h-36 overflow-y-auto">
+                                {tr.resultPreview}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
+              )}
+
+              {m.role === 'assistant' ? (
+                m.content ? (
+                  <ChemMarkdown
+                    content={m.content}
+                    onImportSmiles={(sm) => void importByNameOrSmiles(sm)}
+                  />
+                ) : (
+                  <div className="text-[var(--cb-ink-muted)]">
+                    {m.reasoning ? '（正在思考…）' : '思考中…'}
+                  </div>
+                )
+              ) : (
+                <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
               )}
 
               {/* 模型发起的画布写入工具提议（严格人工审批门控） */}
               {proposals.length > 0 && (
                 <div className="mt-2.5 space-y-2">
                   {pendingProposals.length >= 2 && (
-                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-[calc(0.625rem*var(--cb-text-scale))]">
-                      <span className="text-amber-200 font-medium">
+                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded cb-bg-warn-soft border cb-border-warn-soft text-[calc(0.625rem*var(--cb-text-scale))]">
+                      <span className="cb-text-warn font-medium">
                         共 {pendingProposals.length} 项待批准画布写入
                       </span>
                       <div className="flex items-center gap-1">
@@ -1973,30 +1988,30 @@ export const CopilotDrawer: React.FC = () => {
                       key={p.id}
                       className={`p-2 rounded-lg border space-y-1.5 ${
                         p.status === 'approved'
-                          ? 'bg-emerald-950/35 border-emerald-500/40'
+                          ? 'cb-bg-success-soft cb-border-success-soft'
                           : p.status === 'rejected'
                             ? 'bg-slate-900/70 border-slate-800 opacity-75'
                             : p.status === 'error'
-                              ? 'bg-rose-950/40 border-rose-500/50'
-                              : 'bg-amber-500/10 border-amber-500/40'
+                              ? 'cb-bg-danger-soft cb-border-danger-soft'
+                              : 'cb-bg-warn-soft cb-border-warn-soft'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-amber-300">
+                        <span className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold cb-text-warn">
                           <Wrench className="w-3 h-3 shrink-0" />
                           {p.label}
                         </span>
                         <span
                           className={`text-[calc(0.5625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded font-medium ${
                             p.status === 'approved'
-                              ? 'bg-emerald-500/20 text-emerald-300'
+                              ? 'cb-bg-success-soft cb-text-success'
                               : p.status === 'rejected'
                                 ? 'bg-slate-800 text-slate-400'
                                 : p.status === 'executing'
-                                  ? 'bg-sky-500/20 text-sky-300'
+                                  ? 'cb-bg-accent-soft cb-text-accent'
                                   : p.status === 'error'
-                                    ? 'bg-rose-500/20 text-rose-300'
-                                    : 'bg-amber-500/20 text-amber-200'
+                                    ? 'cb-bg-danger-soft cb-text-danger'
+                                    : 'cb-bg-warn-soft cb-text-warn'
                           }`}
                         >
                           {p.status === 'approved'
@@ -2061,9 +2076,9 @@ export const CopilotDrawer: React.FC = () => {
                         <div
                           className={`text-[calc(0.625rem*var(--cb-text-scale))] ${
                             p.status === 'approved'
-                              ? 'text-emerald-300'
+                              ? 'cb-text-success'
                               : p.status === 'error'
-                                ? 'text-rose-300'
+                                ? 'cb-text-danger'
                                 : 'text-slate-400'
                           }`}
                         >
@@ -2111,7 +2126,7 @@ export const CopilotDrawer: React.FC = () => {
                         </div>
                       )}
                       {p.status === 'executing' && (
-                        <div className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300">
+                        <div className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent">
                           <Loader2 className="w-3 h-3 animate-spin" />
                           正在调用化学内核解析结构并写入画布…
                         </div>
@@ -2121,49 +2136,85 @@ export const CopilotDrawer: React.FC = () => {
                 </div>
               )}
 
-              {smilesCards.map((sm, idx) => (
-                <div
-                  key={idx}
-                  className="mt-2 p-2 rounded bg-amber-500/10 border border-amber-500/40 space-y-1.5"
-                >
-                  <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300 font-medium">
-                    <AlertTriangle className="w-3 h-3" />
-                    AI 推演结构，请核验
-                  </div>
-                  <div className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 break-all">{sm}</div>
-                  <button
-                    type="button"
-                    onClick={() => void importByNameOrSmiles(sm)}
-                    className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  >
-                    载入到画布核验
-                  </button>
-                </div>
-              ))}
             </div>
           );
         })}
       </div>
 
-      <form
-        onSubmit={(e) => void handleSend(e)}
-        className="p-2.5 border-t border-slate-800 flex gap-1.5 shrink-0 bg-slate-950/70"
-      >
-        <input
-          type="text"
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="输入化学问题…"
-          className="flex-1 px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500"
-        />
-        <button
-          type="submit"
-          disabled={streaming || !prompt.trim()}
-          className="cb-btn-primary px-2.5 py-1.5 rounded disabled:opacity-40"
-        >
-          <Send className="w-3.5 h-3.5" />
-        </button>
-      </form>
-    </aside>
+      {/* 底部画布上下文条 + 快捷指令 + 多行自适应输入区 */}
+      <div className="border-t border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] p-2 space-y-1.5 shrink-0">
+        <div className="flex items-center justify-between gap-1.5 flex-wrap text-[calc(0.625rem*var(--cb-text-scale))]">
+          <span className="text-[var(--cb-ink-muted)] font-mono truncate">
+            画布: {doc.nodes.length} 分子 · {doc.edges.length} 反应
+          </span>
+          <div className="flex items-center gap-1 flex-wrap">
+            {[
+              { label: '分析当前反应', text: '请读取当前画布反应报告与条件，分析热力学驱动力、选择性及主要副反应。' },
+              { label: '检查同锅安全', text: '请读取当前画布物质并核查同锅试剂相容性与高危安全风险。' },
+              { label: '绘制机理路线', text: '请检索机理知识库和可视机理图谱，为当前反应绘制分步机理路线。' },
+            ].map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                onClick={() => handleQuickPrompt(chip.text)}
+                className="px-1.5 py-0.5 rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface)] hover:border-[color:var(--cb-accent)] text-[var(--cb-ink)] transition-colors"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <form onSubmit={(e) => void handleSend(e)} className="flex items-end gap-1.5">
+          <textarea
+            rows={Math.min(4, Math.max(1, prompt.split('\n').length))}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (!streaming && prompt.trim()) {
+                  void handleSend(e as unknown as React.FormEvent);
+                }
+              }
+            }}
+            placeholder="输入化学问题…（Enter 发送，Shift+Enter 换行）"
+            className="flex-1 px-2.5 py-1.5 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)] placeholder:text-[var(--cb-ink-muted)] focus:outline-none focus:border-[color:var(--cb-accent)] resize-none leading-snug"
+          />
+          <button
+            type="submit"
+            disabled={streaming || !prompt.trim()}
+            className="cb-btn-primary px-2.5 py-1.5 rounded disabled:opacity-40 shrink-0 h-8 inline-flex items-center justify-center"
+            title={streaming ? '生成中…' : '发送 (Enter)'}
+          >
+            {streaming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+
+  if (embedded) return copilotBody;
+
+  return (
+    <DockablePanelShell
+      panelId="copilot-drawer"
+      dockSide="right"
+      defaultDockedSize={380}
+      minDockedSize={320}
+      maxDockedSize={640}
+      defaultFloatRect={{ x: 860, y: 100, w: 420, h: 640 }}
+      onClose={toggleCopilotDrawer}
+      closeTitle="关闭 AI 助手（聊天记录将保留）"
+      className="text-xs"
+      headerContent={
+        <span className="font-semibold text-slate-100 flex items-center gap-1.5 min-w-0">
+          <Bot className="w-3.5 h-3.5 cb-text-accent shrink-0" />
+          <span className="shrink-0">AI 助手</span>
+        </span>
+      }
+    >
+      {copilotBody}
+    </DockablePanelShell>
   );
 };

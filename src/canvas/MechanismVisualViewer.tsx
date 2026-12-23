@@ -38,6 +38,28 @@ const KB_TO_ATLAS_ID: Record<string, string> = {
   hydroboration_oxidation: 'hydroboration_syn_addition',
   wolff_rearrangement: 'carbene_wolff',
   reimer_tiemann: 'carbene_reimer_tiemann',
+  friedel_crafts_acylation: 'friedel_crafts_acylation',
+  friedel_crafts_alkylation: 'friedel_crafts_alkylation',
+  michael_addition: 'michael_addition',
+  robinson_annulation: 'robinson_annulation',
+  cannizzaro_reaction: 'cannizzaro_reaction',
+  baeyer_villiger_oxidation: 'baeyer_villiger_oxidation',
+  hofmann_rearrangement: 'hofmann_rearrangement',
+  curtius_rearrangement: 'curtius_rearrangement',
+  williamson_ether: 'williamson_ether_synthesis',
+  gabriel_synthesis: 'gabriel_synthesis',
+  strecker_synthesis: 'strecker_synthesis',
+  sandmeyer_reaction: 'sandmeyer_reaction',
+  swern_oxidation: 'swern_oxidation',
+  ozonolysis: 'ozonolysis_alkene',
+  birch_reduction: 'birch_reduction',
+  wolff_kishner: 'wolff_kishner_reduction',
+  pinacol_rearrangement: 'pinacol_rearrangement',
+  claisen_rearrangement: 'claisen_rearrangement',
+  heck_coupling: 'heck_coupling',
+  sonogashira_coupling: 'sonogashira_coupling',
+  olefin_metathesis: 'olefin_metathesis_grubbs',
+  wilkinson_hydrogenation: 'wilkinson_hydrogenation',
 };
 
 const KB_CATEGORIES: ReactionCategory[] = [
@@ -152,11 +174,95 @@ function resolveAnchor(
   return null;
 }
 
+function pointToSegmentDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+function collectAnchorAtomIds(anchor: VisualArrowAnchor): Set<string> {
+  const ids = new Set<string>();
+  if (Array.isArray(anchor)) return ids;
+  if ('atom' in anchor) ids.add(anchor.atom);
+  else if ('lonePair' in anchor) ids.add(anchor.lonePair);
+  else if ('radical' in anchor) ids.add(anchor.radical);
+  else if ('bond' in anchor) {
+    ids.add(anchor.bond[0]);
+    ids.add(anchor.bond[1]);
+  } else if ('midpoint' in anchor) {
+    ids.add(anchor.midpoint[0]);
+    ids.add(anchor.midpoint[1]);
+  }
+  return ids;
+}
+
+function pickOptimalBend(
+  src: ResolvedAnchor,
+  dst: ResolvedAnchor,
+  authoredBend: number,
+  rawLen: number,
+  nx: number,
+  ny: number,
+  arrow: VisualElectronArrow,
+  stepAtoms: VisualAtom[],
+  stepBonds: MechVisualStep['bonds'],
+  atomMap: Map<string, VisualAtom>
+): number {
+  const maxBend = Math.max(16, rawLen * 0.62);
+  const absBend = Math.min(Math.max(Math.abs(authoredBend), 12), maxBend);
+  const preferredSign = authoredBend >= 0 ? 1 : -1;
+  const ignoreIds = new Set<string>([
+    ...collectAnchorAtomIds(arrow.from),
+    ...collectAnchorAtomIds(arrow.to),
+  ]);
+
+  const scoreCandidate = (signedBend: number): number => {
+    const cx = (src.x + dst.x) / 2 + nx * signedBend;
+    const cy = (src.y + dst.y) / 2 + ny * signedBend;
+    let penalty = 0;
+    for (const t of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+      const omt = 1 - t;
+      const px = omt * omt * src.x + 2 * omt * t * cx + t * t * dst.x;
+      const py = omt * omt * src.y + 2 * omt * t * cy + t * t * dst.y;
+      if (px < 10 || px > 510 || py < 12 || py > 234) {
+        penalty += 3.0;
+      }
+      for (const a of stepAtoms) {
+        if (ignoreIds.has(a.id)) continue;
+        const box = labelHalfBox(a.label);
+        if (Math.abs(px - a.x) < box.hw + 7 && Math.abs(py - a.y) < box.hh + 7) {
+          penalty += 2.5;
+        }
+      }
+      for (const b of stepBonds) {
+        if (ignoreIds.has(b.from) && ignoreIds.has(b.to)) continue;
+        const a1 = atomMap.get(b.from);
+        const a2 = atomMap.get(b.to);
+        if (!a1 || !a2) continue;
+        if (pointToSegmentDist(px, py, a1.x, a1.y, a2.x, a2.y) < 9) {
+          penalty += 1.1;
+        }
+      }
+    }
+    return penalty;
+  };
+
+  const candPref = preferredSign * absBend;
+  const candAlt = -preferredSign * absBend;
+  const pPref = scoreCandidate(candPref);
+  const pAlt = scoreCandidate(candAlt);
+  return pAlt + 1.0 <= pPref ? candAlt : candPref;
+}
+
 function renderCurvedElectronArrow(
   arrow: VisualElectronArrow,
   idx: number,
   atomMap: Map<string, VisualAtom>,
-  isDark: boolean
+  stepAtoms: VisualAtom[],
+  stepBonds: MechVisualStep['bonds']
 ) {
   const src = resolveAnchor(arrow.from, atomMap);
   const dst = resolveAnchor(arrow.to, atomMap);
@@ -168,9 +274,23 @@ function renderCurvedElectronArrow(
   const nx = -rawDy / rawLen;
   const ny = rawDx / rawLen;
 
-  // 先用原始起止点计算二次贝塞尔控制点
-  const cx = (src.x + dst.x) / 2 + nx * arrow.bend;
-  const cy = (src.y + dst.y) / 2 + ny * arrow.bend;
+  // 自动限幅 + 碰撞规避选择最优法向弯曲方向
+  const effectiveBend = pickOptimalBend(
+    src,
+    dst,
+    arrow.bend,
+    rawLen,
+    nx,
+    ny,
+    arrow,
+    stepAtoms,
+    stepBonds,
+    atomMap
+  );
+
+  // 用原始起止点计算二次贝塞尔控制点
+  const cx = (src.x + dst.x) / 2 + nx * effectiveBend;
+  const cy = (src.y + dst.y) / 2 + ny * effectiveBend;
 
   // 沿起点出射切线 (cx - src.x, cy - src.y) 精确裁剪起点
   const sdx = cx - src.x;
@@ -197,19 +317,12 @@ function renderCurvedElectronArrow(
   const y2 = dst.y - euy * endTrim;
 
   const tipAngle = Math.atan2(y2 - cy, x2 - cx);
-  const color =
-    arrow.kind === '1e'
-      ? isDark
-        ? '#fbbf24'
-        : '#c2410c'
-      : isDark
-        ? '#fb7185'
-        : '#dc2626';
+  const color = arrow.kind === '1e' ? 'var(--cb-sem-macro)' : 'var(--cb-sem-danger)';
 
   const headLen = 9.5;
   const spread = 0.44;
-  // 1e 单电子鱼钩半钩始终画在弧线外凸侧，符合教材规范
-  const barbSign = arrow.bend >= 0 ? -1 : 1;
+  // 1e 单电子鱼钩半钩始终画在弧线外凸侧（基于优化后的 effectiveBend）
+  const barbSign = effectiveBend >= 0 ? -1 : 1;
   const aOuter = tipAngle + Math.PI + barbSign * spread;
   const aInner = tipAngle + Math.PI - barbSign * spread;
   const hx1 = x2 + Math.cos(aOuter) * headLen;
@@ -217,7 +330,7 @@ function renderCurvedElectronArrow(
   const hx2 = x2 + Math.cos(aInner) * headLen;
   const hy2 = y2 + Math.sin(aInner) * headLen;
 
-  // 标签放在二次贝塞尔中点 B(0.5) 外凸法向上，避免撞线
+  // 标签放在二次贝塞尔中点 B(0.5) 外凸法向上，并裁剪至 SVG 视口安全区内
   const midX = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
   const midY = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
   const chordMx = (x1 + x2) / 2;
@@ -232,8 +345,8 @@ function renderCurvedElectronArrow(
     ox = nx;
     oy = ny;
   }
-  const labelX = midX + ox * 11;
-  const labelY = midY + oy * 11 + 3;
+  const labelX = Math.max(22, Math.min(498, midX + ox * 11));
+  const labelY = Math.max(16, Math.min(236, midY + oy * 11 + 3));
 
   return (
     <g key={`earrow-${idx}`}>
@@ -274,12 +387,12 @@ function renderCurvedElectronArrow(
   );
 }
 
-const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ step, isDark }) => {
+const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ step }) => {
   const atomMap = new Map(step.atoms.map((a) => [a.id, a]));
-  const bondStroke = isDark ? '#e2e8f0' : '#1e293b';
-  const textMain = isDark ? '#f8fafc' : '#0f172a';
-  const mutedStroke = isDark ? '#64748b' : '#94a3b8';
-  const bgFill = isDark ? '#0b1120' : '#f8f6f1';
+  const bondStroke = 'var(--cb-bond)';
+  const textMain = 'var(--cb-ink)';
+  const mutedStroke = 'var(--cb-ink-muted)';
+  const bgFill = 'var(--cb-mol-bg)';
 
   return (
     <svg
@@ -296,7 +409,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
           refY="3.5"
           orient="auto"
         >
-          <polygon points="0 0, 8 3.5, 0 7" fill={isDark ? '#38bdf8' : '#0284c7'} />
+          <polygon points="0 0, 8 3.5, 0 7" fill="var(--cb-accent)" />
         </marker>
       </defs>
 
@@ -304,7 +417,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
       {step.bracketBox && (() => {
         const { x, y, w, h, isTs, topRight } = step.bracketBox;
         const arm = 12;
-        const bc = isTs ? (isDark ? '#f59e0b' : '#b45309') : (isDark ? '#38bdf8' : '#0369a1');
+        const bc = isTs ? 'var(--cb-sem-macro)' : 'var(--cb-accent)';
         return (
           <g>
             <path
@@ -431,7 +544,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
               y1={y1}
               x2={x2}
               y2={y2}
-              stroke={isDark ? '#38bdf8' : '#0284c7'}
+              stroke="var(--cb-accent)"
               strokeWidth={2.2}
               strokeDasharray="4 4"
               strokeLinecap="round"
@@ -446,7 +559,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
               y1={y1}
               x2={x2}
               y2={y2}
-              stroke={isDark ? '#38bdf8' : '#0284c7'}
+              stroke="var(--cb-accent)"
               strokeWidth={2.2}
               markerEnd="url(#coord-arrow)"
             />
@@ -471,13 +584,13 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
         const box = labelHalfBox(a.label);
         const labelColor =
           a.accent === 'carbene'
-            ? isDark ? '#38bdf8' : '#0369a1'
+            ? 'var(--cb-accent)'
             : a.accent === 'nucleophile'
-              ? isDark ? '#fb7185' : '#be123c'
+              ? 'var(--cb-sem-danger)'
               : a.accent === 'leaving'
-                ? isDark ? '#34d399' : '#047857'
+                ? 'var(--cb-sem-thermo)'
                 : a.accent === 'metal'
-                  ? isDark ? '#c084fc' : '#7e22ce'
+                  ? 'var(--cb-sem-kinetics)'
                   : textMain;
         return (
           <g key={a.id}>
@@ -491,7 +604,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
                     rx={12}
                     ry={6}
                     fill="none"
-                    stroke={isDark ? '#38bdf8' : '#0284c7'}
+                    stroke="var(--cb-accent)"
                     strokeWidth={1.3}
                     strokeDasharray="3 2"
                   />
@@ -515,7 +628,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
                 y={a.y - 6}
                 fontSize="11"
                 fontWeight={700}
-                fill={a.charge.includes('−') || a.charge.includes('-') ? '#e11d48' : '#0284c7'}
+                fill={a.charge.includes('−') || a.charge.includes('-') ? 'var(--cb-sem-danger)' : 'var(--cb-accent)'}
               >
                 {a.charge}
               </text>
@@ -529,13 +642,13 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
                     cx={(pt.cx + pt.tx * sep).toFixed(1)}
                     cy={(pt.cy + pt.ty * sep).toFixed(1)}
                     r={2.3}
-                    fill={isDark ? '#38bdf8' : '#0284c7'}
+                    fill="var(--cb-accent)"
                   />
                   <circle
                     cx={(pt.cx - pt.tx * sep).toFixed(1)}
                     cy={(pt.cy - pt.ty * sep).toFixed(1)}
                     r={2.3}
-                    fill={isDark ? '#38bdf8' : '#0284c7'}
+                    fill="var(--cb-accent)"
                   />
                 </g>
               );
@@ -550,7 +663,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
                     cx={pt.cx.toFixed(1)}
                     cy={pt.cy.toFixed(1)}
                     r={3.1}
-                    fill={isDark ? '#fbbf24' : '#d97706'}
+                    fill="var(--cb-sem-macro)"
                   />
                   {rad.spin && (
                     <text
@@ -559,7 +672,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
                       textAnchor="middle"
                       fontSize="11"
                       fontWeight={800}
-                      fill={isDark ? '#fbbf24' : '#b45309'}
+                      fill="var(--cb-sem-macro)"
                     >
                       {rad.spin === 'up' ? '↑' : '↓'}
                     </text>
@@ -571,8 +684,8 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
         );
       })}
 
-      {/* 电子流弯箭头 (2e 实头 / 1e 鱼钩 · 严格几何锚定与切线裁剪) */}
-      {step.arrows.map((ar, idx) => renderCurvedElectronArrow(ar, idx, atomMap, isDark))}
+      {/* 电子流弯箭头 (2e 实头 / 1e 鱼钩 · 严格几何锚定与碰撞规避) */}
+      {step.arrows.map((ar, idx) => renderCurvedElectronArrow(ar, idx, atomMap, step.atoms, step.bonds))}
 
       {/* 底部教材注释 */}
       {(step.callouts ?? []).map((c, idx) => (
@@ -585,10 +698,12 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
           fontWeight={600}
           fill={
             c.tone === 'radical'
-              ? isDark ? '#fbbf24' : '#b45309'
+              ? 'var(--cb-sem-macro)'
               : c.tone === 'stereo'
-                ? isDark ? '#a78bfa' : '#6d28d9'
-                : isDark ? '#94a3b8' : '#475569'
+                ? 'var(--cb-sem-kinetics)'
+                : c.tone === 'warn'
+                  ? 'var(--cb-sem-danger)'
+                  : 'var(--cb-ink-muted)'
           }
         >
           {c.text}
@@ -878,12 +993,12 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
               <div className="font-semibold text-slate-100 text-xs">
                 {selectedKbEntry.nameZh} ({selectedKbEntry.nameEn})
               </div>
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-sky-300 mt-0.5 break-all">
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-accent mt-0.5 break-all">
                 {selectedKbEntry.typicalReagents}
                 {selectedKbEntry.smirks ? ` · SMIRKS: ${selectedKbEntry.smirks}` : ''}
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300 shrink-0 font-mono">
+            <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-warn shrink-0 font-mono">
               ΔG‡₂₉₈ ≈ {deltaG298} kJ/mol
             </span>
           </div>
@@ -921,7 +1036,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                 <button
                   type="button"
                   onClick={() => setPlaying((p) => !p)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded cb-bg-success-soft hover:cb-bg-success-soft-hover border cb-border-success-soft cb-text-success text-[calc(0.625rem*var(--cb-text-scale))]"
                 >
                   {playing ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                   {playing ? '暂停' : '分步播放'}
@@ -946,7 +1061,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                 <span className="font-semibold text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))]">
                   步骤 {safeStepIdx + 1}：{activeKbStep.title}
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                <span className="px-1.5 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
                   {activeKbStep.arrowSummary}
                 </span>
               </div>
@@ -973,11 +1088,11 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="font-semibold text-slate-100 text-xs">{activeEntry.titleZh}</div>
-            <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-sky-300 mt-0.5">
+            <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-accent mt-0.5">
               {activeEntry.equationSummary}
             </div>
           </div>
-          <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300 shrink-0">
+          <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-warn shrink-0">
             {activeEntry.electronKindLabel}
           </span>
         </div>
@@ -1023,7 +1138,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
               <button
                 type="button"
                 onClick={() => setPlaying((p) => !p)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded cb-bg-success-soft hover:cb-bg-success-soft-hover border cb-border-success-soft cb-text-success text-[calc(0.625rem*var(--cb-text-scale))]"
               >
                 {playing ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                 {playing ? '暂停' : '分步播放'}
@@ -1053,7 +1168,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
           </div>
           {selectedKbEntry && (
             <div className="pt-1 border-t border-slate-800/70 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300">
-              <span className="text-emerald-300 font-mono">
+              <span className="cb-text-success font-mono">
                 ΔH‡ ≈ {selectedKbEntry.typicalDeltaHKj} kJ/mol · ΔS‡ ≈ {selectedKbEntry.typicalDeltaSJ} J/(mol·K)
               </span>
               <span className="mx-1.5">|</span>
@@ -1093,11 +1208,11 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
       <div className="w-full max-w-5xl h-[85vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
+            <Sparkles className="w-4 h-4 cb-text-accent shrink-0" />
             <span className="font-semibold text-sm text-slate-100 truncate">
               教材级分步机理图谱（卡宾 / 自由基 / 有机 / 无机）
             </span>
-            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
+            <span className="px-2 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
               {MECHANISM_VISUAL_ATLAS.length} 套精绘弯箭头 · {kbEntries.length} 条反应机理库
             </span>
           </div>
@@ -1121,7 +1236,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                 <input
                   {...searchInputProps}
                   placeholder={`搜索 ${MECHANISM_VISUAL_ATLAS.length} 套精绘 + ${kbEntries.length} 条反应机理…`}
-                  className="cb-search-input w-full pl-8 pr-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-sky-500"
+                  className="cb-search-input w-full pl-8 pr-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:cb-border-accent"
                 />
               </div>
               <div className="flex flex-wrap gap-1">
@@ -1155,7 +1270,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                     onClick={() => setKbCategory('全部')}
                     className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                       kbCategory === '全部'
-                        ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold'
+                        ? 'cb-bg-success-soft border cb-border-success-soft cb-text-success font-semibold'
                         : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
@@ -1168,7 +1283,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                       onClick={() => setKbCategory(cat)}
                       className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                         kbCategory === cat
-                          ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold'
+                          ? 'cb-bg-success-soft border cb-border-success-soft cb-text-success font-semibold'
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}
                     >
@@ -1194,7 +1309,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                         setPlaying(false);
                       }}
                       className={`w-full text-left px-3 py-2 transition-colors ${
-                        isCur ? 'bg-sky-500/15 border-l-2 border-sky-400' : 'hover:bg-slate-800/70'
+                        isCur ? 'cb-bg-accent-soft border-l-2 cb-border-accent-soft' : 'hover:bg-slate-800/70'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
@@ -1202,8 +1317,8 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                         <span
                           className={`px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono shrink-0 ${
                             hasAtlas
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-sky-500/15 text-sky-300'
+                              ? 'cb-bg-success-soft cb-text-success'
+                              : 'cb-bg-accent-soft cb-text-accent'
                           }`}
                         >
                           {hasAtlas ? '精绘' : 'KB'}
@@ -1230,7 +1345,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                           setPlaying(false);
                         }}
                         className={`w-full text-left px-3 py-2.5 transition-colors ${
-                          isCur ? 'bg-sky-500/15 border-l-2 border-sky-400' : 'hover:bg-slate-800/70'
+                          isCur ? 'cb-bg-accent-soft border-l-2 cb-border-accent-soft' : 'hover:bg-slate-800/70'
                         }`}
                       >
                         <div className="font-semibold text-slate-100 truncate">{item.titleZh}</div>
@@ -1242,7 +1357,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                   })}
                   {qLower && filteredKbEntries.length > 0 && (
                     <>
-                      <div className="px-3 py-1.5 bg-slate-950/70 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 font-semibold flex items-center gap-1">
+                      <div className="px-3 py-1.5 bg-slate-950/70 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent font-semibold flex items-center gap-1">
                         <BookOpen className="w-3 h-3" />
                         机理库匹配 ({filteredKbEntries.length})
                       </div>
@@ -1258,7 +1373,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                               setPlaying(false);
                             }}
                             className={`w-full text-left px-3 py-2 transition-colors ${
-                              isCur ? 'bg-sky-500/15 border-l-2 border-sky-400' : 'hover:bg-slate-800/70'
+                              isCur ? 'cb-bg-accent-soft border-l-2 cb-border-accent-soft' : 'hover:bg-slate-800/70'
                             }`}
                           >
                             <div className="font-semibold text-slate-100 truncate">{kb.nameZh}</div>

@@ -190,7 +190,7 @@ export const SubstanceMacroVisual: React.FC<Props> = ({ macro, formula }) => {
       </svg>
 
       {macro.fuming && (
-        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium">
+        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded cb-bg-warn-soft border cb-border-warn-soft cb-text-warn text-[calc(0.625rem*var(--cb-text-scale))] font-medium">
           发烟 / 挥发
         </span>
       )}

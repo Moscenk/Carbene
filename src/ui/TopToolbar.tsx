@@ -4,13 +4,10 @@ import {
   ArrowLeft,
   Atom,
   BookOpen,
-  Bot,
   Box,
-  Calculator,
   Camera,
   Download,
   FlaskConical,
-  FileText,
   FolderOpen,
   FolderPlus,
   GitBranch,
@@ -22,12 +19,12 @@ import {
   PenTool,
   Plus,
   Radiation,
+  RotateCcw,
   Save,
   Scale,
   Search,
   Settings,
   Star,
-  Table2,
   Terminal,
   TrendingUp,
   Wrench,
@@ -57,6 +54,12 @@ import {
   favoriteSubstanceKey,
   useWorkspaceStore,
 } from '../store/useWorkspaceStore';
+import {
+  SLOT_LABEL_ZH,
+  SLOT_WIDGET_IDS,
+  WIDGET_LABEL_ZH,
+  type WorkspaceWidgetId,
+} from '../store/workspaceLayout';
 
 export const TopToolbar: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
@@ -88,18 +91,12 @@ export const TopToolbar: React.FC = () => {
     }
     wasWorkingRef.current = working;
   }, [computeQueueProgress.active, isRefiningTrajectoryXtb, flashStatusLight]);
-  const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
-  const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
-  const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
-  const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
-  const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
-  const toggleScratchpad = useWorkspaceStore((s) => s.toggleScratchpad);
+  const workspaceLayout = useWorkspaceStore((s) => s.workspaceLayout);
+  const toggleSlot = useWorkspaceStore((s) => s.toggleSlot);
+  const setWidgetEnabled = useWorkspaceStore((s) => s.setWidgetEnabled);
+  const resetWorkspaceLayout = useWorkspaceStore((s) => s.resetWorkspaceLayout);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const editorViewMode = useWorkspaceStore((s) => s.editorViewMode);
-  const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
-  const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
-  const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
-  const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const batchCount = useWorkspaceStore((s) => s.batchRows.length);
   const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
   const toggleFavoriteSubstance = useWorkspaceStore((s) => s.toggleFavoriteSubstance);
@@ -519,18 +516,6 @@ export const TopToolbar: React.FC = () => {
                 <Download className="w-3.5 h-3.5" />
                 导出
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowThemeModal(true);
-                }}
-                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
-                title="主题配色、界面缩放、引擎与组件及配置文件"
-              >
-                <Settings className="w-3.5 h-3.5 shrink-0" />
-                <span>设置</span>
-              </button>
             </div>
             {openMenu === 'new' &&
               menuPos &&
@@ -549,7 +534,7 @@ export const TopToolbar: React.FC = () => {
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <PenTool className="w-3.5 h-3.5 text-sky-400" />
+                      <PenTool className="w-3.5 h-3.5 cb-text-accent" />
                       新建 2D 节点
                     </span>
                     <span className="font-mono text-[10px] text-slate-400">手绘</span>
@@ -563,10 +548,10 @@ export const TopToolbar: React.FC = () => {
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <Box className="w-3.5 h-3.5 text-emerald-400" />
+                      <Box className="w-3.5 h-3.5 cb-text-success" />
                       新建 3D 立体节点
                     </span>
-                    <span className="font-mono text-[10px] text-emerald-400">3D</span>
+                    <span className="font-mono text-[10px] cb-text-success">3D</span>
                   </button>
                   <div className="my-1 border-t border-slate-800" />
                   <button
@@ -578,7 +563,7 @@ export const TopToolbar: React.FC = () => {
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <Layers className="w-3.5 h-3.5 text-sky-400" />
+                      <Layers className="w-3.5 h-3.5 cb-text-accent" />
                       新建画布
                     </span>
                     <span className="font-mono text-[10px] text-slate-400">Alt+N</span>
@@ -592,7 +577,7 @@ export const TopToolbar: React.FC = () => {
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <FolderPlus className="w-3.5 h-3.5 text-amber-400" />
+                      <FolderPlus className="w-3.5 h-3.5 cb-text-warn" />
                       新建项目
                     </span>
                     <span className="font-mono text-[10px] text-slate-400">多画布</span>
@@ -614,10 +599,10 @@ export const TopToolbar: React.FC = () => {
                       setOpenMenu(null);
                       void saveProjectBundle();
                     }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left font-medium text-sky-300"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left font-medium cb-text-accent"
                   >
                     <span>保存完整项目 (.cproj)</span>
-                    <span className="font-mono text-[10px] text-sky-400">全部画布+草稿</span>
+                    <span className="font-mono text-[10px] cb-text-accent">全部画布+草稿</span>
                   </button>
                   <div className="my-1 border-t border-slate-800" />
                   <button
@@ -947,10 +932,10 @@ export const TopToolbar: React.FC = () => {
                                     title={isFav ? '取消收藏' : '加入收藏夹'}
                                     className={`p-0.5 rounded transition-colors ${
                                       isFav
-                                        ? 'text-amber-400'
+                                        ? 'cb-text-warn'
                                         : isActive
-                                          ? 'text-white/70 hover:text-amber-300'
-                                          : 'text-[var(--cb-ink-muted)] hover:text-amber-400'
+                                          ? 'text-white/70 hover:cb-text-warn'
+                                          : 'text-[var(--cb-ink-muted)] hover:cb-text-warn'
                                     }`}
                                   >
                                     <Star className="w-3.5 h-3.5" fill={isFav ? 'currentColor' : 'none'} />
@@ -967,7 +952,7 @@ export const TopToolbar: React.FC = () => {
                       </div>
                     )}
                     {onlineNotice && (
-                      <div className="px-3 py-1.5 text-[11px] text-amber-300 bg-amber-500/10 border-t border-amber-500/25">
+                      <div className="px-3 py-1.5 text-[11px] cb-text-warn cb-bg-warn-soft border-t cb-border-warn-soft">
                         {onlineNotice}
                       </div>
                     )}
@@ -1040,7 +1025,7 @@ export const TopToolbar: React.FC = () => {
             title="常用物质收藏夹（随配置文件保存）"
           >
             <Star
-              className="w-3.5 h-3.5 shrink-0 text-amber-400"
+              className="w-3.5 h-3.5 shrink-0 cb-text-warn"
               fill={favoriteSubstances.length > 0 ? 'currentColor' : 'none'}
             />
             <span className="cb-topbar-label">收藏夹</span>
@@ -1105,7 +1090,7 @@ export const TopToolbar: React.FC = () => {
                               removeFavoriteSubstance(fkey);
                             }}
                             title="移出收藏夹"
-                            className="p-0.5 rounded text-slate-500 hover:text-rose-400 opacity-70 group-hover:opacity-100 shrink-0"
+                            className="p-0.5 rounded text-slate-500 hover:cb-text-danger opacity-70 group-hover:opacity-100 shrink-0"
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -1121,7 +1106,7 @@ export const TopToolbar: React.FC = () => {
                       setOpenMenu(null);
                       setShowQuickAddModal(true);
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-sky-400 text-left text-[11px] font-medium"
+                    className="w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-800 cb-text-accent text-left text-[11px] font-medium"
                   >
                     打开「添加物质」管理更多收藏…
                   </button>
@@ -1131,7 +1116,21 @@ export const TopToolbar: React.FC = () => {
             )}
         </div>
 
-        {/* 组件独立开关菜单 */}
+        {/* 设置按键（移动至组件左侧，左右黄金对称） */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            setShowThemeModal(true);
+          }}
+          className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
+          title="外观、画布、导出、计算、网络与系统设置"
+        >
+          <Settings className="w-3.5 h-3.5 shrink-0" />
+          <span className="cb-topbar-label">设置</span>
+        </button>
+
+        {/* 组件开关菜单（无可见下拉图标、无括号说明；支持整栏一键切换 + 子页签单独开关） */}
         <div className="relative">
           <button
             ref={compBtnRef}
@@ -1140,7 +1139,7 @@ export const TopToolbar: React.FC = () => {
             className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'components' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="画布附加组件开关（多功能查看器 · 实验计算 · 草稿纸 · 批量表）"
+            title="整栏与子组件开关"
           >
             <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">组件</span>
@@ -1152,72 +1151,92 @@ export const TopToolbar: React.FC = () => {
               <div
                 ref={portalMenuRef}
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
-                className="cb-bauhaus-card w-56 bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
+                className="cb-bauhaus-card w-60 max-h-[calc(100dvh-56px)] overflow-y-auto bg-[var(--cb-surface)] text-[var(--cb-ink)] border border-[color:var(--cb-border)] p-2 space-y-1.5 text-xs font-sans shadow-2xl"
               >
-                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                  检视与计算
-                </div>
-                {[
-                  { label: '多功能查看器', icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
-                  { label: '实验计算', icon: <Calculator className="w-3.5 h-3.5 text-amber-400 shrink-0" />, active: showStoichBar, onToggle: toggleStoichBar, badge: undefined as string | undefined },
-                ].map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={item.onToggle}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      {item.icon}
-                      <span>{item.label}</span>
-                    </span>
-                    <span
-                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
-                        item.active
-                          ? 'bg-sky-600 border-sky-500 text-white'
-                          : 'border-slate-600 bg-slate-950'
-                      }`}
+                {(['right1', 'right2', 'bottom1'] as const).map((slot, si) => {
+                  const slotOpen =
+                    workspaceLayout.slots[slot].open && workspaceLayout.layoutMode !== 'fullscreen';
+                  const isFloatingSlot = workspaceLayout.slots[slot].mode === 'floating';
+                  return (
+                  <div key={slot} className={si > 0 ? 'pt-1.5 border-t border-[color:var(--cb-border)] space-y-0.5' : 'space-y-0.5'}>
+                    <button
+                      type="button"
+                      onClick={() => toggleSlot(slot)}
+                      className="w-full flex items-center justify-between px-1.5 py-1 hover:bg-[var(--cb-surface-alt)] text-left"
+                      title={slotOpen ? `点击收起「${SLOT_LABEL_ZH[slot]}」整栏` : `点击开启「${SLOT_LABEL_ZH[slot]}」整栏`}
                     >
-                      {item.active ? '✓' : ''}
-                    </span>
-                  </button>
-                ))}
-                <div className="my-1 border-t border-slate-800" />
-                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                  记录与批量
-                </div>
-                {[
-                  { label: '草稿纸', icon: <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />, active: showScratchpad, onToggle: toggleScratchpad, badge: undefined as string | undefined },
-                  { label: '批量筛选表 (SDF)', icon: <Table2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: showBatchDrawer, onToggle: toggleBatchDrawer, badge: batchCount > 0 ? String(batchCount) : undefined },
-                ].map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={item.onToggle}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      {item.icon}
-                      <span>{item.label}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      {item.badge && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-mono">
-                          {item.badge}
-                        </span>
-                      )}
-                      <span
-                        className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
-                          item.active
-                            ? 'bg-sky-600 border-sky-500 text-white'
-                            : 'border-slate-600 bg-slate-950'
-                        }`}
-                      >
-                        {item.active ? '✓' : ''}
+                      <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-[var(--cb-ink)]">
+                        {SLOT_LABEL_ZH[slot]}
                       </span>
-                    </span>
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
+                        {isFloatingSlot && slotOpen && (
+                          <span className="px-1 py-0 cb-bg-accent-soft cb-text-accent text-[10px]">
+                            整栏浮窗
+                          </span>
+                        )}
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-semibold border transition-colors ${
+                            slotOpen
+                              ? 'cb-block-active'
+                              : 'bg-[var(--cb-surface-alt)] border-[color:var(--cb-border)] text-[var(--cb-ink-muted)]'
+                          }`}
+                        >
+                          {slotOpen ? '开' : '关'}
+                        </span>
+                      </span>
+                    </button>
+                    {SLOT_WIDGET_IDS[slot].map((wid: WorkspaceWidgetId) => {
+                      const st = workspaceLayout.widgets[wid]?.status ?? 'disabled';
+                      const active = st !== 'disabled';
+                      return (
+                        <button
+                          key={wid}
+                          type="button"
+                          onClick={() => setWidgetEnabled(wid, !active)}
+                          className="w-full flex items-center justify-between pl-4 pr-2 py-1 hover:bg-[var(--cb-surface-alt)] text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] text-left"
+                        >
+                          <span className="truncate">{WIDGET_LABEL_ZH[wid]}</span>
+                          <span className="inline-flex items-center gap-1.5 shrink-0">
+                            {wid === 'batch' && batchCount > 0 && (
+                              <span className="px-1 py-0 bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[10px] font-mono">
+                                {batchCount}
+                              </span>
+                            )}
+                            {st === 'floating' && (
+                              <span className="px-1 py-0 cb-bg-accent-soft cb-text-accent text-[10px] font-medium">
+                                浮窗
+                              </span>
+                            )}
+                            <span
+                              className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
+                                active
+                                  ? 'cb-bg-accent-solid cb-border-accent-soft text-white'
+                                  : 'border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)]'
+                              }`}
+                            >
+                              {active ? '✓' : ''}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  );
+                })}
+
+                <div className="pt-1.5 border-t border-[color:var(--cb-border)]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetWorkspaceLayout();
+                      setOpenMenu(null);
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] hover:border-[color:var(--cb-accent)] text-[11px] font-medium"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    重置默认布局
                   </button>
-                ))}
+                </div>
               </div>,
               document.body
             )}
@@ -1244,7 +1263,7 @@ export const TopToolbar: React.FC = () => {
               <div
                 ref={portalMenuRef}
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
-                className="cb-bauhaus-card w-72 max-h-[82vh] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
+                className="cb-bauhaus-card w-72 max-h-[calc(100dvh-56px)] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
               >
                 {(() => {
                   const iconMap: Record<ToolboxIconName, React.ComponentType<{ className?: string }>> = {
@@ -1301,38 +1320,6 @@ export const TopToolbar: React.FC = () => {
               document.body
             )}
         </div>
-
-        {/* 草稿纸独立按键（位于工具箱与 AI 之间） */}
-        <button
-          type="button"
-          onClick={() => {
-            setOpenMenu(null);
-            toggleScratchpad();
-          }}
-          className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-            showScratchpad ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
-          }`}
-          title="打开/关闭项目草稿纸（按画布分目录记录笔记、手绘与贴图）"
-        >
-          <FileText className="w-3.5 h-3.5 shrink-0" />
-          <span className="cb-topbar-label">草稿纸</span>
-        </button>
-
-        {/* AI 助手独立按键（机器人图标，位于控制台左侧） */}
-        <button
-          type="button"
-          onClick={() => {
-            setOpenMenu(null);
-            toggleCopilotDrawer();
-          }}
-          className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-            showCopilotDrawer ? 'cb-btn-ghost-active font-semibold' : 'cb-btn-ghost'
-          }`}
-          title="打开 / 关闭 AI 化学助手"
-        >
-          <Bot className="w-3.5 h-3.5 shrink-0" />
-          <span className="cb-topbar-label">AI</span>
-        </button>
 
         <button
           type="button"
@@ -1417,13 +1404,13 @@ export const TopToolbar: React.FC = () => {
           const levelMeta = (level: string): { text: string; cls: string } => {
             switch (level) {
               case 'success':
-                return { text: '成功', cls: 'text-emerald-400' };
+                return { text: '成功', cls: 'cb-text-success' };
               case 'warning':
-                return { text: '警告', cls: 'text-amber-400' };
+                return { text: '警告', cls: 'cb-text-warn' };
               case 'error':
-                return { text: '失败', cls: 'text-rose-400' };
+                return { text: '失败', cls: 'cb-text-danger' };
               case 'working':
-                return { text: '进行中', cls: 'text-sky-400' };
+                return { text: '进行中', cls: 'cb-text-accent' };
               default:
                 return { text: '信息', cls: 'text-slate-400' };
             }
@@ -1499,7 +1486,7 @@ export const TopToolbar: React.FC = () => {
                             className="px-3 py-2 bg-slate-950/70 flex items-start justify-between gap-2"
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="text-sky-300 font-medium break-words leading-snug">
+                              <div className="cb-text-accent font-medium break-words leading-snug">
                                 {task.label}
                               </div>
                               {task.detail && (
@@ -1519,7 +1506,7 @@ export const TopToolbar: React.FC = () => {
                                   取消
                                 </button>
                               )}
-                              <span className="font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-400">
+                              <span className="font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent">
                                 进行中
                               </span>
                             </div>

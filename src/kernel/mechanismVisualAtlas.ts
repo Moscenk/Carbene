@@ -155,3 +155,98 @@ export function matchVisualMechanismForEdge(
   }
   return null;
 }
+
+const ATLAS_SYNONYM_GROUPS: string[][] = [
+  ['eas', 'sear', '亲电芳香取代', '亲电芳环取代', '芳环亲电取代', 'electrophilic aromatic'],
+  ['溴代', '溴化', 'bromination', 'br2', 'febr3', '三溴化铁'],
+  ['氯代', '氯化', 'chlorination', 'cl2', 'fecl3', 'alcl3', '三氯化铝'],
+  ['硝化', 'nitration', 'hno3', 'no2+', '混酸'],
+  ['磺化', 'sulfonation', 'h2so4', 'so3', '浓硫酸'],
+  ['傅克', 'friedel', 'friedel-crafts', '酰基化', '烷基化'],
+  ['偶联', 'coupling', 'suzuki', 'heck', 'sonogashira', 'buchwald', 'palladium', 'pd'],
+  ['卡宾', 'carbene', 'ccl2', '环丙烷化', 'cyclopropanation'],
+  ['sn2', '亲核取代', 'nucleophilic substitution', '背面进攻'],
+  ['sn1', '碳正离子', 'carbocation'],
+  ['e2', '消除', 'elimination'],
+  ['diels', 'alder', '环加成', 'cycloaddition', '周环'],
+  ['酯化', 'esterification', 'fischer'],
+  ['水解', 'hydrolysis', '皂化', 'saponification'],
+  ['氧化', 'oxidation', 'swern', 'dmp', 'pcc', 'kmno4', 'mcpba'],
+  ['还原', 'reduction', 'nabh4', 'lialh4', 'dibal', '氢化'],
+  ['缩合', 'condensation', 'aldol', '羟醛', 'claisen', 'wittig'],
+  ['重排', 'rearrangement', 'beckmann', 'pinacol', 'wagner', 'cope'],
+  ['加成', 'addition', 'markovnikov', '马氏', '亲电加成', '亲核加成'],
+  ['自由基', 'radical', 'hv', '光照', 'aibn', 'nbs'],
+];
+
+function tokenizeAtlasQuery(query: string): string[] {
+  const raw = query
+    .toLowerCase()
+    .split(/[\s,，、;；+/()（）[\]{}]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 1);
+  return Array.from(new Set(raw));
+}
+
+function expandAtlasTokens(tokens: string[]): string[] {
+  const out = new Set<string>(tokens);
+  for (const tok of tokens) {
+    for (const grp of ATLAS_SYNONYM_GROUPS) {
+      if (grp.some((g) => g === tok || (tok.length >= 2 && (g.includes(tok) || tok.includes(g))))) {
+        for (const g of grp) out.add(g);
+      }
+    }
+  }
+  return Array.from(out);
+}
+
+export function searchMechanismVisualAtlas(query: string, limit = 8): MechAtlasEntry[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return MECHANISM_VISUAL_ATLAS.slice(0, limit);
+  const rawTokens = tokenizeAtlasQuery(q);
+  const expanded = expandAtlasTokens(rawTokens);
+
+  const scored: Array<{ entry: MechAtlasEntry; score: number }> = [];
+  for (const entry of MECHANISM_VISUAL_ATLAS) {
+    const idL = entry.id.toLowerCase();
+    const titleL = `${entry.titleZh} ${entry.titleEn}`.toLowerCase();
+    const subtitleL = (entry.equationSummary || '').toLowerCase();
+    const kwL = entry.keywords.map((k) => k.toLowerCase()).join(' ');
+    const stepsL = entry.steps
+      .map((s) => `${s.title} ${s.caption}`)
+      .join(' ')
+      .toLowerCase();
+
+    let score = 0;
+    if (titleL.includes(q) || idL.includes(q)) score += 40;
+    if (subtitleL.includes(q) || kwL.includes(q)) score += 24;
+
+    for (const tok of rawTokens) {
+      if (tok.length < 2 && !/[a-z0-9\u4e00-\u9fa5]/i.test(tok)) continue;
+      if (tok === '催化' || tok === '反应' || tok === '机理') {
+        if (titleL.includes(tok) || stepsL.includes(tok)) score += 1;
+        continue;
+      }
+      if (titleL.includes(tok)) score += 14;
+      else if (idL.includes(tok)) score += 12;
+      else if (kwL.includes(tok)) score += 10;
+      else if (subtitleL.includes(tok)) score += 8;
+      else if (stepsL.includes(tok)) score += 4;
+    }
+
+    for (const syn of expanded) {
+      if (rawTokens.includes(syn)) continue;
+      if (titleL.includes(syn) || idL.includes(syn)) score += 8;
+      else if (kwL.includes(syn)) score += 6;
+      else if (subtitleL.includes(syn)) score += 4;
+      else if (stepsL.includes(syn)) score += 2;
+    }
+
+    if (score >= 4) {
+      scored.push({ entry, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map((x) => x.entry);
+}

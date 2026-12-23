@@ -164,15 +164,15 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'toggle-cip',
         category: '原子叠层',
-        label: '切换 2D CIP 手性 (R)/(S) 与 (E)/(Z) 标注',
+        label: '切换 2D CIP 手性 R/S 与 E/Z 标注',
         keywords: 'cip r s e z stereo 手性 立体',
         run: toggleCipLabels,
       },
       {
         id: 'open-quantum-lab',
         category: '化学实验室',
-        label: '打开全栈化学实验室（HMO / 薛定谔 / IR·NMR 波谱 / 晶体场 CFT / 滴定）',
-        keywords: 'quantum huckel homo lumo ir nmr spectroscopy cft titration 量子 波谱 红外 核磁 晶体场 滴定 实验室',
+        label: '打开量子计算器（MO / VSEPR / 氢轨道 / 波谱 / CFT）',
+        keywords: 'quantum huckel homo lumo ir nmr spectroscopy cft 量子 计算器 波谱 红外 核磁 晶体场 实验室',
         run: () => setShowQuantumModal(true),
       },
       {
@@ -199,14 +199,14 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'open-phase-diagram',
         category: '化学实验室',
-        label: '打开动态热力学相图实验室（T–x / P–x 连续平衡 · Pourbaix E–pH）',
-        keywords: 'phase pourbaix nasa9 gem thermo sweep 相图 腐蚀 钝化 热力学',
+        label: '打开热力学与相图（T–x/P–x · Pourbaix · ΔG/动力学）',
+        keywords: 'phase pourbaix nasa9 gem thermo kinetics arrhenius eyring sweep 相图 腐蚀 钝化 热力学 动力学',
         run: () => setShowPhaseModal(true),
       },
       {
         id: 'open-crystal-lab',
         category: '化学实验室',
-        label: '打开晶体与固相材料实验室（.cif · 3D 晶胞/配位多面体 · 粉末 XRD）',
+        label: '打开晶体与结构实验室（.cif · 3D 晶胞/配位多面体 · 粉末 XRD）',
         keywords: 'crystal cif xrd polyhedra supercell 晶体 晶胞 衍射',
         run: () => setShowCrystalModal(true),
       },
@@ -220,7 +220,7 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'open-weighing-workbench',
         category: '实验工作台',
-        label: '打开全路线称量配料与实验投料单工作台 (g / mg / mL)',
+        label: '打开全路线称量配料与实验投料单工作台',
         keywords: 'weighing stoichiometry prep sheet 称量 配料 投料单',
         run: () => openWorkbenchModal('stoich'),
       },
@@ -236,7 +236,7 @@ export const CommandPalette: React.FC = () => {
             {
               id: 'open-reaction-predict',
               category: '化学实验室',
-              label: '离线反应预测 (ReactionT5)',
+              label: '离线反应预测 · ReactionT5',
               keywords: 'predict reaction t5 ml 预测',
               run: () => setShowPredictModal(true),
             },
@@ -447,7 +447,7 @@ export const CommandPalette: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-slate-800">
-          <Search className="w-4 h-4 text-sky-400" />
+          <Search className="w-4 h-4 cb-text-accent" />
           <input
             autoFocus
             type="text"

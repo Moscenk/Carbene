@@ -1,14 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Atom, Gem, Layers, Orbit, Plus, Waves, X } from 'lucide-react';
+import { Atom, Gem, Layers, Orbit, Plus, Waves, X } from 'lucide-react';
 import { buildCftComplexNode } from '../kernel/canvasToolBridge';
 import { METAL_IONS, SPECTROCHEMICAL_LIGANDS, computeCftAnalysis, type ComplexGeometry } from '../kernel/inorganicCftEngine';
 import { computeHrmsIsotopePattern } from '../kernel/experimentalSpecEngine';
 import { predictSpectroscopy } from '../kernel/spectroscopyEngine';
-import {
-  ACID_PRESETS,
-  computeThermoKinetics,
-  simulateTitrationCurve,
-} from '../kernel/physChemEngine';
 import {
   HYDROGEN_ORBITALS,
   analyzeHybridizationVsepr,
@@ -19,7 +14,7 @@ import {
 } from '../kernel/quantumEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
-type LabTab = 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft' | 'physchem';
+type LabTab = 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft';
 
 export const QuantumLabModal: React.FC = () => {
   const showQuantumModal = useWorkspaceStore((s) => s.showQuantumModal);
@@ -44,12 +39,7 @@ export const QuantumLabModal: React.FC = () => {
   const [selectedOrbId, setSelectedOrbId] = useState('2pz');
   const [nuclearZ, setNuclearZ] = useState(1);
 
-  // PhysChem states
-  const [deltaHKj, setDeltaHKj] = useState(-45);
-  const [deltaSJ, setDeltaSJ] = useState(-110);
-  const [eaKj, setEaKj] = useState(75);
-  const [thermoTempK, setThermoTempK] = useState(298);
-  const [acidId, setAcidId] = useState('h3po4');
+  // CFT states
   const [metalId, setMetalId] = useState('fe2');
   const [ligandId, setLigandId] = useState('h2o');
   const [cftGeom, setCftGeom] = useState<ComplexGeometry>('octahedral');
@@ -72,20 +62,6 @@ export const QuantumLabModal: React.FC = () => {
     [orbSpec, nuclearZ]
   );
 
-  const thermo = useMemo(
-    () =>
-      computeThermoKinetics({
-        deltaHKj,
-        deltaSJ,
-        eaKj,
-        preExpA: 1e13,
-        tempK: thermoTempK,
-      }),
-    [deltaHKj, deltaSJ, eaKj, thermoTempK]
-  );
-
-  const acidPreset = ACID_PRESETS.find((a) => a.id === acidId) ?? ACID_PRESETS[3];
-  const titration = useMemo(() => simulateTitrationCurve(acidPreset, 0.1, 25, 0.1), [acidPreset]);
   const spec = useMemo(() => (activeNode ? predictSpectroscopy(activeNode.graph) : null), [activeNode]);
   const hrmsSummary = useMemo(
     () => (activeNode ? computeHrmsIsotopePattern(activeNode.graph, 'M+H') : null),
@@ -189,12 +165,12 @@ export const QuantumLabModal: React.FC = () => {
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-900/95">
           <div className="flex items-center gap-2">
-            <Orbit className="w-4 h-4 text-sky-400" />
+            <Orbit className="w-4 h-4 cb-text-accent" />
             <h2 className="text-sm font-semibold text-slate-100">
-              量子与波谱计算
+              量子计算器
             </h2>
             {activeNode && (
-              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono px-2 py-0.5 rounded bg-slate-800 text-sky-300">
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono px-2 py-0.5 rounded bg-slate-800 cb-text-accent">
                 当前分子：{activeNode.title}
               </span>
             )}
@@ -212,12 +188,11 @@ export const QuantumLabModal: React.FC = () => {
         <div className="px-4 pt-2 border-b border-slate-800 flex flex-wrap gap-1 bg-slate-950/60">
           {(
             [
-              { id: 'mo', label: '分子轨道与前线轨道 (HMO / FMO)', icon: <Orbit className="w-3.5 h-3.5" /> },
-              { id: 'hybrid', label: '杂化理论与 VSEPR', icon: <Layers className="w-3.5 h-3.5" /> },
-              { id: 'schrodinger', label: '薛定谔方程与氢原子轨道 ψ', icon: <Atom className="w-3.5 h-3.5" /> },
-              { id: 'spectroscopy', label: '有机波谱 (IR / ¹H / ¹³C NMR)', icon: <Waves className="w-3.5 h-3.5" /> },
-              { id: 'cft', label: '无机晶体场 (CFT 显色/磁矩)', icon: <Gem className="w-3.5 h-3.5" /> },
-              { id: 'physchem', label: '热力学 / 动力学 / 酸碱滴定', icon: <Activity className="w-3.5 h-3.5" /> },
+              { id: 'mo', label: '分子轨道', icon: <Orbit className="w-3.5 h-3.5" /> },
+              { id: 'hybrid', label: '杂化与 VSEPR', icon: <Layers className="w-3.5 h-3.5" /> },
+              { id: 'schrodinger', label: '氢原子轨道 ψ', icon: <Atom className="w-3.5 h-3.5" /> },
+              { id: 'spectroscopy', label: '有机波谱', icon: <Waves className="w-3.5 h-3.5" /> },
+              { id: 'cft', label: '晶体场', icon: <Gem className="w-3.5 h-3.5" /> },
             ] as const
           ).map((t) => (
             <button
@@ -226,7 +201,7 @@ export const QuantumLabModal: React.FC = () => {
               onClick={() => setTab(t.id)}
               className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 transition-colors ${
                 tab === t.id
-                  ? 'border-sky-400 text-sky-300 bg-slate-900'
+                  ? 'cb-border-accent-soft cb-text-accent bg-slate-900'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -251,13 +226,13 @@ export const QuantumLabModal: React.FC = () => {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
                     <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800">
                       <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">共轭 π 中心 / π 电子数</div>
-                      <div className="font-mono text-sm font-semibold text-sky-300">
+                      <div className="font-mono text-sm font-semibold cb-text-accent">
                         {huckel.piAtomIds.length} 原子 · {huckel.totalPiElectrons} e⁻
                       </div>
                     </div>
                     <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800">
                       <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">HOMO–LUMO 能隙</div>
-                      <div className="font-mono text-sm font-semibold text-emerald-300">
+                      <div className="font-mono text-sm font-semibold cb-text-success">
                         {huckel.homoLumoGapBeta !== null
                           ? `${huckel.homoLumoGapBeta.toFixed(3)} |β| (≈ ${huckel.homoLumoGapEv?.toFixed(2)} eV)`
                           : '—'}
@@ -265,7 +240,7 @@ export const QuantumLabModal: React.FC = () => {
                     </div>
                     <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800">
                       <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">总 π 离域稳定化能</div>
-                      <div className="font-mono text-sm font-semibold text-amber-300">
+                      <div className="font-mono text-sm font-semibold cb-text-warn">
                         {huckel.delocalizationEnergyBeta.toFixed(3)} |β|
                       </div>
                     </div>
@@ -294,9 +269,9 @@ export const QuantumLabModal: React.FC = () => {
                   <div
                     className={`p-2.5 rounded-lg border text-xs ${
                       huckel.aromaticity === 'aromatic'
-                        ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-200'
+                        ? 'cb-bg-success-soft cb-border-success-soft cb-text-success'
                         : huckel.aromaticity === 'antiaromatic'
-                          ? 'bg-rose-950/40 border-rose-500/50 text-rose-200'
+                          ? 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger'
                           : 'bg-slate-950/70 border-slate-800 text-slate-300'
                     }`}
                   >
@@ -316,9 +291,9 @@ export const QuantumLabModal: React.FC = () => {
                             key={o.index}
                             className={`flex items-center justify-between px-2.5 py-1.5 rounded border text-[calc(0.6875rem*var(--cb-text-scale))] font-mono ${
                               o.label === 'HOMO' || o.label === 'SOMO'
-                                ? 'bg-sky-500/15 border-sky-500/60 text-sky-200'
+                                ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
                                 : o.label === 'LUMO'
-                                  ? 'bg-violet-500/15 border-violet-500/60 text-violet-200'
+                                  ? 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics'
                                   : 'bg-slate-900 border-slate-800 text-slate-300'
                             }`}
                           >
@@ -328,7 +303,7 @@ export const QuantumLabModal: React.FC = () => {
                             <span>
                               α {o.xBeta >= 0 ? `+ ${o.xBeta.toFixed(3)}` : `− ${Math.abs(o.xBeta).toFixed(3)}`} β
                             </span>
-                            <span className="text-amber-300">
+                            <span className="cb-text-warn">
                               {o.occupancy === 2 ? '↑↓' : o.occupancy === 1 ? '↑' : '—'}
                             </span>
                           </div>
@@ -347,8 +322,8 @@ export const QuantumLabModal: React.FC = () => {
                             <th className="py-1 pr-2">π 电荷密度 q_i</th>
                             <th className="py-1 pr-2">c_HOMO</th>
                             <th className="py-1 pr-2">c_LUMO</th>
-                            <th className="py-1 pr-2 text-sky-300">f⁻ (亲电进攻)</th>
-                            <th className="py-1 text-violet-300">f⁺ (亲核进攻)</th>
+                            <th className="py-1 pr-2 cb-text-accent">f⁻ (亲电进攻)</th>
+                            <th className="py-1 cb-text-kinetics">f⁺ (亲核进攻)</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -358,16 +333,16 @@ export const QuantumLabModal: React.FC = () => {
                                 {m.symbol}#{m.atomId}
                               </td>
                               <td className="py-1 pr-2 text-slate-300">{m.piChargeDensity.toFixed(3)}</td>
-                              <td className={`py-1 pr-2 ${m.homoCoeff >= 0 ? 'text-sky-300' : 'text-rose-300'}`}>
+                              <td className={`py-1 pr-2 ${m.homoCoeff >= 0 ? 'cb-text-accent' : 'cb-text-danger'}`}>
                                 {m.homoCoeff >= 0 ? '+' : ''}
                                 {m.homoCoeff.toFixed(3)}
                               </td>
-                              <td className={`py-1 pr-2 ${m.lumoCoeff >= 0 ? 'text-sky-300' : 'text-rose-300'}`}>
+                              <td className={`py-1 pr-2 ${m.lumoCoeff >= 0 ? 'cb-text-accent' : 'cb-text-danger'}`}>
                                 {m.lumoCoeff >= 0 ? '+' : ''}
                                 {m.lumoCoeff.toFixed(3)}
                               </td>
-                              <td className="py-1 pr-2 text-sky-300">{(m.fukuiElectrophilicAttack * 100).toFixed(1)}%</td>
-                              <td className="py-1 text-violet-300">{(m.fukuiNucleophilicAttack * 100).toFixed(1)}%</td>
+                              <td className="py-1 pr-2 cb-text-accent">{(m.fukuiElectrophilicAttack * 100).toFixed(1)}%</td>
+                              <td className="py-1 cb-text-kinetics">{(m.fukuiNucleophilicAttack * 100).toFixed(1)}%</td>
                             </tr>
                           ))}
                         </tbody>
@@ -409,13 +384,13 @@ export const QuantumLabModal: React.FC = () => {
                       <td className="py-1.5 pr-3 text-slate-300">
                         {h.lonePairsDisplay}
                         {h.conjugatedLonePair && (
-                          <span className="ml-1 text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300">(p-π共轭)</span>
+                          <span className="ml-1 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-warn">(p-π共轭)</span>
                         )}
                       </td>
-                      <td className={`py-1.5 pr-3 font-semibold ${h.hybridization.startsWith('不适用') ? 'text-slate-400 font-sans font-normal' : 'text-sky-300'}`}>
+                      <td className={`py-1.5 pr-3 font-semibold ${h.hybridization.startsWith('不适用') ? 'text-slate-400 font-sans font-normal' : 'cb-text-accent'}`}>
                         {h.hybridization}
                       </td>
-                      <td className={`py-1.5 pr-3 ${h.idealAngle === '不适用' ? 'text-slate-400 font-sans' : 'text-emerald-300'}`}>
+                      <td className={`py-1.5 pr-3 ${h.idealAngle === '不适用' ? 'text-slate-400 font-sans' : 'cb-text-success'}`}>
                         {h.idealAngle}
                       </td>
                       <td className="py-1.5 pr-3 font-sans text-slate-300">{h.electronGeometry}</td>
@@ -443,7 +418,7 @@ export const QuantumLabModal: React.FC = () => {
                         onClick={() => setSelectedOrbId(o.id)}
                         className={`px-2.5 py-1 rounded text-xs font-mono border ${
                           selectedOrbId === o.id
-                            ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                            ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
                             : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                         }`}
                       >
@@ -454,7 +429,7 @@ export const QuantumLabModal: React.FC = () => {
                   <div>
                     <div className="flex justify-between text-xs mb-1">
                       <span className="text-slate-300">核电荷数 Z (H=1, He⁺=2, Li²⁺=3...)</span>
-                      <span className="font-mono text-sky-300">Z = {nuclearZ}</span>
+                      <span className="font-mono cb-text-accent">Z = {nuclearZ}</span>
                     </div>
                     <input
                       type="range"
@@ -463,19 +438,19 @@ export const QuantumLabModal: React.FC = () => {
                       step={1}
                       value={nuclearZ}
                       onChange={(e) => setNuclearZ(Number(e.target.value))}
-                      className="w-full accent-sky-400"
+                      className="w-full cb-accent-accent"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono pt-1">
                     <div className="p-2 rounded bg-slate-900 border border-slate-800">
                       <div className="text-slate-400">精确本征能 E_n</div>
-                      <div className="text-emerald-300 font-semibold">
+                      <div className="cb-text-success font-semibold">
                         {evalHydrogenEnergyEv(orbSpec.n, nuclearZ).toFixed(3)} eV
                       </div>
                     </div>
                     <div className="p-2 rounded bg-slate-900 border border-slate-800">
                       <div className="text-slate-400">节面数 (径向 / 角度)</div>
-                      <div className="text-amber-300 font-semibold">
+                      <div className="cb-text-warn font-semibold">
                         {orbSpec.radialNodes} 径向 · {orbSpec.angularNodes} 角度
                       </div>
                     </div>
@@ -573,7 +548,7 @@ export const QuantumLabModal: React.FC = () => {
                 })()}
                 <div className="flex flex-wrap gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
                   {spec.ir.peaks.map((pk, idx) => (
-                    <span key={idx} className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-sky-200 font-mono">
+                    <span key={idx} className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 cb-text-accent font-mono">
                       {pk.wavenumber} cm⁻¹ · {pk.assignment}
                     </span>
                   ))}
@@ -652,9 +627,9 @@ export const QuantumLabModal: React.FC = () => {
                       ) : (
                         spec.hnmr.map((h, i) => (
                           <tr key={i} className="border-b border-slate-800/60">
-                            <td className="py-1 pr-2 text-emerald-300 font-semibold">{h.shiftPpm.toFixed(2)}</td>
-                            <td className="py-1 pr-2 text-amber-300">{h.multiplicity}{h.jHz > 0 ? ` (${h.jHz} Hz)` : ''}</td>
-                            <td className="py-1 pr-2 text-sky-300">{h.protons}H</td>
+                            <td className="py-1 pr-2 cb-text-success font-semibold">{h.shiftPpm.toFixed(2)}</td>
+                            <td className="py-1 pr-2 cb-text-warn">{h.multiplicity}{h.jHz > 0 ? ` (${h.jHz} Hz)` : ''}</td>
+                            <td className="py-1 pr-2 cb-text-accent">{h.protons}H</td>
                             <td className="py-1 font-sans text-slate-300">{h.environment}</td>
                           </tr>
                         ))
@@ -680,7 +655,7 @@ export const QuantumLabModal: React.FC = () => {
                       ) : (
                         spec.cnmr.map((c, i) => (
                           <tr key={i} className="border-b border-slate-800/60">
-                            <td className="py-1 pr-3 text-violet-300 font-semibold">{c.shiftPpm.toFixed(1)}</td>
+                            <td className="py-1 pr-3 cb-text-kinetics font-semibold">{c.shiftPpm.toFixed(1)}</td>
                             <td className="py-1 font-sans text-slate-300">{c.environment}</td>
                           </tr>
                         ))
@@ -696,7 +671,7 @@ export const QuantumLabModal: React.FC = () => {
                     <span className="font-semibold text-slate-200">
                       HRMS 高分辨质谱与精细同位素峰簇 ({hrmsSummary.adductLabel})
                     </span>
-                    <span className="font-mono text-sky-300">
+                    <span className="font-mono cb-text-accent">
                       {hrmsSummary.formula} · 精确质量 {hrmsSummary.monoisotopicNeutralMass.toFixed(5)} Da · [M+H]⁺ {hrmsSummary.monoisotopicMz.toFixed(5)}
                     </span>
                   </div>
@@ -729,7 +704,7 @@ export const QuantumLabModal: React.FC = () => {
                         onClick={() => setMetalId(m.id)}
                         className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-mono border ${
                           metalId === m.id
-                            ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                            ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
                             : 'bg-slate-900 border-slate-800 text-slate-400'
                         }`}
                       >
@@ -749,7 +724,7 @@ export const QuantumLabModal: React.FC = () => {
                         onClick={() => setLigandId(l.id)}
                         className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-mono border ${
                           ligandId === l.id
-                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                            ? 'cb-bg-success-soft cb-border-success-soft cb-text-success'
                             : 'bg-slate-900 border-slate-800 text-slate-400'
                         }`}
                       >
@@ -775,7 +750,7 @@ export const QuantumLabModal: React.FC = () => {
                         onClick={() => setCftGeom(g.id)}
                         className={`py-1.5 rounded border ${
                           cftGeom === g.id
-                            ? 'bg-violet-500/20 border-violet-400 text-violet-200'
+                            ? 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics'
                             : 'bg-slate-900 border-slate-800 text-slate-400'
                         }`}
                       >
@@ -792,7 +767,7 @@ export const QuantumLabModal: React.FC = () => {
                     <div className="text-sm font-semibold text-slate-100">
                       {metalSpec.label} + {ligandSpec.formula} ({ligandSpec.nameZh} · {ligandSpec.strength})
                     </div>
-                    <div className="text-xs text-sky-300 font-mono mt-0.5">
+                    <div className="text-xs cb-text-accent font-mono mt-0.5">
                       d 轨道电子构型：{cft.configNotation} · {cft.spinState}
                     </div>
                   </div>
@@ -837,14 +812,14 @@ export const QuantumLabModal: React.FC = () => {
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono">
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400">分裂能 Δ / 成对能 P</div>
-                    <div className="text-sky-300 font-semibold">
+                    <div className="cb-text-accent font-semibold">
                       {cft.deltaCm1} / {cft.pairingEnergyCm1} cm⁻¹
                     </div>
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">({cft.deltaKjMol} kJ/mol)</div>
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400">CFSE 稳定化能</div>
-                    <div className="text-emerald-300 font-semibold">{cft.cfseFormulaText}</div>
+                    <div className="cb-text-success font-semibold">{cft.cfseFormulaText}</div>
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
                       轨道 {cft.cfseKjMol} kJ/mol
                       {cft.pairingPenaltyCount > 0 ? ` · 含成对能 ${cft.netCfseWithPairingKjMol} kJ/mol` : ''}
@@ -852,7 +827,7 @@ export const QuantumLabModal: React.FC = () => {
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400">磁矩 μ_eff (未成对 e⁻)</div>
-                    <div className="text-amber-300 font-semibold">
+                    <div className="cb-text-warn font-semibold">
                       {cft.magneticMomentBM} μ_B ({cft.unpairedElectrons} e⁻)
                     </div>
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
@@ -862,7 +837,7 @@ export const QuantumLabModal: React.FC = () => {
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400">d–d 吸收波长</div>
-                    <div className="text-violet-300 font-semibold">{cft.absorbedColor}</div>
+                    <div className="cb-text-kinetics font-semibold">{cft.absorbedColor}</div>
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800 col-span-2">
                     <div className="text-slate-400">Jahn–Teller 畸变判定</div>
@@ -938,132 +913,6 @@ export const QuantumLabModal: React.FC = () => {
                       </svg>
                     );
                   })()}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: Thermodynamics, Kinetics & Exact Polyprotic Titration */}
-          {tab === 'physchem' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              {/* Thermo & Kinetics */}
-              <div className="lg:col-span-6 p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-3">
-                <div className="text-xs font-semibold text-slate-200">
-                  热力学平衡 ΔG°(T) 与 Arrhenius / Eyring 动力学
-                </div>
-                <div className="grid grid-cols-2 gap-2.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                  <label className="space-y-1">
-                    <span className="flex justify-between text-slate-300">
-                      <span>ΔH° (kJ/mol)</span>
-                      <span className="font-mono text-sky-300">{deltaHKj}</span>
-                    </span>
-                    <input type="range" min={-150} max={150} value={deltaHKj} onChange={(e) => setDeltaHKj(Number(e.target.value))} className="w-full accent-sky-400" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="flex justify-between text-slate-300">
-                      <span>ΔS° (J/mol·K)</span>
-                      <span className="font-mono text-sky-300">{deltaSJ}</span>
-                    </span>
-                    <input type="range" min={-250} max={250} value={deltaSJ} onChange={(e) => setDeltaSJ(Number(e.target.value))} className="w-full accent-sky-400" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="flex justify-between text-slate-300">
-                      <span>活化能 Eₐ (kJ/mol)</span>
-                      <span className="font-mono text-amber-300">{eaKj}</span>
-                    </span>
-                    <input type="range" min={20} max={160} value={eaKj} onChange={(e) => setEaKj(Number(e.target.value))} className="w-full accent-amber-400" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="flex justify-between text-slate-300">
-                      <span>温度 T (K)</span>
-                      <span className="font-mono text-amber-300">{thermoTempK} K</span>
-                    </span>
-                    <input type="range" min={200} max={600} step={5} value={thermoTempK} onChange={(e) => setThermoTempK(Number(e.target.value))} className="w-full accent-amber-400" />
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono">
-                  <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-slate-400">ΔG°({thermoTempK} K)</div>
-                    <div className={thermo.spontaneous ? 'text-emerald-300 font-semibold' : 'text-rose-300 font-semibold'}>
-                      {thermo.deltaGKj.toFixed(2)} kJ/mol ({thermo.spontaneous ? '自发' : '非自发'})
-                    </div>
-                  </div>
-                  <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-slate-400">平衡常数 log₁₀(K_eq)</div>
-                    <div className="text-sky-300 font-semibold">{thermo.log10Keq.toFixed(2)}</div>
-                  </div>
-                  <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-slate-400">Arrhenius k(T)</div>
-                    <div className="text-amber-300 font-semibold">{thermo.kArrhenius.toExponential(2)} s⁻¹</div>
-                  </div>
-                  <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-slate-400">自发转变临界温度</div>
-                    <div className="text-slate-200">
-                      {thermo.crossoverTempK ? `${thermo.crossoverTempK.toFixed(1)} K` : '全温区同号'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Exact Polyprotic Acid-Base Titration Curve */}
-              <div className="lg:col-span-6 p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-200">
-                    严格电荷守恒酸碱滴定曲线 (0.10 M NaOH 滴定 25 mL 0.10 M 酸)
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {ACID_PRESETS.map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() => setAcidId(a.id)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-                        acidId === a.id
-                          ? 'bg-emerald-500/20 border-emerald-500 text-emerald-200'
-                          : 'bg-slate-900 border-slate-800 text-slate-400'
-                      }`}
-                    >
-                      {a.formula}
-                    </button>
-                  ))}
-                </div>
-                {(() => {
-                  const W = 420;
-                  const H = 195;
-                  const pad = 28;
-                  const maxV = titration.points[titration.points.length - 1]?.volumeMl || 50;
-                  const toX = (v: number) => pad + (v / maxV) * (W - pad * 2);
-                  const toY = (p: number) => H - pad - (Math.max(0, Math.min(14, p)) / 14) * (H - pad * 2);
-                  const poly = titration.points.map((pt) => `${toX(pt.volumeMl).toFixed(1)},${toY(pt.pH).toFixed(1)}`).join(' ');
-                  return (
-                    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-48 bg-slate-900 rounded-lg border border-slate-800">
-                      <line x1={pad} y1={toY(7)} x2={W - pad} y2={toY(7)} stroke="#334155" strokeDasharray="3 3" />
-                      <polyline fill="none" stroke="#10b981" strokeWidth="2.2" points={poly} />
-                      {titration.equivalencePoints.map((ep, i) => (
-                        <g key={i}>
-                          <circle cx={toX(ep.volumeMl)} cy={toY(ep.pH)} r="4" fill="#f59e0b" />
-                          <text x={toX(ep.volumeMl)} y={toY(ep.pH) - 7} textAnchor="middle" fontSize="8.5" fill="#fde68a">
-                            EP{i + 1} ({ep.pH.toFixed(1)})
-                          </text>
-                        </g>
-                      ))}
-                      <text x={6} y={16} fontSize="9" fill="#94a3b8">
-                        pH
-                      </text>
-                      <text x={W - 65} y={H - 6} fontSize="9" fill="#94a3b8">
-                        V(NaOH) mL
-                      </text>
-                    </svg>
-                  );
-                })()}
-                <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 flex flex-wrap gap-2">
-                  {titration.bufferZones.map((b, i) => (
-                    <span key={i} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800">
-                      {b.label}
-                    </span>
-                  ))}
                 </div>
               </div>
             </div>

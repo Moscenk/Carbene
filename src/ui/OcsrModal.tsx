@@ -12,9 +12,29 @@ import {
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import {
   recognizeStructureFromImage,
+  recognizeWithPublicDecimer,
+  type OcsrEngineMode,
   type OcsrRecognitionResult,
 } from '../services/ocsrService';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+
+function computeOcsrViewBox(graph: { atoms: Array<{ pos_2d: [number, number] }> }): string {
+  if (!graph.atoms || graph.atoms.length === 0) return '0 0 220 150';
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const a of graph.atoms) {
+    const [x, y] = a.pos_2d;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const pad = 42;
+  const w = Math.max(160, maxX - minX + pad * 2);
+  const h = Math.max(120, maxY - minY + pad * 2);
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return `${(cx - w / 2).toFixed(1)} ${(cy - h / 2).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`;
+}
 
 export const OcsrModal: React.FC = () => {
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
@@ -29,6 +49,7 @@ export const OcsrModal: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<OcsrRecognitionResult | null>(null);
   const [editableSmiles, setEditableSmiles] = useState('');
+  const [engineMode, setEngineMode] = useState<OcsrEngineMode>('decimer');
 
   const loadFile = (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -69,18 +90,22 @@ export const OcsrModal: React.FC = () => {
 
   const handleRecognize = async () => {
     if (!imageUrl) return;
-    if (!aiConfig || !aiConfig.baseUrl || !aiConfig.model) {
-      setError('请先在「AI 助手」中配置支持视觉（Vision）的模型接口。');
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
-      const res = await recognizeStructureFromImage(imageUrl, {
-        baseUrl: aiConfig.baseUrl,
-        apiKey: aiConfig.apiKey,
-        model: aiConfig.model,
-      });
+      let res: OcsrRecognitionResult;
+      if (engineMode === 'decimer') {
+        res = await recognizeWithPublicDecimer(imageUrl);
+      } else {
+        if (!aiConfig || !aiConfig.baseUrl || !aiConfig.model) {
+          throw new Error('请先在右侧「AI 助手」中配置支持视觉的多模态模型，或切换为「免费 DECIMER」。');
+        }
+        res = await recognizeStructureFromImage(imageUrl, {
+          baseUrl: aiConfig.baseUrl,
+          apiKey: aiConfig.apiKey,
+          model: aiConfig.model,
+        });
+      }
       setResult(res);
       setEditableSmiles(res.smiles);
     } catch (e) {
@@ -117,10 +142,10 @@ export const OcsrModal: React.FC = () => {
       <div className="w-full max-w-3xl bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Camera className="w-4 h-4 text-sky-400" />
-            <span className="font-semibold text-sm text-slate-100">图片识别转结构式 (OCSR)</span>
-            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-              视觉 AI + OpenChemLib 确定性校验
+            <Camera className="w-4 h-4 cb-text-accent" />
+            <span className="font-semibold text-sm text-slate-100">图片识别 (OCSR)</span>
+            <span className="px-2 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
+              Smart-PNG 离线 + 免费 DECIMER + OpenChemLib
             </span>
           </div>
           <button
@@ -154,7 +179,7 @@ export const OcsrModal: React.FC = () => {
                 if (f) loadFile(f);
               }}
               onClick={() => fileInputRef.current?.click()}
-              className="h-56 rounded-lg border-2 border-dashed border-slate-700 hover:border-sky-500 bg-slate-950/70 flex flex-col items-center justify-center cursor-pointer overflow-hidden p-3 text-center transition-colors"
+              className="h-56 rounded-lg border-2 border-dashed border-slate-700 hover:cb-border-accent-soft bg-slate-950/70 flex flex-col items-center justify-center cursor-pointer overflow-hidden p-3 text-center transition-colors"
             >
               {imageUrl ? (
                 <img
@@ -164,18 +189,33 @@ export const OcsrModal: React.FC = () => {
                 />
               ) : (
                 <div className="space-y-2 text-slate-400">
-                  <Upload className="w-7 h-7 mx-auto text-sky-400" />
+                  <Upload className="w-7 h-7 mx-auto cb-text-accent" />
                   <div className="text-slate-200 font-medium">点击上传、拖入图片或直接 Ctrl+V 粘贴截图</div>
                   <div className="text-[calc(0.6875rem*var(--cb-text-scale))]">支持论文截图、教材结构式、手绘清晰拍照（PNG / JPG / WebP）</div>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+            <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
               <span className="truncate">{fileName || '未选择图片'}</span>
-              <span className="font-mono text-sky-300 shrink-0">
-                模型：{aiConfig?.model || '未配置'}
-              </span>
+              <div className="inline-flex border border-slate-700 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEngineMode('decimer')}
+                  className={`px-2 py-0.5 ${engineMode === 'decimer' ? 'cb-pill-accent font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+                  title="默认免配置：优先离线还原 Smart-PNG，否则调用耶拿大学免费公开 DECIMER 深度学习服务"
+                >
+                  免费 DECIMER
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEngineMode('vision_ai')}
+                  className={`px-2 py-0.5 ${engineMode === 'vision_ai' ? 'cb-pill-accent font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+                  title="使用右侧「AI 助手」已配置的视觉大模型"
+                >
+                  自定义 AI
+                </button>
+              </div>
             </div>
 
             <button
@@ -194,11 +234,19 @@ export const OcsrModal: React.FC = () => {
             <div className="h-56 rounded-lg border border-slate-800 bg-slate-950/80 flex items-center justify-center overflow-hidden p-2">
               {result ? (
                 <div className="w-full h-full flex items-center justify-center">
-                  <MoleculeSvg
-                    graph={result.graph}
-                    showLonePairs={false}
-                    interactive={false}
-                  />
+                  <svg
+                    viewBox={computeOcsrViewBox(result.graph)}
+                    preserveAspectRatio="xMidYMid meet"
+                    className="w-full h-full"
+                    role="img"
+                    aria-label="OCSR 识别 2D 结构预览"
+                  >
+                    <MoleculeSvg
+                      graph={result.graph}
+                      showLonePairs={false}
+                      interactive={false}
+                    />
+                  </svg>
                 </div>
               ) : (
                 <div className="text-center text-slate-400 px-4">
@@ -208,16 +256,16 @@ export const OcsrModal: React.FC = () => {
             </div>
 
             {error && (
-              <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/40 text-rose-200 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+              <div className="p-2.5 rounded-lg cb-bg-danger-soft border cb-border-danger-soft cb-text-danger flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 cb-text-danger" />
                 <span className="leading-relaxed">{error}</span>
               </div>
             )}
 
             {result && (
-              <div className="p-2.5 rounded-lg bg-slate-950/80 border border-emerald-500/40 space-y-2">
+              <div className="p-2.5 rounded-lg bg-slate-950/80 border cb-border-success-soft space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
+                  <span className="inline-flex items-center gap-1 font-semibold cb-text-success">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     {result.nameZh}
                   </span>
@@ -225,7 +273,7 @@ export const OcsrModal: React.FC = () => {
                     {result.annotation.formula} · MW {result.annotation.molWeight.toFixed(2)}
                   </span>
                 </div>
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-sky-300">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-text-accent">
                   精确质量：{result.annotation.exactMass.toFixed(4)} · 简式：{result.annotation.condensedFormula}
                 </div>
                 <input

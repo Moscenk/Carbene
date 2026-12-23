@@ -1,8 +1,12 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Cpu, Download, FolderOpen, Plus, X } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Columns3, Copy, Cpu, Download, FolderOpen, Maximize2, PanelRight, Plus, X } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
+import { DockSlotContainer } from './ui/DockSlotContainer';
+import { FloatingWidgetsHost } from './ui/FloatingWidgetsHost';
+import { setWidgetPortalHost } from './ui/widgetPortalHost';
+import type { WorkspaceWidgetId } from './store/workspaceLayout';
 import {
   clearCrashAutosave,
   forceCloseMainWindow,
@@ -31,8 +35,8 @@ const Editor3DBuilder = lazy(() =>
 const MolecularInspectorDrawer = lazy(() =>
   import('./ui/MolecularInspectorDrawer').then((m) => ({ default: m.MolecularInspectorDrawer }))
 );
-const BatchSdfDrawer = lazy(() =>
-  import('./ui/BatchSdfDrawer').then((m) => ({ default: m.BatchSdfDrawer }))
+const BatchSdfContent = lazy(() =>
+  import('./ui/BatchSdfDrawer').then((m) => ({ default: m.BatchSdfContent }))
 );
 const CopilotDrawer = lazy(() =>
   import('./ui/CopilotDrawer').then((m) => ({ default: m.CopilotDrawer }))
@@ -90,9 +94,8 @@ export const App: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
-  const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
-  const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
-  const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
+  const layoutMode = useWorkspaceStore((s) => s.layoutMode);
+  const setLayoutMode = useWorkspaceStore((s) => s.setLayoutMode);
   const showExportModal = useWorkspaceStore((s) => s.showExportModal);
   const showEnginesModal = useWorkspaceStore((s) => s.showEnginesModal);
   const showPredictModal = useWorkspaceStore((s) => s.showPredictModal);
@@ -167,6 +170,56 @@ export const App: React.FC = () => {
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
   const summary = activeNode ? computeSummary(activeNode.graph) : null;
 
+  const setReactionHostRef = useCallback((el: HTMLDivElement | null) => {
+    setWidgetPortalHost('reaction', el);
+  }, []);
+
+  const renderWorkspaceWidget = useCallback(
+    (widgetId: WorkspaceWidgetId) => {
+      switch (widgetId) {
+        case 'reaction':
+          return editingNodeId ? (
+            <div className="flex-1 min-h-0 flex items-center justify-center p-4 text-center text-xs text-[var(--cb-ink-muted)] bg-[var(--cb-surface)]">
+              返回主画布即可查看反应详情
+            </div>
+          ) : (
+            <div
+              ref={setReactionHostRef}
+              data-reaction-portal-host="true"
+              className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--cb-surface)]"
+            />
+          );
+        case '3d':
+        case 'tools':
+        case 'quantum':
+        case 'spec':
+        case 'build':
+          return (
+            <Suspense fallback={null}>
+              <MolecularInspectorDrawer forcedTab={widgetId} embeddedInSlot />
+            </Suspense>
+          );
+        case 'copilot':
+          return (
+            <Suspense fallback={null}>
+              <CopilotDrawer embedded />
+            </Suspense>
+          );
+        case 'scratchpad':
+          return <ScratchpadModal embedded />;
+        case 'stoich':
+          return <StoichBar embedded />;
+        case 'batch':
+          return (
+            <Suspense fallback={null}>
+              <BatchSdfContent />
+            </Suspense>
+          );
+      }
+    },
+    [editingNodeId, setReactionHostRef]
+  );
+
   // Web Demo 与 Android APK 协同的竖屏/横屏自动识别 + 手动切换
   useEffect(() => {
     const syncLayoutAttr = () => {
@@ -182,6 +235,8 @@ export const App: React.FC = () => {
               ? 'portrait'
               : 'landscape';
       document.documentElement.dataset.cbLayout = effective;
+      const isMobileLandscape = effective === 'landscape' && w <= 1024 && h <= 560;
+      document.documentElement.dataset.cbMobileLandscape = isMobileLandscape ? 'true' : 'false';
     };
     syncLayoutAttr();
     window.addEventListener('resize', syncLayoutAttr);
@@ -624,7 +679,7 @@ export const App: React.FC = () => {
                     setEditingProjectName(false);
                   }
                 }}
-                className="w-28 px-1.5 py-0.5 rounded bg-slate-950 border border-sky-400 text-slate-100 text-[11px] focus:outline-none"
+                className="w-28 px-1.5 py-0.5 rounded bg-slate-950 border cb-border-accent-soft text-slate-100 text-[11px] focus:outline-none"
               />
             ) : (
               <button
@@ -633,10 +688,10 @@ export const App: React.FC = () => {
                   setProjectNameDraft(projectName);
                   setEditingProjectName(true);
                 }}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-400 hover:text-sky-300 hover:bg-slate-800/60 transition-colors max-w-[132px]"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-400 hover:cb-text-accent hover:bg-slate-800/60 transition-colors max-w-[132px]"
                 title={`当前项目：${projectName}（双击重命名，含 ${tabs.length} 个画布）`}
               >
-                <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <FolderOpen className="w-3.5 h-3.5 cb-text-accent shrink-0" />
                 <span className="truncate">{projectName}</span>
               </button>
             )}
@@ -710,7 +765,7 @@ export const App: React.FC = () => {
                         setEditingTabId(null);
                       }
                     }}
-                    className="w-28 px-1 py-0.5 rounded bg-slate-950 border border-sky-400 text-slate-100 text-[11px] focus:outline-none"
+                    className="w-28 px-1 py-0.5 rounded bg-slate-950 border cb-border-accent-soft text-slate-100 text-[11px] focus:outline-none"
                   />
                 ) : (
                   <button
@@ -745,7 +800,7 @@ export const App: React.FC = () => {
                   }}
                   aria-label="Close tab"
                   title={tabs.length <= 1 ? (locale === 'en' ? 'Reset to blank canvas' : '关闭并重置为空白画布') : (locale === 'en' ? 'Close tab (Alt+W)' : '关闭标签页 (Alt+W)')}
-                  className={`p-0.5 rounded-full hover:bg-rose-500/20 hover:text-rose-400 transition-opacity ${
+                  className={`p-0.5 rounded-full hover:cb-bg-danger-soft-hover hover:cb-text-danger transition-opacity ${
                     isActive ? 'opacity-85' : 'opacity-50 group-hover:opacity-100'
                   }`}
                 >
@@ -764,6 +819,46 @@ export const App: React.FC = () => {
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
+
+          {/* 标签栏最右侧：3 个纯图标布局切换按钮（全屏 / 单栏 / 多栏，无文字） */}
+          <div className="ml-auto mb-1 pl-2 flex items-center gap-0.5 shrink-0 border-l border-[color:var(--cb-border)]">
+            <button
+              type="button"
+              data-layout-btn="fullscreen"
+              onClick={() => setLayoutMode('fullscreen')}
+              className={`w-7 h-7 inline-flex items-center justify-center transition-colors ${
+                layoutMode === 'fullscreen' ? 'cb-major-active' : 'cb-btn-ghost text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+              }`}
+              title="全屏画布"
+              aria-label="全屏画布"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              data-layout-btn="single"
+              onClick={() => setLayoutMode('single')}
+              className={`cb-topbar-hide-mobile w-7 h-7 inline-flex items-center justify-center transition-colors ${
+                layoutMode === 'single' ? 'cb-major-active' : 'cb-btn-ghost text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+              }`}
+              title="单栏布局"
+              aria-label="单栏布局"
+            >
+              <PanelRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              data-layout-btn="multi"
+              onClick={() => setLayoutMode('multi')}
+              className={`cb-topbar-hide-mobile w-7 h-7 inline-flex items-center justify-center transition-colors ${
+                layoutMode === 'multi' ? 'cb-major-active' : 'cb-btn-ghost text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+              }`}
+              title="多栏布局"
+              aria-label="多栏布局"
+            >
+              <Columns3 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* 标签页右键上下文菜单 */}
@@ -793,7 +888,7 @@ export const App: React.FC = () => {
               }}
               className="w-full text-left px-3 py-1.5 hover:bg-slate-800 flex items-center gap-1.5"
             >
-              <Copy className="w-3 h-3 text-sky-400" />
+              <Copy className="w-3 h-3 cb-text-accent" />
               复制此画布到新标签
             </button>
             <button
@@ -835,7 +930,7 @@ export const App: React.FC = () => {
                 requestCloseTab(tabCtxMenu.tabId);
                 setTabCtxMenu(null);
               }}
-              className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
+              className="w-full text-left px-3 py-1.5 hover:cb-bg-danger-soft-hover cb-text-danger border-t border-slate-800"
             >
               {tabs.length <= 1 ? '关闭并重置画布' : '关闭此标签页'}
             </button>
@@ -843,7 +938,7 @@ export const App: React.FC = () => {
         )}
       </div>
 
-      {/* 主工作区：左侧统一画布（无限画布 / 2D 编辑器） + 右侧可折叠 3D 与 AI 抽屉 */}
+      {/* 主工作区：左侧 0 停靠栏（永久保留左下 4 按钮位置）+ 底 1 槽位 + 右 1 / 右 2 槽位 */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
           <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
@@ -860,41 +955,15 @@ export const App: React.FC = () => {
             )}
           </div>
 
-          {/* 上下文自适应生长：检测到反应边时浮现投料计算栏 */}
-          {!editingNodeId && (
-            <div data-layer="drawer">
-              <StoichBar />
-            </div>
-          )}
-
-          {/* 底部可折叠抽屉：多分子 SDF 高通量筛选表 */}
-          {showBatchDrawer && (
-            <div data-layer="drawer">
-              <Suspense fallback={null}>
-                <BatchSdfDrawer />
-              </Suspense>
-            </div>
-          )}
+          <DockSlotContainer slot="bottom1" renderWidget={renderWorkspaceWidget} />
         </main>
 
-        {/* 右侧统一分子检查器（3D 体积轨道 / HOSE 波谱 / CIP 手性与量化 / 48 模板与生物大分子 / 晶体场与滴定） */}
-        {show3DDrawer && (
-          <div data-layer="drawer" className="cb-drawer-shell flex min-h-0 shrink-0">
-            <Suspense fallback={null}>
-              <MolecularInspectorDrawer />
-            </Suspense>
-          </div>
-        )}
-
-        {/* 独立最右侧边栏：AI 化学助手（固定插在分子检查器等专门组件窗口右侧，互不互斥、可同时出现或各自关闭） */}
-        {showCopilotDrawer && (
-          <div data-layer="drawer" className="cb-drawer-shell flex min-h-0 shrink-0 border-l border-slate-800">
-            <Suspense fallback={null}>
-              <CopilotDrawer />
-            </Suspense>
-          </div>
-        )}
+        <DockSlotContainer slot="right1" renderWidget={renderWorkspaceWidget} />
+        <DockSlotContainer slot="right2" renderWidget={renderWorkspaceWidget} />
       </div>
+
+      {/* 所有被撕出或处于浮窗态的独立小组件 */}
+      <FloatingWidgetsHost renderWidget={renderWorkspaceWidget} />
 
       {/* 底部精简状态栏（构成主义平面色块 + 统一 1px 顶线） */}
       <footer data-layer="toolbar" className="min-h-7 shrink-0 bg-slate-950 border-t border-slate-800 px-3 py-1 flex items-center justify-between gap-3 whitespace-nowrap text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 overflow-x-auto no-scrollbar">
@@ -909,7 +978,7 @@ export const App: React.FC = () => {
           )}
           {summary && (
             <>
-              <span className="font-mono text-sky-300 shrink-0">{summary.formula}</span>
+              <span className="font-mono cb-text-accent shrink-0">{summary.formula}</span>
               <span className="font-mono shrink-0">MW {summary.mol_weight.toFixed(2)}</span>
               <span className="font-mono hidden md:inline shrink-0">
                 Exact {summary.exact_mass.toFixed(4)}
@@ -918,12 +987,12 @@ export const App: React.FC = () => {
                 HBD {summary.hbd_count} / HBA {summary.hba_count}
               </span>
               {(activeNode?.graph.overlays.diagnostics.length ?? 0) > 0 ? (
-                <span className="inline-flex items-center gap-1 text-amber-300 shrink-0">
+                <span className="inline-flex items-center gap-1 cb-text-warn shrink-0">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
                   {(activeNode?.graph.overlays.diagnostics.length ?? 0)} 项化合价/配位提示
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-emerald-400 shrink-0">
+                <span className="inline-flex items-center gap-1 cb-text-success shrink-0">
                   <CheckCircle2 className="w-3 h-3 shrink-0" />
                   电子守恒校验正常
                 </span>
@@ -951,11 +1020,11 @@ export const App: React.FC = () => {
                 <Cpu className="w-3 h-3" />
                 <span>已安装 {installedModels}/{totalModels} 模型</span>
                 {installedModels >= totalModels ? (
-                  <span className="text-emerald-400 font-bold" title="全部 32 模型已就绪">✓</span>
+                  <span className="cb-text-success font-bold" title="全部 32 模型已就绪">✓</span>
                 ) : installedModels >= 16 ? (
-                  <span className="text-amber-400 font-bold" title="已达到 Lite/Standard 模型基线，可按需补齐至 32">≈</span>
+                  <span className="cb-text-warn font-bold" title="已达到 Lite/Standard 模型基线，可按需补齐至 32">≈</span>
                 ) : (
-                  <span className="text-rose-400 font-bold" title="已安装模型少于 Lite 16 基线，点击补齐">✗</span>
+                  <span className="cb-text-danger font-bold" title="已安装模型少于 Lite 16 基线，点击补齐">✗</span>
                 )}
               </button>
             );
@@ -964,7 +1033,7 @@ export const App: React.FC = () => {
               href="https://github.com/Moscenk/Carbene/releases/latest"
               target="_blank"
               rel="noreferrer"
-              className="hidden sm:inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-400 hover:underline"
+              className="hidden sm:inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent hover:underline"
               title="当前为浏览器在线试玩版；下载桌面端可获得本地 SQLite 与 xTB/OpenBabel 支持"
             >
               <Download className="w-3 h-3" />
@@ -976,9 +1045,9 @@ export const App: React.FC = () => {
 
       {/* 拖放导入浮层 */}
       {isDraggingFile && (
-        <div className="fixed inset-0 z-40 bg-sky-950/75 border-2 border-dashed border-sky-400 flex items-center justify-center pointer-events-none">
-          <div className="rounded-xl bg-slate-900/95 border border-sky-500/50 px-6 py-4 text-center shadow-2xl">
-            <div className="text-sm font-semibold text-sky-300">
+        <div className="fixed inset-0 z-40 bg-sky-950/75 border-2 border-dashed cb-border-accent-soft flex items-center justify-center pointer-events-none">
+          <div className="rounded-xl bg-slate-900/95 border cb-border-accent-soft px-6 py-4 text-center shadow-2xl">
+            <div className="text-sm font-semibold cb-text-accent">
               松手即可导入化学文件
             </div>
             <div className="text-xs text-slate-400 mt-1">
@@ -1006,7 +1075,7 @@ export const App: React.FC = () => {
                 </div>
                 <div className="text-xs text-slate-400 mt-1">
                   画布 {closePromptIdx + 1} / {closePromptQueue.length}：
-                  <span className="font-semibold text-sky-300 ml-1">
+                  <span className="font-semibold cb-text-accent ml-1">
                     「{closePromptQueue[closePromptIdx].title}」
                   </span>
                 </div>
@@ -1037,7 +1106,7 @@ export const App: React.FC = () => {
                 type="button"
                 disabled={closeBusy}
                 onClick={() => void handleClosePromptDecision('discard')}
-                className="cb-btn-secondary px-3 py-1.5 text-xs font-medium text-amber-300 border-amber-500/50"
+                className="cb-btn-secondary px-3 py-1.5 text-xs font-medium cb-text-warn cb-border-warn-soft"
               >
                 不保存
               </button>
@@ -1045,7 +1114,7 @@ export const App: React.FC = () => {
                 type="button"
                 disabled={closeBusy}
                 onClick={() => void handleClosePromptDecision('save_as')}
-                className="cb-btn-secondary px-3 py-1.5 text-xs font-medium text-sky-300 border-sky-500/50"
+                className="cb-btn-secondary px-3 py-1.5 text-xs font-medium cb-text-accent cb-border-accent-soft"
               >
                 另存为
               </button>
@@ -1081,8 +1150,6 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
-
-      <ScratchpadModal />
 
       <Suspense fallback={null}>
         {showExportModal && <ExportEnginesModal />}

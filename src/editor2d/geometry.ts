@@ -150,9 +150,16 @@ export function buildForceShowCarbonSet(graph: ChemGraph): Set<number> {
     }
   }
 
+  const isPureTwoCarbonHydrocarbon =
+    carbonCount === 2 && graph.atoms.every((x) => x.atomic_num === 6 || x.atomic_num === 1);
   for (const a of graph.atoms) {
     if (a.atomic_num !== 6) continue;
-    if (a.formal_charge !== 0 || a.radical_electrons !== 0 || (a.isotope != null && a.isotope > 0)) {
+    if (
+      isPureTwoCarbonHydrocarbon ||
+      a.formal_charge !== 0 ||
+      a.radical_electrons !== 0 ||
+      (a.isotope != null && a.isotope > 0)
+    ) {
       result.add(a.id);
       continue;
     }
@@ -2076,20 +2083,22 @@ export function computeLonePairDots(
     }
   }
 
-  const dotHalfAng = Math.atan2(3.4, Math.max(8, radius));
-  const minMargin = 0.56;
+  const effectiveRadius =
+    hPlacement === 'left' || hPlacement === 'right' ? Math.min(radius, 15.5) : radius;
+  const dotHalfAng = Math.atan2(3.4, Math.max(8, effectiveRadius));
+  const minMargin = hPlacement === 'left' || hPlacement === 'right' ? 0.68 : 0.56;
   const maxSafeSpread = Math.max(0.24, gapSpan - 2 * (minMargin + dotHalfAng));
   const spread =
     totalGroups === 1
       ? 0
       : totalGroups === 2
-        ? Math.min(Math.PI * 0.48, maxSafeSpread)
+        ? Math.min(hPlacement === 'left' || hPlacement === 'right' ? Math.PI * 0.34 : Math.PI * 0.48, maxSafeSpread)
         : Math.min(Math.PI * 0.62, maxSafeSpread);
 
   const dots: Array<[number, number]> = [];
   const evalGroupDots = (ang: number, isPair: boolean): Array<[number, number]> => {
-    const cx = x + Math.cos(ang) * radius;
-    const cy = y + Math.sin(ang) * radius;
+    const cx = x + Math.cos(ang) * effectiveRadius;
+    const cy = y + Math.sin(ang) * effectiveRadius;
     if (!isPair) return [[cx, cy]];
     const tx = -Math.sin(ang) * 3.4;
     const ty = Math.cos(ang) * 3.4;

@@ -398,8 +398,8 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
         }}
         className={`p-2 rounded-lg border transition-colors flex flex-col justify-between gap-1.5 min-w-0 cursor-pointer select-none ${
           isSelected
-            ? 'bg-slate-900 border-sky-500 ring-1 ring-sky-500/40'
-            : 'bg-slate-950/80 border-slate-800 hover:border-sky-500/50'
+            ? 'bg-slate-900 cb-border-accent-soft ring-1 cb-ring-accent'
+            : 'bg-slate-950/80 border-slate-800 hover:cb-border-accent-soft'
         }`}
       >
         <div className="min-w-0">
@@ -429,7 +429,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             <span>· MW {entry.mw > 0 ? entry.mw.toFixed(1) : '—'}</span>
           </div>
           {isOnline && entry.smiles && (
-            <div className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-emerald-300 truncate mt-0.5" title={entry.smiles}>
+            <div className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] cb-text-success truncate mt-0.5" title={entry.smiles}>
               {entry.smiles}
             </div>
           )}
@@ -475,8 +475,8 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 }
                 className={`p-0.5 rounded transition-colors ${
                   favoriteKeySet.has(favoriteSubstanceKey({ smiles: entry.smiles, nameZh: entry.nameZh }))
-                    ? 'text-amber-400 hover:text-amber-300'
-                    : 'text-slate-500 hover:text-amber-400'
+                    ? 'cb-text-warn hover:cb-text-warn'
+                    : 'text-slate-500 hover:cb-text-warn'
                 }`}
               >
                 <Star
@@ -518,7 +518,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
       <div className="w-full max-w-6xl h-[86vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <FlaskConical className="w-4 h-4 text-sky-400 shrink-0" />
+            <FlaskConical className="w-4 h-4 cb-text-accent shrink-0" />
             <span className="font-semibold text-sm text-slate-100 truncate">
               添加物质到画布
             </span>
@@ -537,7 +537,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               }}
               className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded"
             >
-              <Atom className="w-3.5 h-3.5 text-sky-400" />
+              <Atom className="w-3.5 h-3.5 cb-text-accent" />
               新建空白手绘节点
             </button>
             <button
@@ -558,7 +558,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               <input
                 {...searchInputProps}
                 placeholder="搜索中文/英文名、CAS、SMILES，回车可联网检索候选"
-                className="cb-search-input w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                className="cb-search-input w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:cb-border-accent"
                 autoFocus
               />
             </div>
@@ -568,7 +568,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               aria-pressed={favoritesOnly}
               className={`px-2.5 py-1.5 border inline-flex items-center gap-1 shrink-0 transition-colors ${
                 favoritesOnly
-                  ? 'bg-amber-600 text-white border-amber-600 font-semibold'
+                  ? 'cb-bg-warn-solid text-white cb-border-warn-soft font-semibold'
                   : 'cb-btn-secondary'
               }`}
               title={favoritesOnly ? '点击取消仅看收藏夹' : '只看收藏夹'}
@@ -602,12 +602,12 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           <div className="space-y-3">
             {/* 1. 离线 IUPAC 逆向解析候选 */}
             {offlineIupacHit && (
-              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2">
+              <div className="rounded-lg border cb-border-success-soft cb-bg-success-soft px-3 py-2 flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-emerald-200 truncate">
+                  <div className="text-xs font-semibold cb-text-success truncate">
                     离线 IUPAC 逆向解析候选：{offlineIupacHit.name}
                   </div>
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300 truncate">
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-text-success truncate">
                     SMILES: {offlineIupacHit.smiles}
                   </div>
                 </div>
@@ -623,7 +623,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                       setLastAddedLabel(offlineIupacHit.name);
                     });
                   }}
-                  className="shrink-0 px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-200 text-xs font-medium"
+                  className="shrink-0 px-2.5 py-1 rounded cb-bg-success-soft hover:cb-bg-success-soft-hover border cb-border-success-soft cb-text-success text-xs font-medium"
                 >
                   加入画布
                 </button>
@@ -632,13 +632,13 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
 
             {/* 2. 联网 / 结构解析候选栏（绝不静默直接加入画布） */}
             {(onlineLoading || onlineCandidates.length > 0 || onlineNotice) && (
-              <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 p-2.5 space-y-2">
+              <div className="rounded-lg border cb-border-accent-soft cb-bg-accent-soft p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                  <span className="font-semibold text-sky-200 inline-flex items-center gap-1.5">
+                  <span className="font-semibold cb-text-accent inline-flex items-center gap-1.5">
                     {onlineLoading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin cb-text-accent" />
                     ) : (
-                      <Globe className="w-3.5 h-3.5 text-sky-300" />
+                      <Globe className="w-3.5 h-3.5 cb-text-accent" />
                     )}
                     {onlineLoading
                       ? `正在联网检索 PubChem / OPSIN 解析「${qTrim}」…`
@@ -667,12 +667,12 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 <span className="inline-flex items-center gap-1.5">
                   {sqliteLoading ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin cb-text-accent" />
                       <span>正在检索离线全库（+{(sqliteStats?.tier1Count ?? 0).toLocaleString()} 条）…</span>
                     </>
                   ) : isManualExpanded || !hasStrongTier0Hit ? (
                     <>
-                      <Database className="w-3.5 h-3.5 text-sky-400" />
+                      <Database className="w-3.5 h-3.5 cb-text-accent" />
                       <span>
                         已检索离线全库：核心精选 {localList.length} 条
                         {extraTier1Items.length > 0
@@ -718,7 +718,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             {/* 4. 离线库空态引导（点击同样展示候选栏，绝不静默加入） */}
             {sqliteLoading && visibleKbItems.length === 0 && (
               <div className="py-6 flex items-center justify-center gap-2 text-slate-300">
-                <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
+                <Loader2 className="w-4 h-4 animate-spin cb-text-accent" />
                 <span>正在检索本地扩展物质库…</span>
               </div>
             )}
@@ -890,13 +890,13 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                             setTimeout(() => setCopiedSmiles(false), 1500);
                           }
                         }}
-                        className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300"
+                        className="inline-flex items-center gap-1 text-[11px] cb-text-accent hover:cb-text-accent"
                       >
-                        {copiedSmiles ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        {copiedSmiles ? <Check className="w-3 h-3 cb-text-success" /> : <Copy className="w-3 h-3" />}
                         {copiedSmiles ? '已复制' : '复制'}
                       </button>
                     </div>
-                    <div className="font-mono text-[11px] text-emerald-300 break-all select-text">
+                    <div className="font-mono text-[11px] cb-text-success break-all select-text">
                       {selectedEntry.smiles}
                     </div>
                   </div>
@@ -914,8 +914,8 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
 
                 {/* GHS 危害与安全提示 */}
                 {(selectedEntry.ghsHazards.length > 0 || hasValue(selectedEntry.safetyTips)) && (
-                  <div className="p-2.5 rounded-lg bg-rose-950/35 border border-rose-500/30 space-y-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-300">
+                  <div className="p-2.5 rounded-lg cb-bg-danger-soft border cb-border-danger-soft space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium cb-text-danger">
                       <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                       <span>危害与安全提示</span>
                     </div>
@@ -954,7 +954,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                       })
                     }
                     className={`cb-btn-secondary inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md ${
-                      isFav ? 'text-amber-400' : ''
+                      isFav ? 'cb-text-warn' : ''
                     }`}
                   >
                     <Star className="w-3.5 h-3.5" fill={isFav ? 'currentColor' : 'none'} />
@@ -978,9 +978,9 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
 
         <div className="px-4 py-2.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between gap-3 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
           <span className="inline-flex items-center gap-1.5 truncate">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <Sparkles className="w-3.5 h-3.5 cb-text-warn shrink-0" />
             {addedCount > 0 ? (
-              <span className="text-emerald-300 font-medium truncate">
+              <span className="cb-text-success font-medium truncate">
                 已加入画布 {addedCount} 个物质（最近：{lastAddedLabel}）
               </span>
             ) : (

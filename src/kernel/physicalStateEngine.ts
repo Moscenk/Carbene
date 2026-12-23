@@ -605,6 +605,17 @@ const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
   Cl3P: [{ mpC: -93.6, bpC: 76.1, waterSoluble: false, label: 'PCl₃' }],
   Cl3OP: [{ mpC: 1.2, bpC: 105.8, waterSoluble: false, label: 'POCl₃' }],
   Cl2OS: [{ mpC: -104.5, bpC: 74.6, waterSoluble: false, label: 'SOCl₂' }],
+  // 常见无机路易斯酸金属卤化物（Hill 键按字母序：AlBr3, AlCl3, Br2Cu, Br3Fe, Cl2Cu, Cl2Pd, Cl2Zn, Cl3Fe, Cl4Sn, Cl4Ti）
+  Br3Fe: [{ mpC: 200.0, bpC: 200.0, waterSoluble: true, label: 'FeBr₃' }],
+  Cl3Fe: [{ mpC: 306.0, bpC: 316.0, waterSoluble: true, label: 'FeCl₃' }],
+  AlCl3: [{ mpC: 192.4, bpC: 180.0, waterSoluble: true, label: 'AlCl₃' }],
+  AlBr3: [{ mpC: 97.5, bpC: 255.0, waterSoluble: true, label: 'AlBr₃' }],
+  Cl2Zn: [{ mpC: 290.0, bpC: 732.0, waterSoluble: true, label: 'ZnCl₂' }],
+  Cl2Cu: [{ mpC: 498.0, bpC: 993.0, waterSoluble: true, label: 'CuCl₂' }],
+  Br2Cu: [{ mpC: 498.0, bpC: 900.0, waterSoluble: true, label: 'CuBr₂' }],
+  Cl2Pd: [{ mpC: 679.0, bpC: 679.0, waterSoluble: false, label: 'PdCl₂' }],
+  Cl4Ti: [{ mpC: -24.1, bpC: 136.4, waterSoluble: false, label: 'TiCl₄' }],
+  Cl4Sn: [{ mpC: -33.0, bpC: 114.1, waterSoluble: false, label: 'SnCl₄' }],
   C8H19Al: [{ mpC: -80.0, bpC: 140.0, waterSoluble: false, label: 'DIBAL-H' }],
   C7H8: [{ mpC: -95.0, bpC: 110.6, waterSoluble: false, label: '甲苯' }],
   C6H6: [{ mpC: 5.5, bpC: 80.1, waterSoluble: false, label: '苯' }],
@@ -1523,12 +1534,27 @@ export function resolvePhysicalState(
   const netChargeNonZero = summary.net_charge !== 0;
   const isAlkaliOrEarth = hasAlkali || graph.atoms.some((a) => ALKALINE_EARTH_METALS.has(a.atomic_num));
 
-  // 用 Pauling 电负性差区分真实离子盐与共价金属分子（如 TiCl4 / SnCl4 / Al(i-Bu)2H）
-  let isTrueIonicSalt = isAlkaliOrEarth && (hasFormalIon || topo.heavyAtoms.some((a) => !METAL_ELEMENTS.has(a.atomic_num)));
-  if (!isTrueIonicSalt && hasMetal && topo.heavyAtoms.some((a) => !METAL_ELEMENTS.has(a.atomic_num))) {
+  // 用 Pauling 电负性差区分真实离子盐/桥联配位晶体与共价金属分子（如 TiCl4 / SnCl4 / Al(i-Bu)2H）
+  const INORGANIC_HALIDE_CHALCO_Z = new Set([7, 8, 9, 16, 17, 34, 35, 53]);
+  const nonMetalAtoms = topo.heavyAtoms.filter((a) => !METAL_ELEMENTS.has(a.atomic_num));
+  const isPureInorganicMetalCompound =
+    hasMetal &&
+    nonMetalAtoms.length > 0 &&
+    !topo.heavyAtoms.some((a) => a.atomic_num === 6) &&
+    nonMetalAtoms.every((a) => INORGANIC_HALIDE_CHALCO_Z.has(a.atomic_num));
+  const xToMRatio = metalAtoms.length > 0 ? nonMetalAtoms.length / metalAtoms.length : Infinity;
+
+  let isTrueIonicSalt = isAlkaliOrEarth && (hasFormalIon || nonMetalAtoms.length > 0);
+  let covalentLatticeScale = 1.0;
+  if (!isTrueIonicSalt && hasMetal && nonMetalAtoms.length > 0) {
     const ionicRes = estimateIonicLatticePoints(topo);
     if (topo.components > 1 || ionicRes.ionicFrac >= 0.45) {
       isTrueIonicSalt = true;
+    } else if (isPureInorganicMetalCompound && xToMRatio <= 3.0 && ionicRes.ionicFrac >= 0.22) {
+      // FeBr3 / AlBr3 / CuBr2 / PdCl2 等桥联配位/离子金属卤化物与硫属化物在常温下为晶体固体，
+      // 严禁落入有机 Joback 基团法；按共价程度折减晶格能估算熔沸点。
+      isTrueIonicSalt = true;
+      covalentLatticeScale = 0.55 + 0.45 * ionicRes.ionicFrac;
     }
   }
 
@@ -1555,18 +1581,25 @@ export function resolvePhysicalState(
 
   if (isTrueIonicSalt) {
     const ionic = estimateIonicLatticePoints(topo);
+    const scaledMpK = Math.max(220, (ionic.mpC + 273.15) * covalentLatticeScale);
+    const scaledMpC = Math.round(scaledMpK - 273.15);
+    const scaledBpC =
+      ionic.bpC !== null
+        ? Math.max(scaledMpC + 10, Math.round((ionic.bpC + 273.15) * covalentLatticeScale - 273.15))
+        : null;
     const isOxideLike =
       !hasAlkali &&
       graph.atoms.every((a) => METAL_ELEMENTS.has(a.atomic_num) || a.atomic_num === 8);
     const waterSolEst = hasAlkali && !isOxideLike;
-    const st = decideStateFromPoints(fKey, tempC, solvent, ionic.mpC, ionic.bpC, waterSolEst);
+    const st = decideStateFromPoints(fKey, tempC, solvent, scaledMpC, scaledBpC, waterSolEst);
+    const labelPrefix = covalentLatticeScale < 0.99 ? '桥联配位/离子晶格能估算' : 'Kapustinskii 晶格能估算';
     return buildResult(
       st,
       'estimated',
-      ionic.mpC,
-      ionic.bpC,
+      scaledMpC,
+      scaledBpC,
       tempC,
-      `Kapustinskii 晶格能估算（U_L ≈ ${ionic.uLatticeKj} kJ/mol · mp ≈ ${ionic.mpC} °C${ionic.bpC !== null ? ` / bp ≈ ${ionic.bpC} °C` : ' · 沸腾前热分解'}，${waterSolEst ? '含碱金属离子推测可水溶' : '推测水溶度有限'}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      `${labelPrefix}（U_L ≈ ${ionic.uLatticeKj} kJ/mol · mp ≈ ${scaledMpC} °C${scaledBpC !== null ? ` / bp ≈ ${scaledBpC} °C` : ' · 沸腾前热分解'}，${waterSolEst ? '含碱金属离子推测可水溶' : '推测水溶度有限'}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
     );
   }
 

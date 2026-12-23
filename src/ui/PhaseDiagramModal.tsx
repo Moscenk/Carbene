@@ -24,15 +24,16 @@ import {
   type PourbaixDomain,
 } from '../kernel/phaseDiagramEngine';
 import { computeSummary } from '../kernel/localKernel';
+import { computeThermoKinetics } from '../kernel/physChemEngine';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 const SERIES_COLORS = ['#0284c7', '#16a34a', '#ea580c', '#9333ea', '#e11d48', '#0d9488'];
 
 const DOMAIN_COLORS: Record<PourbaixDomain, { fill: string; label: string }> = {
-  immunity: { fill: 'rgba(22, 163, 74, 0.28)', label: '免疫区 (Immunity)' },
-  passivation: { fill: 'rgba(2, 132, 199, 0.28)', label: '钝化区 (Passivation)' },
-  corrosion: { fill: 'rgba(220, 38, 38, 0.25)', label: '腐蚀区 (Corrosion)' },
+  immunity: { fill: 'rgba(22, 163, 74, 0.28)', label: '免疫区' },
+  passivation: { fill: 'rgba(2, 132, 199, 0.28)', label: '钝化区' },
+  corrosion: { fill: 'rgba(220, 38, 38, 0.25)', label: '腐蚀区' },
 };
 
 export const PhaseDiagramModal: React.FC = () => {
@@ -41,7 +42,22 @@ export const PhaseDiagramModal: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
 
-  const [tab, setTab] = useState<'thermo' | 'pourbaix'>('thermo');
+  const [tab, setTab] = useState<'thermo' | 'pourbaix' | 'kinetics'>('thermo');
+  const [deltaHKj, setDeltaHKj] = useState(-45);
+  const [deltaSJ, setDeltaSJ] = useState(-110);
+  const [eaKj, setEaKj] = useState(75);
+  const [thermoTempK, setThermoTempK] = useState(298);
+  const thermoKin = useMemo(
+    () =>
+      computeThermoKinetics({
+        deltaHKj,
+        deltaSJ,
+        eaKj,
+        preExpA: 1e13,
+        tempK: thermoTempK,
+      }),
+    [deltaHKj, deltaSJ, eaKj, thermoTempK]
+  );
 
   // T-x / P-x state
   const [presetId, setPresetId] = useState<string>(THERMO_SWEEP_PRESETS[0].id);
@@ -201,13 +217,13 @@ export const PhaseDiagramModal: React.FC = () => {
       >
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Flame className="w-5 h-5 text-amber-400 shrink-0" />
+            <Flame className="w-5 h-5 cb-text-warn shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
-                热力学相图
+                热力学与相图
               </h2>
               <p className="text-xs text-slate-400">
-                实算 NASA9 吉布斯自由能平衡随温度/压力连续演化，以及金属水相腐蚀–钝化–免疫热力学边界
+                NASA9 连续平衡相图、金属水相 Pourbaix 腐蚀边界及 ΔG°(T) / Arrhenius / Eyring 动力学计算
               </p>
             </div>
           </div>
@@ -230,7 +246,16 @@ export const PhaseDiagramModal: React.FC = () => {
                   tab === 'pourbaix' ? 'cb-pill-accent' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Pourbaix (E–pH) 相图
+                Pourbaix (E–pH)
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('kinetics')}
+                className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                  tab === 'kinetics' ? 'cb-pill-accent' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                热力学与动力学
               </button>
             </div>
             <button
@@ -245,7 +270,73 @@ export const PhaseDiagramModal: React.FC = () => {
         </div>
 
         <div className="p-5 space-y-4">
-          {tab === 'thermo' ? (
+          {tab === 'kinetics' ? (
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-4 text-xs">
+              <div className="text-sm font-semibold text-slate-100">
+                热力学平衡 ΔG°(T) 与 Arrhenius / Eyring 动力学计算器
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>标准焓变 ΔH° (kJ/mol)</span>
+                    <span className="font-mono cb-text-accent">{deltaHKj}</span>
+                  </span>
+                  <input type="range" min={-200} max={200} value={deltaHKj} onChange={(e) => setDeltaHKj(Number(e.target.value))} className="w-full" style={{ accentColor: 'var(--cb-accent)' }} />
+                </label>
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>标准熵变 ΔS° (J/mol·K)</span>
+                    <span className="font-mono cb-text-accent">{deltaSJ}</span>
+                  </span>
+                  <input type="range" min={-300} max={300} value={deltaSJ} onChange={(e) => setDeltaSJ(Number(e.target.value))} className="w-full" style={{ accentColor: 'var(--cb-accent)' }} />
+                </label>
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>活化能 Eₐ (kJ/mol)</span>
+                    <span className="font-mono cb-text-warn">{eaKj}</span>
+                  </span>
+                  <input type="range" min={15} max={180} value={eaKj} onChange={(e) => setEaKj(Number(e.target.value))} className="w-full" style={{ accentColor: 'var(--cb-sem-macro)' }} />
+                </label>
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>温度 T (K)</span>
+                    <span className="font-mono cb-text-warn">{thermoTempK} K ({(thermoTempK - 273.15).toFixed(1)} °C)</span>
+                  </span>
+                  <input type="range" min={195} max={800} step={5} value={thermoTempK} onChange={(e) => setThermoTempK(Number(e.target.value))} className="w-full" style={{ accentColor: 'var(--cb-sem-macro)' }} />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono">
+                <div className="p-3 rounded bg-slate-900 border border-slate-800">
+                  <div className="text-slate-400 font-sans">ΔG°({thermoTempK} K)</div>
+                  <div className="text-sm font-semibold mt-1" style={{ color: thermoKin.spontaneous ? 'var(--cb-sem-thermo)' : 'var(--cb-sem-danger)' }}>
+                    {thermoKin.deltaGKj.toFixed(2)} kJ/mol
+                  </div>
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">{thermoKin.spontaneous ? '热力学自发' : '热力学非自发'}</div>
+                </div>
+                <div className="p-3 rounded bg-slate-900 border border-slate-800">
+                  <div className="text-slate-400 font-sans">平衡常数 log₁₀(K_eq)</div>
+                  <div className="text-sm font-semibold mt-1" style={{ color: 'var(--cb-accent)' }}>
+                    {thermoKin.log10Keq.toFixed(2)}
+                  </div>
+                </div>
+                <div className="p-3 rounded bg-slate-900 border border-slate-800">
+                  <div className="text-slate-400 font-sans">Arrhenius 速率 k(T)</div>
+                  <div className="text-sm font-semibold mt-1" style={{ color: 'var(--cb-sem-macro)' }}>
+                    {thermoKin.kArrhenius.toExponential(2)} s⁻¹
+                  </div>
+                </div>
+                <div className="p-3 rounded bg-slate-900 border border-slate-800">
+                  <div className="text-slate-400 font-sans">自发转变临界温度</div>
+                  <div className="text-sm font-semibold mt-1 text-slate-100">
+                    {thermoKin.crossoverTempK ? `${thermoKin.crossoverTempK.toFixed(1)} K` : '全温区同号'}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                注：精确酸碱滴定曲线与缓冲烧杯模拟器已统一归入「工具箱 → 称量与滴定」。
+              </div>
+            </div>
+          ) : tab === 'thermo' ? (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {/* 左侧参数控制 */}
               <div className="space-y-3 bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-xs">
@@ -284,7 +375,7 @@ export const PhaseDiagramModal: React.FC = () => {
                     onClick={() => void handleLoadCanvasInorganic()}
                     className="w-full cb-btn-secondary py-2 px-3 rounded-lg font-medium flex items-center justify-center gap-1.5"
                   >
-                    <Activity className="w-3.5 h-3.5 text-sky-400" />
+                    <Activity className="w-3.5 h-3.5 cb-text-accent" />
                     {canvasLoading ? '正在求解 NASA9 温度网格...' : '从当前画布物质运行 NASA9 温度扫描'}
                   </button>
                   {canvasMsg && (
@@ -298,10 +389,10 @@ export const PhaseDiagramModal: React.FC = () => {
                   <div>
                     <div className="flex items-center justify-between text-slate-300 mb-1">
                       <span className="inline-flex items-center gap-1">
-                        <Thermometer className="w-3.5 h-3.5 text-amber-400" />
+                        <Thermometer className="w-3.5 h-3.5 cb-text-warn" />
                         当前切片温度
                       </span>
-                      <span className="font-mono font-semibold text-amber-300">
+                      <span className="font-mono font-semibold cb-text-warn">
                         {cursorTempK.toFixed(0)} K ({(cursorTempK - 273.15).toFixed(0)} °C)
                       </span>
                     </div>
@@ -312,17 +403,17 @@ export const PhaseDiagramModal: React.FC = () => {
                       step={5}
                       value={Math.max(tMinChart, Math.min(tMaxChart, cursorTempK))}
                       onChange={(e) => setCursorTempK(Number(e.target.value))}
-                      className="w-full accent-amber-500"
+                      className="w-full cb-accent-warn"
                     />
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between text-slate-300 mb-1">
                       <span className="inline-flex items-center gap-1">
-                        <Gauge className="w-3.5 h-3.5 text-sky-400" />
+                        <Gauge className="w-3.5 h-3.5 cb-text-accent" />
                         系统总压 P
                       </span>
-                      <span className="font-mono font-semibold text-sky-300">
+                      <span className="font-mono font-semibold cb-text-accent">
                         {pressureAtm < 1 ? pressureAtm.toFixed(2) : pressureAtm.toFixed(1)} atm
                       </span>
                     </div>
@@ -333,7 +424,7 @@ export const PhaseDiagramModal: React.FC = () => {
                       step={0.05}
                       value={Math.log10(pressureAtm)}
                       onChange={(e) => setPressureAtm(Number(Math.pow(10, Number(e.target.value)).toPrecision(3)))}
-                      className="w-full accent-sky-500"
+                      className="w-full cb-accent-accent"
                     />
                     <div className="flex justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 font-mono">
                       <span>0.01 atm (真空)</span>
@@ -536,7 +627,7 @@ export const PhaseDiagramModal: React.FC = () => {
                   <div>
                     <div className="flex justify-between text-slate-300 mb-1">
                       <span>总溶出金属离子活度 [Mⁿ⁺]</span>
-                      <span className="font-mono text-sky-300">10^{pbConcExp} M</span>
+                      <span className="font-mono cb-text-accent">10^{pbConcExp} M</span>
                     </div>
                     <input
                       type="range"
@@ -545,14 +636,14 @@ export const PhaseDiagramModal: React.FC = () => {
                       step={1}
                       value={pbConcExp}
                       onChange={(e) => setPbConcExp(Number(e.target.value))}
-                      className="w-full accent-sky-500"
+                      className="w-full cb-accent-accent"
                     />
                   </div>
 
                   <div>
                     <div className="flex justify-between text-slate-300 mb-1">
                       <span>溶液温度 T</span>
-                      <span className="font-mono text-amber-300">{pbTempK.toFixed(0)} K</span>
+                      <span className="font-mono cb-text-warn">{pbTempK.toFixed(0)} K</span>
                     </div>
                     <input
                       type="range"
@@ -561,7 +652,7 @@ export const PhaseDiagramModal: React.FC = () => {
                       step={5}
                       value={pbTempK}
                       onChange={(e) => setPbTempK(Number(e.target.value))}
-                      className="w-full accent-amber-500"
+                      className="w-full cb-accent-warn"
                     />
                   </div>
                 </div>
@@ -580,7 +671,7 @@ export const PhaseDiagramModal: React.FC = () => {
                       step={0.1}
                       value={probePh}
                       onChange={(e) => setProbePh(Number(e.target.value))}
-                      className="w-full accent-sky-500"
+                      className="w-full cb-accent-accent"
                     />
                   </div>
                   <div>
@@ -595,7 +686,7 @@ export const PhaseDiagramModal: React.FC = () => {
                       step={0.05}
                       value={probeE}
                       onChange={(e) => setProbeE(Number(e.target.value))}
-                      className="w-full accent-emerald-500"
+                      className="w-full cb-accent-success"
                     />
                   </div>
                 </div>
@@ -745,16 +836,16 @@ export const PhaseDiagramModal: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2">
                       {probeInfo.species.domain === 'corrosion' ? (
-                        <ShieldAlert className="w-4 h-4 text-rose-400" />
+                        <ShieldAlert className="w-4 h-4 cb-text-danger" />
                       ) : probeInfo.species.domain === 'immunity' ? (
-                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                        <ShieldCheck className="w-4 h-4 cb-text-success" />
                       ) : (
-                        <Waves className="w-4 h-4 text-sky-400" />
+                        <Waves className="w-4 h-4 cb-text-accent" />
                       )}
                       <span className="font-semibold text-slate-100">
                         pH {probeInfo.ph.toFixed(1)} · E = {probeInfo.eShe >= 0 ? '+' : ''}
                         {probeInfo.eShe.toFixed(2)} V → 优势相：
-                        <span className="font-mono text-amber-300 ml-1">{probeInfo.species.formula}</span>
+                        <span className="font-mono cb-text-warn ml-1">{probeInfo.species.formula}</span>
                       </span>
                     </div>
                     <span

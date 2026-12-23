@@ -185,7 +185,7 @@ export const IsomerExplorerModal: React.FC = () => {
       >
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <GitFork className="w-5 h-5 text-violet-400 shrink-0" />
+            <GitFork className="w-5 h-5 cb-text-kinetics shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
                 异构与共振
@@ -193,12 +193,12 @@ export const IsomerExplorerModal: React.FC = () => {
               <p className="text-xs text-slate-400">
                 当前分子：<span className="text-slate-200 font-medium">{activeNode?.title ?? '未选中节点'}</span>
                 {isIntermediate && (
-                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[calc(0.625rem*var(--cb-text-scale))]">
+                  <span className="ml-1.5 px-1.5 py-0.5 rounded cb-bg-warn-soft cb-text-warn text-[calc(0.625rem*var(--cb-text-scale))]">
                     中间体
                   </span>
                 )}
                 {activeNode && (
-                  <span className="ml-2 font-mono text-sky-300">
+                  <span className="ml-2 font-mono cb-text-accent">
                     {formatDisplayFormulaSubscript(activeNode.graph)}
                   </span>
                 )}
@@ -284,7 +284,7 @@ export const IsomerExplorerModal: React.FC = () => {
                           ΔE +{item.relEnergyKj} kJ
                         </span>
                       </div>
-                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">
+                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent">
                         {item.relationshipZh} · {item.descriptorsText}
                       </div>
                       <div className="h-36 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
@@ -414,7 +414,7 @@ export const IsomerExplorerModal: React.FC = () => {
                       </span>
                     </div>
                     {!constLoading && constCards.length > 0 && (
-                      <span className="inline-flex items-center gap-1 text-emerald-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
+                      <span className="inline-flex items-center gap-1 cb-text-success font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         已实算校验 {constCards.length} 种唯一拓扑
                       </span>
@@ -423,7 +423,7 @@ export const IsomerExplorerModal: React.FC = () => {
 
                   {constLoading ? (
                     <div className="col-span-full py-10 flex items-center justify-center gap-2 text-xs text-slate-400">
-                      <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
+                      <Loader2 className="w-4 h-4 animate-spin cb-text-accent" />
                       正在生成 2D 结构并执行分子式与拓扑哈希校验...
                     </div>
                   ) : constCards.length === 0 ? (
@@ -436,7 +436,7 @@ export const IsomerExplorerModal: React.FC = () => {
                       <div
                         key={card.hash}
                         className={`rounded-xl bg-slate-950 border p-3 flex flex-col gap-2 text-xs ${
-                          card.isCurrent ? 'border-emerald-500/70' : 'border-slate-800'
+                          card.isCurrent ? 'cb-border-success-soft' : 'border-slate-800'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">

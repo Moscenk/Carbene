@@ -12,8 +12,8 @@
 
 | 版本 | 支持状态 |
 | --- | --- |
-| `1.0.x (rc)` | 当前主力维护与安全修复（当前推荐 `v1.0.0-rc.1`） |
-| `0.9.x` | 仅关键安全修复，建议升级至 `1.0.0-rc.1`+ |
+| `1.0.x (rc)` | 当前主力维护与安全修复（当前推荐 `v1.0.0-rc.2`） |
+| `0.9.x` | 仅关键安全修复，建议升级至 `1.0.0-rc.2`+ |
 | `< 0.9.0` | 已停止支持，请升级至最新版 |
 
 ### 2. 安全边界与设计原则
@@ -35,7 +35,8 @@
 - **在线解析显式确认、输出转义与 AI 隐私门控**：
   - PubChem / OPSIN / SMILES 在线解析结果统一进入搜索候选栏，须经用户确认后再写入画布；
   - ELN 打印版 HTML/SVG、Macro Lab SOP 与出版级矢量图导出均对用户输入名称与条件做 HTML/XML 实体转义；
-  - AI 副驾驶不内置任何私有 API Key，密钥仅保存于本地 `data/config.json`，所有画布写入操作默认经人工确认后执行；统一反应执行管线（`reactionPipeline.ts`）通过 `AbortSignal` 隔离异步二阶段计算，防止过期回调污染当前画布。
+  - AI 副驾驶采用零依赖纯 React JSX **`ChemMarkdown`** 渲染器（禁用 `dangerouslySetInnerHTML` 与任意 HTML 注入），仅允许经白名单校验的文本、代码块与安全 SMILES 载入卡片；不内置任何私有 API Key，密钥仅保存于本地 `data/config.json`，所有画布写入操作默认经人工确认后执行；统一反应执行管线（`reactionPipeline.ts`）通过 `AbortSignal` 隔离异步二阶段计算，防止过期回调污染当前画布；
+  - Cloudflare Pages 自动部署工作流（`pages.yml`）仅使用仓库级受保护 Secrets（支持 `CLOUDFLARE_API_TOKEN`/`CFAPI` 与 `CLOUDFLARE_ACCOUNT_ID`/`CFID` 回退），不将任何部署凭据写入代码或前端构建产物。
 
 ### 3. 报告安全漏洞
 
@@ -56,8 +57,8 @@
 
 | Version | Supported |
 | --- | --- |
-| `1.0.x (rc)` | Actively supported (recommended: `v1.0.0-rc.1`) |
-| `0.9.x` | Critical security fixes only — upgrade to `1.0.0-rc.1`+ recommended |
+| `1.0.x (rc)` | Actively supported (recommended: `v1.0.0-rc.2`) |
+| `0.9.x` | Critical security fixes only — upgrade to `1.0.0-rc.2`+ recommended |
 | `< 0.9.0` | End of life — please upgrade to latest |
 
 ### Security Model
@@ -76,7 +77,8 @@
   - Web Demo bundles `onnxruntime-web/wasm` and `chem_core_wasm` same-origin with zero third-party CDN script injection. External binary invocations (`xtb`, `obabel`, `orca`) pass explicit argument vectors without shell interpolation and validate solvent/path parameters.
 - **Explicit confirmation, output escaping & AI privacy**:
   - Online PubChem / OPSIN / SMILES resolutions are staged in an explicit candidate bar for user confirmation rather than silently inserted onto the canvas.
-  - Printable ELN HTML/SVG, Macro Lab SOP, and journal SVG exports escape all user-supplied strings. Zero hardcoded AI keys; credentials stay locally in `data/config.json`, AI canvas mutations require human approval by default, and the unified reaction pipeline (`reactionPipeline.ts`) isolates async Stage 2 runs with `AbortSignal`.
+  - Printable ELN HTML/SVG, Macro Lab SOP, and journal SVG exports escape all user-supplied strings. The AI Copilot renders responses via a zero-dependency React JSX **`ChemMarkdown`** renderer (zero `dangerouslySetInnerHTML` / raw HTML injection). Zero hardcoded AI keys; credentials stay locally in `data/config.json`, AI canvas mutations require human approval by default, and the unified reaction pipeline (`reactionPipeline.ts`) isolates async Stage 2 runs with `AbortSignal`.
+  - Cloudflare Pages CI (`pages.yml`) reads deployment credentials strictly from GitHub Secrets (`CLOUDFLARE_API_TOKEN`/`CFAPI` and `CLOUDFLARE_ACCOUNT_ID`/`CFID` fallbacks), never bundling secrets into client artifacts.
 
 ### Reporting a Vulnerability
 

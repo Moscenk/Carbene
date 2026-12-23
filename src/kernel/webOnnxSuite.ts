@@ -78,6 +78,41 @@ const SOLVENT_CLASS_LABELS = [
   '无溶剂 / 气相 (Neat / Gas)',
 ];
 
+export type OnnxModelProvenance = 'real_dataset' | 'template_kernel' | 'heuristic_distilled';
+
+export function getOnnxModelProvenanceMeta(key: string): {
+  tier: OnnxModelProvenance;
+  labelZh: string;
+  toneClass: string;
+  tooltip: string;
+} {
+  if (key === 'physchem' || key === 'reaction_t5') {
+    return {
+      tier: 'real_dataset',
+      labelZh: '实测数据',
+      toneClass: 'cb-tone-success border',
+      tooltip:
+        key === 'reaction_t5'
+          ? '基于真实 USPTO 反应数据集预训练的 Seq2Seq 模型（桌面端 INT8 原生推理）'
+          : '融合 50 条精编 + 172 条离线库实测熔沸点数据联合训练（Bp MAE 13.5°C / Mp MAE 20.4°C）',
+    };
+  }
+  if (['graphedit', 'retroedit', 'spectra', 'reactivity', 'barrier'].includes(key)) {
+    return {
+      tier: 'template_kernel',
+      labelZh: '模板图核',
+      toneClass: 'cb-tone-accent border',
+      tooltip: '基于经典有机反应族/波谱规则语料训练的轻量化图神经网络，严格遵循原子/价键约束',
+    };
+  }
+  return {
+    tier: 'heuristic_distilled',
+    labelZh: '轻量辅助',
+    toneClass: 'cb-tone-warn border',
+    tooltip: '轻量启发式蒸馏模型，仅用于候选初筛与排序参考；核心反应与热力学结论以确定性化学引擎、GFN2-xTB 与 ReactionT5v2 为准',
+  };
+}
+
 export interface WebSuiteModelSpec {
   key: string;
   name: string;
@@ -86,6 +121,7 @@ export interface WebSuiteModelSpec {
   filename: string;
   task: string;
   folder: string;
+  provenance?: OnnxModelProvenance;
   builtinLocal?: boolean;
   defaultSizeBytes?: number;
 }

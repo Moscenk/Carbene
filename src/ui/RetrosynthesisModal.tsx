@@ -38,12 +38,12 @@ export const RetrosynthesisModal: React.FC = () => {
         <span className="font-semibold text-slate-200">{node.title}</span>
         <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">{node.formula}</span>
         {node.depth > 0 && node.availability.purchasable && (
-          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+          <span className="px-1.5 py-0.5 rounded cb-bg-success-soft cb-text-success border cb-border-success-soft font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
             可购 · ~${node.availability.priceUsdPerG}/g
           </span>
         )}
         {node.chosenStep && (
-          <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+          <span className="px-1.5 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
             ⇐ {node.chosenStep.nameZh} ({node.chosenStep.estimatedYield}%)
           </span>
         )}
@@ -80,12 +80,12 @@ export const RetrosynthesisModal: React.FC = () => {
       >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
           <div className="flex items-center gap-2">
-            <GitBranch className="w-4 h-4 text-sky-400" />
+            <GitBranch className="w-4 h-4 cb-text-accent" />
             <h2 className="text-sm font-semibold text-slate-100">
               逆合成规划
             </h2>
             {activeNode && summary && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30">
+              <span className="px-2 py-0.5 rounded-full text-xs font-mono cb-bg-accent-soft cb-text-accent border cb-border-accent-soft">
                 目标：{activeNode.title} ({formatDisplayFormulaSubscript(activeNode.graph)})
               </span>
             )}
@@ -122,7 +122,7 @@ export const RetrosynthesisModal: React.FC = () => {
               <select
                 value={maxDepth}
                 onChange={(e) => setMaxDepth(Number(e.target.value))}
-                className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs text-sky-300"
+                className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs cb-text-accent"
               >
                 <option value={2}>2 步</option>
                 <option value={3}>3 步</option>
@@ -198,12 +198,12 @@ export const RetrosynthesisModal: React.FC = () => {
             routes.map((route, idx) => (
               <div
                 key={route.id}
-                className="rounded-xl bg-slate-950/90 border border-slate-800 hover:border-sky-500/40 p-3.5 space-y-2.5 transition-colors"
+                className="rounded-xl bg-slate-950/90 border border-slate-800 hover:cb-border-accent-soft p-3.5 space-y-2.5 transition-colors"
               >
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold">
+                      <span className="px-1.5 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold">
                         #{idx + 1} · {route.category}
                       </span>
                       <span className="text-sm font-semibold text-slate-100">{route.nameZh}</span>
@@ -212,13 +212,13 @@ export const RetrosynthesisModal: React.FC = () => {
                     <p className="text-xs text-slate-300 leading-relaxed">{route.rationale}</p>
                   </div>
                   <div className="flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono shrink-0">
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <span className="px-2 py-0.5 rounded cb-bg-success-soft cb-text-success border cb-border-success-soft">
                       AE {route.atomEconomyPct}%
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    <span className="px-2 py-0.5 rounded cb-bg-warn-soft cb-text-warn border cb-border-warn-soft">
                       预估收率 {route.estimatedYield}%
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                    <span className="px-2 py-0.5 rounded cb-bg-kinetics-soft cb-text-kinetics border cb-border-kinetics-soft">
                       战略分 {route.strategicScore}
                     </span>
                   </div>
@@ -234,7 +234,7 @@ export const RetrosynthesisModal: React.FC = () => {
                     </div>
                     <div>
                       <span className="text-slate-500">推荐条件：</span>
-                      <span className="font-mono text-sky-300">{route.reagents}</span>
+                      <span className="font-mono cb-text-accent">{route.reagents}</span>
                       <span className="text-slate-500 ml-2">({route.conditions})</span>
                     </div>
                   </div>

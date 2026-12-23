@@ -8,6 +8,7 @@ import {
   type OnnxSuiteStatus,
 } from '../kernel/kernelBridge';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
+import { getOnnxModelProvenanceMeta } from '../kernel/webOnnxSuite';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 /** 下载进度条：下载中显示百分比与已下载体积，解压/配置中显示阶段文案 */
@@ -36,7 +37,7 @@ function DownloadProgressBar({
       <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
         <div
           className={`h-full rounded-full transition-[width] duration-200 ${
-            phase === 'downloading' ? 'bg-sky-500' : 'bg-amber-500 animate-pulse'
+            phase === 'downloading' ? 'cb-bg-accent-solid' : 'cb-bg-warn-solid animate-pulse'
           }`}
           style={{ width: phase === 'downloading' ? `${pct ?? 5}%` : '100%' }}
         />
@@ -140,7 +141,7 @@ export const LocalEnginesModal: React.FC = () => {
       >
         <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
           <div className="flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-sky-400" />
+            <Cpu className="w-4 h-4 cb-text-accent" />
             <span className="text-xs font-semibold text-slate-100">
               引擎与组件
             </span>
@@ -235,7 +236,7 @@ export const LocalEnginesModal: React.FC = () => {
                       pack.installed ? 'cb-pill-success' : 'cb-btn-secondary'
                     }`}
                   >
-                    <span className={pack.installed ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                    <span className={pack.installed ? 'cb-text-success font-bold' : 'cb-text-danger font-bold'}>
                       {pack.installed ? '✓' : '✗'}
                     </span>
                     {pack.label} · {pack.detail}
@@ -312,6 +313,15 @@ export const LocalEnginesModal: React.FC = () => {
                   {isDesktop ? '已安装' : '已启用'} {onnxSuite.installedCount}/{onnxSuite.totalCount}
                 </span>
               </div>
+              <div className="rounded border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-semibold text-slate-100">能力分层说明：</span>
+                <span className="px-1.5 py-0 rounded cb-tone-success border">实测数据</span>
+                <span>USPTO / 离线库实测训练</span>
+                <span className="px-1.5 py-0 rounded cb-tone-accent border">模板图核</span>
+                <span>经典反应族/波谱约束图核</span>
+                <span className="px-1.5 py-0 rounded cb-tone-warn border">轻量辅助</span>
+                <span>启发式蒸馏初筛与排序参考（以确定性引擎、xTB 与 ReactionT5v2 为准）</span>
+              </div>
 
               {/* 一键分档下载工具栏 */}
               {isDesktop && (liteMissing > 0 || stdMissing > 0 || extGnnMissing > 0) && (
@@ -366,7 +376,7 @@ export const LocalEnginesModal: React.FC = () => {
                     onClick={() => setSuiteTierTab(key)}
                     className={`px-2 py-0.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))] border ${
                       suiteTierTab === key
-                        ? 'cb-pill-accent border-sky-500/50 font-semibold'
+                        ? 'cb-pill-accent cb-border-accent-soft font-semibold'
                         : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                   >
@@ -393,14 +403,22 @@ export const LocalEnginesModal: React.FC = () => {
 
               {/* 清晰单列可滚动模型列表，完整展示中文说明 */}
               <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                {filteredModels.map((m) => (
+                {filteredModels.map((m) => {
+                  const prov = getOnnxModelProvenanceMeta(m.key);
+                  return (
                   <div
                     key={m.key}
                     className="border border-slate-800 bg-slate-900/70 px-2.5 py-2 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] leading-snug">
-                        {m.task}
+                      <div className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] leading-snug flex flex-wrap items-center gap-1.5">
+                        <span>{m.task}</span>
+                        <span
+                          title={prov.tooltip}
+                          className={`px-1.5 py-0 rounded text-[calc(0.5625rem*var(--cb-text-scale))] font-medium shrink-0 ${prov.toneClass}`}
+                        >
+                          {prov.labelZh}
+                        </span>
                       </div>
                       <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 font-mono">
                         {m.name}{m.key === 'reaction_t5' ? ' · 高级路径见下方' : ''}
@@ -409,7 +427,7 @@ export const LocalEnginesModal: React.FC = () => {
                     <div className="flex items-center gap-1.5 shrink-0">
                       {m.installed ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-success">
-                          <span className="text-emerald-400 font-bold">✓</span>
+                          <span className="cb-text-success font-bold">✓</span>
                           {isDesktop ? '已安装' : '已启用'}
                         </span>
                       ) : !isDesktop && !m.webSupported ? (
@@ -432,7 +450,7 @@ export const LocalEnginesModal: React.FC = () => {
                             type="button"
                             disabled={Boolean(downloadingSuiteKey || downloadingSuiteTier || (m.key === 'reaction_t5' && isDownloadingInt8))}
                             onClick={() => handleDownloadOne(m.key, m.name, m.downloadUrl)}
-                            className="inline-flex items-center gap-0.5 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 disabled:opacity-50"
+                            className="inline-flex items-center gap-0.5 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] cb-bg-accent-soft hover:cb-bg-accent-soft-hover border cb-border-accent-soft cb-text-accent disabled:opacity-50"
                             title={isDesktop ? '一键下载至本地模型目录' : '下载独立 ONNX 权重'}
                           >
                             <Download className="w-2.5 h-2.5" />
@@ -444,7 +462,8 @@ export const LocalEnginesModal: React.FC = () => {
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
               <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
                 {isDesktop ? (

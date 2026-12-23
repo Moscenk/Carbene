@@ -1366,14 +1366,14 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     category: '盐与氧化物',
     formula: 'Fe₃O₄',
     mw: 231.53,
-    smiles: 'O=[Fe]O[Fe]O[Fe]=O',
+    smiles: '[Fe+2].[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[O-2]',
     mpC: '1597 °C',
     bpC: '2623 °C',
     density: '5.17 g/cm³',
     solubility: '不溶于水与碱，溶于热浓盐酸/硫酸生成 Fe²⁺ 与 Fe³⁺ 混合盐',
     ghsHazards: [],
     safetyTips: '黑色磁性粉末，常规防尘操作即可。',
-    typicalUses: '铝热反应氧化剂、钢铁冶炼与铁氧体磁性材料、高温水蒸气与铁反应产物。',
+    typicalUses: '铝热反应氧化剂、钢铁冶炼与铁氧体磁性材料、高温水蒸气与铁反应产物（反尖晶石离子晶体 Fe²⁺(Fe³⁺)₂(O²⁻)₄）。',
   },
   {
     id: 'sub-cu2s',
@@ -2051,7 +2051,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     category: '氧化与还原剂',
     formula: 'Fe₂O₃ + 2Al (s)',
     mw: 0,
-    smiles: 'O=[Fe]O[Fe]=O.[Al].[Al]',
+    smiles: '[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[Al].[Al]',
     mpC: '—',
     bpC: '—',
     density: '2.5 g/cm³',
@@ -2317,7 +2317,38 @@ export function searchSubstances(
     }
   }
   const merged = [...b0, ...b1, ...b2, ...b3];
-  return Number.isFinite(cap) ? merged.slice(0, cap) : merged;
+  if (merged.length > 0 || !/\s/.test(q)) {
+    return Number.isFinite(cap) ? merged.slice(0, cap) : merged;
+  }
+  // 多词空格查询兜底：按空格分词匹配（命中词数越多排序越靠前）
+  const tokens = Array.from(
+    new Set(
+      q
+        .split(/[\s,，、;；+/()（）]+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2 || /[\u4e00-\u9fa5]/.test(t))
+    )
+  );
+  if (tokens.length === 0) return [];
+  const scored: Array<{ entry: SubstanceEntry; score: number }> = [];
+  for (let i = 0; i < all.length; i++) {
+    const s = all[i];
+    if (hasCat && s.category !== category) continue;
+    const hay = getSubstanceSearchHaystack(s);
+    let score = 0;
+    const zh = s.nameZh.toLowerCase();
+    const en = s.nameEn.toLowerCase();
+    const fPlain = formulaToAsciiPlain(s.formula).toLowerCase();
+    for (const tok of tokens) {
+      if (zh === tok || en === tok || fPlain === tok) score += 10;
+      else if (zh.includes(tok) || en.includes(tok) || fPlain.includes(tok)) score += 5;
+      else if (hay.includes(tok)) score += 2;
+    }
+    if (score >= 4) scored.push({ entry: s, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const fallback = scored.map((x) => x.entry);
+  return Number.isFinite(cap) ? fallback.slice(0, cap) : fallback;
 }
 
 export function formatSubstanceForAi(entry: SubstanceEntry): string {

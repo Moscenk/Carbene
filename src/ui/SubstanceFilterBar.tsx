@@ -69,8 +69,8 @@ export const SubstanceFilterBar: React.FC<SubstanceFilterBarProps> = ({
               onClick={() => toggleDomain(dom)}
               className={`px-2 py-0.5 border text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                 active
-                  ? 'bg-red-700 text-white border-red-700 font-semibold'
-                  : 'border-rose-500/50 text-rose-300 bg-transparent hover:bg-red-700/15'
+                  ? 'cb-bg-danger-solid text-white cb-border-danger-soft font-semibold'
+                  : 'cb-border-danger-soft cb-text-danger bg-transparent hover:cb-bg-danger-soft-hover'
               }`}
               title={`化学本体：${dom}（可多选，再次点击取消）`}
             >
@@ -92,8 +92,8 @@ export const SubstanceFilterBar: React.FC<SubstanceFilterBarProps> = ({
               onClick={() => toggleRole(role)}
               className={`px-2 py-0.5 border text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                 active
-                  ? 'bg-blue-700 text-white border-blue-700 font-semibold'
-                  : 'border-sky-500/50 text-sky-300 bg-transparent hover:bg-blue-700/15'
+                  ? 'cb-bg-accent-solid text-white cb-border-accent-soft font-semibold'
+                  : 'cb-border-accent-soft cb-text-accent bg-transparent hover:cb-bg-accent-soft-hover'
               }`}
               title={`实验角色：${role}（多选同时满足，再次点击取消）`}
             >
@@ -113,10 +113,19 @@ export const SubstanceFilterBar: React.FC<SubstanceFilterBarProps> = ({
               type="button"
               aria-pressed={active}
               onClick={() => toggleState(st.code)}
+              style={
+                active
+                  ? {
+                      backgroundColor: 'var(--cb-ink)',
+                      color: 'var(--cb-surface)',
+                      borderColor: 'var(--cb-ink)',
+                    }
+                  : undefined
+              }
               className={`px-2 py-0.5 border text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                 active
-                  ? 'bg-slate-950 text-white border-slate-400 font-semibold'
-                  : 'border-slate-600 text-slate-200 bg-transparent hover:bg-slate-800'
+                  ? 'font-semibold'
+                  : 'border-slate-500/60 text-slate-200 bg-transparent hover:bg-slate-800'
               }`}
               title={`${st.title}（可多选，再次点击取消）`}
             >
@@ -141,8 +150,8 @@ export const SubstanceFilterBar: React.FC<SubstanceFilterBarProps> = ({
                   onClick={() => toggleSub(chip.key)}
                   className={`px-1.5 py-0.5 border text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
                     active
-                      ? 'bg-red-700 text-white border-red-700 font-semibold'
-                      : 'border-rose-500/35 text-rose-300 bg-red-700/10 hover:bg-red-700/20'
+                      ? 'cb-bg-danger-solid text-white cb-border-danger-soft font-semibold'
+                      : 'cb-border-danger-soft cb-text-danger cb-bg-danger-soft hover:cb-bg-danger-soft-hover'
                   }`}
                   title={`${chip.parent} · ${chip.label}（当前命中 ${chip.count} 项）`}
                 >
@@ -167,8 +176,8 @@ export const SubstanceFilterBar: React.FC<SubstanceFilterBarProps> = ({
                   onClick={() => toggleSub(chip.key)}
                   className={`px-1.5 py-0.5 border text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
                     active
-                      ? 'bg-blue-700 text-white border-blue-700 font-semibold'
-                      : 'border-sky-500/35 text-sky-300 bg-blue-700/10 hover:bg-blue-700/20'
+                      ? 'cb-bg-accent-solid text-white cb-border-accent-soft font-semibold'
+                      : 'cb-border-accent-soft cb-text-accent cb-bg-accent-soft hover:cb-bg-accent-soft-hover'
                   }`}
                   title={`${chip.parent} · ${chip.label}（当前命中 ${chip.count} 项）`}
                 >

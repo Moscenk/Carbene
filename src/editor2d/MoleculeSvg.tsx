@@ -398,7 +398,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       if (Math.abs(denom) < 1e-4) continue;
       const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
       const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
-      if (t > 0.14 && t < 0.86 && u > 0.14 && u < 0.86) {
+      if (t > 0.06 && t < 0.94 && u > 0.06 && u < 0.94) {
         // 1. 若具备真实 3D 坐标且 Z 深度差异显著，优先按真实 3D 前景（更大 Z）压过背景键；
         // 2. 否则优先让前景实楔/粗键压过背景普通键/虚楔；
         // 3. 同级则让下方（更大 Y，等轴测视觉前景）键压过上方背键。
@@ -842,13 +842,34 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               const degA = degInGroup.get(bond.from) ?? 0;
               const degB = degInGroup.get(bond.to) ?? 0;
               if (degA !== degB) {
-                // 放射状离域基团（如 SO₄²⁻、CO₃²⁻、NO₃⁻、RCOO⁻）：
-                // 统一以「中心原子 → 端基原子」为正方向，顺时针旋转 90° 作为虚线偏移侧，保证严格旋转对称
-                const outX = degA > degB ? rawX2 - rawX1 : rawX1 - rawX2;
-                const outY = degA > degB ? rawY2 - rawY1 : rawY1 - rawY2;
-                const outLen = Math.hypot(outX, outY) || 1;
-                unx = -outY / outLen;
-                uny = outX / outLen;
+                const centerId = degA > degB ? bond.from : bond.to;
+                const centerPos = atomMap.get(centerId)?.pos_2d;
+                const termIds = acyclicPiGroup.atomIds.filter((id) => id !== centerId);
+                if (termIds.length === 2 && centerPos) {
+                  // 2 端基 V 型/平面共轭体系（NO₂、NO₂⁻、O₃、SO₂、RCOO⁻、烯丙基等）：
+                  // 两条虚线严格镜像对称置于夹角内侧（朝向双端基中点），保持 C2v 镜面对称
+                  const tp1 = atomMap.get(termIds[0])?.pos_2d;
+                  const tp2 = atomMap.get(termIds[1])?.pos_2d;
+                  if (tp1 && tp2) {
+                    const midX = (tp1[0] + tp2[0]) * 0.5;
+                    const midY = (tp1[1] + tp2[1]) * 0.5;
+                    const bmX = (rawX1 + rawX2) * 0.5;
+                    const bmY = (rawY1 + rawY2) * 0.5;
+                    const dot = (midX - bmX) * nx + (midY - bmY) * ny;
+                    if (Math.abs(dot) > 1e-3) {
+                      unx = dot > 0 ? nx : -nx;
+                      uny = dot > 0 ? ny : -ny;
+                    }
+                  }
+                } else {
+                  // ≥3 端基放射状离域基团（SO₄²⁻、CO₃²⁻、NO₃⁻、PO₄³⁻）：
+                  // 统一以「中心原子 → 端基原子」为正方向，顺时针旋转 90° 作为虚线偏移侧，保证严格旋转对称
+                  const outX = degA > degB ? rawX2 - rawX1 : rawX1 - rawX2;
+                  const outY = degA > degB ? rawY2 - rawY1 : rawY1 - rawY2;
+                  const outLen = Math.hypot(outX, outY) || 1;
+                  unx = -outY / outLen;
+                  uny = outX / outLen;
+                }
               } else {
                 const pts = acyclicPiGroup.atomIds
                   .map((id) => atomMap.get(id)?.pos_2d)
@@ -1759,7 +1780,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 );
               })()}
 
-            {/* HBD / HBA 角标（统一 2D 避碰布局 + 明暗高对比度） */}
+            {/* HBD/HBA 角标（统一 2D 避碰布局 + 明暗高对比度） */}
             {(isHbd || isHba) && hbdPos && (
               <text
                 x={hbdPos.x}

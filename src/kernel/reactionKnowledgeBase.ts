@@ -1013,21 +1013,120 @@ export function getAllReactionKbEntries(): ReactionKbEntry[] {
   return Array.from(map.values());
 }
 
-/** 关键词与分类检索全量反应知识库 */
+const KB_SYNONYM_GROUPS: string[][] = [
+  ['eas', 'sear', '亲电芳香取代', '亲电芳环取代', '芳环亲电取代', '芳香亲电取代', 'electrophilic aromatic substitution', 'electrophilic aromatic'],
+  ['溴代', '溴化', 'bromination', 'br2', 'febr3', '三溴化铁', '芳环溴代', '苯环溴代'],
+  ['氯代', '氯化', 'chlorination', 'cl2', 'fecl3', 'alcl3', '三氯化铝', '三氯化铁'],
+  ['硝化', 'nitration', 'hno3', 'no2+', '混酸'],
+  ['磺化', 'sulfonation', 'h2so4', 'so3', '浓硫酸'],
+  ['傅克', 'friedel', 'friedel-crafts', '酰基化', '烷基化', 'acylation', 'alkylation'],
+  ['苯', 'benzene', '芳环', '芳香', 'aromatic'],
+  ['偶联', 'coupling', 'suzuki', 'heck', 'sonogashira', 'buchwald', 'palladium', '交叉偶联'],
+  ['sn2', '亲核取代', 'nucleophilic substitution'],
+  ['sn1', '碳正离子', 'carbocation'],
+  ['e2', '消除', 'elimination'],
+  ['diels', 'alder', 'diels-alder', '环加成', 'cycloaddition', '周环'],
+  ['卡宾', 'carbene', 'ccl2', '环丙烷化', 'cyclopropanation'],
+  ['酯化', 'esterification', 'fischer'],
+  ['水解', 'hydrolysis', '皂化', 'saponification'],
+  ['氧化', 'oxidation', 'swern', 'dmp', 'pcc', 'kmno4', 'mcpba'],
+  ['还原', 'reduction', 'nabh4', 'lialh4', 'dibal', '氢化', 'hydrogenation'],
+  ['缩合', 'condensation', 'aldol', '羟醛', 'claisen', 'wittig', 'mannich'],
+  ['重排', 'rearrangement', 'beckmann', 'pinacol', 'cope', 'claisen', 'wagner'],
+  ['加成', 'addition', 'markovnikov', '马氏', '亲电加成', '亲核加成', 'epoxidation', '环氧化'],
+  ['点击', 'click', 'azide', '叠氮', 'alkyne', '炔烃'],
+  ['光氧化', 'photoredox', 'hv', '光照', '光催化'],
+  ['自由基', 'radical', 'nbs', 'aibn', 'peroxide', '过氧化'],
+];
+
+const KB_STOP_TOKENS = new Set(['反应', '机理', '催化', '条件', '合成', '的', '与', '和', '及', '中', '在', 'to', 'of', 'in', 'with', 'by', 'and', 'the']);
+
+function tokenizeKbQuery(query: string): string[] {
+  const parts = query
+    .toLowerCase()
+    .split(/[\s,，、;；+/()（）[\]{}:：]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 1);
+  return Array.from(new Set(parts));
+}
+
+function expandKbSynonyms(tokens: string[]): string[] {
+  const expanded = new Set<string>(tokens);
+  for (const tok of tokens) {
+    if (KB_STOP_TOKENS.has(tok) || tok.length < 2) continue;
+    for (const grp of KB_SYNONYM_GROUPS) {
+      if (grp.some((g) => g === tok || (tok.length >= 2 && (g.includes(tok) || tok.includes(g))))) {
+        for (const g of grp) expanded.add(g);
+      }
+    }
+  }
+  return Array.from(expanded);
+}
+
+/** 关键词与分类检索全量反应知识库（支持多词分词 + 化学同义词扩展 + 加权相关度排序） */
 export function searchReactionKb(query: string, category?: ReactionCategory | '全部'): ReactionKbEntry[] {
-  const q = query.trim().toLowerCase();
-  return getAllReactionKbEntries().filter((e) => {
+  const all = getAllReactionKbEntries().filter((e) => {
     if (category && category !== '全部' && e.category !== category) return false;
-    if (!q) return true;
-    return (
-      e.nameZh.toLowerCase().includes(q) ||
-      e.nameEn.toLowerCase().includes(q) ||
-      e.typicalReagents.toLowerCase().includes(q) ||
-      e.smirks.toLowerCase().includes(q) ||
-      e.conditionsNote.toLowerCase().includes(q) ||
-      e.id.toLowerCase().includes(q)
-    );
+    return true;
   });
+  const q = query.trim().toLowerCase();
+  if (!q) return all;
+
+  const rawTokens = tokenizeKbQuery(q);
+  const meaningfulTokens = rawTokens.filter((t) => !KB_STOP_TOKENS.has(t));
+  const activeTokens = meaningfulTokens.length > 0 ? meaningfulTokens : rawTokens;
+  const expandedTokens = expandKbSynonyms(activeTokens);
+
+  const scored: Array<{ entry: ReactionKbEntry; score: number }> = [];
+  for (const e of all) {
+    const nameZh = e.nameZh.toLowerCase();
+    const nameEn = e.nameEn.toLowerCase();
+    const idL = e.id.toLowerCase();
+    const reagents = e.typicalReagents.toLowerCase();
+    const smirks = e.smirks.toLowerCase();
+    const cond = e.conditionsNote.toLowerCase();
+    const sel = (e.selectivity || '').toLowerCase();
+    const cat = e.category.toLowerCase();
+    const stepsText = (e.steps || [])
+      .map((s) => `${s.title} ${s.arrowSummary} ${s.detail}`)
+      .join(' ')
+      .toLowerCase();
+
+    let score = 0;
+    // 整串直接命中给予最高加权
+    if (nameZh.includes(q) || nameEn.includes(q) || idL.includes(q)) score += 60;
+    else if (reagents.includes(q) || smirks.includes(q) || cond.includes(q)) score += 32;
+
+    // 逐原始关键词加权
+    for (const tok of activeTokens) {
+      if (tok.length < 2 && !/[a-z0-9\u4e00-\u9fa5]/i.test(tok)) continue;
+      if (nameZh.includes(tok) || nameEn.includes(tok)) score += 16;
+      else if (idL.includes(tok)) score += 13;
+      else if (reagents.includes(tok)) score += 11;
+      else if (cat.includes(tok)) score += 7;
+      else if (smirks.includes(tok)) score += 6;
+      else if (cond.includes(tok) || sel.includes(tok)) score += 6;
+      else if (stepsText.includes(tok)) score += 4;
+    }
+
+    // 化学同义词/缩写扩展加权
+    for (const syn of expandedTokens) {
+      if (activeTokens.includes(syn)) continue;
+      if (nameZh.includes(syn) || nameEn.includes(syn)) score += 9;
+      else if (idL.includes(syn)) score += 7;
+      else if (reagents.includes(syn)) score += 6;
+      else if (cat.includes(syn)) score += 4;
+      else if (cond.includes(syn) || sel.includes(syn)) score += 3;
+      else if (stepsText.includes(syn)) score += 2;
+    }
+
+    if (score >= 4) {
+      scored.push({ entry: e, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((x) => x.entry);
 }
 
 export function analyzeReactionEdge(

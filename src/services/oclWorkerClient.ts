@@ -25,26 +25,57 @@ function getWorker(): Worker {
         entry.reject(new Error(ev.data.error || 'L0 Worker 计算失败'));
       }
     };
+    workerInstance.onerror = (ev) => {
+      const msg = ev.message || 'L0 Worker 启动或运行异常';
+      for (const [, entry] of pending) {
+        entry.reject(new Error(msg));
+      }
+      pending.clear();
+      workerInstance = null;
+    };
   }
   return workerInstance;
 }
 
+async function smilesTo2DMolfileMainThread(smiles: string): Promise<string> {
+  const [{ Molecule }, { refineOclMolecule2DLayout }] = await Promise.all([
+    import('openchemlib'),
+    import('../editor2d/geometry'),
+  ]);
+  const mol = Molecule.fromSmiles(smiles);
+  mol.inventCoordinates();
+  refineOclMolecule2DLayout(Molecule, mol);
+  return mol.toMolfile();
+}
+
 export async function smilesTo2DMolfileWorker(smiles: string): Promise<string> {
   if (typeof Worker === 'undefined') {
-    const [{ Molecule }, { refineOclMolecule2DLayout }] = await Promise.all([
-      import('openchemlib'),
-      import('../editor2d/geometry'),
-    ]);
-    const mol = Molecule.fromSmiles(smiles);
-    mol.inventCoordinates();
-    refineOclMolecule2DLayout(Molecule, mol);
-    return mol.toMolfile();
+    return smilesTo2DMolfileMainThread(smiles);
   }
-  return new Promise((resolve, reject) => {
-    const id = reqSeq++;
-    pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    getWorker().postMessage({ id, type: 'smiles-to-2d', payload: smiles });
-  });
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const id = reqSeq++;
+      const timer = setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error('smiles-to-2d worker timeout'));
+        }
+      }, 2500);
+      pending.set(id, {
+        resolve: (val) => {
+          clearTimeout(timer);
+          resolve(val as string);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      });
+      getWorker().postMessage({ id, type: 'smiles-to-2d', payload: smiles });
+    });
+  } catch {
+    return smilesTo2DMolfileMainThread(smiles);
+  }
 }
 
 export function molfileTo3DSdfWorker(molfile2d: string): Promise<string> {

@@ -1185,7 +1185,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       {!embedded && (
         <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-1.5">
-            <Box className="w-3.5 h-3.5 text-sky-400" />
+            <Box className="w-3.5 h-3.5 cb-text-accent" />
             <span className="text-xs font-semibold text-slate-100">
               {activeTrajectory ? '3D 反应路径动画' : '3D 构象与体积轨道'}
             </span>
@@ -1193,8 +1193,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               <span
                 className={`text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded ${
                   active3DSource === 'GFN2-xTB'
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-sky-500/15 text-sky-300'
+                    ? 'cb-bg-success-soft cb-text-success'
+                    : 'cb-bg-accent-soft cb-text-accent'
                 }`}
               >
                 {active3DSource}
@@ -1305,7 +1305,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       {/* 体积等值面滑块 & 外部 .cube 状态条 */}
       {showIsovalBar && (
         <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/70 flex items-center gap-2 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
-          <span className="font-mono text-violet-300 shrink-0">
+          <span className="font-mono cb-text-kinetics shrink-0">
             {customCubeData ? `Cube: ${customCubeData.name}` : `${orbitalOverlay3D.toUpperCase()} .cube`}
           </span>
           <input
@@ -1315,7 +1315,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             step={0.005}
             value={customCubeIsoval}
             onChange={(e) => setCustomCubeIsoval(Number(e.target.value))}
-            className="flex-1 accent-violet-400"
+            className="flex-1 cb-accent-kinetics"
             title="调整波函数等值面阈值 (isovalue)"
           />
           <span className="font-mono text-slate-300 w-10 text-right">
@@ -1345,7 +1345,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 onClick={() => void triggerXtbRefine()}
                 className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 ${
                   isTauriRuntime() ? 'rounded-l' : 'rounded'
-                } bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-300 font-medium transition-colors`}
+                } cb-bg-success-soft hover:cb-bg-success-soft-hover disabled:opacity-40 border cb-border-success-soft cb-text-success font-medium transition-colors`}
                 title="调用计算引擎优化当前分子"
               >
                 {isXtbRunning ? (
@@ -1357,14 +1357,14 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                   {isXtbRunning ? '计算中…' : isTauriRuntime() ? '调用计算引擎优化' : '轻量优化'}
                 </span>
                 {isTauriRuntime() && xtbReady === true && !isXtbRunning && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full cb-bg-success-solid shrink-0" />
                 )}
               </button>
               {isTauriRuntime() && (
                 <button
                   type="button"
                   onClick={() => setShowManualEngineMenu((v) => !v)}
-                  className="px-1.5 py-1 rounded-r bg-emerald-500/20 hover:bg-emerald-500/30 border-l border-emerald-500/30 text-emerald-300 transition-colors"
+                  className="px-1.5 py-1 rounded-r cb-bg-success-soft hover:cb-bg-success-soft-hover border-l cb-border-success-soft cb-text-success transition-colors"
                   title="选择手动优化引擎"
                 >
                   <ChevronDown
@@ -1390,7 +1390,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                         <span
                           className={`cb-keep-border w-3.5 h-3.5 rounded border inline-flex items-center justify-center ${
                             checked
-                              ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                              ? 'cb-bg-success-soft cb-border-success-soft cb-text-success'
                               : 'border-slate-600 text-transparent'
                           }`}
                         >
@@ -1418,7 +1418,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               {quantumBusy === 'xtb-freq' ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
               ) : (
-                <Play className="w-3 h-3 text-emerald-400" />
+                <Play className="w-3 h-3 cb-text-success" />
               )}
               {quantumBusy === 'xtb-freq' ? '计算中…' : '振动动画'}
             </button>
@@ -1444,10 +1444,10 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               type="button"
               onClick={() => void cancelComputeQueue()}
               title="点击取消当前计算任务"
-              className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.625rem*var(--cb-text-scale))] transition-colors"
+              className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded cb-bg-warn-soft hover:cb-bg-warn-soft-hover border cb-border-warn-soft cb-text-warn text-[calc(0.625rem*var(--cb-text-scale))] transition-colors"
             >
               <span className="inline-flex items-center gap-1.5 min-w-0">
-                <Loader2 className="w-3 h-3 animate-spin shrink-0 text-amber-300" />
+                <Loader2 className="w-3 h-3 animate-spin shrink-0 cb-text-warn" />
                 <span className="truncate">
                   调用计算引擎优化中
                   {computeQueueProgress.active && computeQueueProgress.total > 0
@@ -1455,7 +1455,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                     : ''}
                 </span>
               </span>
-              <X className="w-3 h-3 shrink-0 text-amber-300" />
+              <X className="w-3 h-3 shrink-0 cb-text-warn" />
             </button>
           )}
 
@@ -1467,7 +1467,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
                 title="导入 .cube 轨道文件或 xTB / ORCA 频率输出（也支持直接拖放）"
               >
-                <Upload className="w-3 h-3 text-violet-400" />
+                <Upload className="w-3 h-3 cb-text-kinetics" />
                 导入 .cube / .out
               </button>
               <button
@@ -1477,7 +1477,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700"
                 title="快速预览近似振动（无需等待量化频率计算）"
               >
-                <Play className="w-3 h-3 text-sky-400" />
+                <Play className="w-3 h-3 cb-text-accent" />
                 快速近似振动
               </button>
               <button
@@ -1486,7 +1486,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
                 title="导出 ORCA 输入文件 (.inp)"
               >
-                <FileCode2 className="w-3 h-3 text-sky-400" />
+                <FileCode2 className="w-3 h-3 cb-text-accent" />
                 导出 ORCA .inp
               </button>
               <button
@@ -1495,7 +1495,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
                 title="导出 Gaussian 输入文件 (.gjf)"
               >
-                <FileCode2 className="w-3 h-3 text-amber-400" />
+                <FileCode2 className="w-3 h-3 cb-text-warn" />
                 导出 Gaussian .gjf
               </button>
               {isTauriRuntime() && (
@@ -1506,7 +1506,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                   className={`col-span-2 inline-flex items-center justify-center gap-1 px-2 py-1 rounded disabled:opacity-40 border ${
                     orcaReady === false
                       ? 'bg-slate-800/70 hover:bg-slate-800 border-slate-700 text-slate-400'
-                      : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/35 text-indigo-200'
+                      : 'cb-bg-kinetics-soft hover:cb-bg-kinetics-soft-hover cb-border-kinetics-soft cb-text-kinetics'
                   }`}
                 >
                   {quantumBusy === 'orca' ? (
@@ -1631,12 +1631,12 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         )}
         {!activeTrajectory && active3DSdf && surfaceMode === 'esp' && (
           <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1.5 px-2 py-1 bg-slate-900/90 text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
-            <span className="font-bold text-rose-400">δ⁻ 富电</span>
+            <span className="font-bold cb-text-danger">δ⁻ 富电</span>
             <span
               className="w-16 h-2 inline-block"
               style={{ background: 'linear-gradient(90deg, #dc2626 0%, #e5e7eb 50%, #2563eb 100%)' }}
             />
-            <span className="font-bold text-sky-400">δ⁺ 缺电</span>
+            <span className="font-bold cb-text-accent">δ⁺ 缺电</span>
           </div>
         )}
         {!activeTrajectory && active3DSdf && surfaceMode === 'vdw' && (
@@ -1645,14 +1645,14 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           </div>
         )}
         {is3DLoading && !activeTrajectory && (
-          <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/90 border border-sky-500/40 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">
+          <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/90 border cb-border-accent-soft text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent">
             <Loader2 className="w-3 h-3 animate-spin" />
             生成 3D 构象…
           </div>
         )}
         {!activeTrajectory && !active3DSdf && !is3DLoading && active3DError && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center text-slate-400 text-xs gap-2">
-            <Atom className="w-8 h-8 opacity-50 text-amber-400" />
+            <Atom className="w-8 h-8 opacity-50 cb-text-warn" />
             <div className="font-medium text-slate-200">
               当前分子超出经典力场支持范围
             </div>
@@ -1673,7 +1673,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       {!activeTrajectory && vibDataset && vibDataset.modes.length > 0 && (
         <div className="p-2.5 border-t border-slate-800 bg-slate-950/95 space-y-2 shrink-0">
           <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
-            <span className="font-semibold text-emerald-300 truncate">
+            <span className="font-semibold cb-text-success truncate">
               振动动画 · {vibDataset.source === 'orca-out' ? 'ORCA DFT' : vibDataset.source === 'xtb-g98' ? 'GFN2-xTB Hessian' : '特征近似模态'}
             </span>
             <button
@@ -1703,7 +1703,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             <button
               type="button"
               onClick={() => setVibPlaying((p) => !p)}
-              className="p-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+              className="p-1.5 rounded cb-bg-success-solid hover:cb-bg-success-soft-hover text-slate-950"
               title={vibPlaying ? '暂停振动' : '播放振动'}
             >
               {vibPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -1716,7 +1716,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               step={0.05}
               value={vibAmp}
               onChange={(e) => setVibAmp(Number(e.target.value))}
-              className="flex-1 accent-emerald-400"
+              className="flex-1 cb-accent-success"
             />
             <span className="font-mono text-slate-300 w-9 text-right">{vibAmp.toFixed(2)}Å</span>
           </div>
@@ -1728,11 +1728,11 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         <div className="p-2.5 border-t border-slate-800 bg-slate-950/95 space-y-2 shrink-0">
           <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
             <div className="min-w-0 flex-1">
-              <div className="font-semibold text-sky-300 truncate" title={activeTrajectory.title}>
+              <div className="font-semibold cb-text-accent truncate" title={activeTrajectory.title}>
                 {activeTrajectory.title}
               </div>
               {activeTrajectory.trajectory.mechanismName && (
-                <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-violet-300 truncate">
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] cb-text-kinetics truncate">
                   机理：{activeTrajectory.trajectory.mechanismName}
                 </div>
               )}
@@ -1742,7 +1742,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 activeTrajectory.trajectory.engineSource === 'GFN2-xTB --path' ||
                 activeTrajectory.trajectory.engineSource === 'Web-UFF/NEB' ? (
                   <span
-                    className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
+                    className="px-1.5 py-0.5 rounded cb-bg-success-soft border cb-border-success-soft cb-text-success text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
                     title={
                       activeTrajectory.trajectory.barrierKjMol !== null && activeTrajectory.trajectory.barrierKjMol !== undefined
                         ? `${activeTrajectory.trajectory.engineSource}：ΔG‡ ≈ ${activeTrajectory.trajectory.barrierKjMol} kJ/mol`
@@ -1758,7 +1758,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                     type="button"
                     disabled={isRefiningTrajectoryXtb}
                     onClick={() => void refineActiveTrajectoryWithXtbPath()}
-                    className="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 disabled:opacity-50 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
+                    className="px-1.5 py-0.5 rounded cb-bg-accent-soft hover:cb-bg-accent-soft-hover border cb-border-accent-soft cb-text-accent disabled:opacity-50 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
                     title={
                       isTauriRuntime()
                         ? '调用桌面端 GFN2-xTB --path 计算底物骨架 3D 反应路径'
@@ -1787,11 +1787,11 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             <div className="space-y-1">
               <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-sky-400 transition-all duration-200"
+                  className="h-full cb-bg-accent-solid transition-all duration-200"
                   style={{ width: `${Math.max(8, xtbPathProgress?.percent ?? 10)}%` }}
                 />
               </div>
-              <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-sky-300/90 truncate">
+              <div className="text-[calc(0.5625rem*var(--cb-text-scale))] cb-text-accent truncate">
                 {xtbPathProgress?.message || '正在运行 GFN2-xTB --path…'}
               </div>
             </div>
@@ -1803,14 +1803,14 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 const tone =
                   st.kind === 'intermediate'
                     ? isCur
-                      ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
-                      : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                      ? 'cb-bg-success-soft cb-border-success-soft cb-text-success'
+                      : 'cb-bg-success-soft cb-border-success-soft cb-text-success hover:cb-bg-success-soft-hover'
                     : st.kind === 'ts'
                       ? isCur
-                        ? 'bg-amber-500/30 border-amber-400 text-amber-200'
-                        : 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20'
+                        ? 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn'
+                        : 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn hover:cb-bg-warn-soft-hover'
                       : isCur
-                        ? 'bg-sky-500/30 border-sky-400 text-sky-100'
+                        ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
                         : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700';
                 return (
                   <button
@@ -1850,7 +1850,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 setIsPlaying(false);
                 setTrajFrame(Number(e.target.value));
               }}
-              className="flex-1 accent-sky-400"
+              className="flex-1 cb-accent-accent"
             />
             <button
               type="button"
@@ -1875,8 +1875,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           {activeStage?.description && (
             <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 leading-relaxed bg-slate-900/80 border border-slate-800 rounded px-2 py-1">
               {activeStage.description}
-              <span className="ml-2 text-sky-400">青虚线=成键</span>
-              <span className="ml-1.5 text-amber-400">琥珀虚线=断键</span>
+              <span className="ml-2 cb-text-accent">青虚线=成键</span>
+              <span className="ml-1.5 cb-text-warn">琥珀虚线=断键</span>
             </div>
           )}
         </div>

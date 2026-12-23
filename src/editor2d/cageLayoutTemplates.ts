@@ -17,8 +17,8 @@ interface CageTemplate {
   coords: Array<[number, number]>;
   /** 无向边列表 [u, v] */
   edges: Array<[number, number]>;
-  /** 可选：教材式立体透视楔形/虚线键（仅用于显示 3D 朝向的示意键，不改变分子手性中心） */
-  wedgeEdges?: Array<{ u: number; v: number; stereo: 'Wedge' | 'Dash' }>;
+  /** 可选：教材式立体透视楔形/虚线/前景粗键（仅用于显示 3D 朝向的示意键，不改变分子手性中心） */
+  wedgeEdges?: Array<{ u: number; v: number; stereo: 'Wedge' | 'Dash' | 'Bold' }>;
 }
 
 const CAGE_TEMPLATES: CageTemplate[] = [
@@ -206,6 +206,61 @@ const CAGE_TEMPLATES: CageTemplate[] = [
       [0, 6], [6, 7], [7, 8], [8, 1],
     ],
   },
+  // 10. 正四面体烷 / 白磷 P₄ (Tetrahedrane / White Phosphorus, K₄, 4 atoms, 6 bonds)
+  {
+    name: 'tetrahedrane',
+    coords: [
+      [0.0, -0.95],  // 0: 顶顶点
+      [-0.86, 0.55], // 1: 左前底角
+      [0.86, 0.55],  // 2: 右前底角
+      [0.14, 0.06],  // 3: 后内底角（偏右上避免重合）
+    ],
+    edges: [
+      [0, 1], [0, 2], [0, 3],
+      [1, 2], [1, 3], [2, 3],
+    ],
+    wedgeEdges: [
+      { u: 1, v: 2, stereo: 'Bold' },
+    ],
+  },
+  // 11. 双环[2.1.1]己烷 (Bicyclo[2.1.1]hexane, 6 atoms, 7 bonds)
+  {
+    name: 'bicyclo211',
+    coords: [
+      [-0.86, 0.16],  // 0: 左桥头
+      [0.86, 0.16],   // 1: 右桥头
+      [0.0, -0.78],   // 2: 上单原子桥
+      [-0.48, 0.90],  // 3: 前二原子桥左
+      [0.48, 0.90],   // 4: 前二原子桥右
+      [0.0, -0.22],   // 5: 后单原子桥
+    ],
+    edges: [
+      [0, 2], [1, 2],
+      [0, 5], [1, 5],
+      [0, 3], [3, 4], [4, 1],
+    ],
+    wedgeEdges: [
+      { u: 3, v: 4, stereo: 'Bold' },
+    ],
+  },
+  // 12. 双环[3.1.1]庚烷 / 蒎烷骨架 (Bicyclo[3.1.1]heptane / Pinane, 7 atoms, 8 bonds)
+  {
+    name: 'bicyclo311',
+    coords: [
+      [-0.90, 0.08],  // 0: 左桥头
+      [0.90, 0.08],   // 1: 右桥头
+      [0.0, -0.82],   // 2: 上单原子桥 (C6 gem-Me)
+      [0.0, -0.22],   // 3: 后单原子桥 (C7)
+      [-0.90, 0.98],  // 4: 前三原子桥左
+      [0.0, 1.44],    // 5: 前三原子桥中
+      [0.90, 0.98],   // 6: 前三原子桥右
+    ],
+    edges: [
+      [0, 2], [1, 2],
+      [0, 3], [1, 3],
+      [0, 4], [4, 5], [5, 6], [6, 1],
+    ],
+  },
 ];
 
 interface SimpleAtom {
@@ -298,13 +353,293 @@ function findInducedSubgraphMatch(
   return backtrack(0) ? mapping : null;
 }
 
-/** 返回当前分子匹配到的笼状模板的示意楔形/虚线键（显示用） */
+interface HeliceneChain {
+  rings: number[][]; // m >= 5 ordered 6-cycles
+  inner: number[]; // m - 1 inner rim vertices
+  outer: number[]; // m - 1 radial spoke outer vertices
+  allCoreIds: number[];
+}
+
+/**
+ * 纯图论识别正螺烯（[m]Helicene, m >= 5）：
+ * 1. 所有 6 元简单环的环-环对偶图严格为单链路径（排除芘/晕苯/三亚苯等平面簇状稠环）；
+ * 2. 每个内部环的两个稠合边在一侧仅相隔 1 根键（内缘）、另一侧相隔 3 根键（外缘）（排除线型并苯）；
+ * 3. 内缘顶点连续成键形成单调螺旋路径（排除 Z 字型菲/屈/苉）。
+ */
+function detectHeliceneChain(
+  heavyIds: number[],
+  adj: Map<number, Set<number>>
+): HeliceneChain | null {
+  if (heavyIds.length < 22 || heavyIds.length > 64) return null;
+  const seenKey = new Set<string>();
+  const sixRings: number[][] = [];
+  const adjArr = new Map<number, number[]>();
+  for (const id of heavyIds) adjArr.set(id, Array.from(adj.get(id) ?? []));
+
+  // 搜索全部 6 元基本环（限制每个原子最多 3 个重原子邻居的环骨架，避免外围大取代基）
+  const ringCandidateSet = new Set<number>(
+    heavyIds.filter((id) => (adj.get(id)?.size ?? 0) >= 2 && (adj.get(id)?.size ?? 0) <= 3)
+  );
+  const dfs6 = (start: number, cur: number, path: number[], visited: Set<number>) => {
+    if (path.length === 6) {
+      if (adj.get(cur)?.has(start)) {
+        // 确认无弦（真正 6 元基本环）
+        let hasChord = false;
+        for (let i = 0; i < 6 && !hasChord; i++) {
+          for (let j = i + 2; j < 6; j++) {
+            if (i === 0 && j === 5) continue;
+            if (adj.get(path[i])?.has(path[j])) {
+              hasChord = true;
+              break;
+            }
+          }
+        }
+        if (!hasChord) {
+          const key = [...path].sort((a, b) => a - b).join(',');
+          if (!seenKey.has(key)) {
+            seenKey.add(key);
+            sixRings.push([...path]);
+          }
+        }
+      }
+      return;
+    }
+    for (const nb of adjArr.get(cur) ?? []) {
+      if (nb < start || !ringCandidateSet.has(nb) || visited.has(nb)) continue;
+      visited.add(nb);
+      path.push(nb);
+      dfs6(start, nb, path, visited);
+      path.pop();
+      visited.delete(nb);
+    }
+  };
+  for (const id of heavyIds) {
+    if (!ringCandidateSet.has(id)) continue;
+    dfs6(id, id, [id], new Set([id]));
+    if (sixRings.length > 24) return null;
+  }
+  if (sixRings.length < 5) return null;
+
+  // 构建 6 元环对偶图：两环恰好共享 2 个相邻顶点（一条稠合边）则相连
+  const m = sixRings.length;
+  const dualAdj: number[][] = Array.from({ length: m }, () => []);
+  const sharedEdge = new Map<string, [number, number]>();
+  for (let i = 0; i < m; i++) {
+    const si = new Set(sixRings[i]);
+    for (let j = i + 1; j < m; j++) {
+      const sh = sixRings[j].filter((v) => si.has(v));
+      if (sh.length === 2 && adj.get(sh[0])?.has(sh[1])) {
+        dualAdj[i].push(j);
+        dualAdj[j].push(i);
+        sharedEdge.set(`${i}:${j}`, [sh[0], sh[1]]);
+        sharedEdge.set(`${j}:${i}`, [sh[0], sh[1]]);
+      } else if (sh.length >= 2) {
+        return null;
+      }
+    }
+  }
+  // 必须是单链路径（2 个端环度=1，其余 m-2 个环度=2）
+  const ends: number[] = [];
+  for (let i = 0; i < m; i++) {
+    if (dualAdj[i].length === 1) ends.push(i);
+    else if (dualAdj[i].length !== 2) return null;
+  }
+  if (ends.length !== 2) return null;
+
+  // 沿对偶路径排出有序环列表
+  const order: number[] = [ends[0]];
+  let prev = -1;
+  let cur = ends[0];
+  while (order.length < m) {
+    const nxt = dualAdj[cur].find((x) => x !== prev);
+    if (nxt === undefined) return null;
+    order.push(nxt);
+    prev = cur;
+    cur = nxt;
+  }
+
+  // 检查内缘 1 键连续连接
+  const ringDist = (cycle: number[], u: number, v: number): number => {
+    const iu = cycle.indexOf(u);
+    const iv = cycle.indexOf(v);
+    if (iu < 0 || iv < 0) return 99;
+    const d = Math.abs(iu - iv);
+    return Math.min(d, cycle.length - d);
+  };
+  const spokes: Array<[number, number]> = [];
+  for (let k = 0; k < m - 1; k++) {
+    spokes.push(sharedEdge.get(`${order[k]}:${order[k + 1]}`)!);
+  }
+  const inner: number[] = new Array(m - 1);
+  const outer: number[] = new Array(m - 1);
+  for (let k = 0; k < m - 2; k++) {
+    const rMid = sixRings[order[k + 1]];
+    const [a0, b0] = spokes[k];
+    const [a1, b1] = spokes[k + 1];
+    // 找距离为 1 的一对（内缘）
+    let foundPair: [number, number] | null = null;
+    for (const u of [a0, b0]) {
+      for (const v of [a1, b1]) {
+        if (ringDist(rMid, u, v) === 1) {
+          foundPair = [u, v];
+          break;
+        }
+      }
+      if (foundPair) break;
+    }
+    if (!foundPair) return null;
+    const [in0, in1] = foundPair;
+    const out0 = in0 === a0 ? b0 : a0;
+    const out1 = in1 === a1 ? b1 : a1;
+    if (ringDist(rMid, out0, out1) !== 3) return null; // 排除线型并苯
+    if (k === 0) {
+      inner[0] = in0;
+      outer[0] = out0;
+    } else if (inner[k] !== in0) {
+      return null; // Z 字交替转向（如苉/屈），不是螺旋螺烯！
+    }
+    inner[k + 1] = in1;
+    outer[k + 1] = out1;
+  }
+
+  const allCoreSet = new Set<number>();
+  for (const r of sixRings) for (const v of r) allCoreSet.add(v);
+  return {
+    rings: order.map((idx) => sixRings[idx]),
+    inner,
+    outer,
+    allCoreIds: Array.from(allCoreSet),
+  };
+}
+
+/** 根据螺旋链生成各环清晰无畸变的正六边形螺旋 2D 投影坐标（单位键长） */
+function computeHeliceneSpiralCoords(
+  chain: HeliceneChain,
+  adj: Map<number, Set<number>>
+): Map<number, [number, number]> {
+  const { rings, inner, outer } = chain;
+  const m = rings.length;
+  const coords = new Map<number, [number, number]>();
+
+  const rBase = 1.04;
+  const dr = 0.16; // 每环轻微外扩，避免首尾环顶点重合
+  const dTheta = Math.PI / 3; // 标准 60° 螺旋步进
+  const thetaStart = -Math.PI / 2 - ((m - 2) * dTheta) / 2;
+
+  // 放置全部径向稠合边 (inner[k], outer[k])
+  for (let k = 0; k < m - 1; k++) {
+    const th = thetaStart + k * dTheta;
+    const rIn = rBase + dr * k;
+    const rOut = rIn + 1.0;
+    coords.set(inner[k], [rIn * Math.cos(th), rIn * Math.sin(th)]);
+    coords.set(outer[k], [rOut * Math.cos(th), rOut * Math.sin(th)]);
+  }
+
+  // 从两顶点 (pIn, pOut) 按指定外向方向构造规范 2 步外弧顶点
+  const placeOuterArc = (
+    pA: [number, number],
+    pB: [number, number],
+    outSign: 1 | -1
+  ): [[number, number], [number, number]] => {
+    const dx = pB[0] - pA[0];
+    const dy = pB[1] - pA[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    // 垂直外向单位向量
+    const nx = -uy * outSign;
+    const ny = ux * outSign;
+    const h = 0.866;
+    return [
+      [pA[0] + ux * (len * 0.15) + nx * h, pA[1] + uy * (len * 0.15) + ny * h],
+      [pB[0] - ux * (len * 0.15) + nx * h, pB[1] - uy * (len * 0.15) + ny * h],
+    ];
+  };
+
+  // 放置中间环 R1..R_{m-2} 的外弧 2 顶点
+  for (let k = 0; k < m - 2; k++) {
+    const rMid = rings[k + 1];
+    const outA = outer[k];
+    const outB = outer[k + 1];
+    const pA = coords.get(outA)!;
+    const pB = coords.get(outB)!;
+    // 从 outA 出发沿环走到 outB（不经过 inner）
+    const iA = rMid.indexOf(outA);
+    const step = (dir: 1 | -1): number[] => {
+      const seq: number[] = [];
+      let idx = (iA + dir + 6) % 6;
+      while (rMid[idx] !== outB && seq.length < 4) {
+        seq.push(rMid[idx]);
+        idx = (idx + dir + 6) % 6;
+      }
+      return seq;
+    };
+    const s1 = step(1);
+    const s2 = step(-1);
+    const arcIds = s1.length === 2 ? s1 : s2;
+    if (arcIds.length === 2) {
+      // 选择指向径向远离原点的法向
+      const midX = (pA[0] + pB[0]) * 0.5;
+      const midY = (pA[1] + pB[1]) * 0.5;
+      const [c1, c2] = placeOuterArc(pA, pB, 1);
+      const [d1, d2] = placeOuterArc(pA, pB, -1);
+      const dotC = ((c1[0] + c2[0]) * 0.5) * midX + ((c1[1] + c2[1]) * 0.5) * midY;
+      const dotD = ((d1[0] + d2[0]) * 0.5) * midX + ((d1[1] + d2[1]) * 0.5) * midY;
+      const chosen = dotC >= dotD ? [c1, c2] : [d1, d2];
+      coords.set(arcIds[0], chosen[0]);
+      coords.set(arcIds[1], chosen[1]);
+    }
+  }
+
+  // 放置端环 R0（从 spoke[0] 逆时针延伸）与 R_{m-1}（从 spoke[m-2] 顺时针延伸）为标准正六边形
+  const placeTerminalHex = (ring: number[], inId: number, outId: number, dirSign: 1 | -1) => {
+    const pIn = coords.get(inId)!;
+    const pOut = coords.get(outId)!;
+    const vx = pOut[0] - pIn[0];
+    const vy = pOut[1] - pIn[1];
+    const baseAng = Math.atan2(vy, vx);
+    // 沿正六边形中心偏移 ±60°
+    const centerAng = baseAng + dirSign * (Math.PI / 3);
+    const cx = pIn[0] + Math.cos(centerAng);
+    const cy = pIn[1] + Math.sin(centerAng);
+    const startAng = Math.atan2(pIn[1] - cy, pIn[0] - cx);
+    const iIn = ring.indexOf(inId);
+    // 判断 ring 索引前进方向（+1 还是 -1）对应 outId 还是另一端
+    const nextId = ring[(iIn + 1) % 6];
+    const outStep = nextId === outId ? 1 : -1;
+    // 决定圆周角度递进符号，确保 outId 落在 pOut 位置
+    const aPlus = startAng + Math.PI / 3;
+    const aMinus = startAng - Math.PI / 3;
+    const dPlus = Math.hypot(cx + Math.cos(aPlus) - pOut[0], cy + Math.sin(aPlus) - pOut[1]);
+    const dMinus = Math.hypot(cx + Math.cos(aMinus) - pOut[0], cy + Math.sin(aMinus) - pOut[1]);
+    const angSign = dPlus <= dMinus ? 1 : -1;
+    for (let s = 0; s < 6; s++) {
+      const vid = ring[(iIn + outStep * s + 6) % 6];
+      if (!coords.has(vid)) {
+        const ang = startAng + angSign * s * (Math.PI / 3);
+        coords.set(vid, [cx + Math.cos(ang), cy + Math.sin(ang)]);
+      }
+    }
+  };
+  placeTerminalHex(rings[0], inner[0], outer[0], -1);
+  placeTerminalHex(rings[m - 1], inner[m - 2], outer[m - 2], 1);
+
+  // 保证所有顶点都有坐标（兜底）
+  for (const id of chain.allCoreIds) {
+    if (!coords.has(id)) coords.set(id, [0, 0]);
+  }
+  // 忽略未使用的 adj（调用方会外展取代基）
+  void adj;
+  return coords;
+}
+
+/** 返回当前分子匹配到的笼状模板或正螺烯的示意立体键（显示用） */
 export function computeCageStereoBonds(
   atoms: SimpleAtom[],
   bonds: SimpleBond[]
-): Array<{ from: number; to: number; stereo: 'Wedge' | 'Dash' }> | null {
+): Array<{ from: number; to: number; stereo: 'Wedge' | 'Dash' | 'Bold' }> | null {
   const heavy = atoms.filter((a) => a.atomic_num !== 1);
-  if (heavy.length < 5 || heavy.length > 64) return null;
+  if (heavy.length < 4 || heavy.length > 64) return null;
   const heavyIds = heavy.map((a) => a.id);
   const heavySet = new Set(heavyIds);
   const adj = new Map<number, Set<number>>();
@@ -320,6 +655,21 @@ export function computeCageStereoBonds(
     if (!m) continue;
     if (!tpl.wedgeEdges) return null;
     return tpl.wedgeEdges.map((e) => ({ from: m[e.u], to: m[e.v], stereo: e.stereo }));
+  }
+  // 螺烯（[5]/[6]/[7]Helicene）：将最前端终环的外侧 3 条边标为粗楔 Bold，呈现清晰螺旋交叠立体层次
+  const heli = detectHeliceneChain(heavyIds, adj);
+  if (heli) {
+    const lastRing = heli.rings[heli.rings.length - 1];
+    const spokeLast = new Set([heli.inner[heli.inner.length - 1], heli.outer[heli.outer.length - 1]]);
+    const boldEdges: Array<{ from: number; to: number; stereo: 'Wedge' | 'Dash' | 'Bold' }> = [];
+    for (let i = 0; i < lastRing.length; i++) {
+      const u = lastRing[i];
+      const v = lastRing[(i + 1) % lastRing.length];
+      if (!spokeLast.has(u) && !spokeLast.has(v)) {
+        boldEdges.push({ from: u, to: v, stereo: 'Bold' });
+      }
+    }
+    return boldEdges.length > 0 ? boldEdges : null;
   }
   return null;
 }
@@ -709,7 +1059,7 @@ export function computeCageLayoutCoords(
   existingCoords?: Map<number, [number, number]>
 ): Record<number, [number, number]> | null {
   const heavy = atoms.filter((a) => a.atomic_num !== 1);
-  if (heavy.length < 5 || heavy.length > 120) return null;
+  if (heavy.length < 4 || heavy.length > 120) return null;
 
   const heavySet = new Set(heavy.map((a) => a.id));
   const heavyIds = heavy.map((a) => a.id);
@@ -760,17 +1110,32 @@ export function computeCageLayoutCoords(
       sumY += y;
     }
   } else {
-    // 1b. 通用手绘三维桥环/笼状分子回退（如 P4O6、P4O10、双环[3.2.1]辛烷、扭曲烷等任意 3D 笼）
-    const generalCore = computeGeneralBridgedCageCore(heavyIds, adj);
-    if (!generalCore) return null;
-    mapping = generalCore.coreIds;
-    for (const id of mapping) {
-      const [tx, ty] = generalCore.coreCoords.get(id)!;
-      const x = tx * BOND_PX;
-      const y = ty * BOND_PX;
-      pos.set(id, [x, y]);
-      sumX += x;
-      sumY += y;
+    // 1b. 正螺烯（[5]/[6]/[7]Helicene 等）展开螺旋无畸变 2D 投影
+    const heliChain = detectHeliceneChain(heavyIds, adj);
+    if (heliChain) {
+      const heliCoords = computeHeliceneSpiralCoords(heliChain, adj);
+      mapping = heliChain.allCoreIds;
+      for (const id of mapping) {
+        const [tx, ty] = heliCoords.get(id)!;
+        const x = tx * BOND_PX;
+        const y = ty * BOND_PX;
+        pos.set(id, [x, y]);
+        sumX += x;
+        sumY += y;
+      }
+    } else {
+      // 1c. 通用手绘三维桥环/笼状分子回退（如 P4O6、P4O10、双环[3.2.1]辛烷、扭曲烷等任意 3D 笼）
+      const generalCore = computeGeneralBridgedCageCore(heavyIds, adj);
+      if (!generalCore) return null;
+      mapping = generalCore.coreIds;
+      for (const id of mapping) {
+        const [tx, ty] = generalCore.coreCoords.get(id)!;
+        const x = tx * BOND_PX;
+        const y = ty * BOND_PX;
+        pos.set(id, [x, y]);
+        sumX += x;
+        sumY += y;
+      }
     }
   }
 
@@ -1052,7 +1417,7 @@ export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
     }
     const cageStereo = computeCageStereoBonds(compAtoms, compBonds);
     if (cageStereo && cageStereo.length > 0) {
-      const stereoMap = new Map<string, { from: number; to: number; stereo: 'Wedge' | 'Dash' }>();
+      const stereoMap = new Map<string, { from: number; to: number; stereo: 'Wedge' | 'Dash' | 'Bold' }>();
       for (const edge of cageStereo) {
         const k = edge.from < edge.to ? `${edge.from}|${edge.to}` : `${edge.to}|${edge.from}`;
         stereoMap.set(k, edge);

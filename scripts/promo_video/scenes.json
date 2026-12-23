@@ -1,0 +1,93 @@
+{
+  "title": "Carbene v1.0.0-rc.1 — 开源化学工作台宣传片",
+  "resolution": { "width": 1920, "height": 1080 },
+  "fps": 60,
+  "transitionSec": 0.6,
+  "brand": {
+    "name": "Carbene",
+    "tagline": "语义化弯箭头 · 反应推演 · 核化学 · 量子工作台",
+    "url": "github.com/Moscenk/Carbene"
+  },
+  "scenes": [
+    {
+      "id": "01_workbench",
+      "durationSec": 6,
+      "titleZh": "瑞士包豪斯化学工作台",
+      "titleEn": "Swiss Bauhaus Chemistry Workbench",
+      "subtitleZh": "全站统一自定义配色令牌 · 高对比印刷级排版 · 零联网本地即开即用",
+      "accentToken": "#1446A0",
+      "kenBurns": { "startScale": 1.0, "endScale": 1.06, "startX": 0, "endX": -18, "startY": 0, "endY": -8 },
+      "captureAction": { "type": "default" }
+    },
+    {
+      "id": "02_reaction_detail_docked",
+      "durationSec": 7,
+      "titleZh": "可停靠 · 可浮窗的反应详情面板",
+      "titleEn": "Dockable & Floating Reaction Inspector",
+      "subtitleZh": "独立反应方程式与条件条 · 四大核心组件全面支持自由拖拽与八向缩放",
+      "accentToken": "#C8231B",
+      "kenBurns": { "startScale": 1.02, "endScale": 1.08, "startX": -12, "endX": 14, "startY": 0, "endY": -6 },
+      "captureAction": { "type": "open_reaction_detail" }
+    },
+    {
+      "id": "03_mechanism_atlas_50",
+      "durationSec": 7,
+      "titleZh": "50 套教材级弯箭头机理图谱",
+      "titleEn": "50 Textbook Curved-Arrow Mechanisms",
+      "subtitleZh": "几何语义锚定 · 自动避碰弧线求解器 · 打通 189+ 反应机理库",
+      "accentToken": "#6D28D9",
+      "kenBurns": { "startScale": 1.0, "endScale": 1.05, "startX": 0, "endX": 0, "startY": 8, "endY": -8 },
+      "captureAction": { "type": "open_atlas" }
+    },
+    {
+      "id": "04_macro_lab",
+      "durationSec": 6,
+      "titleZh": "宏观实验过程模拟器（Macro Lab）",
+      "titleEn": "Macro Lab Process Simulator",
+      "subtitleZh": "深色光学器皿视窗 · 自适应动力学曲线 · 实时相态与 SOP",
+      "accentToken": "#B45309",
+      "kenBurns": { "startScale": 1.02, "endScale": 1.07, "startX": 10, "endX": -10, "startY": 0, "endY": 0 },
+      "captureAction": { "type": "open_macro_lab" }
+    },
+    {
+      "id": "05_nuclear_lab",
+      "durationSec": 6,
+      "titleZh": "核化学与核素实验室",
+      "titleEn": "Nuclear Chemistry & Nuclide Lab",
+      "subtitleZh": "AME2020 / SEMF 衰变链 · 解析 Bateman 动力学 · 与画布同位素双向联动",
+      "accentToken": "#15803D",
+      "kenBurns": { "startScale": 1.0, "endScale": 1.06, "startX": -8, "endX": 8, "startY": 4, "endY": -4 },
+      "captureAction": { "type": "open_nuclear_lab" }
+    },
+    {
+      "id": "06_encyclopedia",
+      "durationSec": 5,
+      "titleZh": "56.7 万级离线化学百科",
+      "titleEn": "567K Offline Chemical Knowledge Base",
+      "subtitleZh": "1 万极速库 + PubChemLite SQLite · 中文相态与 GHS 安全提示",
+      "accentToken": "#1446A0",
+      "kenBurns": { "startScale": 1.02, "endScale": 1.07, "startX": 0, "endX": 0, "startY": -6, "endY": 6 },
+      "captureAction": { "type": "open_encyclopedia" }
+    },
+    {
+      "id": "07_theme_palette",
+      "durationSec": 5,
+      "titleZh": "20 项语义化自定义配色",
+      "titleEn": "20-Token Semantic Custom Palette",
+      "subtitleZh": "6 套预设主题 · 明暗 WCAG 对比度门禁全量通过",
+      "accentToken": "#C8231B",
+      "kenBurns": { "startScale": 1.0, "endScale": 1.05, "startX": 8, "endX": -8, "startY": 0, "endY": 0 },
+      "captureAction": { "type": "open_theme" }
+    },
+    {
+      "id": "08_closing",
+      "durationSec": 5,
+      "titleZh": "Carbene — 开源 · 本地 · 跨平台",
+      "titleEn": "Open Source · Local-First · Cross-Platform",
+      "subtitleZh": "Windows · macOS · Linux · Android · Web Demo",
+      "accentToken": "#1446A0",
+      "kenBurns": { "startScale": 1.0, "endScale": 1.04, "startX": 0, "endX": 0, "startY": 0, "endY": 0 },
+      "captureAction": { "type": "closing_card" }
+    }
+  ]
+}

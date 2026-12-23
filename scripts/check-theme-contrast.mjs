@@ -323,6 +323,41 @@ for (const theme of presets) {
   checkPair('palette:' + theme.id, 'accentFg', theme.accentFg, 'accent', theme.accent);
 }
 
+// ---------- 4.5 语义化自定义配色令牌（--cb-sem-* / --cb-accent）----------
+for (const theme of presets) {
+  const isMono = theme.id === 'mono-high-contrast';
+  const semMap = isMono
+    ? {
+        accent: theme.accent,
+        semSuccess: '#111111',
+        semWarning: '#111111',
+        semDanger: '#111111',
+        semKinetics: '#111111',
+      }
+    : theme.isDark
+      ? {
+          accent: theme.accent,
+          semSuccess: '#34D399',
+          semWarning: '#FBBF24',
+          semDanger: '#FF6B70',
+          semKinetics: '#A78BFA',
+        }
+      : {
+          accent: theme.accent,
+          semSuccess: '#15803D',
+          semWarning: '#B45309',
+          semDanger: '#C8231B',
+          semKinetics: '#6D28D9',
+        };
+  for (const [semName, semColor] of Object.entries(semMap)) {
+    const tintedBg = mixHex(semColor, theme.surface, 0.13);
+    checkPair('semantic:' + theme.id, semName, semColor, 'surface', theme.surface);
+    checkPair('semantic:' + theme.id, semName, semColor, 'surfaceAlt', theme.surfaceAlt);
+    checkPair('semantic:' + theme.id, semName, semColor, 'canvasBg', theme.canvasBg);
+    checkPair('semantic:' + theme.id, semName, semColor, semName + ' 13% tint', tintedBg);
+  }
+}
+
 // ---------- 5. 覆盖度：浅色主题必须显式映射的风险浅色字 ----------
 const lightMappedClasses = new Set();
 // 文字规则与背景规则都要收集：只收集文字规则会让背景规则对覆盖度检查不可见，

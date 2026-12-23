@@ -1,5 +1,30 @@
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import {
+  ALL_SLOT_IDS,
+  ALL_WIDGET_IDS,
+  SLOT_SIZE_LIMITS,
+  SLOT_WIDGET_IDS,
+  WIDGET_HOME_SLOT,
+  allocateFloatZ,
+  applyDockWidgetBack,
+  applyOpenWidget,
+  applyRecallAllSlotWidgets,
+  applySetLayoutMode,
+  applySetSlotMode,
+  applySetSlotOpen,
+  applySetWidgetEnabled,
+  applyTearOutWidget,
+  createDefaultWorkspaceLayout,
+  type DockSlotId,
+  type InspectorWidgetId,
+  type SlotMode,
+  type StartupLayoutPref,
+  type WidgetFloatRect,
+  type WorkspaceLayoutMode,
+  type WorkspaceLayoutSnapshot,
+  type WorkspaceWidgetId,
+} from './workspaceLayout';
+import {
   buildElementCanvasNode,
   offsetNetworkWithoutOverlap,
 } from '../kernel/canvasToolBridge';
@@ -1220,6 +1245,13 @@ export interface WorkspaceState {
   showScratchpad: boolean;
   showCopilotDrawer: boolean;
   showBatchDrawer: boolean;
+  /** 统一 3 栏 × 10 独立可撕出子组件布局状态 */
+  workspaceLayout: WorkspaceLayoutSnapshot;
+  layoutMode: WorkspaceLayoutMode;
+  startupLayoutPref: StartupLayoutPref;
+  canvasMinWidthPx: number;
+  autoComputeDeltaG: boolean;
+  draggingFloatWidgetId: WorkspaceWidgetId | null;
   showExportModal: boolean;
   showEnginesModal: boolean;
   exportModalTab: 'export' | 'publication';
@@ -1289,7 +1321,7 @@ export interface WorkspaceState {
   showNuclearModal: boolean;
   nuclearModalContext: { atomicNum?: number; isotope?: number; nodeId?: string } | null;
   workbenchInitialTab: 'stoich' | 'titration';
-  quantumLabInitialTab: 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft' | 'physchem';
+  quantumLabInitialTab: 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft';
   macroLabNodeIds: string[] | null;
   pendingCifImport: { name: string; content: string } | null;
   pendingExpSpecImport: { name: string; content: string } | null;
@@ -1564,6 +1596,28 @@ export interface WorkspaceState {
   updateDocScratchpad: (patch: Partial<CanvasScratchpad>) => void;
   toggleCopilotDrawer: () => void;
   toggleBatchDrawer: () => void;
+  setSlotOpen: (slot: DockSlotId, open: boolean) => void;
+  toggleSlot: (slot: DockSlotId) => void;
+  setSlotMode: (slot: DockSlotId, mode: SlotMode) => void;
+  updateSlotFloatRect: (slot: DockSlotId, rect: WidgetFloatRect) => void;
+  focusSlotFloat: (slot: DockSlotId) => void;
+  openWidget: (id: WorkspaceWidgetId) => void;
+  closeWidget: (id: WorkspaceWidgetId) => void;
+  toggleWidget: (id: WorkspaceWidgetId) => void;
+  setWidgetEnabled: (id: WorkspaceWidgetId, enabled: boolean) => void;
+  tearOutWidget: (id: WorkspaceWidgetId, initialRect?: Partial<WidgetFloatRect>) => void;
+  dockWidgetBack: (id: WorkspaceWidgetId) => void;
+  focusFloatWidget: (id: WorkspaceWidgetId) => void;
+  updateWidgetFloatRect: (id: WorkspaceWidgetId, rect: WidgetFloatRect) => void;
+  setSlotDockedSize: (slot: DockSlotId, size: number | null) => void;
+  reorderSlotTabs: (slot: DockSlotId, fromId: WorkspaceWidgetId, toId: WorkspaceWidgetId) => void;
+  recallAllSlotWidgets: (slot: DockSlotId) => void;
+  setLayoutMode: (mode: WorkspaceLayoutMode) => void;
+  setStartupLayoutPref: (pref: StartupLayoutPref) => void;
+  setCanvasMinWidthPx: (px: number) => void;
+  setAutoComputeDeltaG: (enabled: boolean) => void;
+  resetWorkspaceLayout: () => void;
+  setDraggingFloatWidgetId: (id: WorkspaceWidgetId | null) => void;
   setShowExportModal: (open: boolean) => void;
   setShowEnginesModal: (open: boolean) => void;
   setExportModalTab: (t: 'export' | 'publication') => void;
@@ -1585,7 +1639,7 @@ export interface WorkspaceState {
   openPredictWithNodes: (nodeIds: string[]) => Promise<void>;
   setShowSandboxModal: (open: boolean) => void;
   setShowQuantumModal: (open: boolean) => void;
-  openQuantumModal: (tab?: 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft' | 'physchem') => void;
+  openQuantumModal: (tab?: 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft') => void;
   setShowPeriodicModal: (open: boolean) => void;
   setShowRetroModal: (open: boolean) => void;
   setShowPhaseModal: (open: boolean) => void;
@@ -1848,9 +1902,173 @@ const REMEMBER_WIDGETS_KEY = 'carbene.rememberLastWidgets.v1';
 const REMEMBER_DISPLAY_KEY = 'carbene.rememberLastDisplay.v1';
 const LAST_WIDGETS_KEY = 'carbene.lastWidgets.v1';
 const LAST_DISPLAY_KEY = 'carbene.lastDisplay.v1';
+const WORKSPACE_LAYOUT_KEY = 'carbene.workspaceLayout.v2';
 const AUTOSAVE_INTERVAL_KEY = 'carbene.autosaveIntervalSec.v1';
 const AUTOSAVE_MAX_COUNT_KEY = 'carbene.autosaveMaxCount.v1';
 const EXT_PREFS_KEY = 'carbene.extPrefs.v1';
+
+function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot {
+  const def = createDefaultWorkspaceLayout('remember');
+  if (typeof localStorage === 'undefined') return def;
+  try {
+    const raw = localStorage.getItem(WORKSPACE_LAYOUT_KEY);
+    if (!raw) return def;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceLayoutSnapshot>;
+    if (!parsed || typeof parsed !== 'object') return def;
+    const pref: StartupLayoutPref =
+      parsed.startupLayoutPref === 'fullscreen' ||
+      parsed.startupLayoutPref === 'single' ||
+      parsed.startupLayoutPref === 'multi' ||
+      parsed.startupLayoutPref === 'remember'
+        ? parsed.startupLayoutPref
+        : 'remember';
+    const minW =
+      typeof parsed.canvasMinWidthPx === 'number' && Number.isFinite(parsed.canvasMinWidthPx)
+        ? Math.max(300, Math.min(720, Math.round(parsed.canvasMinWidthPx)))
+        : 420;
+    const autoDg = typeof parsed.autoComputeDeltaG === 'boolean' ? parsed.autoComputeDeltaG : true;
+
+    if (!remember || pref !== 'remember') {
+      const fresh = createDefaultWorkspaceLayout(pref);
+      fresh.canvasMinWidthPx = minW;
+      fresh.autoComputeDeltaG = autoDg;
+      return fresh;
+    }
+
+    const widgets = { ...def.widgets };
+    if (parsed.widgets && typeof parsed.widgets === 'object') {
+      for (const id of ALL_WIDGET_IDS) {
+        const entry = parsed.widgets[id];
+        if (!entry) continue;
+        widgets[id] = {
+          status:
+            entry.status === 'in_slot' || entry.status === 'floating' || entry.status === 'disabled'
+              ? entry.status
+              : widgets[id].status,
+          floatRect:
+            entry.floatRect &&
+            typeof entry.floatRect.x === 'number' &&
+            typeof entry.floatRect.y === 'number' &&
+            typeof entry.floatRect.w === 'number' &&
+            typeof entry.floatRect.h === 'number'
+              ? entry.floatRect
+              : widgets[id].floatRect,
+          zIndex:
+            typeof entry.zIndex === 'number' && Number.isFinite(entry.zIndex)
+              ? Math.min(48, Math.max(30, entry.zIndex))
+              : widgets[id].zIndex,
+        };
+      }
+    }
+
+    const slots = { ...def.slots };
+    if (parsed.slots && typeof parsed.slots === 'object') {
+      for (const s of ALL_SLOT_IDS) {
+        const ps = parsed.slots[s];
+        if (!ps) continue;
+        const lim = SLOT_SIZE_LIMITS[s];
+        const tabOrder = Array.isArray(ps.tabOrder)
+          ? ps.tabOrder.filter((id): id is WorkspaceWidgetId => SLOT_WIDGET_IDS[s].includes(id))
+          : [...SLOT_WIDGET_IDS[s]];
+        for (const id of SLOT_WIDGET_IDS[s]) {
+          if (!tabOrder.includes(id)) tabOrder.push(id);
+        }
+        const dockedSize =
+          ps.dockedSize === null
+            ? null
+            : typeof ps.dockedSize === 'number' && Number.isFinite(ps.dockedSize)
+              ? Math.max(lim.min, Math.min(lim.max, Math.round(ps.dockedSize)))
+              : def.slots[s].dockedSize;
+        slots[s] = {
+          open: typeof ps.open === 'boolean' ? ps.open : def.slots[s].open,
+          mode: ps.mode === 'floating' ? 'floating' : 'docked',
+          dockedSize,
+          floatRect:
+            ps.floatRect &&
+            typeof ps.floatRect.x === 'number' &&
+            typeof ps.floatRect.y === 'number' &&
+            typeof ps.floatRect.w === 'number' &&
+            typeof ps.floatRect.h === 'number'
+              ? ps.floatRect
+              : def.slots[s].floatRect,
+          zIndex:
+            typeof ps.zIndex === 'number' && Number.isFinite(ps.zIndex)
+              ? Math.min(48, Math.max(30, ps.zIndex))
+              : def.slots[s].zIndex,
+          activeWidget:
+            ps.activeWidget && SLOT_WIDGET_IDS[s].includes(ps.activeWidget)
+              ? ps.activeWidget
+              : def.slots[s].activeWidget,
+          tabOrder,
+        };
+      }
+    }
+
+    const layoutMode: WorkspaceLayoutMode =
+      parsed.layoutMode === 'fullscreen' || parsed.layoutMode === 'single' || parsed.layoutMode === 'multi'
+        ? parsed.layoutMode
+        : 'multi';
+
+    return {
+      layoutMode,
+      startupLayoutPref: pref,
+      canvasMinWidthPx: minW,
+      autoComputeDeltaG: autoDg,
+      slots,
+      widgets,
+      preFullscreenSlots: parsed.preFullscreenSlots ?? null,
+    };
+  } catch {
+    return def;
+  }
+}
+
+function persistWorkspaceLayout(layout: WorkspaceLayoutSnapshot): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(WORKSPACE_LAYOUT_KEY, JSON.stringify(layout));
+  } catch {
+    // ignore
+  }
+}
+
+function isWidgetVisible(layout: WorkspaceLayoutSnapshot, id: WorkspaceWidgetId): boolean {
+  const st = layout.widgets[id]?.status;
+  if (st === 'floating') return true;
+  if (st === 'disabled') return false;
+  const home = WIDGET_HOME_SLOT[id];
+  const slot = layout.slots[home];
+  if (!slot.open) return false;
+  if (layout.layoutMode === 'fullscreen' && slot.mode === 'docked') return false;
+  return true;
+}
+
+function deriveLegacyFlagsFromLayout(layout: WorkspaceLayoutSnapshot) {
+  const r1Active = layout.slots.right1.activeWidget;
+  const inspectorTab: InspectorTab =
+    r1Active === '3d' || r1Active === 'tools' || r1Active === 'quantum' || r1Active === 'spec' || r1Active === 'build'
+      ? r1Active
+      : '3d';
+  return {
+    show3DDrawer: SLOT_WIDGET_IDS.right1.some((id) => isWidgetVisible(layout, id)),
+    sandboxReportOpen: isWidgetVisible(layout, 'reaction'),
+    showCopilotDrawer: isWidgetVisible(layout, 'copilot'),
+    showScratchpad: isWidgetVisible(layout, 'scratchpad'),
+    showStoichBar: isWidgetVisible(layout, 'stoich'),
+    showBatchDrawer: isWidgetVisible(layout, 'batch'),
+    inspectorTab,
+    workspaceLayout: layout,
+    layoutMode: layout.layoutMode,
+    startupLayoutPref: layout.startupLayoutPref,
+    canvasMinWidthPx: layout.canvasMinWidthPx,
+    autoComputeDeltaG: layout.autoComputeDeltaG,
+  };
+}
+
+function currentViewportSize(): { w: number; h: number } {
+  if (typeof window === 'undefined') return { w: 1440, h: 900 };
+  return { w: window.innerWidth || 1440, h: window.innerHeight || 900 };
+}
 
 interface PersistedExtPrefs {
   unitTemp?: 'C' | 'K';
@@ -1976,6 +2194,8 @@ const initialSavedWidgets: PersistedWidgetsSnapshot = (() => {
   }
   return {};
 })();
+
+const initialWorkspaceLayout = loadInitialWorkspaceLayout(initialRememberLastWidgets);
 
 function persistDisplaySnapshotIfEnabled(s: WorkspaceState): void {
   if (!s.rememberLastDisplay || typeof localStorage === 'undefined') return;
@@ -2286,29 +2506,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       : '3d',
   customCubeData: null,
   customCubeIsoval: 0.025,
-  show3DDrawer:
-    initialRememberLastWidgets && typeof initialSavedWidgets.show3DDrawer === 'boolean'
-      ? initialSavedWidgets.show3DDrawer
-      : false,
-  showStoichBar:
-    initialRememberLastWidgets && typeof initialSavedWidgets.showStoichBar === 'boolean'
-      ? initialSavedWidgets.showStoichBar
-      : false,
-  showScratchpad:
-    initialRememberLastWidgets && typeof initialSavedWidgets.showScratchpad === 'boolean'
-      ? initialSavedWidgets.showScratchpad
-      : false,
+  show3DDrawer: SLOT_WIDGET_IDS.right1.some((id) => isWidgetVisible(initialWorkspaceLayout, id)),
+  showStoichBar: isWidgetVisible(initialWorkspaceLayout, 'stoich'),
+  showScratchpad: isWidgetVisible(initialWorkspaceLayout, 'scratchpad'),
   isRefiningTrajectoryXtb: false,
   xtbPathProgress: null,
   expandedIntermediateShifts: {},
-  showCopilotDrawer:
-    initialRememberLastWidgets && typeof initialSavedWidgets.showCopilotDrawer === 'boolean'
-      ? initialSavedWidgets.showCopilotDrawer
-      : false,
-  showBatchDrawer:
-    initialRememberLastWidgets && typeof initialSavedWidgets.showBatchDrawer === 'boolean'
-      ? initialSavedWidgets.showBatchDrawer
-      : false,
+  showCopilotDrawer: isWidgetVisible(initialWorkspaceLayout, 'copilot'),
+  showBatchDrawer: isWidgetVisible(initialWorkspaceLayout, 'batch'),
+  workspaceLayout: initialWorkspaceLayout,
+  layoutMode: initialWorkspaceLayout.layoutMode,
+  startupLayoutPref: initialWorkspaceLayout.startupLayoutPref,
+  canvasMinWidthPx: initialWorkspaceLayout.canvasMinWidthPx,
+  autoComputeDeltaG: initialWorkspaceLayout.autoComputeDeltaG,
+  draggingFloatWidgetId: null,
   showExportModal: false,
   showEnginesModal: false,
   showThemeModal: false,
@@ -2339,7 +2550,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   sandboxConditions: { ...DEFAULT_SANDBOX_CONDITIONS },
   lastSandboxReport: null,
   edgeSandboxReports: {},
-  sandboxReportOpen: true,
+  sandboxReportOpen: isWidgetVisible(initialWorkspaceLayout, 'reaction'),
   orbitalOverlay3D: 'none',
   activeTrajectory: null,
   commandPaletteOpen: false,
@@ -2525,6 +2736,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeNodeId: nodeId,
       inspectedIntermediate: null,
       inspectedPhoton: null,
+      activeTrajectory: null,
       selectedNodeIds: nodeId ? [nodeId] : [],
       draftArrows: [],
       mechanismError: null,
@@ -2536,11 +2748,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   inspectIntermediate: (inter) => {
+    const st = get();
+    const nextLayout = inter ? applyOpenWidget(st.workspaceLayout, '3d') : st.workspaceLayout;
+    if (inter) persistWorkspaceLayout(nextLayout);
     set({
       inspectedIntermediate: inter,
       inspectedPhoton: null,
       activeTrajectory: null,
-      show3DDrawer: true,
+      ...(inter ? deriveLegacyFlagsFromLayout(nextLayout) : {}),
       highlightedAtomIds: [],
       statusMessage: inter ? `已在多功能查看器中载入反应中间体「${inter.title}」` : '已退出中间体检查',
     });
@@ -2548,11 +2763,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   inspectPhoton: (photon) => {
+    const st = get();
+    const nextLayout = photon ? applyOpenWidget(st.workspaceLayout, '3d') : st.workspaceLayout;
+    if (photon) persistWorkspaceLayout(nextLayout);
     set({
       inspectedPhoton: photon,
       inspectedIntermediate: null,
       activeTrajectory: null,
-      show3DDrawer: true,
+      ...(photon ? deriveLegacyFlagsFromLayout(nextLayout) : {}),
       highlightedAtomIds: [],
       statusMessage: photon
         ? `已在多功能查看器中打开光波/光谱视图${photon.nm ? `（${photon.nm} nm）` : ''}`
@@ -3820,8 +4038,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       };
     }),
 
-  setSandboxReportOpen: (open) => set({ sandboxReportOpen: open }),
-  clearLastSandboxReport: () => set({ lastSandboxReport: null, sandboxReportOpen: false }),
+  setSandboxReportOpen: (open) => {
+    const st = get();
+    const next = open
+      ? applyOpenWidget(st.workspaceLayout, 'reaction')
+      : applySetWidgetEnabled(st.workspaceLayout, 'reaction', false);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+  },
+  clearLastSandboxReport: () => {
+    const st = get();
+    const next = applySetWidgetEnabled(st.workspaceLayout, 'reaction', false);
+    persistWorkspaceLayout(next);
+    set({ lastSandboxReport: null, ...deriveLegacyFlagsFromLayout(next) });
+  },
 
   deduceSandboxReactionOnCanvas: async (nodeIds, overrideConditions) => {
     const state = get();
@@ -3981,7 +4211,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const canFallbackStage2 = mergedCond.enableStage2Verify !== false && selectedNodes.length > 0 && !res.stage1Blocked;
       set({
         statusMessage: res.safetyWarning ? `⚠️ ${res.safetyWarning}` : res.summary,
-        sandboxReportOpen: true,
+        ...deriveLegacyFlagsFromLayout(applyOpenWidget(get().workspaceLayout, 'reaction')),
         lastSandboxReport: {
           title: res.title,
           summary: res.summary,
@@ -4256,7 +4486,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       set({
         doc: recomputed,
         activeNodeId: existingProdIds[existingProdIds.length - 1] ?? doc.nodes[0]?.id ?? '',
-        sandboxReportOpen: true,
+        ...deriveLegacyFlagsFromLayout(applyOpenWidget(get().workspaceLayout, 'reaction')),
         lastSandboxReport: {
           title: res.title,
           summary: res.summary,
@@ -4810,7 +5040,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       redoStack: [],
       doc: recomputed,
       activeNodeId: lastCreatedId,
-      sandboxReportOpen: true,
+      ...deriveLegacyFlagsFromLayout(applyOpenWidget(s.workspaceLayout, 'reaction')),
       lastSandboxReport: {
         title: res.title,
         summary: cleanedSummary,
@@ -5267,13 +5497,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
       if (!traj) return;
       const fullTitle = `${rNodes.map((n) => n.title).join(' + ')} → ${pNodes.map((n) => n.title).join(' + ')}`;
+      const curLayout = get().workspaceLayout;
+      const nextLayout = applyOpenWidget(curLayout, '3d');
+      persistWorkspaceLayout(nextLayout);
       set({
         activeTrajectory: {
           title: fullTitle,
           trajectory: traj,
           energyProfile: [],
         },
-        show3DDrawer: true,
+        ...deriveLegacyFlagsFromLayout(nextLayout),
         inspectorTab: '3d',
         statusMessage: `已生成全组分 3D 机理动画：${fullTitle}（${mechPlan.mechanismName}）`,
       });
@@ -7753,26 +7986,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
   setHighlightedAtomIds: (ids) => set({ highlightedAtomIds: ids }),
   setInspectorTab: (tab) => {
-    set({ inspectorTab: tab, show3DDrawer: true });
+    const st = get();
+    const next = applyOpenWidget(st.workspaceLayout, tab as InspectorWidgetId);
+    persistWorkspaceLayout(next);
+    set({ ...deriveLegacyFlagsFromLayout(next), inspectorTab: tab });
     persistWidgetsSnapshotIfEnabled(get());
   },
   setCustomCubeData: (cube) => set({ customCubeData: cube }),
   setCustomCubeIsoval: (v) => set({ customCubeIsoval: Math.max(0.002, Math.min(0.2, v)) }),
   toggle3DDrawer: () => {
-    set((s) => ({ show3DDrawer: !s.show3DDrawer }));
-    persistWidgetsSnapshotIfEnabled(get());
+    get().toggleSlot('right1');
   },
   toggleStoichBar: () => {
-    set((s) => ({ showStoichBar: !s.showStoichBar }));
-    persistWidgetsSnapshotIfEnabled(get());
+    get().toggleWidget('stoich');
   },
   toggleScratchpad: () => {
-    set((s) => ({ showScratchpad: !s.showScratchpad }));
-    persistWidgetsSnapshotIfEnabled(get());
+    get().toggleWidget('scratchpad');
   },
   setShowScratchpad: (open) => {
-    set({ showScratchpad: open });
-    persistWidgetsSnapshotIfEnabled(get());
+    get().setWidgetEnabled('scratchpad', open);
   },
   updateDocScratchpad: (patch) =>
     set((s) => {
@@ -7789,13 +8021,217 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       };
     }),
   toggleCopilotDrawer: () => {
-    set((s) => ({ showCopilotDrawer: !s.showCopilotDrawer }));
-    persistWidgetsSnapshotIfEnabled(get());
+    get().toggleWidget('copilot');
   },
   toggleBatchDrawer: () => {
-    set((s) => ({ showBatchDrawer: !s.showBatchDrawer }));
+    get().toggleWidget('batch');
+  },
+  setSlotOpen: (slot, open) => {
+    const st = get();
+    const next = applySetSlotOpen(st.workspaceLayout, slot, open);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
     persistWidgetsSnapshotIfEnabled(get());
   },
+  toggleSlot: (slot) => {
+    const st = get();
+    const isOpen = st.workspaceLayout.slots[slot].open && st.workspaceLayout.layoutMode !== 'fullscreen';
+    st.setSlotOpen(slot, !isOpen);
+  },
+  setSlotMode: (slot, mode) => {
+    const st = get();
+    const { w, h } = currentViewportSize();
+    const next = applySetSlotMode(st.workspaceLayout, slot, mode, w, h);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  updateSlotFloatRect: (slot, rect) => {
+    const st = get();
+    const next: WorkspaceLayoutSnapshot = {
+      ...st.workspaceLayout,
+      slots: {
+        ...st.workspaceLayout.slots,
+        [slot]: { ...st.workspaceLayout.slots[slot], floatRect: rect },
+      },
+    };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next });
+  },
+  focusSlotFloat: (slot) => {
+    const st = get();
+    const entry = st.workspaceLayout.slots[slot];
+    if (!entry || entry.mode !== 'floating') return;
+    const zIndex = allocateFloatZ(st.workspaceLayout);
+    const next: WorkspaceLayoutSnapshot = {
+      ...st.workspaceLayout,
+      slots: {
+        ...st.workspaceLayout.slots,
+        [slot]: { ...entry, zIndex },
+      },
+    };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next });
+  },
+  openWidget: (id) => {
+    const st = get();
+    const next = applyOpenWidget(st.workspaceLayout, id);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  closeWidget: (id) => {
+    const st = get();
+    const next = applySetWidgetEnabled(st.workspaceLayout, id, false);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  toggleWidget: (id) => {
+    const st = get();
+    const home = WIDGET_HOME_SLOT[id];
+    const entry = st.workspaceLayout.widgets[id];
+    const isActiveHere =
+      entry.status === 'in_slot' &&
+      st.workspaceLayout.slots[home].open &&
+      st.workspaceLayout.layoutMode !== 'fullscreen' &&
+      st.workspaceLayout.slots[home].activeWidget === id;
+    if (entry.status === 'floating') {
+      st.focusFloatWidget(id);
+    } else if (isActiveHere) {
+      st.setWidgetEnabled(id, false);
+    } else {
+      st.openWidget(id);
+    }
+  },
+  setWidgetEnabled: (id, enabled) => {
+    const st = get();
+    const next = applySetWidgetEnabled(st.workspaceLayout, id, enabled);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  tearOutWidget: (id, initialRect) => {
+    const st = get();
+    const { w, h } = currentViewportSize();
+    const next = applyTearOutWidget(st.workspaceLayout, id, initialRect, w, h);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  dockWidgetBack: (id) => {
+    const st = get();
+    const next = applyDockWidgetBack(st.workspaceLayout, id);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  focusFloatWidget: (id) => {
+    const st = get();
+    const entry = st.workspaceLayout.widgets[id];
+    if (!entry || entry.status !== 'floating') return;
+    const zIndex = allocateFloatZ(st.workspaceLayout);
+    const next: WorkspaceLayoutSnapshot = {
+      ...st.workspaceLayout,
+      widgets: {
+        ...st.workspaceLayout.widgets,
+        [id]: { ...entry, zIndex },
+      },
+    };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next });
+  },
+  updateWidgetFloatRect: (id, rect) => {
+    const st = get();
+    const entry = st.workspaceLayout.widgets[id];
+    if (!entry) return;
+    const next: WorkspaceLayoutSnapshot = {
+      ...st.workspaceLayout,
+      widgets: {
+        ...st.workspaceLayout.widgets,
+        [id]: { ...entry, floatRect: rect },
+      },
+    };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next });
+  },
+  setSlotDockedSize: (slot, size) => {
+    const st = get();
+    const lim = SLOT_SIZE_LIMITS[slot];
+    const nextSize = size === null ? null : Math.max(lim.min, Math.min(lim.max, Math.round(size)));
+    const next: WorkspaceLayoutSnapshot = {
+      ...st.workspaceLayout,
+      slots: {
+        ...st.workspaceLayout.slots,
+        [slot]: { ...st.workspaceLayout.slots[slot], dockedSize: nextSize },
+      },
+    };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next });
+  },
+  reorderSlotTabs: (slot, fromId, toId) => {
+    if (fromId === toId) return;
+    const st = get();
+    const prevOrder = [...(st.workspaceLayout.slots[slot].tabOrder ?? SLOT_WIDGET_IDS[slot])];
+    const fromIdx = prevOrder.indexOf(fromId);
+    const toIdx = prevOrder.indexOf(toId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    prevOrder.splice(fromIdx, 1);
+    prevOrder.splice(toIdx, 0, fromId);
+    const next: WorkspaceLayoutSnapshot = {
+      ...st.workspaceLayout,
+      slots: {
+        ...st.workspaceLayout.slots,
+        [slot]: { ...st.workspaceLayout.slots[slot], tabOrder: prevOrder },
+      },
+    };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next });
+  },
+  recallAllSlotWidgets: (slot) => {
+    const st = get();
+    const next = applyRecallAllSlotWidgets(st.workspaceLayout, slot);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  setLayoutMode: (mode) => {
+    const st = get();
+    const next = applySetLayoutMode(st.workspaceLayout, mode);
+    persistWorkspaceLayout(next);
+    set(deriveLegacyFlagsFromLayout(next));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  setStartupLayoutPref: (pref) => {
+    const st = get();
+    const next: WorkspaceLayoutSnapshot = { ...st.workspaceLayout, startupLayoutPref: pref };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next, startupLayoutPref: pref });
+  },
+  setCanvasMinWidthPx: (px) => {
+    const st = get();
+    const clamped = Math.max(300, Math.min(720, Math.round(px)));
+    const next: WorkspaceLayoutSnapshot = { ...st.workspaceLayout, canvasMinWidthPx: clamped };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next, canvasMinWidthPx: clamped });
+  },
+  setAutoComputeDeltaG: (enabled) => {
+    const st = get();
+    const next: WorkspaceLayoutSnapshot = { ...st.workspaceLayout, autoComputeDeltaG: enabled };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next, autoComputeDeltaG: enabled });
+  },
+  resetWorkspaceLayout: () => {
+    const st = get();
+    const fresh = createDefaultWorkspaceLayout('multi');
+    fresh.startupLayoutPref = st.startupLayoutPref;
+    fresh.canvasMinWidthPx = st.canvasMinWidthPx;
+    fresh.autoComputeDeltaG = st.autoComputeDeltaG;
+    persistWorkspaceLayout(fresh);
+    set({ ...deriveLegacyFlagsFromLayout(fresh), statusMessage: '已重置工作区默认布局与浮窗位置' });
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  setDraggingFloatWidgetId: (id) => set({ draggingFloatWidgetId: id }),
   setShowExportModal: (open) => set({ showExportModal: open }),
   setShowEnginesModal: (open) => set({ showEnginesModal: open }),
   setExportModalTab: (t) => set({ exportModalTab: t }),
@@ -9671,6 +10107,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             nodeBorderIntermediate: activeTheme.nodeBorderIntermediate,
             nodeBorderTransitionState: activeTheme.nodeBorderTransitionState,
             nodeBorderPhoton: activeTheme.nodeBorderPhoton,
+            arrowDefault: activeTheme.arrowDefault,
+            arrowActive: activeTheme.arrowActive,
+            arrowNuclear: activeTheme.arrowNuclear,
+            semSuccess: activeTheme.semSuccess,
+            semWarning: activeTheme.semWarning,
+            semDanger: activeTheme.semDanger,
+            semKinetics: activeTheme.semKinetics,
           };
     const nextCustom: CustomThemeColors = { ...baseColors, [key]: hex };
     const theme = resolveTheme('custom', nextCustom);

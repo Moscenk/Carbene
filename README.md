@@ -7,14 +7,19 @@
 **一款本地运行的开源化学画图与分析桌面工作台**  
 2D 结构式绘制与反应推演 · 多标签页合成画布 · 3D 构象与量子计算 · 56 万级离线库 / ELN 实验单 / AI 辅助
 
-<!-- Row 1: Release, Community, CI & License -->
+<!-- Row 1: Action links -->
+**[🚀 免下载在线试玩（Web Demo · 56.7 万库 + 31 模型）](https://carbene.pages.dev/)** · **[📦 下载最新版（Win / macOS / Linux / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
+
+<!-- Row 2: Release, Community, CI, License & Distribution -->
 [![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=C8231B&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=0F766E&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
-[![Stars](https://img.shields.io/github/stars/Moscenk/Carbene?style=flat-square&color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
+[![Stars](https://badgen.net/github/stars/Moscenk/Carbene?color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-000000?style=flat-square&logo=gnu&logoColor=white)](COPYING)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
+[![Web](https://img.shields.io/badge/Web-Cloudflare_Pages-F38020?style=flat-square&logo=cloudflarepages&logoColor=white)](https://carbene.pages.dev/)
 
-<!-- Row 2: Tech Stack, Runtime & Demo -->
+<!-- Row 3: Tech Stack & Runtime -->
 [![Rust](https://img.shields.io/badge/Rust-2024_Edition-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
@@ -22,42 +27,38 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](src/index.css)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
-[![Web](https://img.shields.io/badge/Web-Cloudflare_Pages-F38020?style=flat-square&logo=cloudflarepages&logoColor=white)](https://carbene.pages.dev/)
-
-**[🚀 免下载在线试玩（Web Demo · 56.7 万库 + 31 模型）](https://carbene.pages.dev/)** · **[🌐 GitHub Pages 镜像](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / macOS / Linux / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
 </div>
 
 | ✏️ 2D 绘图与机理 | 🧪 离线库与热力学 | 🧊 3D 构象与量子计算 | 📄 出版导出与多端 |
 | :--- | :--- | :--- | :--- |
-| 304+ 模板 · `2e`/`1e` 弯箭头 · 五档氢避碰显示 · 25 套动态机理图谱 + 189+ 机理库 | 1 万极速库 + 56.7 万 SQLite 离线库 · 12 张参考表 · NASA9 GEM 无机平衡 · Macro Lab | MMFF94s 3D · VdW/ESP 表面 · GFN2-xTB 福井热图与振动 · ORCA/Gaussian `.cube` | ACS / RSC / Nature / Angewandte SVG · ELN 实验单 · Smart-PNG · Win / Android / Web |
+| 304+ 模板 · `2e`/`1e` 弯箭头 · 五档氢避碰显示 · 50 套动态机理图谱 + 189+ 机理库 | 1 万极速库 + 56.7 万 SQLite 离线库 · 12 张参考表 · NASA9 GEM 无机平衡 · Macro Lab | MMFF94s 3D · VdW/ESP 表面 · GFN2-xTB 福井热图与振动 · ORCA/Gaussian `.cube` | ACS / RSC / Nature / Angewandte SVG · ELN 实验单 · Smart-PNG · Win / Android / Web |
 
 ---
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.0.0-rc.1 瑞士包豪斯架构：第一性原理物态/热力学引擎、核化学实验室、11 工具箱双向联动、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.0.0-rc.2 瑞士包豪斯架构：二层整栏页签工作区、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
-![Carbene v1.0.0-rc.1 核化学与核素实验室：AME2020/SEMF 衰变链、解析 Bateman 动力学曲线、Q 值/阈值配平与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
+![Carbene v1.0.0-rc.2 核化学与核素实验室：AME2020/SEMF 衰变链、解析 Bateman 动力学曲线、Q 值/阈值配平与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
-![Carbene v1.0.0-rc.1 瑞士包豪斯暖白工作台：统一极简顶栏、实时相态/来源徽标与卡宾旗舰对照反应路线](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.0.0-rc.2 瑞士包豪斯暖白工作台：对称极简顶栏、三图标布局切换、二层整栏+页签工作区与左侧竖排底栏（自适应零死白）](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.0.0-rc.1 2D 高配位正交/45° × 外展排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.0.0-rc.2 2D 高配位正交/45° × 外展排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
 
-![Carbene v1.0.0-rc.1 统一三区包豪斯 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
+![Carbene v1.0.0-rc.2 统一三区包豪斯 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
 
-![Carbene v1.0.0-rc.1 统一三区包豪斯 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
+![Carbene v1.0.0-rc.2 统一三区包豪斯 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
 
-![Carbene v1.0.0-rc.1 6 分类包豪斯设置中心：外观与排版 · 画布与显示 · 单位与导出 · 计算与加速 · 网络与镜像 · 数据与关于](docs/assets/screenshot-settings.png)
+![Carbene v1.0.0-rc.2 6 分类二字标题包豪斯设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统](docs/assets/screenshot-settings.png)
 
 ![Carbene 5 标签页浅色包豪斯图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene 移动端竖屏模式（390×844）：双行无重叠底部操作坞与边界自适应上拉外观面板" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0-rc.2 移动端竖屏模式（390×844）：统一包豪斯上拉抽屉（42%/68%/90%）、三栏一键切换与完整 10 组件对齐" width="320" />
 </p>
 
-![Carbene v1.0.0-rc.1 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
+![Carbene v1.0.0-rc.2 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
 
 ---
 
@@ -70,6 +71,24 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v1.0.0-rc.2 新特性亮点（二层「整栏 + 页签」工作区 · 横竖屏包豪斯抽屉 · AI ChemMarkdown 与 50 图谱联检 · 金属卤化物晶格相态修复）
+- **二层「整栏 + 页签」工作区重构（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
+  - 移除旧版复杂停靠策略，收敛为清晰的 **3 栏 × 10 组件** 结构（`right1` 多功能查看器：`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`；`right2` AI 与草稿：`AI助手 / 草稿纸`；`bottom1` 实验与筛选：`实验计算 / 批量筛选表`）；
+  - 支持**整栏一键开关与整栏浮窗**、单页签拖拽或双击拆为独立浮窗、**归位永不踢出原栏其他页签**、栏尾 **`+` 不完整组件提示按钮**（含全部归位）；`bottom1` 采用**靠左竖排页签栏 + 自适应内容高度（零空白，双击手柄恢复自适应）**；
+  - 对称极简顶栏移除独立 `草稿纸`/`AI助手` 按钮，将 `设置` 移至 `组件` 左侧（无多余箭头/括号）；标签栏最右侧新增 **3 枚纯图标布局按钮**（全屏 / 单栏 / 多栏）；浮窗 `z-index` 严格封顶于 `30–48`，永不遮挡 `z-50` 模态框。
+- **移动端横竖屏包豪斯抽屉（100% 功能对齐）**：
+  - 竖屏模式（`390×844`）由统一上拉抽屉（`42% / 68% / 90%` 三档高度 + 三栏一键切换 + 横向页签）接管全部 10 组件；横屏模式（`844×390`）压缩单行顶栏（`h-9`）、下拉菜单自适应视口高度防裁切，并确保底栏与右侧抽屉**零重叠**。
+- **反应详情自动选边、二字标题设置中心与交互打磨**：
+  - 打开反应详情时自动选中 `doc.edges[0]` 并提供 **`< 1 / N >`** 步进器与自动 `ΔG` 计算，消除空状态跳转；设置中心全部 6 个分类重构为**二字标题（外观 / 画布 / 导出 / 计算 / 网络 / 系统）**，并将卡片状态灯、工作区默认布局与启动记忆集中至 **`画布`**；修复切换分子节点未清除旧 3D 轨迹动画的问题。
+- **AI 副驾驶全面升级（`ChemMarkdown.tsx` · `aiReadOnlyTools.ts` · `reactionKnowledgeBase.ts`）**：
+  - 重写反应机理库多词分词 + 化学同义词扩展加权检索，联合搜索 **189+ 机理库 + 50 套可视化弯箭头图谱**；新增 `get_reaction_report` 只读工具并扩展物化/酸碱/波谱核验；
+  - 上线零依赖 XSS 安全 **`ChemMarkdown`** 渲染器（禁用 `dangerouslySetInnerHTML`，支持化学式排版、可复制代码块与安全 SMILES 载入卡），配合单行精简顶栏、画布上下文条、3 枚快捷提问芯片与多行输入框。
+- **无机金属卤化物相态修复与 CI 稳健性（`153/153 TS PASS` + `28/28 chem-core Rust PASS`）**：
+  - 补充 `FeBr₃` / `CrBr₃` / `TiCl₄` 等精选路易斯酸卤化物与 L3 无机晶格能估算路由（`FeBr₃`/`CrBr₃` → `(s)` vs `TiCl₄` → `(l)`）；`.github/workflows/pages.yml` 支持 `CFAPI`/`CFID` 回退以稳定触发 Cloudflare Pages 自动部署。
+
+<details>
+<summary><strong>历史版本更新日志（v1.0.0-rc.1 – v0.6.2）</strong></summary>
 
 ### v1.0.0-rc.1 新特性亮点（2D/3D 导航与主画布完全统一 · 线性配体与多原子臂对称修复 · Macro Lab 与全栈审计修复）
 - **2D / 3D 节点编辑器「选择 / 拖动 / 移动」完整复刻主画布语义（`navOctant.ts` · `Editor2DCanvas.tsx` · `Editor3DBuilder.tsx`）**：
@@ -101,9 +120,6 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 内置 ~110 种 **IAEA AME2020 / NUBASE2020** 关键核素 + **Bethe–Weizsäcker SEMF** 连续外推，覆盖衰变链追踪、解析 **Bateman** 方程（严格总核数守恒）、核反应 `A/Z` 配平与 `Q` 值/吸热阈值 `Eth`、Segrè 核素图与 $B/A$ 结合能曲线，并支持画布分子同位素上标标记（强制显式碳标签）与一键分子内 `β⁻/α` 嬗变写回画布。
 - **工具箱高内聚重构与 11 工具 ↔ 画布双向联动（`toolboxRegistry.ts` · `canvasToolBridge.ts`）**：
   - 收敛重复量子入口为声明式 **4 大领域组 × 11 项工具** 注册表；通过统一纯函数桥接层为 **元素周期表**（放入画布 / 直跳核素）、**晶体与 XRD**（晶胞化学式写入画布）、**晶体场 CFT**（配位拓扑写入画布）、**滴定与烧杯**（酸碱体系写入画布）与 **物质百科**（一键定位当前画布物质）补齐双向联动。
-
-<details>
-<summary><strong>历史版本更新日志（v1.0.0-beta.6 – v0.6.2）</strong></summary>
 
 ### v1.0.0-beta.6 新特性亮点（IUPAC 4–10 配位相位规范与 45° × 外展 · 单环/卡宾命名 · 3D 交互修复 · Android Gradle 缓存）
 - **4–10 配位 2D 等角相位规范与 $O(N+E)$ 碳标签预计算（`geometry.ts` · `MoleculeSvg.tsx`）**：
@@ -388,7 +404,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **互动「亲手画弯箭头」机理闯关 + 立体/互变/共振展开**：内含 8 关经典极性取代、消除、亲电加成与卡宾环丙烷化/C–H 插入机理挑战，用户亲手从孤对电子/π 键拖拽弯箭头到亲电中心，内核按 BE 电子守恒实时判分；支持一键展开任意分子的 `(R)/(S)` / `(E)/(Z)` 立体异构体、酮–烯醇/酰胺–亚胺酸互变异构与共振极限式。
   - **多步 DAG 级联与片段级 SE(3) 3D 反应路径**：支持直接拖卡碰撞（N ≥ 3 调度、Hückel 芳香性、旁观离子感知 E° 配平）、下游步骤脏链一键全路线重算、片段级 SE(3) 四元数 SLERP 动画与 `GFN2-xTB --path` 多帧实算 XYZ 轨迹回放。
   - **直接拉线与边热力学**：从端口拖出连线或合并为共反应物（`+`）；任意反应边可一键 **`计算 ΔG`**（优先 GFN2-xTB，无后端时回退 L1 BDE + 熵变估算）。
-- **25 套精绘弯箭头图谱 + 189+ 反应机理库 + 底物实时动态机理**：内置包含 Diels–Alder、`Sₙ1`、`SᴇAr` 硝化、格氏加成、Fischer 酯化、Wittig、Suzuki 偶联、Claisen、Beckmann、硼氢化、Daniell 氧化还原等 **25 套语义几何锚定弯箭头动画**，并与全量 **189+ 条可检索反应机理库（含 Eyring ΔG‡ 能垒曲线）** 打通；针对用户自己绘制的卤代烃 / 烯烃 / 羰基底物，还能实时把弯箭头投影到底物骨架上演示。
+- **50 套精绘弯箭头图谱 + 189+ 反应机理库 + 底物实时动态机理**：内置包含 Diels–Alder、`Sₙ1`、`SᴇAr` 硝化、格氏加成、Friedel–Crafts、Michael、Robinson、Baeyer–Villiger、Swern、臭氧化、Birch、Heck、Sonogashira、Grubbs 复分解、Wilkinson 加氢、Haber–Bosch、Fenton、SN1CB 等 **50 套语义几何锚定弯箭头动画**（自动避碰弯箭头求解器），并与全量 **189+ 条可检索反应机理库（含 Eyring ΔG‡ 能垒曲线）** 打通；针对用户自己绘制的卤代烃 / 烯烃 / 羰基底物，还能实时把弯箭头投影到底物骨架上演示。
 
 ![教材级单电子自由基鱼钩弯箭头图谱：三线态卡宾 :CH₂ 的 Skell 步进自由基加成机理](docs/assets/screenshot-triplet-atlas.png)
 
@@ -417,7 +433,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
 - 不内置任何私有 Key；所有密钥仅保存于本机 `data/config.json`。
 - 内置 4 个精简预设：**Gemini**、**DeepSeek**、**Qwen 本地**、**用户自定义（支持 API / 本地双模式）**，支持拉取模型列表、自由增删配置以及展示推理思考过程（`<think>` / `reasoning_content`）。
-- 回答前自动调用本地只读工具查 Tier 0/Tier 1 百科、189+ 机理与试剂安全；写入画布支持多反应物 `+` 超边、虚线中间体、自旋标注与绑定 25 套精绘机理图谱，默认须经你**人工确认**。
+- 回答前自动调用本地只读工具查 Tier 0/Tier 1 百科、189+ 机理与试剂安全；写入画布支持多反应物 `+` 超边、虚线中间体、自旋标注与绑定 50 套精绘机理图谱，默认须经你**人工确认**。
 
 #### 7. 宏观实验模拟（Macro Lab）、ELN 实验单导出与绿色便携
 - **宏观实验过程模拟器（Macro Lab）**：内置 **7 种可交互玻璃仪器装置**（圆底烧瓶、回流冷凝、Schlenk 线、干态倾斜试管、导气集气、高压釜、光反应器）与 3 种投料顺序，固定深色光学视窗以适配浅色包豪斯主题；结合 Eyring 能垒 $\Delta G^\ddagger$ 曲线推演实时转化率、绝热温升 $\Delta T$、密度分层/析晶/产气现象以及基于 $\text{p}K_a$/$\text{Log}D$ 的萃取分液预测，并一键导出标准操作规程（SOP）。
@@ -480,7 +496,25 @@ pnpm tauri build
 
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
-Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**, with a [GitHub Pages mirror](https://moscenk.github.io/Carbene/)) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v1.0.0-rc.2
+
+- **2-Layer "Slot + Tab" Workspace (`workspaceLayout.ts`, `DockSlotContainer.tsx`, `FloatingWidgetsHost.tsx`)**:
+  - Replaces legacy docking policies with a clean **3-slot × 10-widget** model (`right1`: `反应 / 视图 / 物化 / 立体 / 波谱 / 模板`; `right2`: `AI助手 / 草稿纸`; `bottom1`: `实验计算 / 批量筛选表`).
+  - Supports whole-slot 1-click toggle & whole-slot floating, single-tab tear-out (drag or double-click), **non-evicting restore-back** (never swaps out active tabs), far-right **`+` missing-widget indicator** with recall-all, and a **left vertical tab rail + auto-fit height** on `bottom1` (zero dead whitespace; double-click top handle resets height).
+  - Symmetrical topbar removes standalone `草稿纸`/`AI助手` buttons and moves `设置` directly beside `组件` (no chevron or parens); tab bar adds **3 icon-only layout toggles** (`fullscreen / single / multi`); floating windows cap `z-index` at `30–48` strictly below `z-50` modals.
+- **Unified Mobile Portrait & Landscape Bauhaus Drawers (100% Feature Parity)**:
+  - Portrait (`390×844`) uses a unified bottom sheet (`42%/68%/90%` height chips, 3-slot switcher, horizontal tabs); landscape (`844×390`) uses a compact `h-9` header, viewport-clamped scrollable dropdowns (`max-h-[calc(100dvh-56px)]`), and non-overlapping overlay side/bottom drawers.
+- **Reaction Detail Auto-Select, 2-Char Settings Tabs & Bug Fixes**:
+  - Auto-selects `doc.edges[0]` with `< 1 / N >` edge stepper and automatic `ΔG` computation; renames all 6 Settings sidebar tabs to concise 2-character titles (`外观 / 画布 / 导出 / 计算 / 网络 / 系统`) consolidating card indicators, workspace layout, and startup memory under **`画布`**; clears stale 3D trajectories when switching selected nodes.
+- **AI Copilot Overhaul (`ChemMarkdown.tsx`, `aiReadOnlyTools.ts`, `reactionKnowledgeBase.ts`)**:
+  - Upgrades KB search with multi-token + chemical synonym weighted scoring jointly querying **189+ reactions and 50 visual curved-arrow atlases**, adds `get_reaction_report`, and introduces a zero-dependency XSS-safe **`ChemMarkdown`** renderer (no `dangerouslySetInnerHTML`) with a clean single-row bar, quick prompt chips, and multiline input.
+- **Inorganic Metal Halide Phase Fix & CI Robustness (`153/153 TS PASS` + `28/28 chem-core Rust PASS`)**:
+  - Routes inorganic metal halides (`FeBr₃`/`CrBr₃` → `(s)` vs `TiCl₄` → `(l)`) through curated entries and lattice-energy rules instead of organic Joback; adds `CFAPI`/`CFID` secret fallbacks to `.github/workflows/pages.yml`.
+
+<details>
+<summary><strong>Previous Release Notes (v1.0.0-rc.1 – v0.6.2)</strong></summary>
 
 ### What's New in v1.0.0-rc.1
 
@@ -504,9 +538,6 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Consolidates the duplicate Quantum entry into a declarative **4-group, 11-tool registry** backed by a pure bridge layer adding bidirectional canvas actions to **Periodic Table**, **Crystal/XRD**, **CFT Complex Builder**, **Titration Lab**, and **Substance Encyclopedia**.
 - **Macro Lab, 45-Reaction Audit & Full Verification Gates (`148/148 TS + 41/41 Rust + Fuzzer 27/27 & 16/16`)**:
   - Prevents `Math.exp` `NaN` overflow on strongly exergonic reactions, keeps a fixed dark optical glass viewport in light themes, fixes `AgCl` ionic representation, organic azide perception, functional-group-scored acidic H deprotonation, `SN2` BEP barriers, and encyclopedia dual-card rendering.
-
-<details>
-<summary><strong>Previous Release Notes (v1.0.0-beta.6 – v0.6.2)</strong></summary>
 
 ### What's New in v1.0.0-beta.6
 
@@ -706,7 +737,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - **Crystal & Solid-State Lab (`.cif` + 3D Coordination Polyhedra + Powder XRD)**: Drag-and-drop `.cif` files or browse 10 built-in crystal prototypes (`NaCl`, perovskite, diamond, graphite, rutile, fluorite, zincblende) with 3Dmol.js supercell & translucent polyhedra rendering plus simulated `Cu/Mo/Co Kα` powder XRD patterns indexed by `(hkl)`.
   - **Interactive Curved-Arrow Mechanism Challenges & Isomer Explorer**: 8 hands-on electron-pushing challenges (SN2, carbene cyclopropanation & C–H insertion, E2, SEAr, Markovnikov addition) with live BE-matrix conservation grading, plus one-click enumeration of `(R)/(S)` & `(E)/(Z)` stereoisomers, keto–enol/amide tautomers, and resonance contributors.
   - **Built-in BE-Matrix Graph-Edit Core + Pluggable `GraphEdit-BE` ONNX Extension & Multi-Track Consensus UI**: Combines a zero-dependency deterministic BE-matrix editor, an optional ~1 MB dense `GraphEdit-BE` ONNX model in the Engine Center, `ReactionT5v2`, and `GFN2-xTB` through Reciprocal Rank Fusion (RRF) with strict atom-conservation hallucination rejection (`多轨共识` / `xTB 仲裁` badges).
-  - **Multi-Step DAG Dirty Cascade & SE(3) 3D Trajectories**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedges, Hückel `4n+2`/`4n` classification, rigid-body SE(3) quaternion SLERP animations with optional `GFN2-xTB --path` multi-frame XYZ trajectories, `25` anchored curved-arrow visual atlases linked with `189+` mechanisms, and dynamic `2e` mechanism projection onto user substrates.
+  - **Multi-Step DAG Dirty Cascade & SE(3) 3D Trajectories**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedges, Hückel `4n+2`/`4n` classification, rigid-body SE(3) quaternion SLERP animations with optional `GFN2-xTB --path` multi-frame XYZ trajectories, `50` anchored curved-arrow visual atlases linked with `189+` mechanisms, and dynamic `2e` mechanism projection onto user substrates.
 - **Decoupled Export vs. Local Engine Center & 6 Dual-Tone Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 6 built-in themes organized into **Vivid Constructivist** (`bauhaus-studio` default, `lab-blueprint`, `dark-slate`) and **Plain Paper & Ink** (`epaper-warm`, `sage-paper`, `mono-high-contrast`) with a 1-click **Vivid / Plain** toggle.
 - **3D Conformers & Local Quantum Chemistry**: MMFF94s-minimized 3D conformers, HOMO/LUMO volumetric `.cube` orbitals, and direct integration with **GFN2-xTB** (`--alpb` implicit solvation, Fukui `f⁻`/`f⁺` heatmaps, real Hessian vibrational modes), plus ORCA `.inp` / Gaussian `.gjf` export and `.cube`/`.out` drag-and-drop visualization.
 - **Experimental Spectra Overlay, HRMS Fine Isotopes, Weighing Prep Sheet & Titration Beaker**: Drag-and-drop `.jdx`/`.dx`/`.csv` spectra for mirror overlay comparison with automated `CDCl₃/H₂O/EtOAc` solvent-residue flagging; exact polynomial-convolved HRMS isotope clusters (`Cl 3:1`, `Br 1:1`, transition metals) + ppm reverse-formula solver; multi-step reaction stoichiometry weighing sheets (`g`/`mg`/`mL` with printable HTML/CSV export); and an interactive indicator-colored titration beaker synchronized with `dpH/dV` derivative peaks and $\alpha_0\text{–}\alpha_n$ microspecies bars.
@@ -719,7 +750,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 
 | Capability | Out of the box? | How to enable |
 |---|---|---|
-| 2D drawing (`K` carbon chain, `304+` templates), 3D conformers, spectroscopy, `25+189` mechanisms, ELN export | ✅ **Ready** | Zero configuration, fully offline |
+| 2D drawing (`K` carbon chain, `304+` templates), 3D conformers, spectroscopy, `50+189` mechanisms, ELN export | ✅ **Ready** | Zero configuration, fully offline |
 | Tier 0 fast compound picker & encyclopedia (`10,035` curated + `97` mixtures) | ✅ **Ready** | Built in (`< 2 ms` priority fast path, 3-dimension Chinese taxonomy); falls back to PubChem online |
 | Tier 1 Core offline DB v2.0.0 (`567,468` compounds + 12 reference tables) | 🔘 **Standard / Extended** | Bundled in `portable-standard.zip`, `portable-extended.zip` and NSIS Standard; Lite can import `carbene-tier1-core-v2.0.0.zip` (SHA-256 verified) |
 | Local ONNX Model Matrix (16 / 24 / 32 models) | ✅ **Tier-bundled / 🔘 One-click in Engine Center** | Lite bundles 16 models (`< 50 MB`), Standard 24, Extended all 32; stored externally in `sidecar/models/` with tier batch and per-model one-click downloads (pure Rust `ort`, zero Python) |

@@ -226,7 +226,7 @@ pre {
   background-color: var(--cb-surface-alt) !important;
 }
 
-/* 语义提示卡片浅底色（替代暗夜模式下的 *-950 深色块） */
+/* 语义提示卡片浅底色（统一派生自自定义配色 CSS 变量） */
 :root[data-theme-mode='light'] .bg-rose-950\/35,
 :root[data-theme-mode='light'] .bg-rose-950\/40,
 :root[data-theme-mode='light'] .bg-rose-950\/50,
@@ -236,7 +236,7 @@ pre {
 :root[data-theme-mode='light'] .bg-rose-500\/10,
 :root[data-theme-mode='light'] .bg-rose-500\/15,
 :root[data-theme-mode='light'] .bg-rose-500\/20 {
-  background-color: #fdecec !important;
+  background-color: color-mix(in srgb, var(--cb-sem-danger) 12%, var(--cb-surface)) !important;
 }
 
 :root[data-theme-mode='light'] .bg-emerald-950\/35,
@@ -246,7 +246,7 @@ pre {
 :root[data-theme-mode='light'] .bg-emerald-500\/20,
 :root[data-theme-mode='light'] .bg-emerald-500\/25,
 :root[data-theme-mode='light'] .bg-emerald-500\/30 {
-  background-color: #e8f6ee !important;
+  background-color: color-mix(in srgb, var(--cb-sem-thermo) 12%, var(--cb-surface)) !important;
 }
 
 :root[data-theme-mode='light'] .bg-amber-950\/50,
@@ -255,7 +255,7 @@ pre {
 :root[data-theme-mode='light'] .bg-amber-500\/20,
 :root[data-theme-mode='light'] .bg-amber-500\/25,
 :root[data-theme-mode='light'] .bg-amber-500\/30 {
-  background-color: #fdf3dc !important;
+  background-color: color-mix(in srgb, var(--cb-sem-macro) 13%, var(--cb-surface)) !important;
 }
 
 :root[data-theme-mode='light'] .bg-sky-950\/50,
@@ -274,11 +274,11 @@ pre {
 :root[data-theme-mode='light'] .bg-violet-500\/25,
 :root[data-theme-mode='light'] .bg-indigo-500\/15,
 :root[data-theme-mode='light'] .bg-indigo-500\/20 {
-  background-color: #f1ecfe !important;
+  background-color: color-mix(in srgb, var(--cb-sem-kinetics) 12%, var(--cb-surface)) !important;
 }
 
 :root[data-theme-mode='light'] .bg-orange-500\/20 {
-  background-color: #feefe2 !important;
+  background-color: color-mix(in srgb, var(--cb-sem-macro) 15%, var(--cb-surface)) !important;
 }
 
 :root[data-theme-mode='light'] .border-slate-800,
@@ -321,48 +321,48 @@ pre {
 :root[data-theme-mode='light'] .text-sky-400\/80,
 :root[data-theme-mode='light'] .text-cyan-300,
 :root[data-theme-mode='light'] .text-cyan-400 {
-  color: #174978 !important;
+  color: var(--cb-accent) !important;
 }
 
 :root[data-theme-mode='light'] .text-emerald-200,
 :root[data-theme-mode='light'] .text-emerald-300,
 :root[data-theme-mode='light'] .text-emerald-300\/90,
 :root[data-theme-mode='light'] .text-emerald-400 {
-  color: #115e3b !important;
+  color: var(--cb-sem-thermo) !important;
 }
 
 :root[data-theme-mode='light'] .text-amber-200,
 :root[data-theme-mode='light'] .text-amber-300,
 :root[data-theme-mode='light'] .text-amber-400,
 :root[data-theme-mode='light'] .text-yellow-300 {
-  color: #8a4b00 !important;
+  color: var(--cb-sem-macro) !important;
 }
 
 :root[data-theme-mode='light'] .text-rose-200,
 :root[data-theme-mode='light'] .text-rose-200\/90,
 :root[data-theme-mode='light'] .text-rose-300,
 :root[data-theme-mode='light'] .text-rose-400 {
-  color: #9f1c1c !important;
+  color: var(--cb-sem-danger) !important;
 }
 
 :root[data-theme-mode='light'] .text-violet-200,
 :root[data-theme-mode='light'] .text-violet-300,
 :root[data-theme-mode='light'] .text-violet-400 {
-  color: #512d9c !important;
+  color: var(--cb-sem-kinetics) !important;
 }
 
 :root[data-theme-mode='light'] .text-indigo-200,
 :root[data-theme-mode='light'] .text-indigo-300 {
-  color: #3730a3 !important;
+  color: var(--cb-sem-kinetics) !important;
 }
 
 :root[data-theme-mode='light'] .text-blue-300 {
-  color: #1d4ed8 !important;
+  color: var(--cb-accent) !important;
 }
 
 :root[data-theme-mode='light'] .text-orange-200,
 :root[data-theme-mode='light'] .text-orange-300 {
-  color: #9a3412 !important;
+  color: var(--cb-sem-macro) !important;
 }
 
 /* 实心强调按钮保持高对比白字或深字 */
@@ -415,21 +415,21 @@ pre {
   --cb-pill-accent-fg: var(--cb-accent);
   --cb-pill-accent-border: color-mix(in srgb, var(--cb-accent) 45%, var(--cb-border));
 
-  --cb-pill-success-bg: #e8f3ec;
-  --cb-pill-success-fg: #166534;
-  --cb-pill-success-border: #86c7a3;
+  --cb-pill-success-bg: color-mix(in srgb, var(--cb-sem-thermo) 13%, var(--cb-surface));
+  --cb-pill-success-fg: var(--cb-sem-thermo);
+  --cb-pill-success-border: color-mix(in srgb, var(--cb-sem-thermo) 42%, var(--cb-border));
 
-  --cb-pill-ai-bg: #f1ecfe;
-  --cb-pill-ai-fg: #512d9c;
-  --cb-pill-ai-border: #b9a4ef;
+  --cb-pill-ai-bg: color-mix(in srgb, var(--cb-sem-kinetics) 13%, var(--cb-surface));
+  --cb-pill-ai-fg: var(--cb-sem-kinetics);
+  --cb-pill-ai-border: color-mix(in srgb, var(--cb-sem-kinetics) 42%, var(--cb-border));
 
-  --cb-pill-warn-bg: #fdf3dc;
-  --cb-pill-warn-fg: #8a4b00;
-  --cb-pill-warn-border: #dfb36b;
+  --cb-pill-warn-bg: color-mix(in srgb, var(--cb-sem-macro) 13%, var(--cb-surface));
+  --cb-pill-warn-fg: var(--cb-sem-macro);
+  --cb-pill-warn-border: color-mix(in srgb, var(--cb-sem-macro) 42%, var(--cb-border));
 
-  --cb-pill-danger-bg: #fdecec;
-  --cb-pill-danger-fg: #9f1c1c;
-  --cb-pill-danger-border: #e59898;
+  --cb-pill-danger-bg: color-mix(in srgb, var(--cb-sem-danger) 13%, var(--cb-surface));
+  --cb-pill-danger-fg: var(--cb-sem-danger);
+  --cb-pill-danger-border: color-mix(in srgb, var(--cb-sem-danger) 42%, var(--cb-border));
 }
 
 /* 暗夜模式下同步自定义变量 */
@@ -445,25 +445,25 @@ pre {
   --cb-sec-fg: var(--cb-ink);
   --cb-sec-border: var(--cb-border);
 
-  --cb-pill-accent-bg: color-mix(in srgb, var(--cb-accent) 18%, transparent);
+  --cb-pill-accent-bg: color-mix(in srgb, var(--cb-accent) 16%, var(--cb-surface));
   --cb-pill-accent-fg: var(--cb-accent);
-  --cb-pill-accent-border: color-mix(in srgb, var(--cb-accent) 45%, transparent);
+  --cb-pill-accent-border: color-mix(in srgb, var(--cb-accent) 45%, var(--cb-border));
 
-  --cb-pill-success-bg: rgba(16, 185, 129, 0.16);
-  --cb-pill-success-fg: #6ee7b7;
-  --cb-pill-success-border: rgba(16, 185, 129, 0.42);
+  --cb-pill-success-bg: color-mix(in srgb, var(--cb-sem-thermo) 16%, var(--cb-surface));
+  --cb-pill-success-fg: var(--cb-sem-thermo);
+  --cb-pill-success-border: color-mix(in srgb, var(--cb-sem-thermo) 45%, var(--cb-border));
 
-  --cb-pill-ai-bg: rgba(139, 92, 246, 0.18);
-  --cb-pill-ai-fg: #c4b5fd;
-  --cb-pill-ai-border: rgba(139, 92, 246, 0.45);
+  --cb-pill-ai-bg: color-mix(in srgb, var(--cb-sem-kinetics) 16%, var(--cb-surface));
+  --cb-pill-ai-fg: var(--cb-sem-kinetics);
+  --cb-pill-ai-border: color-mix(in srgb, var(--cb-sem-kinetics) 45%, var(--cb-border));
 
-  --cb-pill-warn-bg: rgba(245, 158, 11, 0.16);
-  --cb-pill-warn-fg: #fcd34d;
-  --cb-pill-warn-border: rgba(245, 158, 11, 0.42);
+  --cb-pill-warn-bg: color-mix(in srgb, var(--cb-sem-macro) 16%, var(--cb-surface));
+  --cb-pill-warn-fg: var(--cb-sem-macro);
+  --cb-pill-warn-border: color-mix(in srgb, var(--cb-sem-macro) 45%, var(--cb-border));
 
-  --cb-pill-danger-bg: rgba(244, 63, 94, 0.16);
-  --cb-pill-danger-fg: #fda4af;
-  --cb-pill-danger-border: rgba(244, 63, 94, 0.45);
+  --cb-pill-danger-bg: color-mix(in srgb, var(--cb-sem-danger) 16%, var(--cb-surface));
+  --cb-pill-danger-fg: var(--cb-sem-danger);
+  --cb-pill-danger-border: color-mix(in srgb, var(--cb-sem-danger) 45%, var(--cb-border));
 }
 
 /* 4 级语义组件标准（严格区分黑 / 红 / 蓝 / 白）：
@@ -1334,6 +1334,42 @@ html[data-cb-layout="portrait"] .cb-dock-right {
   max-width: none !important;
   overflow-x: auto;
 }
+/* 移动端竖屏：桌面停靠栏全部隐藏，由统一包豪斯底部抽屉接管（完整保留全部 3 栏 10 组件） */
+html[data-cb-layout="portrait"] .cb-dock-side-shell,
+html[data-cb-layout="portrait"] .cb-dock-bottom-shell {
+  display: none !important;
+}
+/* 移动端横屏（w <= 1024 && h <= 560）：顶栏压缩单行，右侧/底部栏改为覆盖式滑出抽屉不挤画布 */
+html[data-cb-mobile-landscape="true"] .cb-header-bar.cb-topbar {
+  min-height: 2.25rem !important;
+  height: 2.25rem !important;
+}
+html[data-cb-mobile-landscape="true"] .cb-topbar-label {
+  display: none !important;
+}
+html[data-cb-mobile-landscape="true"] .cb-dock-side-shell {
+  position: fixed !important;
+  top: 4.1rem !important;
+  right: 0 !important;
+  bottom: 1.75rem !important;
+  width: min(360px, 48vw) !important;
+  height: auto !important;
+  z-index: 42 !important;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
+}
+html[data-cb-mobile-landscape="true"] .cb-dock-bottom-shell {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 1.75rem !important;
+  width: auto !important;
+  max-height: 44vh !important;
+  z-index: 41 !important;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.16);
+}
+html[data-cb-mobile-landscape="true"]:has(.cb-dock-side-shell) .cb-dock-bottom-shell {
+  right: min(360px, 48vw) !important;
+}
 /* ============================================================================
  * 界面缩放与文字缩放（自适应分辨率 + 用户可调字号）
  *
@@ -1445,3 +1481,164 @@ html {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ============================================================================
+ * 全站统一语义色彩工具类（100% 绑定自定义配色 CSS 变量）
+ * - accent   : var(--cb-accent)       强调/主操作/化学反应机理
+ * - success  : var(--cb-sem-thermo)   成功/放能/催化/热力学
+ * - warn     : var(--cb-sem-macro)    警告/竞争路径/中间态/宏观实验
+ * - danger   : var(--cb-sem-danger)   危险/拦截/冲突/吸能
+ * - kinetics : var(--cb-sem-kinetics) 动力学/能垒/核化学/AI
+ * ============================================================================ */
+.cb-text-accent   { color: var(--cb-accent); }
+.cb-text-success  { color: var(--cb-sem-thermo); }
+.cb-text-warn     { color: var(--cb-sem-macro); }
+.cb-text-danger   { color: var(--cb-sem-danger); }
+.cb-text-kinetics { color: var(--cb-sem-kinetics); }
+.cb-text-ink      { color: var(--cb-ink); }
+.cb-text-muted    { color: var(--cb-ink-muted); }
+
+.hover\:cb-text-accent:hover   { color: var(--cb-accent); }
+.hover\:cb-text-success:hover  { color: var(--cb-sem-thermo); }
+.hover\:cb-text-warn:hover     { color: var(--cb-sem-macro); }
+.hover\:cb-text-danger:hover   { color: var(--cb-sem-danger); }
+.hover\:cb-text-kinetics:hover { color: var(--cb-sem-kinetics); }
+
+.cb-bg-accent-soft   { background-color: color-mix(in srgb, var(--cb-accent) 13%, var(--cb-surface)); }
+.cb-bg-success-soft  { background-color: color-mix(in srgb, var(--cb-sem-thermo) 13%, var(--cb-surface)); }
+.cb-bg-warn-soft     { background-color: color-mix(in srgb, var(--cb-sem-macro) 13%, var(--cb-surface)); }
+.cb-bg-danger-soft   { background-color: color-mix(in srgb, var(--cb-sem-danger) 13%, var(--cb-surface)); }
+.cb-bg-kinetics-soft { background-color: color-mix(in srgb, var(--cb-sem-kinetics) 13%, var(--cb-surface)); }
+
+.hover\:cb-bg-accent-soft-hover:hover,
+.cb-bg-accent-soft-hover:hover   { background-color: color-mix(in srgb, var(--cb-accent) 21%, var(--cb-surface)); }
+.hover\:cb-bg-success-soft-hover:hover,
+.cb-bg-success-soft-hover:hover  { background-color: color-mix(in srgb, var(--cb-sem-thermo) 21%, var(--cb-surface)); }
+.hover\:cb-bg-warn-soft-hover:hover,
+.cb-bg-warn-soft-hover:hover     { background-color: color-mix(in srgb, var(--cb-sem-macro) 21%, var(--cb-surface)); }
+.hover\:cb-bg-danger-soft-hover:hover,
+.cb-bg-danger-soft-hover:hover   { background-color: color-mix(in srgb, var(--cb-sem-danger) 21%, var(--cb-surface)); }
+.hover\:cb-bg-kinetics-soft-hover:hover,
+.cb-bg-kinetics-soft-hover:hover { background-color: color-mix(in srgb, var(--cb-sem-kinetics) 21%, var(--cb-surface)); }
+
+.cb-border-accent-soft   { border-color: color-mix(in srgb, var(--cb-accent) 44%, var(--cb-border)); }
+.cb-border-success-soft  { border-color: color-mix(in srgb, var(--cb-sem-thermo) 44%, var(--cb-border)); }
+.cb-border-warn-soft     { border-color: color-mix(in srgb, var(--cb-sem-macro) 44%, var(--cb-border)); }
+.cb-border-danger-soft   { border-color: color-mix(in srgb, var(--cb-sem-danger) 44%, var(--cb-border)); }
+.cb-border-kinetics-soft { border-color: color-mix(in srgb, var(--cb-sem-kinetics) 44%, var(--cb-border)); }
+
+.hover\:cb-border-accent-soft:hover   { border-color: color-mix(in srgb, var(--cb-accent) 68%, var(--cb-border)); }
+.hover\:cb-border-success-soft:hover  { border-color: color-mix(in srgb, var(--cb-sem-thermo) 68%, var(--cb-border)); }
+.hover\:cb-border-warn-soft:hover     { border-color: color-mix(in srgb, var(--cb-sem-macro) 68%, var(--cb-border)); }
+.hover\:cb-border-danger-soft:hover   { border-color: color-mix(in srgb, var(--cb-sem-danger) 68%, var(--cb-border)); }
+.hover\:cb-border-kinetics-soft:hover { border-color: color-mix(in srgb, var(--cb-sem-kinetics) 68%, var(--cb-border)); }
+
+.cb-bg-accent-solid   { background-color: var(--cb-accent); color: var(--cb-accent-fg); }
+.cb-bg-success-solid  { background-color: var(--cb-sem-thermo); color: var(--cb-surface); }
+.cb-bg-warn-solid     { background-color: var(--cb-sem-macro); color: var(--cb-surface); }
+.cb-bg-danger-solid   { background-color: var(--cb-sem-danger); color: var(--cb-surface); }
+.cb-bg-kinetics-solid { background-color: var(--cb-sem-kinetics); color: var(--cb-surface); }
+
+.cb-ring-accent { --tw-ring-color: var(--cb-accent); }
+.focus\:cb-border-accent:focus { border-color: var(--cb-accent); }
+
+.cb-accent-accent   { accent-color: var(--cb-accent); }
+.cb-accent-success  { accent-color: var(--cb-sem-thermo); }
+.cb-accent-warn     { accent-color: var(--cb-sem-macro); }
+.cb-accent-danger   { accent-color: var(--cb-sem-danger); }
+.cb-accent-kinetics { accent-color: var(--cb-sem-kinetics); }
+
+.cb-tone-accent {
+  background-color: color-mix(in srgb, var(--cb-accent) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-accent) 44%, var(--cb-border));
+  color: var(--cb-accent);
+}
+.cb-tone-success {
+  background-color: color-mix(in srgb, var(--cb-sem-thermo) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-thermo) 44%, var(--cb-border));
+  color: var(--cb-sem-thermo);
+}
+.cb-tone-warn {
+  background-color: color-mix(in srgb, var(--cb-sem-macro) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-macro) 44%, var(--cb-border));
+  color: var(--cb-sem-macro);
+}
+.cb-tone-danger {
+  background-color: color-mix(in srgb, var(--cb-sem-danger) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-danger) 44%, var(--cb-border));
+  color: var(--cb-sem-danger);
+}
+.cb-tone-kinetics {
+  background-color: color-mix(in srgb, var(--cb-sem-kinetics) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-kinetics) 44%, var(--cb-border));
+  color: var(--cb-sem-kinetics);
+}
+
+.cb-btn-accent-soft {
+  background-color: color-mix(in srgb, var(--cb-accent) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-accent) 44%, var(--cb-border));
+  color: var(--cb-accent);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cb-btn-accent-soft:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--cb-accent) 21%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-accent) 68%, var(--cb-border));
+}
+.cb-btn-success-soft {
+  background-color: color-mix(in srgb, var(--cb-sem-thermo) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-thermo) 44%, var(--cb-border));
+  color: var(--cb-sem-thermo);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cb-btn-success-soft:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--cb-sem-thermo) 21%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-thermo) 68%, var(--cb-border));
+}
+.cb-btn-warn-soft {
+  background-color: color-mix(in srgb, var(--cb-sem-macro) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-macro) 44%, var(--cb-border));
+  color: var(--cb-sem-macro);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cb-btn-warn-soft:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--cb-sem-macro) 21%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-macro) 68%, var(--cb-border));
+}
+.cb-btn-danger-soft {
+  background-color: color-mix(in srgb, var(--cb-sem-danger) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-danger) 44%, var(--cb-border));
+  color: var(--cb-sem-danger);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cb-btn-danger-soft:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--cb-sem-danger) 21%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-danger) 68%, var(--cb-border));
+}
+.cb-btn-kinetics-soft {
+  background-color: color-mix(in srgb, var(--cb-sem-kinetics) 13%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-kinetics) 44%, var(--cb-border));
+  color: var(--cb-sem-kinetics);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cb-btn-kinetics-soft:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--cb-sem-kinetics) 21%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-kinetics) 68%, var(--cb-border));
+}
+
+.cb-btn-success-solid {
+  background-color: var(--cb-sem-thermo);
+  color: #ffffff;
+  font-weight: 600;
+  transition: filter 120ms ease;
+}
+.cb-btn-success-solid:hover:not(:disabled) { filter: brightness(0.92); }
+:root[data-theme-mode='dark'] .cb-btn-success-solid { color: #052e16; }
+
+.cb-btn-kinetics-solid {
+  background-color: var(--cb-sem-kinetics);
+  color: #ffffff;
+  font-weight: 600;
+  transition: filter 120ms ease;
+}
+.cb-btn-kinetics-solid:hover:not(:disabled) { filter: brightness(0.92); }
+:root[data-theme-mode='dark'] .cb-btn-kinetics-solid { color: #1e1b4b; }

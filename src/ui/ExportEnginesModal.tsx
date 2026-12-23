@@ -567,7 +567,7 @@ export const ExportEnginesModal: React.FC = () => {
                   }
                   className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium"
                 >
-                  <Copy className="w-3.5 h-3.5 text-emerald-400" />
+                  <Copy className="w-3.5 h-3.5 cb-text-success" />
                   复制 SVG
                 </button>
                 <button
@@ -579,7 +579,7 @@ export const ExportEnginesModal: React.FC = () => {
                   }
                   className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium"
                 >
-                  <Copy className="w-3.5 h-3.5 text-sky-400" />
+                  <Copy className="w-3.5 h-3.5 cb-text-accent" />
                   复制 CDXML（贴入 ChemDraw）
                 </button>
                 <button
@@ -606,7 +606,7 @@ export const ExportEnginesModal: React.FC = () => {
                   onClick={() => void exportWorkspaceDocument().then(() => flash('已保存 Carbene 工程文件 (.r2c)'))}
                   className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium"
                 >
-                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  <Download className="w-3.5 h-3.5 cb-text-success" />
                   保存 Carbene 工程文件 (.r2c)
                 </button>
                 <button
@@ -614,7 +614,7 @@ export const ExportEnginesModal: React.FC = () => {
                   onClick={() => void exportAppConfig().then(() => flash('已导出软件配置 carbene-config.json'))}
                   className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md"
                 >
-                  <Download className="w-3.5 h-3.5 text-sky-400" />
+                  <Download className="w-3.5 h-3.5 cb-text-accent" />
                   导出软件配置 (.json)
                 </button>
                 <button
@@ -636,7 +636,7 @@ export const ExportEnginesModal: React.FC = () => {
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-medium text-slate-200 flex items-center gap-1.5">
-                    <FileCode2 className="w-3.5 h-3.5 text-amber-400" />
+                    <FileCode2 className="w-3.5 h-3.5 cb-text-warn" />
                     LaTeX \chemfig 代码（纯离线生成）
                   </span>
                   <button
@@ -645,7 +645,7 @@ export const ExportEnginesModal: React.FC = () => {
                       void copyTextToClipboard(chemfig);
                       flash('已复制 LaTeX \\chemfig 代码');
                     }}
-                    className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300"
+                    className="inline-flex items-center gap-1 cb-text-accent hover:cb-text-accent"
                   >
                     <Copy className="w-3 h-3" />
                     复制

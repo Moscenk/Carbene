@@ -1812,7 +1812,7 @@ export const Editor3DBuilder: React.FC = () => {
 
           <span className="h-4 w-px bg-slate-800 shrink-0" />
 
-          <span className="font-semibold text-sky-300 truncate max-w-[200px] px-1" title={activeNode.title}>
+          <span className="font-semibold cb-text-accent truncate max-w-[200px] px-1" title={activeNode.title}>
             {activeNode.title}
           </span>
 
@@ -1892,14 +1892,14 @@ export const Editor3DBuilder: React.FC = () => {
         {moveBirdseyeActive && (
           <div
             data-layer="overlay"
-            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/60 text-sky-200 text-xs font-semibold shadow-lg backdrop-blur-md"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full cb-bg-accent-soft border cb-border-accent-soft cb-text-accent text-xs font-semibold shadow-lg backdrop-blur-md"
           >
             鸟瞰定位中 · 移动鼠标瞄准目标位置，松开右键立即着陆
           </div>
         )}
         {marqueeBox && (
           <div
-            className="pointer-events-none absolute z-10 border border-dashed border-sky-400 bg-sky-400/15"
+            className="pointer-events-none absolute z-10 border border-dashed cb-border-accent-soft cb-bg-accent-soft"
             style={{
               left: marqueeBox.x,
               top: marqueeBox.y,
@@ -2151,7 +2151,7 @@ export const Editor3DBuilder: React.FC = () => {
             className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
               navMode === 'select' && mode === 'delete'
                 ? 'cb-major-active'
-                : 'cb-btn-ghost text-rose-500 hover:text-rose-400'
+                : 'cb-btn-ghost cb-text-danger hover:cb-text-danger'
             }`}
             title="橡皮擦模式：点击 3D 原子删除"
           >
@@ -2215,7 +2215,7 @@ export const Editor3DBuilder: React.FC = () => {
         {/* 右上角实时 3D 几何内核验证 HUD */}
         <div className="absolute right-3 top-3 z-20 pointer-events-none flex flex-wrap items-center gap-2">
           <div className="cb-bauhaus-card bg-slate-900/90 px-2.5 py-1 text-[11px] text-slate-200 flex items-center gap-2 shadow-lg">
-            <span className="font-mono text-sky-300 font-semibold">
+            <span className="font-mono cb-text-accent font-semibold">
               {summary?.formula || '空白'}
             </span>
             <span className="text-slate-400">
@@ -2223,12 +2223,12 @@ export const Editor3DBuilder: React.FC = () => {
             </span>
             {graph.atoms.length >= 2 &&
               (audit.badBonds === 0 && audit.stericClashes === 0 ? (
-                <span className="inline-flex items-center gap-1 text-emerald-400">
+                <span className="inline-flex items-center gap-1 cb-text-success">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   3D 验证通过
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-amber-300">
+                <span className="inline-flex items-center gap-1 cb-text-warn">
                   <AlertTriangle className="w-3.5 h-3.5" />
                   {audit.badBonds > 0 ? `${audit.badBonds} 键长异常` : ''}
                   {audit.badBonds > 0 && audit.stericClashes > 0 ? ' · ' : ''}

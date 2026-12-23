@@ -408,7 +408,9 @@ export function detectHbdHba(graph: ChemGraph): { hbd: number[]; hba: number[] }
 
   for (const atom of graph.atoms) {
     if (atom.atomic_num !== 7 && atom.atomic_num !== 8 && atom.atomic_num !== 9) continue;
-    if (atom.lone_pairs > 0 && atom.formal_charge <= 0) {
+    const isNeutralRadicalN =
+      (atom.radical_electrons ?? 0) > 0 && atom.atomic_num === 7 && atom.formal_charge === 0;
+    if (atom.lone_pairs > 0 && atom.formal_charge <= 0 && !isNeutralRadicalN) {
       hba.push(atom.id);
     }
     if (atom.atomic_num === 7 || atom.atomic_num === 8) {

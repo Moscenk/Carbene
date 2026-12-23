@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Carbene v1.0.0-rc.1 — 开源化学工作台宣传片</title>
+<style>
+  @font-face {
+    font-family: 'Sarasa UI SC';
+    src: url('../../public/fonts/SarasaUiSC-Regular.woff2') format('woff2');
+    font-weight: 400;
+  }
+  @font-face {
+    font-family: 'Sarasa UI SC';
+    src: url('../../public/fonts/SarasaUiSC-SemiBold.woff2') format('woff2');
+    font-weight: 600 800;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #111111;
+    color: #F5F5F0;
+    font-family: 'Sarasa UI SC', 'Microsoft YaHei', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    gap: 14px;
+  }
+  .stage-wrap {
+    width: min(1280px, 96vw);
+    aspect-ratio: 16 / 9;
+    border: 2px solid #2A2A28;
+    background: #0A0A0A;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+  }
+  canvas { width: 100%; height: 100%; display: block; }
+  .controls {
+    width: min(1280px, 96vw);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #181715;
+    border: 1px solid #302E2A;
+    padding: 10px 14px;
+    font-size: 13px;
+  }
+  button {
+    background: #FFFFFF;
+    color: #181715;
+    border: none;
+    padding: 6px 14px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  button.primary { background: #C8231B; color: #FFFFFF; }
+  button:hover { opacity: 0.9; }
+  input[type=range] { flex: 1; accent-color: #C8231B; }
+  .meta { font-variant-numeric: tabular-nums; color: #B5B0A6; min-width: 96px; text-align: right; }
+</style>
+</head>
+<body>
+  <div class="stage-wrap">
+    <canvas id="stage" width="1920" height="1080"></canvas>
+  </div>
+  <div class="controls">
+    <button id="playBtn">暂停</button>
+    <button id="restartBtn">重播</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" />
+    <span class="meta" id="timeLabel">0.0 / 0.0 s</span>
+    <button id="exportBtn" class="primary">导出 1080p WebM</button>
+  </div>
+<script>
+const CONFIG = {
+  "title": "Carbene v1.0.0-rc.1 — 开源化学工作台宣传片",
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "fps": 60,
+  "transitionSec": 0.6,
+  "brand": {
+    "name": "Carbene",
+    "tagline": "语义化弯箭头 · 反应推演 · 核化学 · 量子工作台",
+    "url": "github.com/Moscenk/Carbene"
+  },
+  "scenes": [
+    {
+      "id": "01_workbench",
+      "durationSec": 6,
+      "titleZh": "瑞士包豪斯化学工作台",
+      "titleEn": "Swiss Bauhaus Chemistry Workbench",
+      "subtitleZh": "全站统一自定义配色令牌 · 高对比印刷级排版 · 零联网本地即开即用",
+      "accentToken": "#1446A0",
+      "kenBurns": {
+        "startScale": 1,
+        "endScale": 1.06,
+        "startX": 0,
+        "endX": -18,
+        "startY": 0,
+        "endY": -8
+      },
+      "captureAction": {
+        "type": "default"
+      }
+    },
+    {
+      "id": "02_reaction_detail_docked",
+      "durationSec": 7,
+      "titleZh": "可停靠 · 可浮窗的反应详情面板",
+      "titleEn": "Dockable & Floating Reaction Inspector",
+      "subtitleZh": "独立反应方程式与条件条 · 四大核心组件全面支持自由拖拽与八向缩放",
+      "accentToken": "#C8231B",
+      "kenBurns": {
+        "startScale": 1.02,
+        "endScale": 1.08,
+        "startX": -12,
+        "endX": 14,
+        "startY": 0,
+        "endY": -6
+      },
+      "captureAction": {
+        "type": "open_reaction_detail"
+      }
+    },
+    {
+      "id": "03_mechanism_atlas_50",
+      "durationSec": 7,
+      "titleZh": "50 套教材级弯箭头机理图谱",
+      "titleEn": "50 Textbook Curved-Arrow Mechanisms",
+      "subtitleZh": "几何语义锚定 · 自动避碰弧线求解器 · 打通 189+ 反应机理库",
+      "accentToken": "#6D28D9",
+      "kenBurns": {
+        "startScale": 1,
+        "endScale": 1.05,
+        "startX": 0,
+        "endX": 0,
+        "startY": 8,
+        "endY": -8
+      },
+      "captureAction": {
+        "type": "open_atlas"
+      }
+    },
+    {
+      "id": "04_macro_lab",
+      "durationSec": 6,
+      "titleZh": "宏观实验过程模拟器（Macro Lab）",
+      "titleEn": "Macro Lab Process Simulator",
+      "subtitleZh": "深色光学器皿视窗 · 自适应动力学曲线 · 实时相态与 SOP",
+      "accentToken": "#B45309",
+      "kenBurns": {
+        "startScale": 1.02,
+        "endScale": 1.07,
+        "startX": 10,
+        "endX": -10,
+        "startY": 0,
+        "endY": 0
+      },
+      "captureAction": {
+        "type": "open_macro_lab"
+      }
+    },
+    {
+      "id": "05_nuclear_lab",
+      "durationSec": 6,
+      "titleZh": "核化学与核素实验室",
+      "titleEn": "Nuclear Chemistry & Nuclide Lab",
+      "subtitleZh": "AME2020 / SEMF 衰变链 · 解析 Bateman 动力学 · 与画布同位素双向联动",
+      "accentToken": "#15803D",
+      "kenBurns": {
+        "startScale": 1,
+        "endScale": 1.06,
+        "startX": -8,
+        "endX": 8,
+        "startY": 4,
+        "endY": -4
+      },
+      "captureAction": {
+        "type": "open_nuclear_lab"
+      }
+    },
+    {
+      "id": "06_encyclopedia",
+      "durationSec": 5,
+      "titleZh": "56.7 万级离线化学百科",
+      "titleEn": "567K Offline Chemical Knowledge Base",
+      "subtitleZh": "1 万极速库 + PubChemLite SQLite · 中文相态与 GHS 安全提示",
+      "accentToken": "#1446A0",
+      "kenBurns": {
+        "startScale": 1.02,
+        "endScale": 1.07,
+        "startX": 0,
+        "endX": 0,
+        "startY": -6,
+        "endY": 6
+      },
+      "captureAction": {
+        "type": "open_encyclopedia"
+      }
+    },
+    {
+      "id": "07_theme_palette",
+      "durationSec": 5,
+      "titleZh": "20 项语义化自定义配色",
+      "titleEn": "20-Token Semantic Custom Palette",
+      "subtitleZh": "6 套预设主题 · 明暗 WCAG 对比度门禁全量通过",
+      "accentToken": "#C8231B",
+      "kenBurns": {
+        "startScale": 1,
+        "endScale": 1.05,
+        "startX": 8,
+        "endX": -8,
+        "startY": 0,
+        "endY": 0
+      },
+      "captureAction": {
+        "type": "open_theme"
+      }
+    },
+    {
+      "id": "08_closing",
+      "durationSec": 5,
+      "titleZh": "Carbene — 开源 · 本地 · 跨平台",
+      "titleEn": "Open Source · Local-First · Cross-Platform",
+      "subtitleZh": "Windows · macOS · Linux · Android · Web Demo",
+      "accentToken": "#1446A0",
+      "kenBurns": {
+        "startScale": 1,
+        "endScale": 1.04,
+        "startX": 0,
+        "endX": 0,
+        "startY": 0,
+        "endY": 0
+      },
+      "captureAction": {
+        "type": "closing_card"
+      }
+    }
+  ]
+};
+const W = 1920, H = 1080;
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const playBtn = document.getElementById('playBtn');
+const restartBtn = document.getElementById('restartBtn');
+const scrub = document.getElementById('scrub');
+const timeLabel = document.getElementById('timeLabel');
+const exportBtn = document.getElementById('exportBtn');
+
+const timeline = [];
+let totalSec = 0;
+for (const s of CONFIG.scenes) {
+  timeline.push({ ...s, start: totalSec, end: totalSec + s.durationSec });
+  totalSec += s.durationSec;
+}
+
+const images = {};
+Promise.all(CONFIG.scenes.map((s) => new Promise((res) => {
+  const img = new Image();
+  img.onload = () => { images[s.id] = img; res(); };
+  img.onerror = () => { res(); };
+  img.src = './frames/' + s.id + '.png';
+}))).then(() => {
+  startLoop();
+});
+
+let curTime = 0;
+let playing = true;
+let lastTs = performance.now();
+let recording = false;
+
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function easeInOut(t) { return t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2; }
+
+function drawScene(scene, localT, alpha) {
+  const p = Math.max(0, Math.min(1, localT / scene.durationSec));
+  const e = easeInOut(p);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  if (scene.captureAction?.type === 'closing_card') {
+    ctx.fillStyle = '#FAF9F6';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#C8231B';
+    ctx.fillRect(0, 0, 26, H);
+    ctx.fillStyle = '#1446A0';
+    ctx.fillRect(W - 26, 0, 26, H);
+    ctx.fillStyle = '#181715';
+    ctx.font = '800 96px "Sarasa UI SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(CONFIG.brand.name, W / 2, H / 2 - 48);
+    ctx.fillStyle = '#5A564E';
+    ctx.font = '600 34px "Sarasa UI SC", sans-serif';
+    ctx.fillText(scene.subtitleZh, W / 2, H / 2 + 24);
+    ctx.fillStyle = '#1446A0';
+    ctx.font = '700 30px "Sarasa UI SC", sans-serif';
+    ctx.fillText(CONFIG.brand.url, W / 2, H / 2 + 96);
+    ctx.restore();
+    return;
+  }
+
+  ctx.fillStyle = '#FAF9F6';
+  ctx.fillRect(0, 0, W, H);
+  const img = images[scene.id];
+  if (img) {
+    const kb = scene.kenBurns || { startScale: 1, endScale: 1.05, startX: 0, endX: 0, startY: 0, endY: 0 };
+    const sc = kb.startScale + (kb.endScale - kb.startScale) * e;
+    const ox = kb.startX + (kb.endX - kb.startX) * e;
+    const oy = kb.startY + (kb.endY - kb.startY) * e;
+    const dw = W * sc, dh = H * sc;
+    ctx.drawImage(img, (W - dw) / 2 + ox, (H - dh) / 2 + oy, dw, dh);
+  }
+
+  // Bauhaus lower-third bar
+  const slideIn = easeOutCubic(Math.min(1, localT / 0.55));
+  const barY = H - 186 + (1 - slideIn) * 190;
+  ctx.fillStyle = 'rgba(24, 23, 21, 0.92)';
+  ctx.fillRect(64, barY, 1080, 134);
+  ctx.fillStyle = scene.accentToken || '#C8231B';
+  ctx.fillRect(64, barY, 12, 134);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 42px "Sarasa UI SC", sans-serif';
+  ctx.fillText(scene.titleZh, 100, barY + 58);
+
+  ctx.fillStyle = '#DEDAD0';
+  ctx.font = '500 24px "Sarasa UI SC", sans-serif';
+  ctx.fillText(scene.subtitleZh, 100, barY + 102);
+
+  // Subtle top progress strip
+  ctx.fillStyle = scene.accentToken || '#C8231B';
+  ctx.fillRect(0, 0, W * (curTime / totalSec), 6);
+  ctx.restore();
+}
+
+function renderFrame() {
+  ctx.clearRect(0, 0, W, H);
+  const tr = CONFIG.transitionSec || 0.6;
+  const activeIdx = Math.max(0, timeline.findIndex((s) => curTime >= s.start && curTime < s.end));
+  const idx = activeIdx === -1 ? timeline.length - 1 : activeIdx;
+  const scene = timeline[idx];
+  const localT = curTime - scene.start;
+
+  if (idx > 0 && localT < tr) {
+    const prev = timeline[idx - 1];
+    drawScene(prev, prev.durationSec, 1);
+    drawScene(scene, localT, easeInOut(localT / tr));
+  } else {
+    drawScene(scene, localT, 1);
+  }
+  scrub.value = String(Math.round((curTime / totalSec) * 1000));
+  timeLabel.textContent = curTime.toFixed(1) + ' / ' + totalSec.toFixed(1) + ' s';
+}
+
+function startLoop() {
+  const tick = (now) => {
+    const dt = Math.min(0.05, (now - lastTs) / 1000);
+    lastTs = now;
+    if (playing) {
+      curTime += dt;
+      if (curTime >= totalSec) {
+        if (recording) {
+          curTime = totalSec;
+          renderFrame();
+          playing = false;
+          return;
+        }
+        curTime = 0;
+      }
+    }
+    renderFrame();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? '暂停' : '播放'; };
+restartBtn.onclick = () => { curTime = 0; playing = true; playBtn.textContent = '暂停'; };
+scrub.oninput = () => { curTime = (Number(scrub.value) / 1000) * totalSec; renderFrame(); };
+
+exportBtn.onclick = async () => {
+  if (recording) return;
+  recording = true;
+  exportBtn.textContent = '录制中…';
+  curTime = 0;
+  playing = true;
+  const stream = canvas.captureStream(CONFIG.fps || 60);
+  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    const blob = new Blob(chunks, { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'carbene_promo_1080p.webm';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    recording = false;
+    exportBtn.textContent = '导出 1080p WebM';
+  };
+  rec.start();
+  const stopCheck = setInterval(() => {
+    if (!playing || curTime >= totalSec) {
+      clearInterval(stopCheck);
+      rec.stop();
+    }
+  }, 150);
+};
+</script>
+</body>
+</html>

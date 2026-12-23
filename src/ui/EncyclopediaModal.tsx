@@ -21,6 +21,7 @@ import {
 import { SubstanceFilterBar } from './SubstanceFilterBar';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
+import { parseV2000MolfileLocal } from '../kernel/dagAndExport';
 import { stripFormulaSuffixFromTitle } from '../kernel/physicalStateEngine';
 import { getSubstanceCardProfiles } from '../kernel/substanceCards';
 import type { ChemGraph } from '../kernel/types';
@@ -28,6 +29,26 @@ import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { SubstanceMacroVisual } from './SubstanceMacroVisual';
 import { useImeSearchQuery } from './useImeSearchQuery';
+
+function computePreviewViewBox(graph: ChemGraph): string {
+  if (!graph.atoms || graph.atoms.length === 0) return '0 0 220 150';
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const a of graph.atoms) {
+    const [x, y] = a.pos_2d;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const pad = 42;
+  const rawW = maxX - minX + pad * 2;
+  const rawH = maxY - minY + pad * 2;
+  const w = Math.max(160, rawW);
+  const h = Math.max(120, rawH);
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return `${(cx - w / 2).toFixed(1)} ${(cy - h / 2).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`;
+}
 
 export const EncyclopediaModal: React.FC = () => {
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
@@ -237,7 +258,11 @@ export const EncyclopediaModal: React.FC = () => {
     }
     let cancelled = false;
     void smilesTo2DMolfileWorker(active.smiles)
-      .then((mol) => parseMolfileV2000(mol, `enc-${active.id}`))
+      .then((mol) =>
+        parseMolfileV2000(mol, `enc-${active.id}`).catch(() =>
+          parseV2000MolfileLocal(mol, `enc-${active.id}`)
+        )
+      )
       .then(([, g]) => {
         if (!cancelled) setPreviewGraph(g);
       })
@@ -261,7 +286,7 @@ export const EncyclopediaModal: React.FC = () => {
       <div className="w-full max-w-4xl h-[82vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-sky-400" />
+            <BookOpen className="w-4 h-4 cb-text-accent" />
             <span className="font-semibold text-sm text-slate-100">物质百科</span>
             <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
               {sqliteStats?.exists && sqliteStats.tier1Count > 0
@@ -306,7 +331,7 @@ export const EncyclopediaModal: React.FC = () => {
           </div>
         </div>
         {tier1ImportError && (
-          <div className="px-4 py-1.5 bg-rose-950/35 border-b border-rose-500/40 text-rose-200 text-[calc(0.6875rem*var(--cb-text-scale))]">
+          <div className="px-4 py-1.5 cb-bg-danger-soft border-b cb-border-danger-soft cb-text-danger text-[calc(0.6875rem*var(--cb-text-scale))]">
             导入完整离线库失败：{tier1ImportError}
           </div>
         )}
@@ -318,7 +343,7 @@ export const EncyclopediaModal: React.FC = () => {
               <input
                 {...searchInputProps}
                 placeholder="按中英文名、缩写、CAS 号、分子式或用途搜索（如 DMSO、67-68-5、mCPBA）"
-                className="cb-search-input w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                className="cb-search-input w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:cb-border-accent"
               />
             </div>
             {activeCanvasNode && (
@@ -338,7 +363,7 @@ export const EncyclopediaModal: React.FC = () => {
               aria-pressed={favoritesOnly}
               className={`px-2.5 py-1.5 border inline-flex items-center gap-1 shrink-0 transition-colors ${
                 favoritesOnly
-                  ? 'bg-amber-600 text-white border-amber-600 font-semibold'
+                  ? 'cb-bg-warn-solid text-white cb-border-warn-soft font-semibold'
                   : 'cb-btn-secondary'
               }`}
               title={favoritesOnly ? '点击取消仅看收藏夹' : '只看收藏夹'}
@@ -375,7 +400,7 @@ export const EncyclopediaModal: React.FC = () => {
               <div className="px-3 py-3 space-y-1 text-slate-400">
                 <div>离线库未收录「{query.trim()}」。</div>
                 {onlineTried && !onlineHit && (
-                  <div className="text-amber-300">
+                  <div className="cb-text-warn">
                     PubChem 也未命中（可能拼写有误、或当前无网络连接）。可改用英文名、CAS 号或直接输入 SMILES。
                   </div>
                 )}
@@ -390,16 +415,16 @@ export const EncyclopediaModal: React.FC = () => {
                   type="button"
                   onClick={() => setSelected(item)}
                   className={`w-full text-left px-3 py-2.5 transition-colors ${
-                    isCur ? 'bg-sky-500/15 border-l-2 border-sky-400' : 'hover:bg-slate-800/70'
+                    isCur ? 'cb-bg-accent-soft border-l-2 cb-border-accent-soft' : 'hover:bg-slate-800/70'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-100 truncate flex items-center gap-1">
                       {item.source === 'pubchem' ? (
-                        <Globe className="w-3 h-3 shrink-0 text-sky-400" />
+                        <Globe className="w-3 h-3 shrink-0 cb-text-accent" />
                       ) : item.source === 'sqlite' && (item.tier ?? 1) > 0 ? (
                         <>
-                          <Database className="w-3 h-3 shrink-0 text-sky-400" />
+                          <Database className="w-3 h-3 shrink-0 cb-text-accent" />
                           <span className="cb-pill-accent px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">扩展</span>
                         </>
                       ) : isAutoImportedSubstanceStub(item) ? (
@@ -409,7 +434,7 @@ export const EncyclopediaModal: React.FC = () => {
                       )}
                       <span className="truncate">{item.nameZh}</span>
                     </span>
-                    <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 shrink-0">{item.formula}</span>
+                    <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent shrink-0">{item.formula}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-0.5">
                     <span className="truncate">{item.nameEn}</span>
@@ -444,7 +469,7 @@ export const EncyclopediaModal: React.FC = () => {
                     <h3 className="text-base font-bold text-slate-100">{active.nameZh}</h3>
                     <div className="text-slate-400 text-xs">{active.nameEn}</div>
                     <div className="flex flex-wrap items-center gap-2 mt-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-sky-300">
+                      <span className="px-2 py-0.5 rounded bg-slate-800 cb-text-accent">
                         CAS: {active.cas || '未收录'}
                       </span>
                       {active.cas && (
@@ -530,7 +555,7 @@ export const EncyclopediaModal: React.FC = () => {
                       {(cardView === 'dual' || cardView === 'macro') && (
                         <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
                           <div className="flex items-center justify-between gap-1">
-                            <span className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-300">
+                            <span className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-warn">
                               <FlaskConical className="w-3.5 h-3.5" />
                               宏观卡片 · 实验室形态
                             </span>
@@ -556,7 +581,7 @@ export const EncyclopediaModal: React.FC = () => {
                       {(cardView === 'dual' || cardView === 'micro') && (
                         <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
                           <div className="flex items-center justify-between gap-1">
-                            <span className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-sky-300">
+                            <span className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-accent">
                               <Atom className="w-3.5 h-3.5" />
                               微观卡片 · 分子与电子结构
                             </span>
@@ -566,7 +591,15 @@ export const EncyclopediaModal: React.FC = () => {
                           </div>
                           <div className="w-full h-40 rounded-lg border border-slate-800 bg-slate-950/80 flex items-center justify-center overflow-hidden p-2.5">
                             {previewGraph ? (
-                              <MoleculeSvg graph={previewGraph} showLonePairs={false} showHbdHbaBadges={false} interactive={false} />
+                              <svg
+                                viewBox={computePreviewViewBox(previewGraph)}
+                                preserveAspectRatio="xMidYMid meet"
+                                className="w-full h-full"
+                                role="img"
+                                aria-label={`${active.nameZh} 2D 结构式`}
+                              >
+                                <MoleculeSvg graph={previewGraph} showLonePairs={false} showHbdHbaBadges={false} interactive={false} />
+                              </svg>
                             ) : (
                               <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 px-3 text-center break-all">
                                 {active.smiles}
@@ -611,7 +644,7 @@ export const EncyclopediaModal: React.FC = () => {
                 <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
                   <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200">溶解性与 SMILES</div>
                   <div className="text-slate-300">{active.solubility}</div>
-                  <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 break-all">
+                  <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent break-all">
                     SMILES: {active.smiles}
                   </div>
                 </div>
@@ -621,8 +654,8 @@ export const EncyclopediaModal: React.FC = () => {
                   <div className="text-slate-300 leading-relaxed">{active.typicalUses}</div>
                 </div>
 
-                <div className="p-2.5 rounded-lg bg-rose-950/35 border border-rose-500/40 space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-semibold text-rose-300">
+                <div className="p-2.5 rounded-lg cb-bg-danger-soft border cb-border-danger-soft space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold cb-text-danger">
                     <ShieldAlert className="w-3.5 h-3.5" />
                     GHS 危害与实验安全要点
                   </div>
@@ -638,7 +671,7 @@ export const EncyclopediaModal: React.FC = () => {
                     {(active.ghsCodes ?? []).map((code) => (
                       <span
                         key={code}
-                        className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                        className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 cb-text-warn font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                       >
                         {code}
                       </span>

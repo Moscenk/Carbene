@@ -173,7 +173,7 @@ export const NuclearChemModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setTerms((prev) => prev.filter((_, i) => i !== idx))}
-              className="p-1 text-slate-500 hover:text-rose-400"
+              className="p-1 text-slate-500 hover:cb-text-danger"
               aria-label="删除项"
             >
               <X className="w-3.5 h-3.5" />
@@ -214,13 +214,13 @@ export const NuclearChemModal: React.FC = () => {
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Radiation className="w-4 h-4 text-amber-400 shrink-0" />
+            <Radiation className="w-4 h-4 cb-text-warn shrink-0" />
             <h2 className="text-sm font-semibold truncate">核化学与核素实验室</h2>
             <span className="text-[10px] font-mono px-1.5 py-0.5 border border-slate-700 text-slate-400 hidden sm:inline">
               AME2020 + Bethe–Weizsäcker SEMF · 独立核子/电荷守恒
             </span>
             {activeNode && (
-              <span className="text-[10px] px-1.5 py-0.5 bg-amber-500/15 border border-amber-500/40 text-amber-300 truncate max-w-[180px]">
+              <span className="text-[10px] px-1.5 py-0.5 cb-bg-warn-soft border cb-border-warn-soft cb-text-warn truncate max-w-[180px]">
                 画布联动：{activeNode.title}
               </span>
             )}
@@ -338,7 +338,7 @@ export const NuclearChemModal: React.FC = () => {
                 <div className="border border-slate-800 bg-slate-950/60 p-3">
                   <div className="flex items-center justify-between text-[11px] mb-1.5">
                     <span className="font-semibold">巴特曼方程解析解 · Nᵢ(t) / N₀（时间窗口 0 → {formatHalfLife(bateman.tMaxSec)}）</span>
-                    <span className="font-mono text-emerald-400">∑Nᵢ(t) = 1.000 严格守恒</span>
+                    <span className="font-mono cb-text-success">∑Nᵢ(t) = 1.000 严格守恒</span>
                   </div>
                   <svg viewBox={`0 0 ${plotW} ${plotH}`} className="w-full h-44">
                     <line x1={padL} y1={padT} x2={padL} y2={plotH - padB} stroke="#64748b" strokeWidth={1} />
@@ -384,7 +384,7 @@ export const NuclearChemModal: React.FC = () => {
                   {decayTrace.steps.map((st) => (
                     <div key={st.step} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
                       <span className="font-mono">
-                        #{st.step} {st.parent.label} <span className="text-amber-400">⟶</span> {st.daughter.label} + {st.emitted.map((e) => formatNuclideLabel(e.z, e.a)).join(' + ')}
+                        #{st.step} {st.parent.label} <span className="cb-text-warn">⟶</span> {st.daughter.label} + {st.emitted.map((e) => formatNuclideLabel(e.z, e.a)).join(' + ')}
                       </span>
                       <span className="text-[11px] font-mono text-slate-400">
                         {st.parent.modeLabelZh} · t½ = {st.parent.halfLifeText} · Q = {st.qValueMev >= 0 ? '+' : ''}{st.qValueMev.toFixed(3)} MeV
@@ -425,13 +425,13 @@ export const NuclearChemModal: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div className={`border p-2.5 ${rxnEval.conservedA && rxnEval.conservedZ ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-rose-500/50 bg-rose-500/10'}`}>
+                <div className={`border p-2.5 ${rxnEval.conservedA && rxnEval.conservedZ ? 'cb-border-success-soft cb-bg-success-soft' : 'cb-border-danger-soft cb-bg-danger-soft'}`}>
                   <div className="text-[10px] text-slate-400">核子/电荷守恒</div>
                   <div className="font-mono font-semibold mt-0.5 flex items-center gap-1">
                     {rxnEval.conservedA && rxnEval.conservedZ ? (
-                      <><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> A:{rxnEval.sumAReactants}={rxnEval.sumAProducts} · Z:{rxnEval.sumZReactants}={rxnEval.sumZProducts}</>
+                      <><CheckCircle2 className="w-3.5 h-3.5 cb-text-success" /> A:{rxnEval.sumAReactants}={rxnEval.sumAProducts} · Z:{rxnEval.sumZReactants}={rxnEval.sumZProducts}</>
                     ) : (
-                      <><AlertTriangle className="w-3.5 h-3.5 text-rose-400" /> ΔA={rxnEval.missingA} · ΔZ={rxnEval.missingZ}</>
+                      <><AlertTriangle className="w-3.5 h-3.5 cb-text-danger" /> ΔA={rxnEval.missingA} · ΔZ={rxnEval.missingZ}</>
                     )}
                   </div>
                 </div>
@@ -441,7 +441,7 @@ export const NuclearChemModal: React.FC = () => {
                 </div>
                 <div className="border border-slate-800 p-2.5 bg-slate-950/50">
                   <div className="text-[10px] text-slate-400">反应能 Q = Δm·c²</div>
-                  <div className={`font-mono font-semibold mt-0.5 ${rxnEval.qValueMev >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  <div className={`font-mono font-semibold mt-0.5 ${rxnEval.qValueMev >= 0 ? 'cb-text-success' : 'cb-text-warn'}`}>
                     {rxnEval.qValueMev >= 0 ? '+' : ''}{rxnEval.qValueMev.toFixed(3)} MeV
                   </div>
                 </div>
@@ -629,7 +629,7 @@ export const NuclearChemModal: React.FC = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="border border-slate-800 p-3 space-y-2 text-xs">
                         <div className="font-semibold flex items-center gap-1.5">
-                          <Atom className="w-3.5 h-3.5 text-sky-400" />
+                          <Atom className="w-3.5 h-3.5 cb-text-accent" />
                           快捷同位素标记（原子 #{chosenAtom.id} · {elementByNum(chosenAtom.atomic_num).symbol}）
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -668,7 +668,7 @@ export const NuclearChemModal: React.FC = () => {
 
                       <div className="border border-slate-800 p-3 space-y-2 text-xs">
                         <div className="font-semibold flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                          <Sparkles className="w-3.5 h-3.5 cb-text-warn" />
                           分子内放射性嬗变写回画布
                         </div>
                         <p className="text-[11px] text-slate-400">

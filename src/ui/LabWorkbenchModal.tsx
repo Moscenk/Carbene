@@ -156,7 +156,7 @@ export const LabWorkbenchModal: React.FC = () => {
       >
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Scale className="w-5 h-5 text-emerald-400 shrink-0" />
+            <Scale className="w-5 h-5 cb-text-success shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
                 称量与滴定
@@ -361,7 +361,7 @@ export const LabWorkbenchModal: React.FC = () => {
                                 )}
                               </td>
                               <td className="py-1.5 pr-2 font-sans text-slate-100">{row.title}</td>
-                              <td className="py-1.5 pr-2 text-sky-300">{row.formula}</td>
+                              <td className="py-1.5 pr-2 cb-text-accent">{row.formula}</td>
                               <td className="py-1.5 pr-2 text-slate-300">{row.mw.toFixed(2)}</td>
                               <td className="py-1.5 pr-2">
                                 {row.role === 'reactant' && !row.isLimiting ? (
@@ -379,7 +379,7 @@ export const LabWorkbenchModal: React.FC = () => {
                                   row.equiv.toFixed(2)
                                 )}
                               </td>
-                              <td className="py-1.5 pr-2 text-emerald-300">{row.mmol.toFixed(2)}</td>
+                              <td className="py-1.5 pr-2 cb-text-success">{row.mmol.toFixed(2)}</td>
                               <td className="py-1.5 pr-2">
                                 <input
                                   type="number"
@@ -425,7 +425,7 @@ export const LabWorkbenchModal: React.FC = () => {
                                   ? `${row.grossMassG.toFixed(3)} g`
                                   : `${row.grossMassMg.toFixed(1)} mg`}
                               </td>
-                              <td className="py-1.5 text-amber-300">
+                              <td className="py-1.5 cb-text-warn">
                                 {row.volumeMl !== null ? `${row.volumeMl.toFixed(2)} mL` : '—'}
                               </td>
                             </tr>
@@ -444,7 +444,7 @@ export const LabWorkbenchModal: React.FC = () => {
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-                      <FlaskConical className="w-4 h-4 text-sky-400" />
+                      <FlaskConical className="w-4 h-4 cb-text-accent" />
                       待测酸碱与滴定剂设置
                     </span>
                     {canvasAcidPreset && (
@@ -538,7 +538,7 @@ export const LabWorkbenchModal: React.FC = () => {
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-200 inline-flex items-center gap-1.5">
-                      <Beaker className="w-4 h-4 text-emerald-400" />
+                      <Beaker className="w-4 h-4 cb-text-success" />
                       实时烧杯显色与滴定管控制
                     </span>
                     <span className="cb-pill-accent px-2 py-0.5 rounded font-mono">
@@ -593,7 +593,7 @@ export const LabWorkbenchModal: React.FC = () => {
                       </div>
                       <div className="p-2 rounded bg-slate-900 border border-slate-800 font-mono">
                         <div className="text-slate-400 font-sans">一阶突跃斜率 · 缓冲容量</div>
-                        <div className="text-sky-300 mt-0.5">
+                        <div className="cb-text-accent mt-0.5">
                           dpH/dV = {snapshot.dpHdV.toFixed(2)} · β = {snapshot.bufferCapacityBeta.toFixed(4)}
                         </div>
                       </div>
@@ -606,7 +606,7 @@ export const LabWorkbenchModal: React.FC = () => {
                   <div>
                     <div className="flex justify-between mb-1">
                       <span className="text-slate-300">已滴加 NaOH 体积 V_base</span>
-                      <span className="font-mono font-semibold text-sky-300">
+                      <span className="font-mono font-semibold cb-text-accent">
                         {clampedVBase.toFixed(2)} / {maxVBase.toFixed(1)} mL
                       </span>
                     </div>
@@ -617,7 +617,7 @@ export const LabWorkbenchModal: React.FC = () => {
                       step={0.1}
                       value={clampedVBase}
                       onChange={(e) => setVBaseMl(Number(e.target.value))}
-                      className="w-full accent-sky-500"
+                      className="w-full cb-accent-accent"
                     />
                     <div className="flex flex-wrap gap-1.5 pt-1.5">
                       <button
@@ -686,8 +686,8 @@ export const LabWorkbenchModal: React.FC = () => {
                       {activeAcidPreset.name} · 电荷守恒精确滴定曲线与一阶导数 (dpH/dV)
                     </div>
                     <div className="flex items-center gap-3 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                      <span className="text-sky-400">━ pH 曲线</span>
-                      <span className="text-amber-400">━ dpH/dV 突跃峰值</span>
+                      <span className="cb-text-accent">━ pH 曲线</span>
+                      <span className="cb-text-warn">━ dpH/dV 突跃峰值</span>
                     </div>
                   </div>
 

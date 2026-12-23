@@ -9,6 +9,8 @@
 import { computeMolecularAnnotation, formatCardFormulaSubscript } from './condensedFormula';
 import type { AiToolCall, AiToolDefinition } from './kernelBridge';
 import { computeSummary } from './localKernel';
+import { searchMechanismVisualAtlas } from './mechanismVisualAtlas';
+import { predictPkaAndMicrospecies, recommendReactionConditions } from './pkaMicrospeciesEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
   analyzeReactionEdge,
@@ -17,6 +19,7 @@ import {
   type ReactionCategory,
 } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
+import { predictSpectroscopy } from './spectroscopyEngine';
 import {
   ensureExtendedSubstancesLoaded,
   formatSubstanceForAi,
@@ -29,6 +32,7 @@ import type { ChemGraph } from './types';
 
 export type ReadOnlyChemToolName =
   | 'get_canvas_state'
+  | 'get_reaction_report'
   | 'get_app_state_and_settings'
   | 'lookup_substance_encyclopedia'
   | 'search_reaction_mechanism_kb'
@@ -36,6 +40,7 @@ export type ReadOnlyChemToolName =
 
 export const READONLY_CHEM_TOOL_NAMES = new Set<string>([
   'get_canvas_state',
+  'get_reaction_report',
   'get_app_state_and_settings',
   'lookup_substance_encyclopedia',
   'search_reaction_mechanism_kb',
@@ -52,6 +57,20 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
       parameters: {
         type: 'object',
         properties: {},
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_reaction_report',
+      description:
+        '读取当前画布某条反应边（或最近推演反应）的完整计算报告，包含标题、结论摘要、反应阶段、ΔG、ΔG‡、产物列表、热力学来源以及高危安全/溶剂冲突提示。',
+      parameters: {
+        type: 'object',
+        properties: {
+          edge_id: { type: 'string', description: '可选；指定反应边 ID，省略时默认返回当前活跃或首条反应边的报告' },
+        },
       },
     },
   },
@@ -88,11 +107,11 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'search_reaction_mechanism_kb',
       description:
-        '检索 Carbene 内置及外置 data/kb/ 共 189+ 条反应机理知识库（含人名反应、金属催化偶联、光氧化还原、点击化学、不对称催化、杂环合成、石化加氢裂解、周环反应与重排），返回 SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性规律与分步弯箭头电子流。在规划合成路线或讲解反应机理时请优先调用。',
+        '联合检索 Carbene 内置及外置 data/kb/ 共 189+ 条反应机理知识库与 50 套教材级可视弯箭头机理图谱（支持多词分词与中英文同义词如 EAS/SEAr/溴代/FeBr3），返回 SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性规律、分步弯箭头与匹配的 mechanism_atlas_id。',
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: '反应名称、试剂或机理关键词（如 Suzuki、Heck、Wittig、Diels-Alder、SN2、Swern）' },
+          query: { type: 'string', description: '反应名称、试剂或机理关键词（如 苯 溴代 EAS、Suzuki、Wittig、Diels-Alder、SN2）' },
           category: { type: 'string', description: '可选反应分类' },
         },
         required: ['query'],
@@ -104,16 +123,17 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'run_chem_kernel_check',
       description:
-        '调用 Carbene 确定性化学内核执行即时核查：(1) mode="reagent_safety" 检查同锅试剂安全冲突红牌；(2) mode="reaction_edge" 对当前画布激活分子运行 Eyring 竞争分支比与拓扑产物预测；(3) mode="active_annotation" 计算当前分子的精确质量 (Exact Mass)、结构简式与离线 IUPAC 命名。',
+        '调用 Carbene 确定性化学内核执行即时核查：(1) reagent_safety 同锅试剂安全红牌；(2) reaction_edge 当前激活分子的 Eyring 竞争分支比与拓扑产物预测；(3) active_annotation 精确质量/结构简式/离线 IUPAC；(4) thermodynamics 实时核算当前或指定反应边的 ΔG；(5) pka_solvent 估算当前分子可电离位点 pKa 与推荐反应条件；(6) spectroscopy 预测当前分子的 ¹H/¹³C NMR 与 IR 关键特征峰。',
       parameters: {
         type: 'object',
         properties: {
           mode: {
             type: 'string',
-            enum: ['reagent_safety', 'reaction_edge', 'active_annotation'],
+            enum: ['reagent_safety', 'reaction_edge', 'active_annotation', 'thermodynamics', 'pka_solvent', 'spectroscopy'],
             description: '确定性核查模式',
           },
           reagents: { type: 'string', description: '试剂组合字符串（reagent_safety / reaction_edge 模式必填）' },
+          edge_id: { type: 'string', description: '可选反应边 ID（thermodynamics 模式使用）' },
           tempK: { type: 'number', description: '反应温度 (K)，默认 298' },
           solvent: {
             type: 'string',
@@ -131,6 +151,10 @@ export interface ExecutedReadOnlyToolTrace {
   toolCallId: string;
   toolName: ReadOnlyChemToolName;
   badge: string;
+  argsSummary: string;
+  hitCount?: number;
+  status: 'ok' | 'empty' | 'error';
+  resultPreview: string;
   resultText: string;
 }
 
@@ -149,6 +173,8 @@ export async function executeReadOnlyChemTool(
   } catch {
     args = {};
   }
+  const argsSummary = Object.keys(args).length > 0 ? JSON.stringify(args) : '{}';
+  const makePreview = (s: string) => (s.length > 260 ? `${s.slice(0, 260)}…` : s);
 
   if (name === 'get_canvas_state') {
     const st = useWorkspaceStore.getState();
@@ -165,16 +191,73 @@ export async function executeReadOnlyChemTool(
       return `${idx + 1}. edge_id="${e.id}" | ${rNames} → ${pNames}（条件: ${e.reagents_text || '—'}，步骤: ${e.step_label || '—'}${e.user_edited ? '，已人工编辑' : ''}）`;
     });
     const condLine = `当前环境条件: T=${sandboxConditions.tempK} K (${(sandboxConditions.tempK - 273.15).toFixed(1)} °C), P=${sandboxConditions.pressureAtm} atm, 溶剂=${sandboxConditions.solvent}`;
+    const resultText = [
+      condLine,
+      `画布节点 (${doc.nodes.length}):`,
+      nodeLines.length > 0 ? nodeLines.join('\n') : '（当前画布为空）',
+      edgeLines.length > 0 ? `反应连线 (${doc.edges.length}):\n${edgeLines.join('\n')}` : '反应连线: 无',
+    ].join('\n');
     return {
       toolCallId: call.id,
       toolName: name,
-      badge: `读取画布状态 · ${doc.nodes.length} 节点 / ${doc.edges.length} 步反应`,
-      resultText: [
-        condLine,
-        `画布节点 (${doc.nodes.length}):`,
-        nodeLines.length > 0 ? nodeLines.join('\n') : '（当前画布为空）',
-        edgeLines.length > 0 ? `反应连线 (${doc.edges.length}):\n${edgeLines.join('\n')}` : '反应连线: 无',
-      ].join('\n'),
+      badge: `读取画布 · ${doc.nodes.length} 节点 / ${doc.edges.length} 步反应`,
+      argsSummary,
+      hitCount: doc.nodes.length + doc.edges.length,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
+    };
+  }
+
+  if (name === 'get_reaction_report') {
+    const st = useWorkspaceStore.getState();
+    const edgeId = typeof args.edge_id === 'string' && args.edge_id.trim() ? args.edge_id.trim() : '';
+    const targetEdge = edgeId
+      ? st.doc.edges.find((e) => e.id === edgeId)
+      : st.doc.edges.find((e) => st.lastSandboxReport?.edgeIds?.includes(e.id)) ?? st.doc.edges[0];
+    const report = targetEdge
+      ? (st.edgeSandboxReports[targetEdge.id] ?? st.lastSandboxReport)
+      : st.lastSandboxReport;
+    if (!report && !targetEdge) {
+      const msg = '当前画布尚无反应边或推演报告。';
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: '读取反应报告 · 暂无反应',
+        argsSummary,
+        hitCount: 0,
+        status: 'empty',
+        resultPreview: msg,
+        resultText: msg,
+      };
+    }
+    const thermo = targetEdge ? st.edgeThermoById[targetEdge.id] : undefined;
+    const lines = [
+      `反应标题: ${targetEdge?.custom_title || report?.title || targetEdge?.step_label || '未命名反应'}`,
+      targetEdge ? `反应边 ID: ${targetEdge.id} | 条件: ${targetEdge.reagents_text || '—'}` : '',
+      report?.funnelStage ? `推演阶段: ${report.funnelStage} | 确定度: ${report.confidenceTier ?? '—'}` : '',
+      report?.summary ? `结论摘要: ${report.summary}` : '',
+      thermo && thermo.deltaGKjMol !== null
+        ? `实时 ΔG: ${thermo.deltaGKjMol} kJ/mol (${thermo.source})`
+        : report?.stage1DeltaGKjMol !== undefined
+          ? `一阶段估算 ΔG: ${report.stage1DeltaGKjMol} kJ/mol`
+          : '实时 ΔG: 尚未核算',
+      report?.deltaGDaggerKjMol !== undefined ? `活化能垒 ΔG‡: ${report.deltaGDaggerKjMol} kJ/mol` : '',
+      report?.safetyWarning ? `安全警报: ${report.safetyWarning}` : '',
+      report?.stage1Products && report.stage1Products.length > 0
+        ? `产物列表: ${report.stage1Products.map((p) => `${p.title}(${p.formula})`).join('、')}`
+        : '',
+    ].filter(Boolean);
+    const resultText = lines.join('\n');
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `反应报告 · ${(targetEdge?.custom_title || report?.title || '当前反应').slice(0, 18)}`,
+      argsSummary,
+      hitCount: 1,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
     };
   }
 
@@ -198,30 +281,36 @@ export async function executeReadOnlyChemTool(
       crystal_lab: st.showCrystalModal,
       isomer_explorer: st.showIsomerModal,
     };
+    const resultText = JSON.stringify(
+      {
+        docTitle: st.doc.title,
+        themeId: st.themeId,
+        uiScale: st.uiScale,
+        textScale: st.textScale,
+        layoutMode: st.layoutMode,
+        autoCheckUpdate: st.autoCheckUpdate,
+        reactionModelEnabled: st.reactionModelEnabled,
+        sandboxConditions: st.sandboxConditions,
+        panels,
+        scratchpad: {
+          text: scratchText,
+          imageCount: scratchImages,
+          hasDrawing: Boolean(st.doc.scratchpad?.drawingDataUrl),
+        },
+        favoriteCount: st.favoriteSubstances.length,
+      },
+      null,
+      2
+    );
     return {
       toolCallId: call.id,
       toolName: name,
       badge: '读取应用设置与组件状态',
-      resultText: JSON.stringify(
-        {
-          docTitle: st.doc.title,
-          themeId: st.themeId,
-          uiScale: st.uiScale,
-          textScale: st.textScale,
-          autoCheckUpdate: st.autoCheckUpdate,
-          reactionModelEnabled: st.reactionModelEnabled,
-          sandboxConditions: st.sandboxConditions,
-          panels,
-          scratchpad: {
-            text: scratchText,
-            imageCount: scratchImages,
-            hasDrawing: Boolean(st.doc.scratchpad?.drawingDataUrl),
-          },
-          favoriteCount: st.favoriteSubstances.length,
-        },
-        null,
-        2
-      ),
+      argsSummary,
+      hitCount: 1,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
     };
   }
 
@@ -231,41 +320,59 @@ export async function executeReadOnlyChemTool(
     const cat = args.category ? (String(args.category) as SubstanceCategory) : undefined;
     const hits = searchLocalSubstances(q, cat).slice(0, 5);
     if (hits.length > 0) {
+      const resultText = hits.map(formatSubstanceForAi).join('\n\n');
       return {
         toolCallId: call.id,
         toolName: name,
         badge: `Tier 0 极速库("${q}") · 命中 ${hits.length} 条`,
-        resultText: hits.map(formatSubstanceForAi).join('\n\n'),
+        argsSummary,
+        hitCount: hits.length,
+        status: 'ok',
+        resultPreview: makePreview(resultText),
+        resultText,
       };
     }
-    // 第二级：桌面端本地 SQLite FTS5 离线库（Tier 0 → Tier 1 PubChemLite 55 万+）
     const sqlHits = await searchSqliteSubstances(q, cat, 5, 'tier0_first');
     if (sqlHits.length > 0) {
       const hasT1 = sqlHits.some((h) => (h.tier ?? 1) > 0);
+      const resultText = sqlHits.map(formatSubstanceForAi).join('\n\n');
       return {
         toolCallId: call.id,
         toolName: name,
         badge: `${hasT1 ? 'Tier 1 离线库' : 'SQLite 离线库'}("${q}") · 命中 ${sqlHits.length} 条`,
-        resultText: sqlHits.map(formatSubstanceForAi).join('\n\n'),
+        argsSummary,
+        hitCount: sqlHits.length,
+        status: 'ok',
+        resultPreview: makePreview(resultText),
+        resultText,
       };
     }
-    // 第三级：PubChem 在线库（1.19 亿化合物 + PUG-View GHS 危害摘要）
     const online = await lookupPubChem(q);
     if (!online) {
+      const resultText =
+        `本地速查表、本地 SQLite 离线库与 PubChem 在线库均未找到与「${q}」匹配的词条。` +
+        `可尝试使用英文 IUPAC/通用名或 CAS 号重试；若仍未命中，请如实告知用户不要编造物性数据。`;
       return {
         toolCallId: call.id,
         toolName: name,
         badge: `物质检索("${q}") · 无命中`,
-        resultText:
-          `本地速查表、本地 SQLite 离线库与 PubChem 在线库均未找到与「${q}」匹配的词条。` +
-          `可尝试使用英文 IUPAC/通用名或 CAS 号重试；若仍未命中，请如实告知用户不要编造物性数据。`,
+        argsSummary,
+        hitCount: 0,
+        status: 'empty',
+        resultPreview: resultText,
+        resultText,
       };
     }
+    const resultText = formatSubstanceForAi(online);
     return {
       toolCallId: call.id,
       toolName: name,
       badge: `PubChem 在线("${q}") · CID ${online.cid}`,
-      resultText: formatSubstanceForAi(online),
+      argsSummary,
+      hitCount: 1,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
     };
   }
 
@@ -273,16 +380,23 @@ export async function executeReadOnlyChemTool(
     await ensureExtendedReactionKbLoaded();
     const q = String(args.query || '').trim();
     const cat = args.category ? (String(args.category) as ReactionCategory) : undefined;
-    const hits = searchReactionKb(q, cat).slice(0, 5);
-    if (hits.length === 0) {
+    const kbHits = searchReactionKb(q, cat).slice(0, 5);
+    const atlasHits = searchMechanismVisualAtlas(q, 4);
+    const totalHits = kbHits.length + atlasHits.length;
+    if (totalHits === 0) {
+      const resultText = `未在 189+ 本地反应机理知识库与 50 套可视机理图谱中找到与「${q}」匹配的词条。`;
       return {
         toolCallId: call.id,
         toolName: name,
         badge: `机理知识库("${q}") · 无命中`,
-        resultText: `未在 189+ 本地反应机理知识库中找到与「${q}」匹配的词条。`,
+        argsSummary,
+        hitCount: 0,
+        status: 'empty',
+        resultPreview: resultText,
+        resultText,
       };
     }
-    const formatted = hits
+    const kbText = kbHits
       .map((e) =>
         [
           `【${e.nameZh} (${e.nameEn})】分类: ${e.category} | 来源: ${e.sourceRef}`,
@@ -294,11 +408,27 @@ export async function executeReadOnlyChemTool(
         ].join('\n')
       )
       .join('\n\n');
+    const atlasText = atlasHits
+      .map(
+        (m) =>
+          `[图谱 mechanism_atlas_id="${m.id}"] ${m.titleZh}（${m.equationSummary || m.domain}） · 共 ${m.steps.length} 步: ${m.steps.map((s) => s.title).join(' → ')}`
+      )
+      .join('\n');
+    const resultText = [
+      kbText ? `=== 反应机理库（命中 ${kbHits.length} 条）===\n${kbText}` : '',
+      atlasText ? `=== 可视弯箭头机理图谱（命中 ${atlasHits.length} 套）===\n${atlasText}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
     return {
       toolCallId: call.id,
       toolName: name,
-      badge: `机理知识库("${q}") · 命中 ${hits.length} 条`,
-      resultText: formatted,
+      badge: `机理库("${q.slice(0, 14)}") · ${kbHits.length} 词条 + ${atlasHits.length} 图谱`,
+      argsSummary,
+      hitCount: totalHits,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
     };
   }
 
@@ -308,20 +438,117 @@ export async function executeReadOnlyChemTool(
     const reagents = String(args.reagents || '').trim();
     const conflicts = checkReagentCompatibility(reagents);
     if (conflicts.length === 0) {
+      const resultText = `同锅试剂相容性引擎对「${reagents}」未检出高危爆炸/剧烈放热红牌冲突（仍须遵守常规实验室 SOP）。`;
       return {
         toolCallId: call.id,
         toolName: name,
-        badge: `同锅安全核查 · 未见红牌`,
-        resultText: `同锅试剂相容性引擎对「${reagents}」未检出高危爆炸/剧烈放热红牌冲突（仍须遵守常规实验室 SOP）。`,
+        badge: '同锅安全核查 · 未见红牌',
+        argsSummary,
+        hitCount: 0,
+        status: 'ok',
+        resultPreview: resultText,
+        resultText,
       };
     }
+    const resultText = conflicts
+      .map((c) => `[${c.severity.toUpperCase()}] ${c.title}: ${c.detail}`)
+      .join('\n');
     return {
       toolCallId: call.id,
       toolName: name,
       badge: `同锅安全核查 · ${conflicts.length} 项警告`,
-      resultText: conflicts
-        .map((c) => `[${c.severity.toUpperCase()}] ${c.title}: ${c.detail}`)
-        .join('\n'),
+      argsSummary,
+      hitCount: conflicts.length,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
+    };
+  }
+
+  if (mode === 'thermodynamics') {
+    const st = useWorkspaceStore.getState();
+    const edgeId =
+      (typeof args.edge_id === 'string' && args.edge_id.trim()) ||
+      st.lastSandboxReport?.edgeIds?.[0] ||
+      st.doc.edges[0]?.id;
+    if (!edgeId) {
+      const msg = '当前画布暂无可核算 ΔG 的反应边。';
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: '热力学核算 · 无反应边',
+        argsSummary,
+        hitCount: 0,
+        status: 'empty',
+        resultPreview: msg,
+        resultText: msg,
+      };
+    }
+    await st.computeEdgeThermodynamics(edgeId, Number(args.tempK) || st.sandboxConditions.tempK);
+    const updated = useWorkspaceStore.getState().edgeThermoById[edgeId];
+    const resultText =
+      updated && updated.deltaGKjMol !== null
+        ? `反应边 ${edgeId} 实时热力学核算完成：ΔG ≈ ${updated.deltaGKjMol > 0 ? '+' : ''}${updated.deltaGKjMol} kJ/mol（来源：${updated.source}）`
+        : `反应边 ${edgeId} 暂未能计算有效 ΔG：${updated?.summary || '缺少基线数据'}`;
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge:
+        updated && updated.deltaGKjMol !== null
+          ? `热力学 ΔG ≈ ${updated.deltaGKjMol} kJ/mol`
+          : '热力学核算 · 数据不足',
+      argsSummary,
+      hitCount: updated?.deltaGKjMol !== null ? 1 : 0,
+      status: updated?.deltaGKjMol !== null ? 'ok' : 'empty',
+      resultPreview: resultText,
+      resultText,
+    };
+  }
+
+  if (mode === 'pka_solvent') {
+    if (!activeGraph || activeGraph.atoms.length === 0) {
+      const msg = '当前画布未选中非空分子节点。';
+      return { toolCallId: call.id, toolName: name, badge: 'pKa/溶剂 · 空分子', argsSummary, hitCount: 0, status: 'empty', resultPreview: msg, resultText: msg };
+    }
+    const pka = predictPkaAndMicrospecies(activeGraph);
+    const recs = recommendReactionConditions(activeGraph);
+    const resultText = [
+      `pKa 位点 (${pka.sites.length}): ${pka.sites.map((s) => `${s.groupLabel} (${s.kind}, pKa≈${s.pka.toFixed(1)})`).join('；') || '无显著可电离位点'}`,
+      pka.isoelectricPoint !== null ? `等电点 pI ≈ ${pka.isoelectricPoint.toFixed(2)}` : '',
+      `推荐条件 (${recs.length}): ${recs.slice(0, 3).map((r) => `${r.goal} → ${r.solvent} (${r.tempRange})`).join('；') || '—'}`,
+    ].filter(Boolean).join('\n');
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `pKa/溶剂 · ${pka.sites.length} 位点`,
+      argsSummary,
+      hitCount: pka.sites.length,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
+    };
+  }
+
+  if (mode === 'spectroscopy') {
+    if (!activeGraph || activeGraph.atoms.length === 0) {
+      const msg = '当前画布未选中非空分子节点。';
+      return { toolCallId: call.id, toolName: name, badge: '波谱预测 · 空分子', argsSummary, hitCount: 0, status: 'empty', resultPreview: msg, resultText: msg };
+    }
+    const spec = predictSpectroscopy(activeGraph, { solvent: 'CDCl3' });
+    const resultText = [
+      `¹H NMR (${spec.hnmr.length} 组峰): ${spec.hnmr.slice(0, 8).map((p) => `δ ${p.shiftPpm.toFixed(2)} (${p.multiplicity}, ${p.protons}H)`).join(', ') || '—'}`,
+      `¹³C NMR (${spec.cnmr.length} 组峰): ${spec.cnmr.slice(0, 8).map((p) => `δ ${p.shiftPpm.toFixed(1)}`).join(', ') || '—'}`,
+      `IR 特征吸收 (${spec.ir.peaks.length}): ${spec.ir.peaks.slice(0, 6).map((p) => `${Math.round(p.wavenumber)} cm⁻¹ (${p.assignment})`).join(', ') || '—'}`,
+    ].join('\n');
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `波谱预测 · ${spec.hnmr.length}H / ${spec.cnmr.length}C / ${spec.ir.peaks.length}IR`,
+      argsSummary,
+      hitCount: spec.hnmr.length + spec.cnmr.length + spec.ir.peaks.length,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
     };
   }
 
@@ -331,15 +558,24 @@ export async function executeReadOnlyChemTool(
         toolCallId: call.id,
         toolName: name,
         badge: '结构标注核查 · 空分子',
+        argsSummary,
+        hitCount: 0,
+        status: 'empty',
+        resultPreview: '当前画布未选中非空分子节点。',
         resultText: '当前画布未选中非空分子节点。',
       };
     }
     const ann = computeMolecularAnnotation(activeGraph);
+    const resultText = `分子式: ${ann.formula} | 结构简式: ${ann.condensedFormula} | 分子量 MW: ${ann.molWeight.toFixed(2)} | 精确质量 Exact Mass: ${ann.exactMass.toFixed(4)} | 离线 IUPAC: ${ann.iupacName || '—'}`;
     return {
       toolCallId: call.id,
       toolName: name,
       badge: `结构标注 · ${ann.formula} (MW ${ann.molWeight.toFixed(2)})`,
-      resultText: `分子式: ${ann.formula} | 结构简式: ${ann.condensedFormula} | 分子量 MW: ${ann.molWeight.toFixed(2)} | 精确质量 Exact Mass: ${ann.exactMass.toFixed(4)} | 离线 IUPAC: ${ann.iupacName || '—'}`,
+      argsSummary,
+      hitCount: 1,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
     };
   }
 
@@ -349,6 +585,10 @@ export async function executeReadOnlyChemTool(
       toolCallId: call.id,
       toolName: name,
       badge: '反应边预测 · 无激活分子',
+      argsSummary,
+      hitCount: 0,
+      status: 'empty',
+      resultPreview: '当前画布无激活底物分子，无法运行反应边 Eyring 分支比计算。',
       resultText: '当前画布无激活底物分子，无法运行反应边 Eyring 分支比计算。',
     };
   }
@@ -376,10 +616,15 @@ export async function executeReadOnlyChemTool(
           .join('\n')}`
       : '未匹配到直接竞争路径。',
   ];
+  const resultText = lines.join('\n');
   return {
     toolCallId: call.id,
     toolName: name,
     badge: `反应边预测 · 命中 ${analysis.matches.length} 条路径`,
-    resultText: lines.join('\n'),
+    argsSummary,
+    hitCount: analysis.matches.length,
+    status: analysis.matches.length > 0 ? 'ok' : 'empty',
+    resultPreview: makePreview(resultText),
+    resultText,
   };
 }

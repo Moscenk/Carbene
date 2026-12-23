@@ -5,9 +5,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   FileSpreadsheet,
   GripVertical,
   Scale,
+  X,
 } from 'lucide-react';
 import {
   generateElnMarkdown,
@@ -26,7 +28,7 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
  * - 支持原地编辑计量系数 (coeff)、当量 (equiv)、投料克数 (g)、限量试剂标记与一键自动配平
  * - 支持拖拽调整反应步骤顺序与单步内反应物/产物显示顺序
  */
-export const StoichBar: React.FC = () => {
+export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const lastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
@@ -49,6 +51,7 @@ export const StoichBar: React.FC = () => {
   const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
   const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
 
+  const [expanded, setExpanded] = useState(embedded);
   const [showSopCard, setShowSopCard] = useState(false);
   const [showElnMenu, setShowElnMenu] = useState(false);
   const [elnFeedback, setElnFeedback] = useState<string | null>(null);
@@ -79,7 +82,19 @@ export const StoichBar: React.FC = () => {
     };
   }, [showElnMenu]);
 
-  if (doc.edges.length === 0 || !showStoichBar) return null;
+  if (!embedded && (doc.edges.length === 0 || !showStoichBar)) return null;
+
+  if (embedded && doc.edges.length === 0) {
+    return (
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 text-center text-xs text-[var(--cb-ink-muted)] gap-1.5 bg-[var(--cb-surface)]">
+        <Calculator className="w-6 h-6 opacity-60 cb-text-accent" />
+        <div className="font-medium text-[var(--cb-ink)]">暂无反应步骤可计算</div>
+        <div className="text-[calc(0.6875rem*var(--cb-text-scale))]">
+          在画布中框选反应物推演或连接反应箭头后，这里将自动展开投料计量、当量比、绿色指标与 ELN 导出。
+        </div>
+      </div>
+    );
+  }
 
   const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
   const focusEdgeId =
@@ -100,27 +115,34 @@ export const StoichBar: React.FC = () => {
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
   return (
-    <section className="cb-stoich-bar shrink-0 px-3 py-1.5 text-xs select-text">
-      <div className="flex items-center gap-2 flex-wrap mb-1.5">
-        <button
-          type="button"
-          onClick={toggleStoichBar}
-          className="inline-flex items-center gap-1.5 text-left hover:text-[var(--cb-accent)] transition-colors"
-          title="收起实验计算条（可从底部「组件」上拉菜单或顶部工具栏重新打开）"
-        >
-          <ChevronDown className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" />
-          <Calculator className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
-          <span className="font-semibold text-[var(--cb-ink)]">实验计算</span>
-          <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))] font-medium leading-none">
-            {doc.edges.length} 步
-          </span>
-        </button>
-        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] hidden sm:inline">
-          可原地编辑系数/当量/收率或拖拽调整顺序
-        </span>
+    <section
+      className={`cb-stoich-bar px-2.5 ${expanded ? 'py-1.5' : 'py-1'} text-xs select-text ${
+        embedded ? 'flex-1 min-h-0 overflow-y-auto border-0' : 'shrink-0'
+      }`}
+    >
+      <div className={`flex items-center gap-2 flex-wrap ${expanded ? 'mb-1.5' : ''}`}>
+        {!embedded && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-left hover:text-[var(--cb-accent)] transition-colors"
+            title={expanded ? '收起投料与计量明细（保持单行摘要条）' : '展开逐物质计量比/当量/收率编辑明细'}
+          >
+            {expanded ? (
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" />
+            ) : (
+              <ChevronUp className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" />
+            )}
+            <Calculator className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
+            <span className="font-semibold text-[var(--cb-ink)]">实验计算</span>
+            <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))] font-medium leading-none">
+              {doc.edges.length} 步
+            </span>
+          </button>
+        )}
         {greenMetrics && (
           <div
-            className="ml-auto flex items-center gap-1.5 flex-wrap font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+            className={`${embedded ? '' : 'ml-auto'} flex items-center gap-1.5 flex-wrap font-mono text-[calc(0.625rem*var(--cb-text-scale))]`}
             title={greenMetrics.summaryNote}
           >
             <span
@@ -129,7 +151,7 @@ export const StoichBar: React.FC = () => {
                   ? 'cb-pill-success'
                   : greenMetrics.grade === 'B'
                     ? 'cb-pill-warn'
-                    : 'bg-rose-500/15 text-rose-500 border border-rose-500/30'
+                    : 'cb-tone-danger border'
               }`}
             >
               绿色评级 {greenMetrics.grade}
@@ -145,10 +167,12 @@ export const StoichBar: React.FC = () => {
             <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-medium">
               AE {greenMetrics.atomEconomyPct}%
             </span>
-            <span className="cb-stoich-chip px-1.5 py-0.5">
-              RME {greenMetrics.rmePct}% · PMI {greenMetrics.pmi} · E={greenMetrics.eFactor}
-            </span>
-            {doc.edges.length > 1 && (
+            {expanded && (
+              <span className="cb-stoich-chip px-1.5 py-0.5">
+                RME {greenMetrics.rmePct}% · PMI {greenMetrics.pmi} · E={greenMetrics.eFactor}
+              </span>
+            )}
+            {expanded && doc.edges.length > 1 && (
               <div className="inline-flex items-center gap-0.5 font-sans">
                 <button
                   type="button"
@@ -171,7 +195,10 @@ export const StoichBar: React.FC = () => {
             {sopCard && (
               <button
                 type="button"
-                onClick={() => setShowSopCard((v) => !v)}
+                onClick={() => {
+                  if (!expanded) setExpanded(true);
+                  setShowSopCard((v) => !v);
+                }}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans font-medium ${
                   showSopCard ? 'cb-btn-primary' : 'cb-btn-secondary'
                 }`}
@@ -250,16 +277,36 @@ export const StoichBar: React.FC = () => {
                 </div>
               )}
             </div>
+            {!embedded && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setExpanded((v) => !v)}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans font-medium"
+                  title={expanded ? '收起投料明细' : '展开投料明细'}
+                >
+                  {expanded ? '收起明细' : '展开明细'}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleStoichBar}
+                  className="cb-btn-ghost p-0.5 text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]"
+                  title="隐藏实验计算条（可从顶部「组件」菜单重新开启）"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      {showSopCard && sopCard && (
+      {expanded && showSopCard && sopCard && (
         <div className="mb-1.5 rounded-lg border border-[color:var(--cb-border)] bg-[var(--cb-surface)] px-3 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-[var(--cb-ink)]">实验室工艺操作卡片 (SOP)</span>
             {sopCard.ehsAlerts.length > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 border border-rose-500/30 font-medium text-[calc(0.625rem*var(--cb-text-scale))]">
+              <span className="px-1.5 py-0.5 rounded cb-tone-danger border font-medium text-[calc(0.625rem*var(--cb-text-scale))]">
                 EHS 警示：{sopCard.ehsAlerts.join(' · ')}
               </span>
             )}
@@ -281,6 +328,7 @@ export const StoichBar: React.FC = () => {
         </div>
       )}
 
+      {expanded && (
       <div ref={stepsScrollRef} className="flex items-stretch gap-2 overflow-x-auto pb-1">
         {doc.edges.map((edge, idx) => {
           if (edge.reactants.length === 0 && edge.products.length === 0) return null;
@@ -545,6 +593,7 @@ export const StoichBar: React.FC = () => {
           );
         })}
       </div>
+      )}
     </section>
   );
 };

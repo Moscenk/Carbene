@@ -27,6 +27,15 @@ export interface ThemePalette {
   nodeBorderIntermediate?: string;
   nodeBorderTransitionState?: string;
   nodeBorderPhoton?: string;
+  /** 反应箭头独立语义色（与中间体边框解耦） */
+  arrowDefault?: string;
+  arrowActive?: string;
+  arrowNuclear?: string;
+  /** 全局语义状态色 */
+  semSuccess?: string;
+  semWarning?: string;
+  semDanger?: string;
+  semKinetics?: string;
 }
 
 export interface CustomThemeColors {
@@ -43,10 +52,17 @@ export interface CustomThemeColors {
   nodeBorderIntermediate?: string;
   nodeBorderTransitionState?: string;
   nodeBorderPhoton?: string;
+  arrowDefault?: string;
+  arrowActive?: string;
+  arrowNuclear?: string;
+  semSuccess?: string;
+  semWarning?: string;
+  semDanger?: string;
+  semKinetics?: string;
 }
 
 export const DEFAULT_NODE_BORDER_PHOTON_LIGHT = '#6D28D9';
-export const DEFAULT_NODE_BORDER_PHOTON_DARK = '#9333EA';
+export const DEFAULT_NODE_BORDER_PHOTON_DARK = '#A78BFA';
 
 export function resolveSemanticNodeBorders(theme: ThemePalette): {
   normal: string;
@@ -57,12 +73,32 @@ export function resolveSemanticNodeBorders(theme: ThemePalette): {
   photon: string;
 } {
   return {
-    normal: theme.nodeBorderNormal || theme.accent,
+    normal: theme.nodeBorderNormal || theme.border,
     catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#10B981' : '#047857'),
-    solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#F43F5E' : '#B91C1C'),
-    intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#F97316' : '#C2410C'),
-    transitionState: theme.nodeBorderTransitionState || (theme.isDark ? '#EA580C' : '#9A3412'),
+    solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#F43F5E' : '#C8231B'),
+    intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#FBBF24' : '#D97706'),
+    transitionState: theme.nodeBorderTransitionState || (theme.isDark ? '#22D3EE' : '#0E7490'),
     photon: theme.nodeBorderPhoton || (theme.isDark ? DEFAULT_NODE_BORDER_PHOTON_DARK : DEFAULT_NODE_BORDER_PHOTON_LIGHT),
+  };
+}
+
+export function resolveSemanticArrowsAndStates(theme: ThemePalette): {
+  arrowDefault: string;
+  arrowActive: string;
+  arrowNuclear: string;
+  semSuccess: string;
+  semWarning: string;
+  semDanger: string;
+  semKinetics: string;
+} {
+  return {
+    arrowDefault: theme.arrowDefault || theme.accent,
+    arrowActive: theme.arrowActive || (theme.isDark ? '#FBBF24' : '#D97706'),
+    arrowNuclear: theme.arrowNuclear || (theme.isDark ? '#A78BFA' : '#6D28D9'),
+    semSuccess: theme.semSuccess || (theme.isDark ? '#34D399' : '#15803D'),
+    semWarning: theme.semWarning || (theme.isDark ? '#FBBF24' : '#B45309'),
+    semDanger: theme.semDanger || (theme.isDark ? '#FF6B70' : '#C8231B'),
+    semKinetics: theme.semKinetics || (theme.isDark ? '#A78BFA' : '#6D28D9'),
   };
 }
 
@@ -248,6 +284,13 @@ export function buildCustomTheme(colors: CustomThemeColors): ThemePalette {
     nodeBorderIntermediate: colors.nodeBorderIntermediate,
     nodeBorderTransitionState: colors.nodeBorderTransitionState,
     nodeBorderPhoton: colors.nodeBorderPhoton,
+    arrowDefault: colors.arrowDefault,
+    arrowActive: colors.arrowActive,
+    arrowNuclear: colors.arrowNuclear,
+    semSuccess: colors.semSuccess,
+    semWarning: colors.semWarning,
+    semDanger: colors.semDanger,
+    semKinetics: colors.semKinetics,
   };
 }
 
@@ -399,12 +442,21 @@ export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: St
   root.style.setProperty('--cb-3d-bg', theme.viewer3dBg);
   root.style.setProperty('--cb-mol-bg', theme.surface);
   const nodeBorders = resolveSemanticNodeBorders(theme);
+  const arrowStates = resolveSemanticArrowsAndStates(theme);
   root.style.setProperty('--cb-node-border-normal', nodeBorders.normal);
   root.style.setProperty('--cb-node-border-catalyst', nodeBorders.catalyst);
   root.style.setProperty('--cb-node-border-solvent-conflict', nodeBorders.solventConflict);
   root.style.setProperty('--cb-node-border-intermediate', nodeBorders.intermediate);
   root.style.setProperty('--cb-node-border-ts', nodeBorders.transitionState);
   root.style.setProperty('--cb-node-border-photon', nodeBorders.photon);
+  root.style.setProperty('--cb-arrow-default', arrowStates.arrowDefault);
+  root.style.setProperty('--cb-arrow-active', arrowStates.arrowActive);
+  root.style.setProperty('--cb-arrow-nuclear', arrowStates.arrowNuclear);
+  root.style.setProperty('--cb-sem-thermo', arrowStates.semSuccess);
+  root.style.setProperty('--cb-sem-macro', arrowStates.semWarning);
+  root.style.setProperty('--cb-sem-danger', arrowStates.semDanger);
+  root.style.setProperty('--cb-sem-kinetics', arrowStates.semKinetics);
+  root.style.setProperty('--cb-sem-mech', theme.accent);
   root.style.setProperty(
     '--cb-bauhaus-red',
     theme.id === 'custom'
@@ -425,6 +477,7 @@ export interface ExportedThemeFile {
 
 export function exportThemeJson(theme: ThemePalette, styleToneOverride?: StyleTone): string {
   const borders = resolveSemanticNodeBorders(theme);
+  const arrowStates = resolveSemanticArrowsAndStates(theme);
   const payload: ExportedThemeFile = {
     schema: 'carbene-theme-v1',
     name: theme.name || '自定义主题',
@@ -444,6 +497,13 @@ export function exportThemeJson(theme: ThemePalette, styleToneOverride?: StyleTo
       nodeBorderIntermediate: borders.intermediate,
       nodeBorderTransitionState: borders.transitionState,
       nodeBorderPhoton: borders.photon,
+      arrowDefault: arrowStates.arrowDefault,
+      arrowActive: arrowStates.arrowActive,
+      arrowNuclear: arrowStates.arrowNuclear,
+      semSuccess: arrowStates.semSuccess,
+      semWarning: arrowStates.semWarning,
+      semDanger: arrowStates.semDanger,
+      semKinetics: arrowStates.semKinetics,
     },
   };
   return JSON.stringify(payload, null, 2);
@@ -480,6 +540,13 @@ export function parseImportedThemeJson(
       nodeBorderIntermediate: pick('nodeBorderIntermediate'),
       nodeBorderTransitionState: pick('nodeBorderTransitionState'),
       nodeBorderPhoton: pick('nodeBorderPhoton'),
+      arrowDefault: pick('arrowDefault'),
+      arrowActive: pick('arrowActive'),
+      arrowNuclear: pick('arrowNuclear'),
+      semSuccess: pick('semSuccess'),
+      semWarning: pick('semWarning'),
+      semDanger: pick('semDanger'),
+      semKinetics: pick('semKinetics'),
     };
     const styleTone =
       parsed.styleTone === 'vivid' || parsed.styleTone === 'plain' ? parsed.styleTone : undefined;

@@ -1,3 +1,16 @@
+import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/kernel/mechanismVisualAtlas';
+import { searchReactionKb } from '../src/kernel/reactionKnowledgeBase';
+import {
+  applyDockWidgetBack,
+  applyOpenWidget,
+  applySetSlotMode,
+  applySetSlotOpen,
+  applyTearOutWidget,
+  createDefaultWorkspaceLayout,
+  getMissingWidgetsForSlot,
+  WIDGET_LABEL_ZH,
+} from '../src/store/workspaceLayout';
+import { deduceGeneralInorganicAndOrganicRules } from '../src/kernel/inorganicGeneralRules';
 import { runStage2ReactionVerification, validateMlCandidateSmilesHard, validateClosedShellGraphValence, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
 import {
   runWebLiteXtbEstimate,
@@ -101,23 +114,41 @@ import {
   analyzeGraphLocal,
   cloneGraph,
   computeSummary,
+  detectHbdHba,
   applyCurvedArrowsLocal,
   elementByNum,
   ELEMENTS,
   normalizeStereoDirection,
 } from '../src/kernel/localKernel';
 import {
+  resolveSemanticArrowsAndStates,
+  resolveSemanticNodeBorders,
+  resolveTheme,
+} from '../src/theme/themes';
+import { extractEmbeddedStructureFromPng } from '../src/services/ocsrService';
+import {
   sanitizeChemGraphStereoLocal,
   sanitizeGraphWithOclMolecule,
 } from '../src/kernel/chemSanitizer';
 import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
-import { computeCageLayoutCoords, computeCageStereoBonds } from '../src/editor2d/cageLayoutTemplates';
+import { applyCageLayoutToGraph, computeCageLayoutCoords, computeCageStereoBonds } from '../src/editor2d/cageLayoutTemplates';
 import {
   CANVAS_CARD_H,
   CANVAS_CARD_W,
   computeReactionCanvasLayout,
 } from '../src/canvas/canvasAutoLayout';
-import { MECHANISM_VISUAL_ATLAS } from '../src/kernel/mechanismVisualAtlas';
+import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/kernel/mechanismVisualAtlas';
+import { searchReactionKb } from '../src/kernel/reactionKnowledgeBase';
+import {
+  applyDockWidgetBack,
+  applyOpenWidget,
+  applySetSlotMode,
+  applySetSlotOpen,
+  applyTearOutWidget,
+  createDefaultWorkspaceLayout,
+  getMissingWidgetsForSlot,
+  WIDGET_LABEL_ZH,
+} from '../src/store/workspaceLayout';
 import {
   buildPresetGraph,
   deduceUniverseSandboxReaction,
@@ -11406,6 +11437,309 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #148（v1.0.0-rc.1 第四轮：核化学 SEMF/AME2020/Bateman/Q值/阈值 + 14C 分子嬗变 + 工具箱注册与桥接）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #149（v1.0.0-rc.1 第五轮：NO2/C2H6/螺旋六螺烯/P4立体模板 + 3,3-二乙基戊烷零回归 + 工具箱重组 + 独立箭头配色）
+  try {
+    // 1. NO2 中性自由基 N 不应被标注为 HBA
+    const no2 = parseSmilesV08('O=[N]=O');
+    const no2N = no2.atoms.find((a) => a.atomic_num === 7)!;
+    no2N.radical_electrons = 1;
+    no2N.lone_pairs = 1;
+    const no2Hba = detectHbdHba(no2).hba;
+    if (no2Hba.includes(no2N.id)) {
+      throw new Error(`NO2 neutral radical N must NOT be HBA, got hba=${JSON.stringify(no2Hba)}`);
+    }
+
+    // 2. 乙烷 C2H6 强制显示端基碳
+    const c2h6 = parseSmilesV08('CC');
+    const c2Set = buildForceShowCarbonSet(c2h6);
+    if (c2Set.size !== 2) {
+      throw new Error(`C2H6 should force-show both carbons in smart mode, got size=${c2Set.size}`);
+    }
+
+    // 3. 显式非回归校验：3,3-二乙基戊烷与季戊四醇仍严格保持 45° × 字布局
+    const normAng = (a: number) => ((a + 540) % 360) - 180;
+    for (const [label, smi] of [
+      ['3,3-二乙基戊烷', 'CCC(CC)(CC)CC'],
+      ['季戊四醇', 'OCC(CO)(CO)CO'],
+    ] as const) {
+      const g = expandGraphHydrogensForDisplay(parseSmilesV08(smi), 'smart');
+      const hub = g.atoms.find((a) => a.atomic_num === 6 && g.bonds.filter((b) => b.from === a.id || b.to === a.id).length === 4)!;
+      const degs = g.bonds
+        .filter((b) => b.from === hub.id || b.to === hub.id)
+        .map((b) => {
+          const nb = g.atoms.find((a) => a.id === (b.from === hub.id ? b.to : b.from))!;
+          return normAng((Math.atan2(nb.pos_2d[1] - hub.pos_2d[1], nb.pos_2d[0] - hub.pos_2d[0]) * 180) / Math.PI);
+        });
+      for (const target of [-135, -45, 45, 135]) {
+        if (!degs.some((d) => Math.abs(normAng(d - target)) < 5)) {
+          throw new Error(`${label} regressed from 45° × layout: [${degs.map((x) => x.toFixed(1)).join(',')}]`);
+        }
+      }
+    }
+
+    // 4. [6]Helicene 螺旋无畸变投影 + Bold 前景立体键（受 showStereoProjection 控制）
+    const heli = parseSmilesV08('C1=CC=C2C(=C1)C=CC3=C2C4=C5C(=CC=C4C=C3)C=CC6=CC=CC=C65');
+    const heliCoords = computeCageLayoutCoords(heli.atoms, heli.bonds);
+    if (!heliCoords || Object.keys(heliCoords).length !== 26) {
+      throw new Error(`[6]Helicene spiral layout failed: got ${heliCoords ? Object.keys(heliCoords).length : 'null'} atoms`);
+    }
+    const heliStereo = computeCageStereoBonds(heli.atoms, heli.bonds);
+    if (!heliStereo || !heliStereo.some((e) => e.stereo === 'Bold')) {
+      throw new Error('[6]Helicene should emit Bold foreground stereo bonds for helix overlap');
+    }
+    applyCageLayoutToGraph(heli);
+    const heliFlat = expandGraphHydrogensForDisplay(heli, 'custom', {
+      showSkeletonCarbon: false,
+      expandCarbonH: false,
+      expandHeteroH: false,
+      showActiveSiteH: true,
+      equiangularLayout: true,
+      showStereoProjection: false,
+    });
+    if (heliFlat.bonds.some((b) => b.stereo && b.stereo !== 'None')) {
+      throw new Error('[6]Helicene stereo bonds should flatten when showStereoProjection=false');
+    }
+
+    // 5. P4 白磷匹配 tetrahedrane 正四面体模板
+    const p4 = parseSmilesV08('P12P3P1P23');
+    const p4Coords = computeCageLayoutCoords(p4.atoms, p4.bonds);
+    const p4Stereo = computeCageStereoBonds(p4.atoms, p4.bonds);
+    if (!p4Coords || Object.keys(p4Coords).length !== 4 || !p4Stereo?.some((e) => e.stereo === 'Bold')) {
+      throw new Error(`P4 tetrahedrane template check failed: coords=${p4Coords ? Object.keys(p4Coords).length : 'null'}`);
+    }
+
+    // 6. 工具箱重组命名与自定义主题色相拉开 + 反应箭头解耦
+    const toolLabels = ALL_TOOLBOX_TOOLS.map((t) => t.label);
+    for (const expected of ['晶体与结构', '量子计算器', '热力学与相图']) {
+      if (!toolLabels.includes(expected)) {
+        throw new Error(`Toolbox missing renamed tool: ${expected}`);
+      }
+    }
+    const warmTheme = resolveTheme('bauhaus-studio', {
+      canvasBg: '#FAF9F6', surface: '#FFFFFF', ink: '#181715', border: '#DEDAD0',
+      posterAccent: '#C8231B', accent: '#1446A0', viewer3dBg: '#F9F8F5',
+    });
+    const borders = resolveSemanticNodeBorders(warmTheme);
+    const arrows = resolveSemanticArrowsAndStates(warmTheme);
+    if (borders.normal !== warmTheme.border || borders.intermediate === borders.transitionState || borders.solventConflict === borders.intermediate) {
+      throw new Error(`Semantic borders still collide or normal != border: ${JSON.stringify(borders)}`);
+    }
+    if (!arrows.arrowDefault || !arrows.arrowActive || !arrows.arrowNuclear) {
+      throw new Error(`Independent arrow tokens missing: ${JSON.stringify(arrows)}`);
+    }
+
+    // 7. Smart-PNG 读取器对非 PNG 输入安全返回 null
+    if (extractEmbeddedStructureFromPng('data:image/jpeg;base64,/9j/4AAQ') !== null) {
+      throw new Error('extractEmbeddedStructureFromPng should return null on JPEG');
+    }
+
+    results.push({
+      name: '回归测试 #149（v1.0.0-rc.1 第五轮：NO2/C2H6/六螺烯螺旋/P4模板 + 3,3-二乙基戊烷零回归 + 工具箱重组与主题色解耦）',
+      ok: true,
+      detail: `NO2-HBA=clean | C2H6=2C | diethylpentane=45°× | [6]Helicene=26/Bold | P4=4/Bold | borders=${borders.intermediate}/${borders.transitionState}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #149（v1.0.0-rc.1 第五轮：NO2/C2H6/六螺烯螺旋/P4模板 + 3,3-二乙基戊烷零回归 + 工具箱重组与主题色解耦）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #150：燃烧条件不吞反应物（reagentsText='点燃'） + 50 套机理可视化图谱完整性校验
+  try {
+    const ch4: ChemGraph = {
+      id: 't-ch4',
+      name: '甲烷',
+      atoms: [{ id: 1, element: 'C', atomic_num: 6, x: 0, y: 0, formal_charge: 0, implicit_h: 4 }],
+      bonds: [],
+      overlays: { diagnostics: [], electron_flows: [] },
+    };
+    const o2: ChemGraph = {
+      id: 't-o2',
+      name: '氧气',
+      atoms: [
+        { id: 1, element: 'O', atomic_num: 8, x: 0, y: 0, formal_charge: 0, implicit_h: 0 },
+        { id: 2, element: 'O', atomic_num: 8, x: 1.2, y: 0, formal_charge: 0, implicit_h: 0 },
+      ],
+      bonds: [{ id: 1, from: 1, to: 2, order: 2 }],
+      overlays: { diagnostics: [], electron_flows: [] },
+    };
+    const combRes = deduceGeneralInorganicAndOrganicRules(
+      [
+        { id: 'r-ch4', title: '甲烷', graph: ch4 },
+        { id: 'r-o2', title: '氧气', graph: o2 },
+      ],
+      { tempK: 1000, pressureAtm: 1, solvent: 'neat', equiv: 1, lightMode: 'dark' }
+    );
+    if (!combRes) throw new Error('Combustion rule did not match CH4 + O2 at 1000 K');
+    const primaryEdge = combRes.newEdges?.[0];
+    if (!primaryEdge || primaryEdge.reagentsText !== '点燃') {
+      throw new Error(`Expected combustion reagentsText='点燃', got '${primaryEdge?.reagentsText}'`);
+    }
+    if ((primaryEdge.reactantRefs?.length ?? 0) !== 2) {
+      throw new Error(`Expected both reactants preserved on combustion edge, got ${primaryEdge.reactantRefs?.length}`);
+    }
+    if (MECHANISM_VISUAL_ATLAS.length !== 50) {
+      throw new Error(`Expected 50 mechanism atlas entries, got ${MECHANISM_VISUAL_ATLAS.length}`);
+    }
+    const atlasIds = new Set(MECHANISM_VISUAL_ATLAS.map((e) => e.id));
+    if (atlasIds.size !== 50) {
+      throw new Error(`Duplicate mechanism atlas IDs detected (${atlasIds.size}/50)`);
+    }
+    for (const entry of MECHANISM_VISUAL_ATLAS) {
+      if (!entry.steps || entry.steps.length === 0) {
+        throw new Error(`Atlas entry ${entry.id} has no steps`);
+      }
+      for (const st of entry.steps) {
+        const amap = new Map(st.atoms.map((a) => [a.id, a]));
+        for (const b of st.bonds) {
+          if (!amap.has(b.from) || !amap.has(b.to)) {
+            throw new Error(`Atlas ${entry.id}#${st.stepNumber} invalid bond ${b.from}-${b.to}`);
+          }
+        }
+      }
+    }
+    results.push({
+      name: '回归测试 #150（燃烧反应 reagentsText 去冗余保反应物 + 50 套机理可视化图谱完整性校验）',
+      ok: true,
+      detail: `combustion="${primaryEdge.reagentsText}" (${primaryEdge.reactantRefs.length} reactants) | atlas=${MECHANISM_VISUAL_ATLAS.length}/50 unique & valid`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #150（燃烧反应 reagentsText 去冗余保反应物 + 50 套机理可视化图谱完整性校验）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #151：AI 多词同义词反应机理知识库与可视机理图谱联合检索
+  try {
+    const kbHits = searchReactionKb('苯 溴代 亲电芳香取代 EAS FeBr3 催化');
+    const atlasHits = searchMechanismVisualAtlas('苯 溴代 EAS');
+    if (kbHits.length === 0) {
+      throw new Error('searchReactionKb returned 0 hits for multi-token EAS bromination query');
+    }
+    if (atlasHits.length === 0) {
+      throw new Error('searchMechanismVisualAtlas returned 0 hits for 苯 溴代 EAS');
+    }
+    results.push({
+      name: '回归测试 #151（AI 反应机理库多词分词 + 同义词扩展 + 50 套图谱联合检索）',
+      ok: true,
+      detail: `kb=${kbHits.length} top="${kbHits[0].nameZh}" | atlas=${atlasHits.length} top="${atlasHits[0].titleZh}"`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #151（AI 反应机理库多词分词 + 同义词扩展 + 50 套图谱联合检索）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #152：FeBr3/CrBr3 金属卤化物固态相态判定（禁入有机 Joback），TiCl4 保持液态
+  try {
+    const makeHalide = (metalZ: number, halZ: number, count: number) => ({
+      id: `test-hal-${metalZ}-${halZ}-${count}`,
+      title: 'halide',
+      atoms: [
+        { id: 1, atomic_num: metalZ, formal_charge: 0, implicit_h: 0, radical: 0, pos_2d: [0, 0] as [number, number], is_aromatic: false },
+        ...Array.from({ length: count }, (_, i) => ({
+          id: i + 2,
+          atomic_num: halZ,
+          formal_charge: 0,
+          implicit_h: 0,
+          radical: 0,
+          pos_2d: [40 * Math.cos((i * 2 * Math.PI) / count), 40 * Math.sin((i * 2 * Math.PI) / count)] as [number, number],
+          is_aromatic: false,
+        })),
+      ],
+      bonds: Array.from({ length: count }, (_, i) => ({
+        id: i + 1,
+        from: 1,
+        to: i + 2,
+        order: 1 as const,
+        stereo: 'None' as const,
+      })),
+      overlays: { diagnostics: [], valence_errors: [] },
+    });
+    const feBr3 = resolvePhysicalState(makeHalide(26, 35, 3) as never, 298.15, 'neat', '三溴化铁');
+    const crBr3 = resolvePhysicalState(makeHalide(24, 35, 3) as never, 298.15, 'neat', '三溴化铬');
+    const tiCl4 = resolvePhysicalState(makeHalide(22, 17, 4) as never, 298.15, 'neat', '四氯化钛');
+    if (feBr3.state !== 's') throw new Error(`FeBr3 expected (s), got (${feBr3.state}): ${feBr3.reason}`);
+    if (crBr3.state !== 's') throw new Error(`CrBr3 (un-curated L3) expected (s), got (${crBr3.state}): ${crBr3.reason}`);
+    if (tiCl4.state !== 'l') throw new Error(`TiCl4 expected (l), got (${tiCl4.state}): ${tiCl4.reason}`);
+    results.push({
+      name: '回归测试 #152（FeBr₃/CrBr₃ 无机金属卤化物固态晶格判定 vs TiCl₄ 液态）',
+      ok: true,
+      detail: `FeBr3=${feBr3.badge}(${feBr3.sourceLabel}) CrBr3=${crBr3.badge}(${crBr3.sourceLabel}) TiCl4=${tiCl4.badge}(${tiCl4.sourceLabel})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #152（FeBr₃/CrBr₃ 无机金属卤化物固态晶格判定 vs TiCl₄ 液态）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #153：二层「整栏 + 页签」工作区布局引擎与「+」不完整提示检测
+  try {
+    if (WIDGET_LABEL_ZH['3d'] !== '视图') {
+      throw new Error(`Widget '3d' label must stay '视图', got '${WIDGET_LABEL_ZH['3d']}'`);
+    }
+    const base = createDefaultWorkspaceLayout('multi');
+    if (getMissingWidgetsForSlot(base, 'right1').length !== 0) {
+      throw new Error('Default multi right1 should have 0 missing widgets');
+    }
+    if (base.slots.bottom1.dockedSize !== null) {
+      throw new Error('Default bottom1.dockedSize should be null for auto-fit height');
+    }
+    // 拆出单页签 → 原栏保留其他页签，末尾「+」报告 floating
+    const torn = applyTearOutWidget(base, 'reaction');
+    if (torn.widgets.reaction.status !== 'floating') {
+      throw new Error('Tear-out should transition reaction to floating');
+    }
+    const missingAfterTear = getMissingWidgetsForSlot(torn, 'right1');
+    if (!missingAfterTear.some((m) => m.id === 'reaction' && m.status === 'floating')) {
+      throw new Error('Missing widgets list must report floating reaction for + indicator');
+    }
+    // 归位永远复原加回原栏并激活它，绝不踢出正在显示的视图页签
+    const restored = applyDockWidgetBack(torn, 'reaction');
+    if (
+      restored.widgets.reaction.status !== 'in_slot' ||
+      restored.widgets['3d'].status !== 'in_slot' ||
+      restored.slots.right1.activeWidget !== 'reaction'
+    ) {
+      throw new Error('Dock-back must restore reaction into right1 without kicking out 3d');
+    }
+    // 整栏浮窗 ↔ 整栏贴边
+    const slotFloated = applySetSlotMode(base, 'right2', 'floating', 1440, 900);
+    if (!slotFloated.slots.right2.open || slotFloated.slots.right2.mode !== 'floating') {
+      throw new Error('applySetSlotMode should float the entire right2 slot');
+    }
+    // 单栏模式整栏一键开关自动收起其他固定栏
+    const single = createDefaultWorkspaceLayout('single');
+    const switched = applySetSlotOpen(single, 'right2', true);
+    if (!switched.slots.right2.open || switched.slots.right1.open) {
+      throw new Error('Single mode opening right2 must auto-close docked right1');
+    }
+    // 打开停用/已拆出子组件
+    const reopened = applyOpenWidget(torn, 'copilot');
+    if (!reopened.slots.right2.open || reopened.slots.right2.activeWidget !== 'copilot') {
+      throw new Error('applyOpenWidget should open home slot and activate target tab');
+    }
+    results.push({
+      name: '回归测试 #153（二层整栏+页签布局：整栏开关/整栏浮窗/单页签复原不踢出/auto-fit/视图名锁定）',
+      ok: true,
+      detail: 'label="视图", bottom1 auto-fit, single-mode switch, slot float, non-evicting dockBack, + indicator all verified',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #153（二层整栏+页签布局：整栏开关/整栏浮窗/单页签复原不踢出/auto-fit/视图名锁定）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

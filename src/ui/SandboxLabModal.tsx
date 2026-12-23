@@ -297,7 +297,7 @@ export const SandboxLabModal: React.FC = () => {
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-900/95 flex-wrap">
           <div className="flex items-center gap-2">
-            <FlaskConical className="w-4 h-4 text-emerald-400" />
+            <FlaskConical className="w-4 h-4 cb-text-success" />
             <h2 className="text-sm font-semibold text-slate-100">
               反应沙盒与机理闯关
             </h2>
@@ -360,7 +360,7 @@ export const SandboxLabModal: React.FC = () => {
                         <span className="truncate">
                           #{ch.level} {ch.titleZh}
                         </span>
-                        {done && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                        {done && <CheckCircle2 className="w-3.5 h-3.5 cb-text-success shrink-0" />}
                       </div>
                       <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-80 mt-0.5">
                         {ch.categoryZh} · {ch.difficulty} · 需 {ch.requiredArrows.length} 条弯箭头
@@ -577,7 +577,7 @@ export const SandboxLabModal: React.FC = () => {
                 </div>
 
                 {showArrowHint && (
-                  <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-amber-200">
+                  <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-700 cb-text-warn">
                     提示：{arrowChallenge.hintZh}
                   </div>
                 )}
@@ -609,7 +609,7 @@ export const SandboxLabModal: React.FC = () => {
         {/* 寓教于乐：互动闯关任务条 */}
         <div className="px-4 py-2 border-b border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+            <span className="inline-flex items-center gap-1 cb-text-warn font-semibold">
               <Trophy className="w-3.5 h-3.5" />
               寓教于乐闯关：
             </span>
@@ -620,7 +620,7 @@ export const SandboxLabModal: React.FC = () => {
                 onClick={() => setChallengeIdx(challengeIdx === idx ? null : idx)}
                 className={`px-2 py-0.5 rounded border text-[calc(0.6875rem*var(--cb-text-scale))] ${
                   challengeIdx === idx
-                    ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                    ? 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn'
                     : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -632,13 +632,13 @@ export const SandboxLabModal: React.FC = () => {
             <div
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[calc(0.6875rem*var(--cb-text-scale))] ${
                 challengePassed
-                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                  ? 'cb-bg-success-soft cb-border-success-soft cb-text-success'
                   : 'bg-slate-900 border-slate-700 text-slate-300'
               }`}
             >
               {challengePassed ? (
                 <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <CheckCircle2 className="w-3.5 h-3.5 cb-text-success" />
                   <span>闯关成功！{activeChallenge.goal}</span>
                 </>
               ) : (
@@ -655,13 +655,13 @@ export const SandboxLabModal: React.FC = () => {
             <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-200">1. 当前反应釜底物</span>
-                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-sky-300 truncate max-w-[180px]">
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-text-accent truncate max-w-[180px]">
                   {activeNode?.title ?? '未选中'}
                 </span>
               </div>
               {sim && (
                 <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                  自动识别官能团：<span className="text-emerald-300">{sim.substrateSummary}</span>
+                  自动识别官能团：<span className="cb-text-success">{sim.substrateSummary}</span>
                 </div>
               )}
               <div className="pt-1">
@@ -695,7 +695,7 @@ export const SandboxLabModal: React.FC = () => {
                   setSelectedPathIdx(0);
                 }}
                 placeholder="例如：NaOH, t-BuOK, NaCN, HBr, Br2, 乙烯, 足量氢氧化钠和PCl3"
-                className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:cb-border-accent"
               />
               <div className="flex flex-wrap gap-1">
                 {SANDBOX_SUBSTANCE_PRESETS.filter((p) => p.role === 'reagent').map((p) => (
@@ -704,7 +704,7 @@ export const SandboxLabModal: React.FC = () => {
                     type="button"
                     onClick={() => handleAddReagentChip(p.formula)}
                     title={p.note}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-900/50 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 border border-slate-700"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:cb-bg-accent-soft-hover text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 border border-slate-700"
                   >
                     <Plus className="w-2.5 h-2.5" />
                     {p.formula}
@@ -721,10 +721,10 @@ export const SandboxLabModal: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] mb-1">
                   <span className="inline-flex items-center gap-1 text-slate-300">
-                    <Thermometer className="w-3.5 h-3.5 text-amber-400" />
+                    <Thermometer className="w-3.5 h-3.5 cb-text-warn" />
                     反应温度 T
                   </span>
-                  <span className="font-mono text-amber-300">
+                  <span className="font-mono cb-text-warn">
                     {tempK} K ({(tempK - 273.15).toFixed(0)} °C)
                   </span>
                 </div>
@@ -735,7 +735,7 @@ export const SandboxLabModal: React.FC = () => {
                   step={5}
                   value={tempK}
                   onChange={(e) => setTempK(Number(e.target.value))}
-                  className="w-full accent-amber-400"
+                  className="w-full cb-accent-warn"
                 />
               </div>
 
@@ -756,7 +756,7 @@ export const SandboxLabModal: React.FC = () => {
                       onClick={() => setSolvent(s.id)}
                       className={`px-2 py-1.5 rounded border whitespace-pre-line leading-tight ${
                         solvent === s.id
-                          ? 'bg-sky-500/20 border-sky-500 text-sky-200'
+                          ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
                           : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -773,7 +773,7 @@ export const SandboxLabModal: React.FC = () => {
                   onClick={() => setEnergyMode('thermal')}
                   className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded border ${
                     energyMode === 'thermal'
-                      ? 'bg-orange-500/20 border-orange-500 text-orange-200'
+                      ? 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn'
                       : 'bg-slate-900 border-slate-800 text-slate-400'
                   }`}
                 >
@@ -785,7 +785,7 @@ export const SandboxLabModal: React.FC = () => {
                   onClick={() => setEnergyMode('photochemical')}
                   className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded border ${
                     energyMode === 'photochemical'
-                      ? 'bg-violet-500/20 border-violet-500 text-violet-200'
+                      ? 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics'
                       : 'bg-slate-900 border-slate-800 text-slate-400'
                   }`}
                 >
@@ -798,7 +798,7 @@ export const SandboxLabModal: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] mb-1">
                   <span className="text-slate-300">酸碱环境 pH</span>
-                  <span className="font-mono text-sky-300">pH {ph.toFixed(1)}</span>
+                  <span className="font-mono cb-text-accent">pH {ph.toFixed(1)}</span>
                 </div>
                 <input
                   type="range"
@@ -807,7 +807,7 @@ export const SandboxLabModal: React.FC = () => {
                   step={0.5}
                   value={ph}
                   onChange={(e) => setPh(Number(e.target.value))}
-                  className="w-full accent-sky-400"
+                  className="w-full cb-accent-accent"
                 />
               </div>
             </div>
@@ -821,14 +821,14 @@ export const SandboxLabModal: React.FC = () => {
                 {sim.reagentConflicts.map((c, idx) => (
                   <div
                     key={idx}
-                    className="p-3 rounded-lg bg-rose-950/70 border border-rose-500/60 text-xs space-y-1"
+                    className="p-3 rounded-lg cb-bg-danger-soft border cb-border-danger-soft text-xs space-y-1"
                   >
-                    <div className="flex items-center gap-1.5 font-semibold text-rose-200">
-                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <div className="flex items-center gap-1.5 font-semibold cb-text-danger">
+                      <AlertTriangle className="w-4 h-4 cb-text-danger shrink-0" />
                       {c.title}
                     </div>
-                    <p className="text-rose-200/90 leading-relaxed">{c.detail}</p>
-                    <p className="text-amber-200 font-medium">建议：{c.suggestion}</p>
+                    <p className="cb-text-danger leading-relaxed">{c.detail}</p>
+                    <p className="cb-text-warn font-medium">建议：{c.suggestion}</p>
                   </div>
                 ))}
               </div>
@@ -853,7 +853,7 @@ export const SandboxLabModal: React.FC = () => {
                       onClick={() => setSelectedPathIdx(idx)}
                       className={`w-full text-left p-2 rounded-lg border transition-colors ${
                         selectedPathIdx === idx
-                          ? 'bg-sky-500/15 border-sky-500/60'
+                          ? 'cb-bg-accent-soft cb-border-accent-soft'
                           : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
                       }`}
                     >
@@ -861,12 +861,12 @@ export const SandboxLabModal: React.FC = () => {
                         <span className="font-semibold text-slate-100">
                           {p.mechanism.nameZh}
                           {p.predictedProductName && (
-                            <span className="ml-1.5 font-normal text-emerald-300">
+                            <span className="ml-1.5 font-normal cb-text-success">
                               → {p.predictedProductName}
                             </span>
                           )}
                         </span>
-                        <span className="font-mono text-sky-300 font-semibold">
+                        <span className="font-mono cb-text-accent font-semibold">
                           {p.branchingPercent.toFixed(1)}%
                         </span>
                       </div>
@@ -892,7 +892,7 @@ export const SandboxLabModal: React.FC = () => {
             {selectedPath && (
               <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold cb-text-warn">
                     <BookOpen className="w-3.5 h-3.5" />
                     自动引用经典机理：{selectedPath.mechanism.nameZh}
                   </div>
@@ -907,7 +907,7 @@ export const SandboxLabModal: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400 font-medium mb-0.5">动力学速率方程</div>
-                    <div className="font-mono text-sky-300">{selectedPath.mechanism.rateLaw}</div>
+                    <div className="font-mono cb-text-accent">{selectedPath.mechanism.rateLaw}</div>
                   </div>
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400 font-medium mb-0.5">立体化学规律</div>
@@ -916,7 +916,7 @@ export const SandboxLabModal: React.FC = () => {
                 </div>
 
                 <div className="p-2 rounded bg-slate-900 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1">
-                  <div className="text-violet-300 font-medium">前线轨道 (FMO) / 轨道对称性解释</div>
+                  <div className="cb-text-kinetics font-medium">前线轨道 (FMO) / 轨道对称性解释</div>
                   <p className="text-slate-200 leading-relaxed">{selectedPath.mechanism.fmoExplanation}</p>
                 </div>
 
@@ -955,10 +955,10 @@ export const SandboxLabModal: React.FC = () => {
 
             {/* Escalate to Optional Offline AI Model */}
             {sim?.recommendOfflineAi && (
-              <div className="p-3 rounded-lg bg-violet-950/40 border border-violet-500/40 flex items-center justify-between gap-3">
-                <div className="text-xs text-violet-200 leading-relaxed">
+              <div className="p-3 rounded-lg cb-bg-kinetics-soft border cb-border-kinetics-soft flex items-center justify-between gap-3">
+                <div className="text-xs cb-text-kinetics leading-relaxed">
                   <div className="font-semibold flex items-center gap-1 mb-0.5">
-                    <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                    <Sparkles className="w-3.5 h-3.5 cb-text-kinetics" />
                     复杂/非预设体系可升级至离线 AI 预测
                   </div>
                   {sim.aiRecommendationReason}
@@ -977,7 +977,7 @@ export const SandboxLabModal: React.FC = () => {
             )}
 
             {actionMsg && (
-              <div className="text-xs text-sky-300 bg-sky-950/50 border border-sky-800 rounded px-3 py-1.5">
+              <div className="text-xs cb-text-accent cb-bg-accent-soft border cb-border-accent-soft rounded px-3 py-1.5">
                 {actionMsg}
               </div>
             )}

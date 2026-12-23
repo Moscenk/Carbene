@@ -1,4 +1,4 @@
-name: Deploy Web Demo (GitHub Pages & Cloudflare Pages)
+name: Deploy Web Demo (Cloudflare Pages & GitHub Pages Redirect)
 
 on:
   push:
@@ -15,64 +15,83 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  # GitHub Pages 已统一迁移至 Cloudflare Pages (https://carbene.pages.dev/)
+  # 此任务仅发布轻量跳转页，确保旧链接 moscenk.github.io/Carbene/ 自动无感跳转至 CF 主站
+  build-gh-redirect:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build static web demo for GitHub Pages
-        env:
-          VITE_BASE_PATH: /Carbene/
-        run: pnpm build
+      - name: Generate Cloudflare Pages redirect site
+        run: |
+          mkdir -p gh-pages-redirect
+          cat <<'EOF' > gh-pages-redirect/index.html
+          <!DOCTYPE html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width,initial-scale=1" />
+            <title>Carbene — 正在跳转至 Cloudflare Pages</title>
+            <link rel="canonical" href="https://carbene.pages.dev/" />
+            <meta http-equiv="refresh" content="0; url=https://carbene.pages.dev/" />
+            <script>
+              (function () {
+                var base = 'https://carbene.pages.dev';
+                var path = window.location.pathname.replace(/^\/Carbene(?=\/|$)/i, '') || '/';
+                window.location.replace(base + path + window.location.search + window.location.hash);
+              })();
+            </script>
+            <style>
+              body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #FAF9F6; color: #181715; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+              .card { border: 2px solid #181715; border-left: 8px solid #C8231B; background: #FFFFFF; padding: 28px 36px; max-width: 480px; }
+              h1 { margin: 0 0 8px; font-size: 20px; }
+              p { margin: 0 0 16px; color: #5A564E; font-size: 14px; line-height: 1.6; }
+              a { display: inline-block; background: #1446A0; color: #FFFFFF; text-decoration: none; padding: 8px 16px; font-size: 14px; font-weight: 600; }
+            </style>
+          </head>
+          <body>
+            <div class="card">
+              <h1>Carbene Web Demo 已迁移至 Cloudflare Pages</h1>
+              <p>旧地址 moscenk.github.io/Carbene/ 已停用独立构建，正在自动跳转至主站 https://carbene.pages.dev/ ...</p>
+              <a href="https://carbene.pages.dev/">立即前往 carbene.pages.dev</a>
+            </div>
+          </body>
+          </html>
+          EOF
+          cp gh-pages-redirect/index.html gh-pages-redirect/404.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload Pages artifact
+      - name: Upload redirect artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: gh-pages-redirect
 
-  deploy:
-    needs: build
+  deploy-gh-redirect:
+    needs: build-gh-redirect
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy to GitHub Pages
+      - name: Deploy redirect to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
 
+  # 唯一真实 Web Demo 构建与部署管线（Cloudflare Pages）
   deploy-cloudflare:
     runs-on: ubuntu-latest
     steps:
       - name: Check Cloudflare Secrets
         id: cf-check
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CFAPI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CFID }}
         run: |
           if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::跳过 Cloudflare Pages 自动部署：请在仓库 Secrets 配置 CLOUDFLARE_API_TOKEN 与 CLOUDFLARE_ACCOUNT_ID。"
+            echo "::notice::跳过 Cloudflare Pages 自动部署：请在仓库 Secrets 配置 CLOUDFLARE_API_TOKEN / CFAPI 与 CLOUDFLARE_ACCOUNT_ID / CFID。"
           fi
 
       - name: Checkout
@@ -106,6 +125,6 @@ jobs:
         if: steps.cf-check.outputs.enabled == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CFAPI }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CFID }}
           command: pages deploy dist --project-name=carbene --branch=main

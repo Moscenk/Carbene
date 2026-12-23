@@ -47,6 +47,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { ReactionDetailFrame } from '../ui/ReactionDetailFrame';
+import { subscribeWidgetPortalHost } from '../ui/widgetPortalHost';
 import {
   expandGraphHydrogensForDisplay,
   type CustomAtomDisplayOptions,
@@ -169,6 +171,31 @@ function computeGraphViewBox(
  * - 未进入编辑态的所有分子节点均以零监听静态 SVG 卡片渲染，几十个节点依然 60fps 丝滑平移缩放
  * - 双击任意分子卡片立即进入单一共享 2D 编辑器与弯箭头推演态
  */
+const SOLVENT_LABEL_ZH: Record<string, string> = {
+  neat: '无溶剂',
+  water: '水 H₂O',
+  ccl4: '四氯化碳 CCl₄',
+  dcm: '二氯甲烷 DCM',
+  anhydrous_thf: '无水 THF',
+  toluene: '甲苯 Toluene',
+  acetonitrile: '乙腈 MeCN',
+  dmso: 'DMSO',
+  dmf: 'DMF',
+  protic_alcohol: '醇相 ROH',
+  liquid_nh3: '液氨 NH₃(l)',
+};
+
+function formatSolventLabelZh(solvent: string, reactionTitle?: string): string {
+  if (solvent === 'neat' && reactionTitle && /燃烧/.test(reactionTitle)) {
+    return '气相 / O₂ 气氛';
+  }
+  return SOLVENT_LABEL_ZH[solvent] ?? solvent;
+}
+
+function isCombustionOrRadicalTitle(title?: string): boolean {
+  return Boolean(title && /燃烧|自由基取代|自由基卤代/.test(title));
+}
+
 export const InfiniteCanvas: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
@@ -270,6 +297,12 @@ export const InfiniteCanvas: React.FC = () => {
   const edgeSandboxReports = useWorkspaceStore((s) => s.edgeSandboxReports);
   const sandboxReportOpen = useWorkspaceStore((s) => s.sandboxReportOpen);
   const setSandboxReportOpen = useWorkspaceStore((s) => s.setSandboxReportOpen);
+  const autoComputeDeltaG = useWorkspaceStore((s) => s.autoComputeDeltaG);
+  const openWidget = useWorkspaceStore((s) => s.openWidget);
+  const [reactionPortalEl, setReactionPortalEl] = useState<HTMLElement | null>(null);
+  useEffect(() => subscribeWidgetPortalHost('reaction', setReactionPortalEl), []);
+  const [canvasWidthPx, setCanvasWidthPx] = useState<number>(1200);
+  const autoDgRequestedRef = useRef<Set<string>>(new Set());
   const updateEdgeDetailNote = useWorkspaceStore((s) => s.updateEdgeDetailNote);
   const resetEdgeDetailEdits = useWorkspaceStore((s) => s.resetEdgeDetailEdits);
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
@@ -320,6 +353,7 @@ export const InfiniteCanvas: React.FC = () => {
   }, [rawLastSandboxReport?.conditionFingerprint, rawLastSandboxReport?.title]);
   const [showIntermediates, setShowIntermediates] = useState(false);
   const [showThermoCurve, setShowThermoCurve] = useState(false);
+  const [showEnergyProfile, setShowEnergyProfile] = useState(false);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'move' | 'pan'>('select');
   type OctantDir = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
   const [moveHoverDir, setMoveHoverDir] = useState<OctantDir | null>(null);
@@ -589,23 +623,23 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   const getTempStatusMeta = (k: number) => {
-    if (k < 120) return { label: '深冷', tone: 'bg-violet-500/15 border-violet-500/45 text-violet-300', icon: 'snowflake' as const };
-    if (k < 220) return { label: '极低温', tone: 'bg-indigo-500/15 border-indigo-500/45 text-indigo-300', icon: 'snowflake' as const };
-    if (k < 280) return { label: '低温', tone: 'bg-blue-500/15 border-blue-500/45 text-blue-300', icon: 'snowflake' as const };
-    if (k <= 320) return { label: '常温', tone: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300', icon: 'thermometer' as const };
-    if (k <= 480) return { label: '加热', tone: 'bg-yellow-500/15 border-yellow-500/45 text-yellow-300', icon: 'flame' as const };
-    if (k < 1200) return { label: '高温', tone: 'bg-orange-500/15 border-orange-500/45 text-orange-300', icon: 'flame' as const };
-    return { label: '超高温', tone: 'bg-rose-500/15 border-rose-500/45 text-rose-300', icon: 'flame' as const };
+    if (k < 120) return { label: '深冷', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'snowflake' as const };
+    if (k < 220) return { label: '极低温', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'snowflake' as const };
+    if (k < 280) return { label: '低温', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', icon: 'snowflake' as const };
+    if (k <= 320) return { label: '常温', tone: 'cb-bg-success-soft cb-border-success-soft cb-text-success', icon: 'thermometer' as const };
+    if (k <= 480) return { label: '加热', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
+    if (k < 1200) return { label: '高温', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
+    return { label: '超高温', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', icon: 'flame' as const };
   };
   const getTempStatusLabel = (k: number): string => getTempStatusMeta(k).label;
 
   const getPressureStatusMeta = (atm: number) => {
-    if (atm < 0.01) return { label: '真空', tone: 'bg-violet-500/15 border-violet-500/45 text-violet-300', angle: -90 as number | null };
-    if (atm < 0.8) return { label: '低压', tone: 'bg-blue-500/15 border-blue-500/45 text-blue-300', angle: -45 as number | null };
-    if (atm <= 1.5) return { label: '常压', tone: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300', angle: 0 as number | null };
-    if (atm <= 50) return { label: '高压', tone: 'bg-yellow-500/15 border-yellow-500/45 text-yellow-300', angle: 45 as number | null };
-    if (atm <= 500) return { label: '超高压', tone: 'bg-orange-500/15 border-orange-500/45 text-orange-300', angle: 90 as number | null };
-    return { label: '超超高压', tone: 'bg-rose-500/15 border-rose-500/45 text-rose-300', angle: null as number | null };
+    if (atm < 0.01) return { label: '真空', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', angle: -90 as number | null };
+    if (atm < 0.8) return { label: '低压', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', angle: -45 as number | null };
+    if (atm <= 1.5) return { label: '常压', tone: 'cb-bg-success-soft cb-border-success-soft cb-text-success', angle: 0 as number | null };
+    if (atm <= 50) return { label: '高压', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', angle: 45 as number | null };
+    if (atm <= 500) return { label: '超高压', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', angle: 90 as number | null };
+    return { label: '超超高压', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', angle: null as number | null };
   };
   const getPressureStatusLabel = (atm: number): string => getPressureStatusMeta(atm).label;
 
@@ -613,11 +647,11 @@ export const InfiniteCanvas: React.FC = () => {
     if (nm == null || !Number.isFinite(nm) || nm <= 0) {
       return { label: '暗态', tone: 'bg-slate-800/80 border-slate-600/70 text-slate-300', icon: 'moon' as const };
     }
-    if (nm < 280) return { label: 'UVC', tone: 'bg-violet-500/15 border-violet-500/45 text-violet-300', icon: 'zap' as const };
-    if (nm < 315) return { label: 'UVB', tone: 'bg-violet-500/15 border-violet-500/45 text-violet-300', icon: 'zap' as const };
-    if (nm < 400) return { label: 'UVA', tone: 'bg-indigo-500/15 border-indigo-500/45 text-indigo-300', icon: 'sparkles' as const };
-    if (nm <= 700) return { label: '可见光', tone: 'bg-amber-500/15 border-amber-500/45 text-amber-300', icon: 'sun' as const };
-    return { label: '红外线', tone: 'bg-rose-500/15 border-rose-500/45 text-rose-300', icon: 'waves' as const };
+    if (nm < 280) return { label: 'UVC', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'zap' as const };
+    if (nm < 315) return { label: 'UVB', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'zap' as const };
+    if (nm < 400) return { label: 'UVA', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'sparkles' as const };
+    if (nm <= 700) return { label: '可见光', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'sun' as const };
+    return { label: '红外线', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', icon: 'waves' as const };
   };
   const getWavelengthStatusLabel = (nm?: number | null): string => getWavelengthStatusMeta(nm).label;
 
@@ -1134,7 +1168,12 @@ export const InfiniteCanvas: React.FC = () => {
     return map;
   }, [doc.edges, doc.nodes, rawLastSandboxReport, edgeSandboxReports]);
 
-  const openEdge = openEdgeId ? doc.edges.find((e) => e.id === openEdgeId) ?? null : null;
+  // 与分子页签（默认回退 doc.nodes[0]）保持一致：画布存在反应边时自动选中第 1 条，不再显示大空页
+  const openEdge = openEdgeId
+    ? doc.edges.find((e) => e.id === openEdgeId) ?? doc.edges[0] ?? null
+    : !rawLastSandboxReport && doc.edges.length > 0
+      ? doc.edges[0]
+      : null;
   const openEdgeThermo = openEdge ? edgeThermoById[openEdge.id] : undefined;
 
   // 合二为一：无论刚算完反应还是点击画布任意反应箭头的「详情」，都严格使用同一份统一报告视图模型
@@ -1289,6 +1328,29 @@ export const InfiniteCanvas: React.FC = () => {
   const activeReportEdge = openEdge
     ?? (lastSandboxReport?.edgeIds?.[0] ? doc.edges.find((e) => e.id === lastSandboxReport.edgeIds![0]) ?? null : null);
   const activeReportThermo = activeReportEdge ? edgeThermoById[activeReportEdge.id] : undefined;
+
+  // 打开或切换反应边时自动静默计算 ΔG（避免用户每次手动点「计算 ΔG」；按边+温压溶剂去重）
+  useEffect(() => {
+    if (!autoComputeDeltaG || !sandboxReportOpen || !activeReportEdge) return;
+    if (activeReportThermo?.loading) return;
+    if (activeReportThermo && activeReportThermo.deltaGKjMol !== null) return;
+    const cond = lastSandboxReport?.conditionsUsed ?? sandboxConditions;
+    const tempK = cond.tempK ?? 298.15;
+    const solvent = cond.solvent ?? 'neat';
+    const pressureAtm = cond.pressureAtm ?? 1.0;
+    const key = `${activeReportEdge.id}|${tempK}|${solvent}|${pressureAtm}`;
+    if (autoDgRequestedRef.current.has(key)) return;
+    autoDgRequestedRef.current.add(key);
+    void computeEdgeThermodynamics(activeReportEdge.id, tempK, solvent, pressureAtm);
+  }, [
+    autoComputeDeltaG,
+    sandboxReportOpen,
+    activeReportEdge,
+    activeReportThermo,
+    lastSandboxReport?.conditionsUsed,
+    sandboxConditions,
+    computeEdgeThermodynamics,
+  ]);
   const activeReportVisualMech = activeReportEdge
     ? matchVisualMechanismForEdge(
         activeReportEdge.reagents_text,
@@ -1569,6 +1631,24 @@ export const InfiniteCanvas: React.FC = () => {
       window.removeEventListener('pointerup', onWinPointerUp);
       window.removeEventListener('mouseup', onWinPointerUp);
     };
+  }, []);
+
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+    const updateW = () => setCanvasWidthPx(host.clientWidth || 1200);
+    updateW();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateW);
+      return () => window.removeEventListener('resize', updateW);
+    }
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setCanvasWidthPx(Math.round(entry.contentRect.width));
+      }
+    });
+    ro.observe(host);
+    return () => ro.disconnect();
   }, []);
 
   useEffect(() => {
@@ -2150,10 +2230,1723 @@ export const InfiniteCanvas: React.FC = () => {
     await useWorkspaceStore.getState().openLocalChemFileFromDialog();
   };
 
+  const reactionDetailPanelEl = sandboxReportOpen && reactionPortalEl ? createPortal(
+    <ReactionDetailFrame
+      headerContent={
+        <div className="min-w-0 flex items-center gap-1.5">
+          <FlaskConical className="w-3.5 h-3.5 cb-text-accent shrink-0" />
+          <span className="font-semibold text-[var(--cb-ink)] truncate">
+            {lastSandboxReport ? effectiveReportTitle : '反应详情'}
+          </span>
+        </div>
+      }
+      headerActions={
+        lastSandboxReport && activeReportEdge ? (
+          <div className="flex items-center gap-1 shrink-0">
+            {doc.edges.length > 1 && (() => {
+              const edgeIdx = Math.max(0, doc.edges.findIndex((e) => e.id === activeReportEdge.id));
+              return (
+                <div className="inline-flex items-center gap-0.5 mr-0.5 border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] text-[10px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prev = doc.edges[(edgeIdx - 1 + doc.edges.length) % doc.edges.length];
+                      if (prev) setOpenEdgeId(prev.id);
+                    }}
+                    className="px-1 py-0.5 hover:bg-[var(--cb-surface)] text-[var(--cb-ink)]"
+                    title="上一条反应"
+                  >
+                    ‹
+                  </button>
+                  <span className="px-1 text-[var(--cb-ink-muted)]">
+                    {edgeIdx + 1}/{doc.edges.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = doc.edges[(edgeIdx + 1) % doc.edges.length];
+                      if (next) setOpenEdgeId(next.id);
+                    }}
+                    className="px-1 py-0.5 hover:bg-[var(--cb-surface)] text-[var(--cb-ink)]"
+                    title="下一条反应"
+                  >
+                    ›
+                  </button>
+                </div>
+              );
+            })()}
+            <button
+              type="button"
+              onClick={() => (isEditingReport ? setIsEditingReport(false) : handleStartEditReport())}
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border transition-colors ${
+                isEditingReport
+                  ? 'cb-block-active font-semibold'
+                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800'
+              }`}
+              title="手动编辑反应标题、条件、说明与机理笔记"
+            >
+              <Edit3 className="w-3 h-3" />
+              编辑
+            </button>
+          </div>
+        ) : null
+      }
+      headerSubBar={
+        lastSandboxReport ? (
+          <div className="px-2.5 py-1.5 space-y-1.5 bg-[var(--cb-surface)]">
+            {activeReportEdge?.user_edited && (
+              <div className="rounded px-2 py-1 cb-tone-warn border flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
+                <span className="font-semibold truncate">已编辑 · 含人工修改，请注意核验</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetEdgeDetailEdits(activeReportEdge.id);
+                    setIsEditingReport(false);
+                  }}
+                  className="shrink-0 px-1.5 py-0.5 rounded cb-btn-warn-soft border text-[calc(0.5625rem*var(--cb-text-scale))]"
+                >
+                  恢复自动
+                </button>
+              </div>
+            )}
+
+            {/* 独立结构化反应方程式条：始终展示反应物 → 产物，绝不被 reagents_text 吞掉 */}
+            {(() => {
+              const rEntries: Array<{ id?: string; label: string; coeff?: number }> = activeReportEdge
+                ? activeReportEdge.reactants.map((r) => {
+                    const n = doc.nodes.find((x) => x.id === r.node_id);
+                    return {
+                      id: r.node_id,
+                      label: stripFormulaSuffixFromTitle(n?.title || r.node_id),
+                      coeff: r.coeff,
+                    };
+                  })
+                : (lastSandboxReport.stage1ReactantIds ?? []).map((rid) => {
+                    const n = doc.nodes.find((x) => x.id === rid);
+                    return {
+                      id: rid,
+                      label: stripFormulaSuffixFromTitle(n?.title || rid),
+                    };
+                  });
+              const pEntries: Array<{ id?: string; label: string; coeff?: number }> =
+                activeReportEdge && activeReportEdge.products.length > 0
+                  ? activeReportEdge.products.map((p) => {
+                      const n = doc.nodes.find((x) => x.id === p.node_id);
+                      return {
+                        id: p.node_id,
+                        label: stripFormulaSuffixFromTitle(n?.title || p.node_id),
+                        coeff: p.coeff,
+                      };
+                    })
+                  : (lastSandboxReport.stage1Products ?? []).map((p) => {
+                      const wn = p.writtenNodeId
+                        ? doc.nodes.find((x) => x.id === p.writtenNodeId)
+                        : undefined;
+                      return {
+                        id: wn?.id,
+                        label: stripFormulaSuffixFromTitle(wn?.title || p.title),
+                      };
+                    });
+              if (rEntries.length === 0 && pEntries.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] px-2 py-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)]">
+                  {rEntries.length > 0 ? (
+                    rEntries.map((r, i) => (
+                      <React.Fragment key={`${r.id ?? r.label}-${i}`}>
+                        {i > 0 && <span className="text-[var(--cb-ink-muted)] font-mono">+</span>}
+                        <button
+                          type="button"
+                          onClick={() => r.id && selectNode(r.id)}
+                          disabled={!r.id}
+                          className="px-1.5 py-0.5 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)] hover:cb-border-accent-soft font-medium truncate max-w-[140px] disabled:cursor-default"
+                          title={r.id ? `点击定位画布中的「${r.label}」` : r.label}
+                        >
+                          {r.coeff && r.coeff !== 1 ? (
+                            <span className="font-mono cb-text-accent mr-0.5">{r.coeff}</span>
+                          ) : null}
+                          {r.label}
+                        </button>
+                      </React.Fragment>
+                    ))
+                  ) : (
+                    <span className="text-[var(--cb-ink-muted)]">未指定反应物</span>
+                  )}
+                  <ArrowRight className="w-3 h-3 cb-text-accent shrink-0 mx-0.5" />
+                  {pEntries.length > 0 ? (
+                    pEntries.map((p, i) => (
+                      <React.Fragment key={`${p.id ?? p.label}-${i}`}>
+                        {i > 0 && <span className="text-[var(--cb-ink-muted)] font-mono">+</span>}
+                        <button
+                          type="button"
+                          onClick={() => p.id && selectNode(p.id)}
+                          disabled={!p.id}
+                          className="px-1.5 py-0.5 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)] hover:cb-border-accent-soft font-medium truncate max-w-[140px] disabled:cursor-default"
+                          title={p.id ? `点击定位画布中的「${p.label}」` : p.label}
+                        >
+                          {p.coeff && p.coeff !== 1 ? (
+                            <span className="font-mono cb-text-success mr-0.5">{p.coeff}</span>
+                          ) : null}
+                          {p.label}
+                        </button>
+                      </React.Fragment>
+                    ))
+                  ) : (
+                    <span className="text-[var(--cb-ink-muted)]">待写入产物</span>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* 独立物理条件条：试剂/触发 · 溶剂中文名 · 用户单位温度/压力 · 光照 */}
+            {(() => {
+              const usedCond = lastSandboxReport.conditionsUsed ?? sandboxConditions;
+              const parts: string[] = [];
+              const extraReagent = activeReportEdge?.reagents_text?.trim();
+              if (extraReagent && extraReagent !== effectiveReportTitle) {
+                parts.push(extraReagent);
+              }
+              parts.push(formatSolventLabelZh(usedCond.solvent, effectiveReportTitle));
+              parts.push(formatTempDisplay(usedCond.tempK, tempUnit));
+              parts.push(formatPressureDisplay(usedCond.pressureAtm ?? 1.0, pressureUnit));
+              if (usedCond.wavelengthNm) {
+                parts.push(`hν ${usedCond.wavelengthNm} nm`);
+              }
+              return (
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] font-mono leading-snug">
+                  <span className="font-sans font-semibold text-[var(--cb-ink)] mr-1">条件：</span>
+                  {parts.join(' · ')}
+                </div>
+              );
+            })()}
+
+            {/* 主页签 + 简洁/完整 + 二级操作按钮 */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+              <div className="inline-flex items-center rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] p-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                <button
+                  type="button"
+                  onClick={() => setReportTab('overview')}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    reportTab === 'overview' || !hasCalculatedMechanism
+                      ? 'cb-tone-accent font-semibold'
+                      : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+                  }`}
+                >
+                  计算与产物
+                </button>
+                {hasCalculatedMechanism && (
+                  <button
+                    type="button"
+                    onClick={() => setReportTab('mechanism')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      reportTab === 'mechanism'
+                        ? 'cb-tone-kinetics font-semibold'
+                        : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+                    }`}
+                  >
+                    {isCombustionOrRadicalTitle(effectiveReportTitle) ? '自由基链式机理' : '机理与弯箭头'}
+                    {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0
+                      ? ` (${lastSandboxReport.mechanismStages.length})`
+                      : ''}
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
+                <div
+                  className="inline-flex items-center rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] p-0.5"
+                  role="group"
+                  aria-label="报告详略模式"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setReportViewMode('simple')}
+                    className={`px-1.5 py-0.5 rounded transition-colors ${
+                      reportViewMode === 'simple'
+                        ? 'cb-tone-accent font-semibold'
+                        : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+                    }`}
+                    title="简洁模式：聚焦结论、主产物、ΔG/ΔG‡ 与关键警示"
+                  >
+                    简洁
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReportViewMode('audit')}
+                    className={`px-1.5 py-0.5 rounded transition-colors ${
+                      reportViewMode === 'audit'
+                        ? 'cb-tone-accent font-semibold'
+                        : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+                    }`}
+                    title="完整模式：展开多引擎核算审计、竞争路径与来源说明"
+                  >
+                    完整
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportReactionNote}
+                  className="cb-btn-secondary inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded"
+                  title="将当前反应详情导出为 Markdown 笔记 (.md)"
+                >
+                  <BookOpen className="w-3 h-3" />
+                  笔记
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const macroIds = activeReportEdge
+                      ? [
+                          ...activeReportEdge.reactants.map((r) => r.node_id),
+                          ...(activeReportEdge.catalysts ?? []).map((c) => c.node_id),
+                        ]
+                      : lastSandboxReport.stage1ReactantIds ?? [];
+                    setShowMacroLabModal(true, macroIds.length > 0 ? macroIds : null);
+                  }}
+                  className="cb-btn-success-soft border inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium"
+                  title="带入当前反应的反应物与催化剂进入宏观实验模拟器"
+                >
+                  <FlaskConical className="w-3 h-3 shrink-0" />
+                  宏观实验
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null
+      }
+      bodyClassName="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 text-xs text-[var(--cb-ink)]"
+    >
+      {!lastSandboxReport ? (
+        <div className="h-full flex flex-col items-center justify-center text-center gap-3 px-4 text-[var(--cb-ink-muted)]">
+          <FlaskConical className="w-8 h-8 cb-text-accent opacity-70" />
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-[var(--cb-ink)]">暂无打开的反应详情</div>
+            <div className="text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed">
+              在画布中点击任意反应箭头上的「详情」，或框选反应物后点击「推演反应」，报告将在此处展开。
+            </div>
+          </div>
+          {doc.edges.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setOpenEdgeId(doc.edges[0].id)}
+              className="cb-btn-primary px-3 py-1.5 text-xs font-semibold"
+            >
+              查看当前第一条反应
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* 内联手动编辑表单（适用于自动推演与顺序连接） */}
+          {isEditingReport && activeReportEdge && (
+            <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] p-2.5 space-y-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
+              <div className="space-y-1">
+                <label className="text-[var(--cb-ink-muted)] block">反应标题</label>
+                <input
+                  type="text"
+                  value={editReportTitle}
+                  onChange={(e) => setEditReportTitle(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)]"
+                  placeholder="输入自定义反应名称…"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[var(--cb-ink-muted)] block">反应试剂 / 触发条件</label>
+                <input
+                  type="text"
+                  value={editReportReagents}
+                  onChange={(e) => setEditReportReagents(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)] font-mono"
+                  placeholder="例如：点燃 / 浓酸催化"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[var(--cb-ink-muted)] block">反应说明 / 结论</label>
+                <textarea
+                  rows={2}
+                  value={editReportSummary}
+                  onChange={(e) => setEditReportSummary(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)] resize-y"
+                  placeholder="记录实验现象、副产物或判断依据…"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[var(--cb-ink-muted)] block">反应机理笔记（选填）</label>
+                <textarea
+                  rows={3}
+                  value={editReportMechNote}
+                  onChange={(e) => setEditReportMechNote(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)] resize-y"
+                  placeholder="补充决速步、过渡态、电子流向或文献备注…"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingReport(false)}
+                  className="cb-btn-secondary px-2.5 py-1 rounded"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateEdgeDetailNote(activeReportEdge.id, {
+                      custom_title: editReportTitle,
+                      reagents_text: editReportReagents,
+                      custom_summary: editReportSummary,
+                      custom_mechanism_note: editReportMechNote,
+                    });
+                    setIsEditingReport(false);
+                  }}
+                  className="cb-btn-primary px-2.5 py-1 rounded font-semibold"
+                >
+                  保存编辑
+                </button>
+              </div>
+            </div>
+          )}
+
+          {reportTab === 'mechanism' && hasCalculatedMechanism ? (
+            <div className="space-y-2.5">
+              {activeReportEdge?.custom_mechanism_note && (
+                <div className="rounded-lg cb-tone-warn border px-2.5 py-2 space-y-1">
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold">
+                    人工机理笔记（已编辑）
+                  </div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink)] whitespace-pre-wrap leading-relaxed">
+                    {activeReportEdge.custom_mechanism_note}
+                  </div>
+                </div>
+              )}
+              {activeReportEdge && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                  <span className="font-semibold text-[var(--cb-ink)] truncate">
+                    机理图谱与分步过程
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {(activeReportDynamicMech || activeReportVisualMech) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAtlasModalId(activeReportDynamicMech?.id ?? activeReportVisualMech?.id ?? null);
+                          setShowAtlasModal(true);
+                        }}
+                        className="cb-btn-kinetics-soft border inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium"
+                      >
+                        放大图谱
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void playEdge3DTrajectory(activeReportEdge.id)}
+                      className="cb-btn-success-soft border inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium"
+                    >
+                      <Play className="w-2.5 h-2.5" />
+                      3D 动画
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(activeReportDynamicMech || activeReportVisualMech) && (
+                <div className="rounded-lg bg-[var(--cb-surface-alt)] border cb-border-success-soft p-2 space-y-1.5">
+                  <MechanismVisualViewer
+                    compact
+                    initialAtlasId={
+                      activeReportDynamicMech ? activeReportDynamicMech.id : activeReportVisualMech?.id
+                    }
+                    dynamicEntry={activeReportDynamicMech}
+                  />
+                </div>
+              )}
+
+              {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 ? (
+                <div className="rounded-lg bg-[var(--cb-surface-alt)] border cb-border-kinetics-soft px-2.5 py-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold cb-text-kinetics">
+                      {lastSandboxReport.mechanismName || '分步反应机理与关键过渡态'}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {lastSandboxReport.mechanismStages.map((st, idx) => (
+                      <div
+                        key={`${st.shortLabel}-${idx}`}
+                        className={`rounded px-2 py-1.5 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
+                          st.kind === 'intermediate'
+                            ? 'cb-tone-success'
+                            : 'cb-tone-warn'
+                        }`}
+                      >
+                        <div className="font-semibold flex items-center justify-between gap-2">
+                          <span>{st.label}</span>
+                          <span className="font-mono opacity-80">ξ ≈ {st.xi.toFixed(2)}</span>
+                        </div>
+                        <div className="opacity-90 mt-0.5 text-[var(--cb-ink)]">{st.description}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : !(activeReportDynamicMech || activeReportVisualMech) ? (
+                <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] leading-relaxed">
+                  当前反应暂无内联分步过渡态记录；可点击上方「3D 动画」查看反应轨迹或切换至「计算与产物」查看定量热力学。
+                </div>
+              ) : null}
+
+              {lastSandboxReport.intermediates && lastSandboxReport.intermediates.length > 0 && (() => {
+                const reportEdgeId = lastSandboxReport.edgeIds?.[0];
+                const expandedOnCanvas = Boolean(reportEdgeId && expandedIntermediateShifts[reportEdgeId]);
+                const isConcerted =
+                  /Diels|周环|协同|SN2|S_N2|E2|环加成|过渡态/i.test(
+                    `${lastSandboxReport.mechanismName ?? ''} ${effectiveReportTitle} ${lastSandboxReport.intermediates[0]?.title ?? ''}`
+                  ) ||
+                  Boolean(
+                    lastSandboxReport.mechanismStages &&
+                      lastSandboxReport.mechanismStages.length > 0 &&
+                      lastSandboxReport.mechanismStages.every((s) => s.kind !== 'intermediate')
+                  );
+                const entityNoun = isConcerted ? '协同过渡态' : '反应中间体';
+                return (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowIntermediates((v) => !v)}
+                      className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cb-btn-success-soft border text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
+                    >
+                      <span>
+                        {showIntermediates
+                          ? `收起${entityNoun}（${lastSandboxReport.intermediates.length}）`
+                          : `查看${entityNoun}（${lastSandboxReport.intermediates.length}）`}
+                      </span>
+                      {showIntermediates ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                    </button>
+                    {reportEdgeId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleEdgeIntermediateExpansion(
+                            reportEdgeId,
+                            lastSandboxReport.intermediates?.[0]?.counterionGraph ? 2 : 1
+                          )
+                        }
+                        className={`shrink-0 px-2.5 py-1.5 rounded-lg border text-[calc(0.6875rem*var(--cb-text-scale))] font-medium ${
+                          expandedOnCanvas ? 'cb-btn-warn-soft' : 'cb-btn-accent-soft'
+                        }`}
+                        title={
+                          expandedOnCanvas
+                            ? `收起画布箭头中间的${entityNoun}并恢复原布局`
+                            : `在画布反应箭头中间展开${entityNoun}（反应物 ──▶ [${entityNoun}] ──▶ 产物）`
+                        }
+                      >
+                        {expandedOnCanvas ? '从画布收起' : '在箭头中展开'}
+                      </button>
+                    )}
+                  </div>
+                  {showIntermediates && (
+                    <div className="space-y-2">
+                      {lastSandboxReport.intermediates.map((inter, idx) => (
+                        <div
+                          key={`${inter.title}-${idx}`}
+                          className="rounded-lg bg-[var(--cb-surface-alt)] border border-dashed cb-border-success-soft p-2.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-success truncate">
+                              [ {inter.title} ]
+                            </div>
+                            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-success shrink-0">
+                              {inter.formula} · ξ ≈ {inter.xi.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className={`grid gap-2 ${inter.counterionGraph ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                            <div className="rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] p-1.5 flex flex-col items-center">
+                              <div className="w-full h-28 flex items-center justify-center">
+                                <svg
+                                  viewBox={computeGraphViewBox(
+                                    { graph: inter.graph } as CanvasNode,
+                                    hydrogenDisplayMode,
+                                    customAtomDisplay
+                                  )}
+                                  preserveAspectRatio="xMidYMid meet"
+                                  className="w-full h-full"
+                                >
+                                  <MoleculeSvg
+                                    graph={inter.graph}
+                                    showLonePairs={showLonePairs}
+                                    showFormalCharges={showFormalCharges}
+                                    showDelocalizedPi={showDelocalizedPi}
+                                  />
+                                </svg>
+                              </div>
+                              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-success mt-0.5">
+                                {inter.formula}
+                              </div>
+                            </div>
+                            {inter.counterionGraph && (
+                              <div className="rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] p-1.5 flex flex-col items-center">
+                                <div className="w-full h-28 flex items-center justify-center">
+                                  <svg
+                                    viewBox={computeGraphViewBox(
+                                      { graph: inter.counterionGraph } as CanvasNode,
+                                      hydrogenDisplayMode,
+                                      customAtomDisplay
+                                    )}
+                                    preserveAspectRatio="xMidYMid meet"
+                                    className="w-full h-full"
+                                  >
+                                    <MoleculeSvg
+                                      graph={inter.counterionGraph}
+                                      showLonePairs={showLonePairs}
+                                      showFormalCharges={showFormalCharges}
+                                      showDelocalizedPi={showDelocalizedPi}
+                                    />
+                                  </svg>
+                                </div>
+                                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-accent mt-0.5">
+                                  {inter.counterionTitle || inter.counterionFormula}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] leading-relaxed">
+                            {inter.description}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                );
+              })()}
+
+              {/* 唯一规范的电子流向参考区（消除原先与 overview 审计区的重复） */}
+              {lastSandboxReport.curvedArrowSuggestions &&
+                lastSandboxReport.curvedArrowSuggestions.length > 0 && (
+                  <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 space-y-1">
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold cb-text-accent">
+                      电子流向参考（Top-{lastSandboxReport.curvedArrowSuggestions.length}）
+                    </div>
+                    {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
+                      <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink)] flex items-center justify-between gap-2">
+                        <span className="truncate">{arr.rationale}</span>
+                        <span className="cb-text-accent font-mono shrink-0">{Math.min(99.9, Math.max(0, Math.round(arr.score * 100)))}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+              {lastSandboxReport.competingPathways &&
+                lastSandboxReport.competingPathways.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-warn">竞争路径与副反应预警</div>
+                    {lastSandboxReport.competingPathways.map((cp, idx) => (
+                      <div
+                        key={idx}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-0.5 ${
+                          cp.severity === 'danger'
+                            ? 'cb-tone-danger'
+                            : cp.severity === 'warning'
+                              ? 'cb-tone-warn'
+                              : 'cb-tone-accent'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span>{cp.label}</span>
+                          <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{cp.estimatedShare}</span>
+                        </div>
+                        <div className="opacity-90 leading-relaxed text-[var(--cb-ink)]">{cp.mechanism}</div>
+                        <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">副产物：{cp.sideProducts}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {/* 顶部状态条：简洁模式仅展示面向化学的确定度；工程溯源层级与轨名仅在完整模式显示 */}
+              {(lastSandboxReport.confidenceTier ||
+                (reportViewMode === 'audit' && (lastSandboxReport.stage2Report?.participatingTracks?.length ?? 0) > 0)) && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                  {(() => {
+                    const s2 = lastSandboxReport.stage2Report;
+                    const s2HasRealCalc = Boolean(
+                      s2 &&
+                        s2.deltaGKjMol !== null &&
+                        s2.deltaGKjMol !== undefined &&
+                        s2.deltaGSource &&
+                        !/L1-BDE|规则/i.test(s2.deltaGSource)
+                    );
+                    const s1Dg = lastSandboxReport.stage1DeltaGKjMol;
+                    const hasThermoDivergence = Boolean(
+                      s2HasRealCalc &&
+                        s2?.deltaGKjMol != null &&
+                        s1Dg != null &&
+                        ((s2.deltaGKjMol > 2 && s1Dg < -10) || Math.abs(s2.deltaGKjMol - s1Dg) > 35)
+                    );
+                    const isDeterministicBlock = Boolean(
+                      lastSandboxReport.solventConflict || lastSandboxReport.stage1Blocked
+                    );
+                    const fellBackToL1Est = Boolean(
+                      s2 &&
+                        s2.deltaGSource === 'L1-BDE-Est' &&
+                        s2.details?.some((d) => d.includes('回退至 L1 估算'))
+                    );
+                    const effectiveTier = isDeterministicBlock
+                      ? 'blocked'
+                      : hasThermoDivergence && lastSandboxReport.confidenceTier === 'high'
+                        ? 'competing'
+                        : fellBackToL1Est && lastSandboxReport.confidenceTier === 'high'
+                          ? 'competing'
+                          : lastSandboxReport.confidenceTier;
+                    const provenanceTier = isDeterministicBlock
+                      ? { label: 'L1 严格物理/守恒引擎', cls: 'cb-tone-danger border' }
+                      : s2?.deltaGSource === 'GFN2-xTB' || activeReportThermo?.source === 'GFN2-xTB'
+                        ? { label: 'L2 量子/实测基线', cls: 'cb-tone-success border' }
+                        : fellBackToL1Est
+                          ? { label: 'L1 键能估算（xTB 回退）', cls: 'cb-tone-warn border' }
+                          : lastSandboxReport.confidenceTier === 'high' ||
+                              s2?.deltaGSource === 'Inorganic-GEM' ||
+                              s2?.deltaGSource === 'pKa-Eq'
+                            ? { label: 'L1 严格物理/守恒引擎', cls: 'cb-tone-accent border' }
+                            : s2 && (s2.participatingTracks?.length ?? 0) > 0
+                              ? { label: 'L3 端侧轻模型估算', cls: 'cb-tone-warn border' }
+                              : { label: 'OOD 超出适用域/已拦截', cls: 'bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[var(--cb-ink-muted)]' };
+                    return (
+                      <>
+                        {effectiveTier && (
+                          <span
+                            title={
+                              hasThermoDivergence
+                                ? `经验 ΔG° ≈ ${s1Dg} kJ/mol 与 ${s2?.deltaGSource} 计算值 ${s2?.deltaGKjMol} kJ/mol 存在显著分歧，已自动降级确定度`
+                                : fellBackToL1Est
+                                  ? 'GFN2-xTB 未完成并回退至 L1 键能估算，确定度已同步降级'
+                                  : undefined
+                            }
+                            className={`px-2 py-0.5 rounded-full font-semibold border ${
+                              effectiveTier === 'blocked'
+                                ? 'cb-tone-danger'
+                                : effectiveTier === 'high'
+                                  ? 'cb-tone-success'
+                                  : effectiveTier === 'competing'
+                                    ? 'cb-tone-warn'
+                                    : 'bg-[var(--cb-surface-alt)] border-[color:var(--cb-border)] text-[var(--cb-ink-muted)]'
+                            }`}
+                          >
+                            {effectiveTier === 'blocked'
+                              ? '确定性拦截'
+                              : hasThermoDivergence
+                                ? '方法分歧 · 谨慎参考'
+                                : fellBackToL1Est
+                                  ? '中确定度 · 估算'
+                                  : effectiveTier === 'high'
+                                    ? '高确定度'
+                                    : effectiveTier === 'competing'
+                                      ? '多路径竞争'
+                                      : '低确定度 · 建议复核'}
+                          </span>
+                        )}
+                        {reportViewMode === 'audit' && (
+                          <span className={`px-2 py-0.5 rounded-full font-medium ${provenanceTier.cls}`}>
+                            {provenanceTier.label}
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
+                  {reportViewMode === 'audit' &&
+                    lastSandboxReport.stage2Report?.participatingTracks?.map((trackName) => (
+                      <span
+                        key={trackName}
+                        className="px-1.5 py-0.5 rounded-full bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[var(--cb-ink-muted)]"
+                      >
+                        {trackName}
+                      </span>
+                    ))}
+                </div>
+              )}
+
+              {/* 反应说明：始终使用 effectiveReportSummary（保留人工编辑结果） */}
+              {reportViewMode === 'audit' ? (
+                <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-[var(--cb-ink)]">
+                    反应结论与机理说明
+                  </div>
+                  <div className="text-[var(--cb-ink)] leading-relaxed">{effectiveReportSummary}</div>
+                  {lastSandboxReport.stoichNotice && (
+                    <div className="rounded cb-tone-accent border px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed">
+                      {lastSandboxReport.stoichNotice}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                (() => {
+                  const stripNestedDeltaG = (input: string): string => {
+                    let out = '';
+                    let i = 0;
+                    while (i < input.length) {
+                      const ch = input[i];
+                      if (ch === '（' || ch === '(') {
+                        let depth = 0;
+                        let j = i;
+                        while (j < input.length) {
+                          if (input[j] === '（' || input[j] === '(') depth++;
+                          else if (input[j] === '）' || input[j] === ')') {
+                            depth--;
+                            if (depth === 0) break;
+                          }
+                          j++;
+                        }
+                        if (depth === 0 && j < input.length) {
+                          const seg = input.slice(i, j + 1);
+                          if (/ΔG/.test(seg)) {
+                            i = j + 1;
+                            continue;
+                          }
+                        }
+                      }
+                      out += ch;
+                      i++;
+                    }
+                    return out;
+                  };
+                  const cleanSimpleSummary = stripNestedDeltaG(
+                    effectiveReportSummary.replace(
+                      /（提示：未指定分子比例，已默认按足量（自动配平）推演）$/g,
+                      ''
+                    )
+                  )
+                    .replace(/。\s*$/g, '。')
+                    .trim();
+                  if (!cleanSimpleSummary) return null;
+                  return (
+                    <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] leading-relaxed">
+                      {cleanSimpleSummary}
+                    </div>
+                  );
+                })()
+              )}
+
+              {lastSandboxReport.isStale && (
+                <div className="flex items-center justify-between gap-2 rounded-lg cb-tone-warn border px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                  <span>反应条件或计量比已变更，当前报告已过期</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ids =
+                        selectedNodeIds.length > 0
+                          ? selectedNodeIds
+                          : lastSandboxReport.stage1ReactantIds ?? [];
+                      if (ids.length > 0) void deduceSandboxReactionOnCanvas(ids);
+                    }}
+                    className="shrink-0 px-2 py-0.5 rounded cb-btn-warn-soft border font-medium"
+                  >
+                    立即重算
+                  </button>
+                </div>
+              )}
+
+              {lastSandboxReport.writeError && (
+                <div className="rounded-lg cb-tone-danger border px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed">
+                  {lastSandboxReport.writeError}
+                </div>
+              )}
+
+              {lastSandboxReport.safetyWarning && (
+                <div className="rounded-lg cb-tone-danger border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed flex items-center justify-between gap-2">
+                  <span className="min-w-0 flex-1">{lastSandboxReport.safetyWarning}</span>
+                  {lastSandboxReport.solventConflict && activeReportEdge && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportTab('overview');
+                        void switchEdgeToRecommendedOrNeatSolvent(activeReportEdge.id).then(() => {
+                          setOpenEdgeId(null);
+                          setReportTab('overview');
+                        });
+                      }}
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded cb-btn-accent-soft border text-[calc(0.625rem*var(--cb-text-scale))] font-semibold whitespace-nowrap"
+                      title="有推荐安全溶剂时一键换用推荐溶剂；无推荐溶剂时自动改为无溶剂（Neat）并原地重算"
+                    >
+                      <Droplets className="w-3 h-3" />
+                      使用推荐溶剂
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* 统一热力学与动力学摘要条 + 可折叠自由能剖面/平衡曲线（不再抢占首屏，也不在机理页签重复占位） */}
+              {(() => {
+                const s2 = lastSandboxReport.stage2Report;
+                const usedCond = lastSandboxReport.conditionsUsed ?? sandboxConditions;
+                const liveDg =
+                  activeReportThermo && activeReportThermo.deltaGKjMol !== null
+                    ? activeReportThermo.deltaGKjMol
+                    : null;
+                const s2HasValidProduct = Boolean(
+                  s2 && (s2.aiTopSmiles || (lastSandboxReport.stage1Products?.length ?? 0) > 0)
+                );
+                const s2Dg =
+                  s2 && typeof s2.deltaGKjMol === 'number' && Number.isFinite(s2.deltaGKjMol)
+                    ? s2.deltaGKjMol
+                    : null;
+                const s1Dg =
+                  typeof lastSandboxReport.stage1DeltaGKjMol === 'number' &&
+                  Number.isFinite(lastSandboxReport.stage1DeltaGKjMol)
+                    ? lastSandboxReport.stage1DeltaGKjMol
+                    : null;
+                const hasSignDivergence = Boolean(s2Dg !== null && s1Dg !== null && s2Dg > 2 && s1Dg < -10);
+                const primaryDg = liveDg ?? (hasSignDivergence ? s1Dg : s2Dg) ?? s1Dg;
+                const primaryDgSource =
+                  liveDg !== null
+                    ? activeReportThermo?.source
+                    : !hasSignDivergence && s2Dg !== null
+                      ? s2?.deltaGSource
+                      : '经验估算';
+                const realBarrier = s2?.deltaGDaggerKjMol ?? null;
+                const estBarrier = lastSandboxReport.deltaGDaggerKjMol ?? null;
+                const hasAnyDg = primaryDg !== null;
+                const hasThermoDivergence = Boolean(
+                  s2Dg !== null &&
+                    s1Dg !== null &&
+                    ((s2Dg > 2 && s1Dg < -10) || Math.abs(s2Dg - s1Dg) > 35)
+                );
+                const compactKin = lastSandboxReport.kineticsSummary
+                  ? lastSandboxReport.kineticsSummary.replace(/^一阶段经验估算\s*·\s*/, '')
+                  : null;
+                const phaseWarnings = evaluateThermalPhaseBoundaries({
+                  tempK: usedCond.tempK ?? 298.15,
+                  pressureAtm: usedCond.pressureAtm ?? 1.0,
+                  solvent: usedCond.solvent ?? 'neat',
+                  species: (lastSandboxReport.stage1ReactantIds ?? [])
+                    .map((id) => doc.nodes.find((n) => n.id === id))
+                    .filter((n): n is CanvasNode => Boolean(n))
+                    .map((n) => ({ title: n.title, formula: computeSummary(n.graph).formula })),
+                });
+                const topCandBarrier = s2?.aiCandidates?.find(
+                  (c) => !c.atomMismatchWarning && typeof c.deltaGDaggerKjMol === 'number' && Number.isFinite(c.deltaGDaggerKjMol)
+                )?.deltaGDaggerKjMol;
+                const explicitBarrier = realBarrier ?? topCandBarrier ?? estBarrier ?? null;
+                const hasExplicitBarrier = explicitBarrier !== null;
+                const profileDg = s2HasValidProduct || liveDg !== null || s1Dg !== null ? primaryDg : null;
+                const rawBarrier =
+                  explicitBarrier ??
+                  (profileDg !== null ? Math.round(Math.max(45, Math.min(185, 68 + 0.25 * profileDg)) * 10) / 10 : null);
+                const canDrawProfile = rawBarrier !== null || profileDg !== null;
+
+                if (
+                  !activeReportEdge &&
+                  !hasAnyDg &&
+                  !compactKin &&
+                  !lastSandboxReport.isStage2Running &&
+                  !s2 &&
+                  phaseWarnings.length === 0
+                ) {
+                  return null;
+                }
+
+                return (
+                  <div className="space-y-1.5">
+                    <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 space-y-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-[var(--cb-ink)]">热力学与动力学</span>
+                          <span className="text-[var(--cb-ink-muted)] font-mono">
+                            {formatTempDisplay(usedCond.tempK, tempUnit)} · {formatSolventLabelZh(usedCond.solvent, effectiveReportTitle)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {canDrawProfile && (
+                            <button
+                              type="button"
+                              onClick={() => setShowEnergyProfile((v) => !v)}
+                              className="cb-btn-secondary inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium"
+                              title="展开或收起反应自由能剖面图与平衡转化率曲线"
+                            >
+                              {showEnergyProfile ? '收起曲线' : '能垒曲线'}
+                              {showEnergyProfile ? (
+                                <ChevronUp className="w-3 h-3" />
+                              ) : (
+                                <ChevronDown className="w-3 h-3" />
+                              )}
+                            </button>
+                          )}
+                          {activeReportEdge && (
+                            <button
+                              type="button"
+                              disabled={activeReportThermo?.loading}
+                              onClick={() =>
+                                void computeEdgeThermodynamics(
+                                  activeReportEdge.id,
+                                  usedCond.tempK,
+                                  usedCond.solvent,
+                                  usedCond.pressureAtm ?? 1.0
+                                )
+                              }
+                              className="cb-btn-accent-soft border inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium disabled:opacity-50"
+                            >
+                              <Zap className="w-3 h-3" />
+                              {activeReportThermo?.loading ? '计算中…' : hasAnyDg ? '重算 ΔG' : '计算 ΔG'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {activeReportThermo?.loading ? (
+                          <span className="inline-flex items-center gap-1 cb-text-accent">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            正在实时核算 ΔG…
+                          </span>
+                        ) : s2?.missingThermoData && primaryDg === null ? (
+                          <span className="px-2 py-0.5 rounded-full cb-tone-warn border font-mono">
+                            {s2.missingThermoSpecies && s2.missingThermoSpecies.length > 0
+                              ? `ΔG 未知（缺 ${s2.missingThermoSpecies.join('、')} 基线）`
+                              : 'ΔG 未知（缺失基线）'}
+                          </span>
+                        ) : primaryDg !== null ? (
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-mono border ${
+                              hasThermoDivergence ? 'cb-tone-warn' : 'cb-tone-success'
+                            }`}
+                          >
+                            ΔG ≈ {primaryDg > 0 ? '+' : ''}
+                            {primaryDg} kJ/mol{primaryDgSource && reportViewMode === 'audit' ? ` · ${primaryDgSource}` : ''}
+                          </span>
+                        ) : null}
+
+                        {realBarrier !== null ? (
+                          <span
+                            title={s2?.kineticVerdict || 'GFN2-xTB --path 过渡态实算活化自由能垒'}
+                            className="px-2 py-0.5 rounded-full cb-tone-accent border font-mono"
+                          >
+                            ΔG‡ ≈ {realBarrier} kJ/mol{reportViewMode === 'audit' ? ' · GFN2-xTB' : ''}
+                          </span>
+                        ) : estBarrier !== null ? (
+                          <span className="px-2 py-0.5 rounded-full cb-tone-kinetics border font-mono">
+                            ΔG‡ ≈ {estBarrier} kJ/mol
+                            {lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {showEnergyProfile && canDrawProfile && (() => {
+                        const dg = profileDg ?? 0;
+                        const baseBarrier = rawBarrier ?? 65;
+                        const barrier =
+                          dg > 0 && baseBarrier < dg
+                            ? Math.round((dg + Math.max(4, Math.min(18, baseBarrier))) * 10) / 10
+                            : baseBarrier;
+                        const yR = 34;
+                        const yTS = Math.max(8, Math.min(24, yR - Math.min(24, barrier * 0.22)));
+                        const yP =
+                          dg < 0
+                            ? Math.min(54, yR + Math.min(20, Math.max(4, Math.abs(dg) * 0.16)))
+                            : dg > 0
+                              ? Math.max(yTS + 5, yR - Math.min(18, Math.max(3, dg * 0.16)))
+                              : yR;
+                        const reactantFormulas = (lastSandboxReport.stage1ReactantIds ?? [])
+                          .map((id) => doc.nodes.find((n) => n.id === id))
+                          .filter((n): n is CanvasNode => Boolean(n))
+                          .map((n) => computeSummary(n.graph).formula);
+                        const productFormulas = (lastSandboxReport.stage1Products ?? []).map((p) =>
+                          computeSummary(p.graph).formula
+                        );
+                        const eqSummary = evaluateContinuousEquilibrium({
+                          deltaGKjMol: dg,
+                          tempK: usedCond.tempK ?? 298.15,
+                          pressureAtm: usedCond.pressureAtm ?? 1.0,
+                          reactantFormulas,
+                          productFormulas,
+                          titleHint: effectiveReportTitle,
+                        });
+                        return (
+                          <div className="pt-1.5 border-t border-[color:var(--cb-border)] space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--cb-ink-muted)]">反应坐标能垒剖面</span>
+                              <button
+                                type="button"
+                                onClick={() => setShowThermoCurve((v) => !v)}
+                                className="cb-btn-accent-soft border px-1.5 py-0.5 rounded font-medium"
+                              >
+                                {showThermoCurve ? '隐藏平衡曲线' : '平衡曲线'}
+                              </button>
+                            </div>
+                            <svg viewBox="0 0 280 64" className="w-full h-16 overflow-visible" role="img" aria-label="反应自由能剖面图">
+                              <line x1="16" y1={yR} x2="264" y2={yR} stroke="var(--cb-ink-muted)" strokeOpacity="0.32" strokeDasharray="3 3" />
+                              <path
+                                d={`M 20 ${yR} C 68 ${yR}, 96 ${yTS}, 140 ${yTS} C 184 ${yTS}, 212 ${yP}, 260 ${yP}`}
+                                fill="none"
+                                stroke="var(--cb-sem-kinetics)"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                              />
+                              <line x1="140" y1={yTS} x2="140" y2={yR} stroke="var(--cb-sem-kinetics)" strokeWidth="1" strokeDasharray="2 2" />
+                              <circle cx="24" cy={yR} r="3" fill="var(--cb-accent)" />
+                              <circle cx="140" cy={yTS} r="3.2" fill="var(--cb-sem-kinetics)" />
+                              <circle cx="256" cy={yP} r="3" fill={dg <= 0 ? 'var(--cb-sem-thermo)' : 'var(--cb-sem-danger)'} />
+                              <text x="20" y={Math.min(60, yR + 13)} fontSize="9" fill="var(--cb-ink-muted)">R</text>
+                              <text x="140" y={Math.max(8, yTS - 4)} textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--cb-sem-kinetics)">
+                                {hasExplicitBarrier ? `TS‡ (${barrier})` : 'TS‡ (未评估)'}
+                              </text>
+                              <text x="256" y={yP >= 48 ? yP - 6 : Math.min(60, yP + 13)} textAnchor="end" fontSize="9" fill="var(--cb-ink)">
+                                P{profileDg !== null ? ` (ΔG ${profileDg > 0 ? '+' : ''}${profileDg})` : ''}
+                              </text>
+                            </svg>
+                            {showThermoCurve && (() => {
+                              const pts = eqSummary.curvePoints;
+                              const minT = pts[0]?.tempK ?? 250;
+                              const maxT = pts[pts.length - 1]?.tempK ?? 900;
+                              const tSpan = Math.max(1, maxT - minT);
+                              const dgs = pts.map((p) => p.deltaGKj);
+                              const minG = Math.min(-20, ...dgs);
+                              const maxG = Math.max(20, ...dgs);
+                              const gSpan = Math.max(10, maxG - minG);
+                              const xOf = (t: number) => 22 + ((t - minT) / tSpan) * 236;
+                              const yConv = (c: number) => 66 - (c / 100) * 52;
+                              const yDg = (g: number) => 66 - ((g - minG) / gSpan) * 52;
+                              const convPath = pts
+                                .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.tempK).toFixed(1)} ${yConv(p.conversionPct).toFixed(1)}`)
+                                .join(' ');
+                              const dgPath = pts
+                                .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.tempK).toFixed(1)} ${yDg(p.deltaGKj).toFixed(1)}`)
+                                .join(' ');
+                              const curX = xOf(Math.max(minT, Math.min(maxT, eqSummary.tempK)));
+                              const isVirtuallyIrreversible = eqSummary.conversionPct >= 99.9 && dg < -40;
+                              return (
+                                <div className="pt-1.5 border-t border-[color:var(--cb-border)] space-y-1">
+                                  <div className="font-semibold cb-text-accent">{eqSummary.systemLabelZh}</div>
+                                  <div className="flex items-center gap-2 flex-wrap font-mono text-[var(--cb-ink)]">
+                                    <span>K = {eqSummary.kFormatted}</span>
+                                    <span>·</span>
+                                    {isVirtuallyIrreversible ? (
+                                      <span className="cb-text-success font-sans">热力学强倾向正向，近似完全转化</span>
+                                    ) : (
+                                      <span className="cb-text-success">平衡转化率 α ≈ {eqSummary.conversionPct}%</span>
+                                    )}
+                                    {eqSummary.inversionTempK !== null && (
+                                      <>
+                                        <span>·</span>
+                                        <span className="cb-text-warn">反转零点 T* ≈ {eqSummary.inversionTempK} K</span>
+                                      </>
+                                    )}
+                                  </div>
+                                  <svg viewBox="0 0 280 78" className="w-full h-20 overflow-visible" role="img" aria-label="反应速率与平衡曲线">
+                                    <line x1="22" y1={yDg(0)} x2="258" y2={yDg(0)} stroke="var(--cb-ink-muted)" strokeOpacity="0.35" strokeDasharray="3 3" />
+                                    <line x1={curX} y1="12" x2={curX} y2="66" stroke="var(--cb-sem-macro)" strokeOpacity="0.8" strokeDasharray="2 2" />
+                                    <path d={dgPath} fill="none" stroke="var(--cb-accent)" strokeWidth="1.6" />
+                                    <path d={convPath} fill="none" stroke="var(--cb-sem-thermo)" strokeWidth="1.8" />
+                                    <text x="22" y="76" fontSize="8" fill="var(--cb-ink-muted)">{Math.round(minT)} K</text>
+                                    <text x={curX} y="10" textAnchor="middle" fontSize="8" fill="var(--cb-sem-macro)">{Math.round(eqSummary.tempK)} K</text>
+                                    <text x="258" y="76" textAnchor="end" fontSize="8" fill="var(--cb-ink-muted)">{Math.round(maxT)} K</text>
+                                    <text x="258" y="20" textAnchor="end" fontSize="8" fill="var(--cb-sem-thermo)">α%</text>
+                                    <text x="22" y="20" fontSize="8" fill="var(--cb-accent)">ΔG</text>
+                                  </svg>
+                                  {!isVirtuallyIrreversible && (
+                                    <div className="flex items-center gap-1.5 flex-wrap text-[var(--cb-ink-muted)]">
+                                      {eqSummary.equilibriumMoleFractions.map((mf) => (
+                                        <span key={mf.label} className="px-1.5 py-0.5 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] font-mono">
+                                          {mf.label}: {mf.fractionPct}%
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {eqSummary.catalyticWindowZh && (
+                                    <div className="cb-text-warn leading-snug">{eqSummary.catalyticWindowZh}</div>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        );
+                      })()}
+
+                      {reportViewMode === 'audit' && (
+                        <div className="space-y-1 pt-1 border-t border-[color:var(--cb-border)]">
+                          {compactKin && (
+                            <div className="text-[var(--cb-ink)] leading-relaxed">
+                              <span className="font-semibold cb-text-kinetics mr-1.5">动力学估算：</span>
+                              <span className="font-mono">{compactKin}</span>
+                            </div>
+                          )}
+                          {lastSandboxReport.isStage2Running ? (
+                            <div className="text-[var(--cb-ink-muted)]">多引擎核算：正在异步运行多轨交叉求解与量子化学精算…</div>
+                          ) : lastSandboxReport.stage1Blocked || lastSandboxReport.solventConflict ? (
+                            <div className="cb-text-danger leading-relaxed">
+                              <span className="font-semibold mr-1.5">一阶段门控：</span>
+                              <span>已由一阶段确定性物理/溶剂相容性门控终结（已跳过二级预测）</span>
+                            </div>
+                          ) : s2?.summary ? (
+                            <div className="text-[var(--cb-ink)] leading-relaxed">
+                              <span className="font-semibold cb-text-success mr-1.5">多引擎核算：</span>
+                              <span>{s2.summary}</span>
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+
+                    {phaseWarnings.length > 0 && (
+                      <div className="space-y-1">
+                        {phaseWarnings.map((pw, idx) => (
+                          <div
+                            key={`${pw.kind}-${idx}`}
+                            className={`rounded-lg px-2.5 py-1.5 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
+                              pw.severity === 'danger'
+                                ? 'cb-tone-danger'
+                                : pw.severity === 'warning'
+                                  ? 'cb-tone-warn'
+                                  : 'cb-tone-accent'
+                            }`}
+                          >
+                            <div className="font-semibold">{pw.title}</div>
+                            <div className="opacity-90 text-[var(--cb-ink)]">{pw.detail}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {lastSandboxReport.stage2Report?.spectatorFormulas &&
+                lastSandboxReport.stage2Report.spectatorFormulas.length > 0 && (
+                  <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] font-mono">
+                    未转化 / 旁观组分：
+                    {lastSandboxReport.stage2Report.spectatorFormulas
+                      .map((f) => formatDisplayFormulaSubscript(f))
+                      .join('、')}
+                  </div>
+                )}
+
+              {/* 置顶推演产物 */}
+              {lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0 && (
+                <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold cb-text-accent">推演产物</span>
+                    {lastSandboxReport.stage1Products.length > 1 && (() => {
+                      const allWritten = lastSandboxReport.stage1Products.every((p) =>
+                        Boolean(p.writtenNodeId && doc.nodes.some((n) => n.id === p.writtenNodeId))
+                      );
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => void writeAllStage1ProductsToCanvas()}
+                          className={`${allWritten ? 'cb-pill-success' : 'cb-pill-accent'} px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium`}
+                          title={
+                            allWritten
+                              ? '全套产物均已在画布中，点击直接定位（不会重复写入）'
+                              : '将全部产物与副产物接入同一反应边写入画布'
+                          }
+                        >
+                          {allWritten ? '已写入 · 定位' : '写入全套产物'}
+                        </button>
+                      );
+                    })()}
+                  </div>
+                  <div className="space-y-1">
+                    {lastSandboxReport.stage1Products.map((prod, idx) => {
+                      const writtenNode = prod.writtenNodeId
+                        ? doc.nodes.find((n) => n.id === prod.writtenNodeId)
+                        : undefined;
+                      const writtenExists = Boolean(writtenNode);
+                      const condTempK = lastSandboxReport.conditionsUsed?.tempK ?? sandboxConditions.tempK;
+                      const condSolvent = lastSandboxReport.conditionsUsed?.solvent ?? sandboxConditions.solvent;
+                      const prodPhase =
+                        prod.graph?.atoms?.length > 0
+                          ? resolvePhysicalState(prod.graph, condTempK, condSolvent, prod.title)
+                          : null;
+                      const cleanProdTitle = stripFormulaSuffixFromTitle(writtenNode?.title || prod.title);
+                      return (
+                        <div
+                          key={`${cleanProdTitle}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] px-2 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (writtenExists && prod.writtenNodeId) selectNode(prod.writtenNodeId);
+                              }}
+                              className={`text-left font-medium truncate block w-full ${
+                                writtenExists
+                                  ? 'text-[var(--cb-ink)] hover:cb-text-accent cursor-pointer'
+                                  : 'text-[var(--cb-ink)] cursor-default'
+                              }`}
+                              title={prod.notes}
+                            >
+                              {cleanProdTitle}
+                            </button>
+                            <div className="text-[var(--cb-ink-muted)] font-mono flex flex-wrap items-center gap-1.5">
+                              <span>{formatDisplayFormulaSubscript(prod.graph?.atoms?.length ? prod.graph : prod.formula)}</span>
+                              {prodPhase && (
+                                <span
+                                  title={`${prodPhase.labelZh} · ${prodPhase.sourceLabel}（${prodPhase.reason}）`}
+                                  className="px-1 py-0 rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] font-sans text-[calc(0.5625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]"
+                                >
+                                  {prodPhase.badge} {prodPhase.sourceLabel}
+                                </span>
+                              )}
+                              {writtenExists && (
+                                <span className="px-1 py-0 rounded cb-tone-success">已写入</span>
+                              )}
+                            </div>
+                            {reportViewMode === 'audit' && (() => {
+                              const uniqueNote =
+                                prod.notes && prod.notes.trim() !== effectiveReportSummary.trim()
+                                  ? prod.notes.trim()
+                                  : '';
+                              if (!prodPhase?.reason && !uniqueNote) return null;
+                              return (
+                                <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] leading-snug">
+                                  {prodPhase?.reason ? `相态依据：${prodPhase.reason}` : ''}
+                                  {prodPhase?.reason && uniqueNote ? ' · ' : ''}
+                                  {uniqueNote}
+                                </div>
+                              );
+                            })()}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void writeStage1ProductToCanvas(idx)}
+                            className="shrink-0 px-2 py-0.5 rounded cb-btn-accent-soft border"
+                          >
+                            {writtenExists ? '定位/更新' : '写入'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 多引擎候选方案 */}
+              {(lastSandboxReport.isStage2Running || lastSandboxReport.stage2Report) && (() => {
+                const s2 = lastSandboxReport.stage2Report;
+                const hasPrimaryProducts = Boolean(
+                  lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0
+                );
+                const shouldPinCandidatesAtTop = !hasPrimaryProducts || s2?.status === 'diverged';
+                const isSimpleCompact =
+                  reportViewMode === 'simple' &&
+                  !lastSandboxReport.isStage2Running &&
+                  Boolean(s2) &&
+                  !shouldPinCandidatesAtTop;
+                if (isSimpleCompact && s2) {
+                  return (
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                      <span className="font-semibold cb-text-success">✓ 已完成辅助核验</span>
+                      <button
+                        type="button"
+                        onClick={() => setReportViewMode('audit')}
+                        className="shrink-0 cb-text-accent hover:underline underline-offset-2"
+                      >
+                        查看详情
+                      </button>
+                    </div>
+                  );
+                }
+                if (!shouldPinCandidatesAtTop && reportViewMode === 'audit') return null;
+                const independentSubCands = (s2?.aiCandidates ?? []).filter(
+                  (c) => !c.atomMismatchWarning && c.reactantNodeIds && c.reactantNodeIds.length > 0
+                );
+                const hasMultipleSubReactions =
+                  independentSubCands.length >= 2 &&
+                  new Set(independentSubCands.map((c) => [...(c.reactantNodeIds ?? [])].sort().join(','))).size >= 2;
+                return (
+                  <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-semibold cb-text-success">
+                        {hasPrimaryProducts
+                          ? '多引擎竞争候选与仲裁'
+                          : hasMultipleSubReactions
+                            ? `推演产物（已拆分为 ${independentSubCands.length} 组独立子反应）`
+                            : '推演产物与候选方案'}
+                      </span>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {hasMultipleSubReactions && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void (async () => {
+                                for (const cand of independentSubCands) {
+                                  await materializePredictedProduct(
+                                    cand.netProductSmiles ?? cand.smiles,
+                                    cand.tracks && cand.tracks.length > 0
+                                      ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
+                                      : `多引擎 · ${cand.deltaGSource}`,
+                                    cand.score,
+                                    cand.atomMismatchWarning,
+                                    {
+                                      reactantIds: cand.reactantNodeIds,
+                                      reactantCoeffs: cand.reactantCoeffs,
+                                      catalystNodeIds: cand.catalystNodeIds,
+                                      byproducts: cand.byproducts,
+                                      stepLabel: resolveCanonicalReactionName(cand.reactionLabel || effectiveReportTitle),
+                                    }
+                                  );
+                                }
+                              })();
+                            }}
+                            className="cb-pill-accent px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                          >
+                            拆分写入全部子反应
+                          </button>
+                        )}
+                        {reportViewMode === 'audit' && s2?.deltaGSource && s2.deltaGKjMol !== null && s2.deltaGKjMol !== undefined && (
+                          <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink-muted)]">
+                            {s2.deltaGSource}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {lastSandboxReport.isStage2Running ? (
+                      <div className="text-[var(--cb-ink-muted)]">正在运行热力学与多引擎交叉求解…</div>
+                    ) : s2 ? (
+                      <>
+                        {(() => {
+                          const allCands = (s2.aiCandidates ?? []).slice(0, 10);
+                          const validSimpleCands = allCands.filter((cand) => !cand.atomMismatchWarning);
+                          const visibleCands =
+                            reportViewMode === 'audit'
+                              ? allCands
+                              : showAllSimpleCandidates
+                                ? validSimpleCands
+                                : validSimpleCands.slice(0, 1);
+                          const hasMoreSimple = reportViewMode !== 'audit' && validSimpleCands.length > 1;
+                          if (visibleCands.length > 0) {
+                            return (
+                              <div className="space-y-1 pt-0.5">
+                                {visibleCands.map((cand, idx) => (
+                                  <div
+                                    key={`${cand.smiles}-${idx}`}
+                                    className="flex items-start justify-between gap-2 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] px-2 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]"
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      <div className="font-mono text-[var(--cb-ink)] flex flex-wrap items-center gap-1.5">
+                                        <span className={cand.atomMismatchWarning ? 'text-[var(--cb-ink-muted)] break-words' : 'break-words'}>
+                                          #{idx + 1} {cand.displayLabel ?? cand.smiles}
+                                        </span>
+                                        {cand.deltaGSource !== 'Inorganic-GEM' && cand.byproducts && cand.byproducts.length > 0 && (
+                                          <span className="inline-flex flex-wrap items-center gap-1">
+                                            {cand.byproducts.map((b, bi) => (
+                                              <span
+                                                key={`${b.formula}-${bi}`}
+                                                title={b.note}
+                                                className={
+                                                  b.plausibility === 'residual' || b.plausibility === 'implausible'
+                                                    ? 'cb-text-danger'
+                                                    : b.plausibility === 'unreacted'
+                                                      ? 'cb-text-warn'
+                                                      : 'cb-text-accent'
+                                                }
+                                              >
+                                                + {b.coeff > 1 ? `${b.coeff} ` : ''}
+                                                {formatDisplayFormulaSubscript(b.formula)}
+                                              </span>
+                                            ))}
+                                          </span>
+                                        )}
+                                        {cand.atomMismatchWarning && (
+                                          <span className="px-1.5 py-0 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[var(--cb-ink-muted)] font-sans">
+                                            已拦截
+                                          </span>
+                                        )}
+                                        {!cand.atomMismatchWarning && cand.consensusLevel === 'multi_track_consensus' && (
+                                          <span title={cand.consensusNote} className="px-1.5 py-0 rounded cb-tone-success border font-sans">
+                                            多轨共识
+                                          </span>
+                                        )}
+                                        {!cand.atomMismatchWarning && cand.consensusLevel === 'disputed_xtb_arbitrated' && (
+                                          <span title={cand.consensusNote} className="px-1.5 py-0 rounded cb-tone-warn border font-sans">
+                                            {cand.deltaGSource === 'GFN2-xTB' ? 'xTB 仲裁' : '热力学排序'}
+                                          </span>
+                                        )}
+                                        {cand.isRuleMatch && <span className="cb-text-success font-sans">[与规则一致]</span>}
+                                      </div>
+                                      <div className="text-[var(--cb-ink-muted)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                        {!cand.atomMismatchWarning && (
+                                          <span>置信 {Math.min(99.9, Math.max(0, cand.score > 1 ? cand.score : cand.score * 100)).toFixed(1)}%</span>
+                                        )}
+                                        {reportViewMode === 'audit' && cand.consensusNote && <span>{cand.consensusNote}</span>}
+                                        {cand.byproductAudit && (
+                                          <span
+                                            title={cand.byproductAudit.rationale}
+                                            className={`px-1 py-0 rounded border font-medium ${
+                                              cand.byproductAudit.verdict === 'confirmed_stable'
+                                                ? 'cb-tone-success'
+                                                : cand.byproductAudit.verdict === 'unreacted_partner'
+                                                  ? 'cb-tone-warn'
+                                                  : 'cb-tone-danger'
+                                            }`}
+                                          >
+                                            {cand.byproductAudit.label}
+                                          </span>
+                                        )}
+                                        {cand.deltaGKjMol !== null && (
+                                          <span className="font-mono cb-text-accent">
+                                            ΔG ≈ {cand.deltaGKjMol > 0 ? '+' : ''}
+                                            {cand.deltaGKjMol} kJ/mol
+                                            {reportViewMode === 'audit' ? ` · ${cand.deltaGSource}` : ''}
+                                          </span>
+                                        )}
+                                        {cand.atomMismatchWarning && (
+                                          <span className="font-mono cb-text-danger">
+                                            {cand.byproductAudit ? '原始候选守恒差额：' : '守恒诊断：'}
+                                            {cand.atomMismatchWarning}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    {cand.atomMismatchWarning ? (
+                                      <span
+                                        title={`该候选未通过原子守恒或价态校验（${cand.atomMismatchWarning}），已禁止写入画布`}
+                                        className="shrink-0 px-2 py-0.5 rounded cb-tone-danger border text-[calc(0.625rem*var(--cb-text-scale))] cursor-not-allowed select-none"
+                                      >
+                                        已拦截 · 禁止写入
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void materializePredictedProduct(
+                                            cand.netProductSmiles ?? cand.smiles,
+                                            cand.tracks && cand.tracks.length > 0
+                                              ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
+                                              : `ReactionT5 + ${cand.deltaGSource}`,
+                                            cand.score,
+                                            cand.atomMismatchWarning,
+                                            {
+                                              reactantIds:
+                                                cand.reactantNodeIds && cand.reactantNodeIds.length > 0
+                                                  ? cand.reactantNodeIds
+                                                  : lastSandboxReport.stage1ReactantIds,
+                                              reactantCoeffs: cand.reactantCoeffs,
+                                              catalystNodeIds: cand.catalystNodeIds,
+                                              byproducts: cand.byproducts,
+                                              stepLabel: resolveCanonicalReactionName(cand.reactionLabel || effectiveReportTitle),
+                                            }
+                                          )
+                                        }
+                                        className="shrink-0 px-2 py-0.5 rounded cb-btn-accent-soft border"
+                                      >
+                                        写入
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                                {hasMoreSimple && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowAllSimpleCandidates((v) => !v)}
+                                    className="w-full py-1 rounded bg-[var(--cb-surface)] hover:bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] cb-text-accent text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                                  >
+                                    {showAllSimpleCandidates ? '收起更多' : '展开更多'}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          }
+                          if (!s2.aiTopSmiles) {
+                            return (
+                              <div className="flex items-center justify-between gap-2 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] px-2 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">
+                                <span className="min-w-0 flex-1 leading-relaxed">
+                                  {lastSandboxReport.stage1Blocked || lastSandboxReport.solventConflict
+                                    ? '已由一阶段确定性门控终结，未生成可写入画布的反应产物；请按上方建议调整条件。'
+                                    : allCands.length > 0
+                                      ? `已安全拦截 ${allCands.length} 条原子不守恒或热力学禁阻候选（切换至「完整」查看诊断）。`
+                                      : s2.summary || '当前未生成可自动写入画布的守恒产物结构；可转交右侧 AI 助手定性分析。'}
+                                </span>
+                                {allCands.length > 0 && reportViewMode !== 'audit' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReportViewMode('audit')}
+                                    className="shrink-0 cb-btn-secondary px-2 py-0.5 rounded"
+                                  >
+                                    查看详情
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
+                        {!s2.aiCandidates?.length && s2.aiTopSmiles && (
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void materializePredictedProduct(
+                                  s2.aiTopSmiles!,
+                                  '多引擎预测候选',
+                                  s2.aiConfidence ?? 0.5,
+                                  undefined,
+                                  {
+                                    reactantIds: lastSandboxReport.stage1ReactantIds,
+                                    stepLabel: effectiveReportTitle,
+                                  }
+                                )
+                              }
+                              className="cb-btn-accent-soft border px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))]"
+                            >
+                              写入预测产物
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : null}
+                  </div>
+                );
+              })()}
+
+              {/* 完整模式：多引擎求解审计明细（修复越权写入漏洞：严格拦截 atomMismatchWarning！） */}
+              {reportViewMode === 'audit' && lastSandboxReport.stage2Report && (() => {
+                const s2 = lastSandboxReport.stage2Report;
+                const hasPrimaryProducts = Boolean(
+                  lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0
+                );
+                const showExtraCandidatesHere = hasPrimaryProducts && s2.status !== 'diverged' && (s2.aiCandidates?.length ?? 0) > 0;
+                return (
+                  <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                    <div className="font-semibold text-[var(--cb-ink)]">多引擎求解审计明细</div>
+                    {s2.details.length > 0 && (
+                      <ul className="space-y-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] list-disc pl-3.5">
+                        {s2.details.map((d, i) => (
+                          <li key={i}>{d}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {showExtraCandidatesHere && s2.aiCandidates && (
+                      <div className="space-y-1 pt-1">
+                        <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">
+                          多模型排序候选 · 前 {Math.min(10, s2.aiCandidates.length)} 种
+                        </div>
+                        {s2.aiCandidates.slice(0, 10).map((cand, idx) => (
+                          <div
+                            key={`${cand.smiles}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="font-mono text-[var(--cb-ink)] truncate">
+                                #{idx + 1} {cand.displayLabel ?? cand.smiles}
+                                {cand.isRuleMatch && <span className="ml-1.5 cb-text-success"> [与主结论一致]</span>}
+                              </div>
+                              <div className="text-[var(--cb-ink-muted)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                {!cand.atomMismatchWarning && (
+                                  <span>置信 {Math.min(99.9, Math.max(0, cand.score > 1 ? cand.score : cand.score * 100)).toFixed(1)}%</span>
+                                )}
+                                {cand.deltaGKjMol !== null && (
+                                  <span className="font-mono cb-text-accent">
+                                    ΔG ≈ {cand.deltaGKjMol > 0 ? '+' : ''}
+                                    {cand.deltaGKjMol} kJ/mol ({cand.deltaGSource})
+                                  </span>
+                                )}
+                                {cand.deltaGDaggerKjMol != null && (
+                                  <span className="font-mono cb-text-warn">
+                                    ΔG‡ ≈ {cand.deltaGDaggerKjMol} kJ/mol ({cand.barrierSource || 'Barrier-GNN'})
+                                  </span>
+                                )}
+                                {cand.tracks && cand.tracks.length > 0 && (
+                                  <span className="cb-text-success">[{cand.tracks.join(' + ')}]</span>
+                                )}
+                                {cand.atomMismatchWarning && (
+                                  <span className="font-mono cb-text-danger">守恒诊断：{cand.atomMismatchWarning}</span>
+                                )}
+                              </div>
+                              {cand.consensusNote && (
+                                <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] truncate" title={cand.consensusNote}>
+                                  {cand.consensusNote}
+                                </div>
+                              )}
+                            </div>
+                            {cand.atomMismatchWarning ? (
+                              <span
+                                title={`该候选未通过原子守恒或价态校验（${cand.atomMismatchWarning}），已禁止写入画布`}
+                                className="shrink-0 px-2 py-0.5 rounded cb-tone-danger border text-[calc(0.625rem*var(--cb-text-scale))] cursor-not-allowed select-none"
+                              >
+                                已拦截 · 禁止写入
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void materializePredictedProduct(
+                                    cand.netProductSmiles ?? cand.smiles,
+                                    cand.tracks && cand.tracks.length > 0
+                                      ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
+                                      : `ReactionT5 + ${cand.deltaGSource}`,
+                                    cand.score,
+                                    cand.atomMismatchWarning,
+                                    {
+                                      reactantIds:
+                                        cand.reactantNodeIds && cand.reactantNodeIds.length > 0
+                                          ? cand.reactantNodeIds
+                                          : lastSandboxReport.stage1ReactantIds,
+                                      reactantCoeffs: cand.reactantCoeffs,
+                                      catalystNodeIds: cand.catalystNodeIds,
+                                      byproducts: cand.byproducts,
+                                      stepLabel: resolveCanonicalReactionName(cand.reactionLabel || effectiveReportTitle),
+                                    }
+                                  )
+                                }
+                                className="shrink-0 px-2 py-0.5 rounded cb-btn-accent-soft border"
+                              >
+                                写入
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openEnginesModal()}
+                        className={`px-2 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] ${
+                          reactionModelEnabled && isReactionModelReady(reactionModelStatus)
+                            ? 'cb-btn-success-soft'
+                            : 'cb-btn-secondary'
+                        }`}
+                      >
+                        {reactionModelEnabled && isReactionModelReady(reactionModelStatus) ? 'ReactionT5v2 已就绪' : '配置 ReactionT5'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEnginesModal()}
+                        className={`px-2 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] ${
+                          graphEditModelStatus?.onnxReady ? 'cb-btn-success-soft' : 'cb-btn-accent-soft'
+                        }`}
+                      >
+                        {graphEditModelStatus?.onnxReady ? 'GraphEdit ONNX 已就绪' : 'GraphEdit BE 核已内置'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEnginesModal()}
+                        className={`px-2 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] ${
+                          capabilities?.xtb?.available ? 'cb-btn-success-soft' : 'cb-btn-secondary'
+                        }`}
+                      >
+                        {capabilities?.xtb?.available ? 'GFN2-xTB 已就绪' : '配置 / 安装 xTB'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </>
+      )}
+    </ReactionDetailFrame>,
+    reactionPortalEl
+  ) : null;
+
   return (
+    <div className="flex flex-1 min-h-0 w-full h-full overflow-hidden relative">
+      {reactionDetailPanelEl}
     <div
       ref={canvasHostRef}
-      className={`relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden touch-none ${
+      className={`relative flex-1 min-w-0 min-h-0 h-full bg-[var(--cb-canvas)] overflow-hidden touch-none ${
         spacePressed || canvasToolMode === 'pan'
           ? 'cursor-grab active:cursor-grabbing'
           : canvasToolMode === 'move'
@@ -2218,7 +4011,7 @@ export const InfiniteCanvas: React.FC = () => {
               refY="4"
               orient="auto"
             >
-              <polygon points="0 0, 10 4, 0 8" fill="var(--cb-accent)" />
+              <polygon points="0 0, 10 4, 0 8" fill="var(--cb-arrow-default)" />
             </marker>
             <marker
               id="dag-arrow-active"
@@ -2228,7 +4021,7 @@ export const InfiniteCanvas: React.FC = () => {
               refY="4"
               orient="auto"
             >
-              <polygon points="0 0, 10 4, 0 8" fill="var(--cb-node-border-intermediate)" />
+              <polygon points="0 0, 10 4, 0 8" fill="var(--cb-arrow-active)" />
             </marker>
             <marker
               id="dag-arrow-rev"
@@ -2238,7 +4031,7 @@ export const InfiniteCanvas: React.FC = () => {
               refY="4"
               orient="auto"
             >
-              <polygon points="10 0, 0 4, 10 8" fill="var(--cb-accent)" />
+              <polygon points="10 0, 0 4, 10 8" fill="var(--cb-arrow-default)" />
             </marker>
             <marker
               id="dag-arrow-cat"
@@ -2497,7 +4290,7 @@ export const InfiniteCanvas: React.FC = () => {
             const rightJuncX = sortedP.length > 1 ? Math.round(pxMin - Math.min(38, span * 0.22)) : pxMin;
             const isEdgeOpen = openEdgeId === edge.id;
             const isDirty = Boolean(edge.stoich_dirty);
-            const strokeCol = isDirty || isEdgeOpen ? 'var(--cb-node-border-intermediate)' : 'var(--cb-accent)';
+            const strokeCol = isDirty || isEdgeOpen ? 'var(--cb-arrow-active)' : 'var(--cb-arrow-default)';
             const strokeDash = isDirty ? '6 4' : undefined;
             const sw = isEdgeOpen ? 3.0 : 2.2;
             const markerEnd = isDirty || isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
@@ -2811,9 +4604,9 @@ export const InfiniteCanvas: React.FC = () => {
                     }}
                   >
                     <line x1={leftJuncX} y1={effectiveRyMid} x2={rightJuncX} y2={pyMid} stroke="transparent" strokeWidth={20} />
-                    <line x1={leftJuncX} y1={effectiveRyMid - 2.6} x2={rightJuncX - 6} y2={pyMid - 2.6} stroke="#7c3aed" strokeWidth={2.2} />
-                    <line x1={leftJuncX} y1={effectiveRyMid + 2.6} x2={rightJuncX - 6} y2={pyMid + 2.6} stroke="#d97706" strokeWidth={2.2} />
-                    <path d={`M ${rightJuncX - 10} ${pyMid - 8} L ${rightJuncX + 3} ${pyMid} L ${rightJuncX - 10} ${pyMid + 8} Z`} fill="#7c3aed" />
+                    <line x1={leftJuncX} y1={effectiveRyMid - 2.6} x2={rightJuncX - 6} y2={pyMid - 2.6} stroke="var(--cb-arrow-nuclear)" strokeWidth={2.2} />
+                    <line x1={leftJuncX} y1={effectiveRyMid + 2.6} x2={rightJuncX - 6} y2={pyMid + 2.6} stroke="var(--cb-arrow-active)" strokeWidth={2.2} />
+                    <path d={`M ${rightJuncX - 10} ${pyMid - 8} L ${rightJuncX + 3} ${pyMid} L ${rightJuncX - 10} ${pyMid + 8} Z`} fill="var(--cb-arrow-nuclear)" />
                   </g>
                 ) : (
                   <g
@@ -3102,8 +4895,8 @@ export const InfiniteCanvas: React.FC = () => {
                 width: 184,
                 ...(isEdgeOpen && !isEdgeDropHover
                   ? {
-                      borderColor: 'var(--cb-node-border-intermediate)',
-                      boxShadow: '0 0 0 2px color-mix(in srgb, var(--cb-node-border-intermediate) 30%, transparent)',
+                      borderColor: 'var(--cb-arrow-active)',
+                      boxShadow: '0 0 0 2px color-mix(in srgb, var(--cb-arrow-active) 30%, transparent)',
                     }
                   : {}),
               }}
@@ -3115,10 +4908,10 @@ export const InfiniteCanvas: React.FC = () => {
               }}
               className={`absolute rounded-lg border shadow-lg px-2 py-1 text-center cursor-pointer transition-all ${
                 isEdgeDropHover
-                  ? 'bg-amber-500/25 border-amber-400 ring-4 ring-amber-400/45 scale-105 z-30'
+                  ? 'cb-bg-warn-soft cb-border-warn-soft ring-4 cb-ring-accent scale-105 z-30'
                   : isEdgeOpen
                     ? 'bg-slate-900 z-20'
-                    : 'bg-slate-900/95 border-slate-700 hover:border-sky-400 z-10'
+                    : 'bg-slate-900/95 border-slate-700 hover:cb-border-accent-soft z-10'
               }`}
             >
               {edgeThermo && edgeThermo.deltaGKjMol !== null && (
@@ -3126,10 +4919,10 @@ export const InfiniteCanvas: React.FC = () => {
                   title={`${edgeThermo.summary}${edgeThermo.deltaGDaggerKjMol != null ? ` · ΔG‡ ≈ ${edgeThermo.deltaGDaggerKjMol} kJ/mol${edgeThermo.halfLifeLabel ? ` (t½ ${edgeThermo.halfLifeLabel})` : ''}` : ''}`}
                   className={`pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm ${
                     edgeThermo.deltaGKjMol < -10
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      ? 'cb-bg-success-soft cb-text-success cb-border-success-soft'
                       : edgeThermo.deltaGKjMol <= 15
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                        : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                        ? 'cb-bg-warn-soft cb-text-warn cb-border-warn-soft'
+                        : 'cb-bg-danger-soft cb-text-danger cb-border-danger-soft'
                   }`}
                 >
                   ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}
@@ -3141,7 +4934,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               )}
               {isEdgeDropHover && (
-                <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg">
+                <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full cb-bg-warn-solid text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg">
                   松手加入共反应物 (+)
                 </div>
               )}
@@ -3159,8 +4952,8 @@ export const InfiniteCanvas: React.FC = () => {
                   className={`absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg transition-colors text-white ${
                     (edge.missing_reactants && edge.missing_reactants.length > 0) ||
                     (edge.stoich_warning && edge.stoich_warning.includes('反应物不全'))
-                      ? 'bg-rose-600 hover:bg-rose-500'
-                      : 'bg-amber-700 hover:bg-amber-600'
+                      ? 'cb-bg-danger-solid hover:cb-bg-danger-soft-hover'
+                      : 'cb-bg-warn-solid hover:cb-bg-warn-soft-hover'
                   }`}
                   title={
                     edge.stoich_warning ||
@@ -3187,7 +4980,7 @@ export const InfiniteCanvas: React.FC = () => {
                   >
                     <span className="truncate">{rawLabel}</span>
                     {edge.user_edited && (
-                      <span className="shrink-0 px-1 py-0 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium">
+                      <span className="shrink-0 px-1 py-0 rounded cb-bg-warn-soft border cb-border-warn-soft cb-text-warn text-[calc(0.5625rem*var(--cb-text-scale))] font-medium">
                         已编辑
                       </span>
                     )}
@@ -3256,12 +5049,12 @@ export const InfiniteCanvas: React.FC = () => {
                 );
               })()}
               <div className="mt-0.5 flex items-center justify-between gap-1 whitespace-nowrap text-[calc(0.625rem*var(--cb-text-scale))]">
-                <span className="font-mono text-sky-300 shrink-0">{edge.yield_percent}%</span>
+                <span className="font-mono cb-text-accent shrink-0">{edge.yield_percent}%</span>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => void autoBalanceEdge(edge.id)}
-                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/35 text-violet-300"
+                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded cb-bg-kinetics-soft hover:cb-bg-kinetics-soft-hover cb-text-kinetics"
                     title="自动配平化学方程式"
                   >
                     <Scale className="w-2.5 h-2.5" />
@@ -3274,7 +5067,7 @@ export const InfiniteCanvas: React.FC = () => {
                         setSandboxReportOpen(false);
                       } else {
                         setOpenEdgeId(edge.id);
-                        setSandboxReportOpen(true);
+                        openWidget('reaction');
                       }
                     }}
                   className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -3310,7 +5103,7 @@ export const InfiniteCanvas: React.FC = () => {
                       ? `收起${intNoun}并恢复原布局`
                       : `在反应箭头中间展开${intNoun}（反应物 ──▶ [${isConcertedEdge ? 'TS‡' : '中间体'}] ──▶ 产物）`
                   }
-                  className="mt-1 w-full inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.6rem*var(--cb-text-scale))] font-medium transition-colors"
+                  className="mt-1 w-full inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded cb-bg-warn-soft hover:cb-bg-warn-soft-hover border cb-border-warn-soft cb-text-warn text-[calc(0.6rem*var(--cb-text-scale))] font-medium transition-colors"
                 >
                   <span>{isExpandedInt ? `收起${intNoun}` : `查看${intNoun}`}</span>
                   {isExpandedInt ? (
@@ -3375,21 +5168,21 @@ export const InfiniteCanvas: React.FC = () => {
                           title="点击在右侧多功能查看器中查看该中间体的 3D / 波谱 / 量子轨道 / 物化性质"
                           className={`rounded-xl bg-slate-900/95 border-2 border-dashed shadow-xl flex flex-col overflow-hidden cursor-pointer transition-all ${
                             inspectedIntermediate?.id === `int-${edge.id}-${card.key}`
-                              ? 'border-sky-400 ring-2 ring-sky-400/50'
-                              : 'hover:border-sky-400/90'
+                              ? 'cb-border-accent-soft ring-2 cb-ring-accent'
+                              : 'hover:cb-border-accent-soft'
                           }`}
                         >
                           {/* 顶部标题 + 与反应物对应的化学计量比例 */}
                           <div className="h-7 px-2 border-b border-slate-800 bg-slate-950/85 flex items-center justify-between gap-1.5 shrink-0">
                             <span
                               title={card.title}
-                              className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-200 truncate select-text"
+                              className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-warn truncate select-text"
                             >
                               [ {card.title} ]
                             </span>
                             <span
                               title="与参与反应物匹配的化学计量比例（瞬态中间体不计入净物料消耗）"
-                              className="px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono font-medium border bg-sky-500/20 border-sky-500/50 text-sky-200 shrink-0"
+                              className="px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono font-medium border cb-bg-accent-soft cb-border-accent-soft cb-text-accent shrink-0"
                             >
                               ×{matchedReactantRatio}
                             </span>
@@ -3551,7 +5344,9 @@ export const InfiniteCanvas: React.FC = () => {
                 ? 'var(--cb-node-border-intermediate)'
                 : isCatalystNode
                   ? 'var(--cb-node-border-catalyst)'
-                  : 'var(--cb-node-border-normal)';
+                  : isSelected
+                    ? 'var(--cb-accent)'
+                    : 'var(--cb-node-border-normal)';
 
           return (
             <div
@@ -3624,23 +5419,23 @@ export const InfiniteCanvas: React.FC = () => {
                     : 'border-[1.5px]'
               } ${
                 cardDrop?.mode === 'mix'
-                  ? 'border-emerald-400 ring-4 ring-emerald-400/45'
+                  ? 'cb-border-success-soft ring-4 cb-ring-accent'
                   : cardDrop?.mode === 'connect'
-                    ? 'border-sky-400 ring-4 ring-sky-400/45'
+                    ? 'cb-border-accent-soft ring-4 cb-ring-accent'
                     : isMultiPicked && selectedNodeIds.length >= 2
-                      ? 'border-emerald-400 ring-2 ring-emerald-400/50'
+                      ? 'cb-border-success-soft ring-2 cb-ring-accent'
                       : isSelected
                         ? isSolventConflict
-                          ? 'ring-2 ring-rose-500/45'
+                          ? 'ring-2 cb-ring-accent'
                           : isTs
-                            ? 'ring-2 ring-orange-500/40'
+                            ? 'ring-2 cb-ring-accent'
                             : isIntermediate
-                              ? 'ring-2 ring-amber-500/40'
+                              ? 'ring-2 cb-ring-accent'
                               : isCatalystNode
-                                ? 'ring-2 ring-emerald-500/40'
-                                : 'ring-2 ring-sky-500/35'
+                                ? 'ring-2 cb-ring-accent'
+                                : 'ring-2 cb-ring-accent'
                         : isSolventConflict
-                          ? 'ring-1 ring-rose-500/25'
+                          ? 'ring-1 cb-ring-accent'
                           : ''
               } ${isDraggingThis ? 'opacity-90 shadow-2xl' : ''}`}
             >
@@ -3649,8 +5444,8 @@ export const InfiniteCanvas: React.FC = () => {
                 <div
                   className={`pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-full font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] shadow-lg z-40 ${
                     cardDrop.mode === 'mix'
-                      ? 'bg-emerald-400 text-slate-950'
-                      : 'bg-sky-400 text-slate-950'
+                      ? 'cb-bg-success-solid text-slate-950'
+                      : 'cb-bg-accent-solid text-slate-950'
                   }`}
                 >
                   {cardDrop.mode === 'mix'
@@ -3677,7 +5472,7 @@ export const InfiniteCanvas: React.FC = () => {
                   };
                 }}
                 onClick={(e) => e.stopPropagation()}
-                className="absolute -right-2.5 top-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-slate-900 border-2 border-sky-400/80 hover:border-amber-400 hover:bg-amber-400 hover:text-slate-950 text-sky-300 shadow-md flex items-center justify-center transition-all opacity-75 group-hover:opacity-100 hover:scale-115 cursor-crosshair"
+                className="absolute -right-2.5 top-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-slate-900 border-2 cb-border-accent-soft hover:cb-border-warn-soft hover:cb-bg-warn-soft-hover hover:text-slate-950 cb-text-accent shadow-md flex items-center justify-center transition-all opacity-75 group-hover:opacity-100 hover:scale-115 cursor-crosshair"
               >
                 <ArrowRight className="w-2.5 h-2.5" />
               </button>
@@ -3696,7 +5491,7 @@ export const InfiniteCanvas: React.FC = () => {
                         toggleNodeSelection(node.id, true);
                       }}
                       className={`p-0.5 rounded shrink-0 ${
-                        isMultiPicked ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
+                        isMultiPicked ? 'cb-text-success' : 'text-slate-500 hover:text-slate-300'
                       }`}
                     >
                       {isMultiPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
@@ -3741,7 +5536,7 @@ export const InfiniteCanvas: React.FC = () => {
                           normalizeNodeRole(node.id);
                         }}
                         title="溶剂副反应预警卡片（点击或复制后转为常规反应物卡片）"
-                        className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border bg-rose-500/20 hover:bg-rose-500/30 border-rose-500/50 text-rose-200"
+                        className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border cb-bg-danger-soft hover:cb-bg-danger-soft-hover cb-border-danger-soft cb-text-danger"
                       >
                         溶剂
                       </button>
@@ -3754,7 +5549,7 @@ export const InfiniteCanvas: React.FC = () => {
                           normalizeNodeRole(node.id);
                         }}
                         title="催化反应催化剂（不参与化学计量消耗，单独显示在反应箭头正上方；选中后可通过「清除标记」或复制转为常规反应物）"
-                        className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border bg-emerald-500/20 border-emerald-500/50 text-emerald-200"
+                        className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border cb-bg-success-soft cb-border-success-soft cb-text-success"
                       >
                         催化剂
                       </button>
@@ -3784,7 +5579,7 @@ export const InfiniteCanvas: React.FC = () => {
                             setEditingRatioNodeId(null);
                           }
                         }}
-                        className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-sky-500/70 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-200 focus:outline-none"
+                        className="w-12 px-1 py-0.5 rounded bg-slate-950 border cb-border-accent-soft text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent focus:outline-none"
                       />
                     ) : (
                       <button
@@ -3820,10 +5615,10 @@ export const InfiniteCanvas: React.FC = () => {
                         }}
                         className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium border transition-colors ${
                           typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
-                            ? 'bg-sky-500/20 border-sky-500/50 text-sky-200 hover:bg-sky-500/30'
+                            ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent hover:cb-bg-accent-soft-hover'
                             : node.stoich_mode === 'excess'
-                              ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 hover:bg-amber-500/30'
-                              : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-amber-200 hover:border-amber-500/40'
+                              ? 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn hover:cb-bg-warn-soft-hover'
+                              : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:cb-text-warn hover:cb-border-warn-soft'
                         }`}
                       >
                         {typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
@@ -3841,7 +5636,7 @@ export const InfiniteCanvas: React.FC = () => {
                         e.stopPropagation();
                         openNodeEditor(node.id);
                       }}
-                      className="p-1 rounded text-slate-400 hover:text-emerald-300 hover:bg-slate-800"
+                      className="p-1 rounded text-slate-400 hover:cb-text-success hover:bg-slate-800"
                     >
                       <Edit3 className="w-3 h-3" />
                     </button>
@@ -3853,7 +5648,7 @@ export const InfiniteCanvas: React.FC = () => {
                         e.stopPropagation();
                         void deleteNode(node.id);
                       }}
-                      className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800"
+                      className="p-1 rounded text-slate-500 hover:cb-text-danger hover:bg-slate-800"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -3864,10 +5659,10 @@ export const InfiniteCanvas: React.FC = () => {
                 <div className="flex-1 bg-[#0b1120] relative overflow-hidden">
                   {(isIntermediate || isTs) && (
                     <>
-                      <div className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 border-amber-400/75" />
-                      <div className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 border-amber-400/75" />
+                      <div className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 cb-border-warn-soft" />
+                      <div className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 cb-border-warn-soft" />
                       {isTs && (
-                        <span className="pointer-events-none absolute right-3.5 top-1 text-xs font-bold text-amber-400">
+                        <span className="pointer-events-none absolute right-3.5 top-1 text-xs font-bold cb-text-warn">
                           ‡
                         </span>
                       )}
@@ -3876,7 +5671,7 @@ export const InfiniteCanvas: React.FC = () => {
                   {(() => {
                     const cleanSpinLabel = sanitizeNodeSpinLabel(node.spin_label);
                     return cleanSpinLabel ? (
-                      <span className="pointer-events-none absolute left-3 top-1.5 z-10 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium text-amber-300">
+                      <span className="pointer-events-none absolute left-3 top-1.5 z-10 px-1.5 py-0.5 rounded cb-bg-warn-soft border cb-border-warn-soft text-[calc(0.5625rem*var(--cb-text-scale))] font-medium cb-text-warn">
                         {cleanSpinLabel}
                       </span>
                     ) : null;
@@ -3887,9 +5682,9 @@ export const InfiniteCanvas: React.FC = () => {
                       (isNodeAlreadyOptimized(node) ? 'optimized' : 'unoptimized');
                     const optCls =
                       optStatus === 'optimizing'
-                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        ? 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn'
                         : optStatus === 'optimized'
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          ? 'cb-bg-success-soft cb-border-success-soft cb-text-success'
                           : 'bg-slate-800/80 border-slate-700 text-slate-400';
                     const optLabel =
                       optStatus === 'optimizing'
@@ -3998,12 +5793,12 @@ export const InfiniteCanvas: React.FC = () => {
                       : null;
                   const phaseCls =
                     physState?.state === 'g'
-                      ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+                      ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
                       : physState?.state === 'aq'
-                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                        ? 'cb-bg-success-soft cb-border-success-soft cb-text-success'
                         : physState?.state === 'l'
-                          ? 'bg-violet-500/15 border-violet-500/35 text-violet-300'
-                          : 'bg-amber-500/15 border-amber-500/35 text-amber-300';
+                          ? 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics'
+                          : 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn';
                   const effectiveMode: CardFormulaMode = nodeFormulaModes[node.id] ?? cardFormulaMode;
                   const formulaText = formatCardFormulaSubscript(node.graph, effectiveMode) || '空';
                   const isFormulaExpanded = expandedFormulaNodeId === node.id;
@@ -4094,7 +5889,7 @@ export const InfiniteCanvas: React.FC = () => {
         {/* 矩形框选区域 */}
         {marqueeBox && (
           <div
-            className="pointer-events-none absolute border-2 border-sky-400 bg-sky-400/15 rounded-sm z-50"
+            className="pointer-events-none absolute border-2 cb-border-accent-soft cb-bg-accent-soft rounded-sm z-50"
             style={{
               left: Math.min(marqueeBox.x0, marqueeBox.x1),
               top: Math.min(marqueeBox.y0, marqueeBox.y1),
@@ -4124,7 +5919,7 @@ export const InfiniteCanvas: React.FC = () => {
               }
               setEditingStoichBadge(null);
             }}
-            className="absolute z-50 flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-sky-500 shadow-2xl text-xs"
+            className="absolute z-50 flex items-center gap-1 p-1 rounded-lg bg-slate-900 border cb-border-accent-soft shadow-2xl text-xs"
           >
             <span className="text-slate-400 px-1">系数</span>
             <input
@@ -4139,7 +5934,7 @@ export const InfiniteCanvas: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key === 'Escape') setEditingStoichBadge(null);
               }}
-              className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono focus:outline-none"
+              className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono focus:outline-none"
             />
             <button
               type="submit"
@@ -4185,7 +5980,7 @@ export const InfiniteCanvas: React.FC = () => {
         >
           {/* 第一行：多选/反应操作 + 当量 + 溶剂 + 恢复足量 + 清空 */}
           <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <span className="text-sky-300 font-semibold px-1">
+            <span className="cb-text-accent font-semibold px-1">
               {isEdgeSelectionMode ? '已选中反应' : `已框选 ${validSelectedIds.length} 项`}
             </span>
             <button
@@ -4252,7 +6047,7 @@ export const InfiniteCanvas: React.FC = () => {
                       }
                     });
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full cb-bg-accent-soft hover:cb-bg-accent-soft-hover cb-text-accent border cb-border-accent-soft"
                   title={
                     openEdgeConflictNode?.solvent_conflict_meta?.recommendedSolventLabel
                       ? `一键换为推荐安全溶剂「${openEdgeConflictNode.solvent_conflict_meta.recommendedSolventLabel}」并原地重算`
@@ -4287,7 +6082,7 @@ export const InfiniteCanvas: React.FC = () => {
                       }
                     });
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full cb-bg-accent-soft hover:cb-bg-accent-soft-hover cb-text-accent border cb-border-accent-soft"
                   title="使用当前条件重新推算该反应并直接替换原有反应与产物卡片（自动推演则保留原有并新建）"
                 >
                   <RefreshCw className="w-3 h-3" />
@@ -4298,7 +6093,7 @@ export const InfiniteCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => normalizeNodeRolesBatch(validSelectedIds)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full cb-bg-accent-soft hover:cb-bg-accent-soft-hover cb-text-accent border cb-border-accent-soft"
                 title="清除选中异常/标记卡片的特殊状态，转为常规反应物卡片（保留选中态，按钮随即更新）"
               >
                 <Eraser className="w-3 h-3" />
@@ -4308,7 +6103,7 @@ export const InfiniteCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowQuickAddModal(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full cb-bg-accent-soft hover:cb-bg-accent-soft-hover cb-text-accent border cb-border-accent-soft"
                 title="打开添加物质页面，向画布添加共反应物或新物质"
               >
                 <Plus className="w-3 h-3" />
@@ -4318,7 +6113,7 @@ export const InfiniteCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void connectSelectedNodesSequentially(validSelectedIds)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full cb-bg-accent-soft hover:cb-bg-accent-soft-hover cb-text-accent border cb-border-accent-soft"
                 title="按选中先后顺序连接为反应物 → 产物，并自动依据原子配平与元素守恒识别分组"
               >
                 <ArrowRight className="w-3 h-3" />
@@ -4379,7 +6174,7 @@ export const InfiniteCanvas: React.FC = () => {
                   void deleteNodesBatch(validSelectedIds);
                 }
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full cb-bg-danger-soft hover:cb-bg-danger-soft-hover cb-text-danger"
               title={isEdgeSelectionMode ? '删除选中反应连线（保留物质卡片）' : '批量删除 (Delete)'}
             >
               <Trash2 className="w-3 h-3" />
@@ -4395,7 +6190,7 @@ export const InfiniteCanvas: React.FC = () => {
                 step="any"
                 value={sandboxConditions.equiv}
                 onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
-                className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
               />
             </label>
             <div className="inline-flex items-center gap-1">
@@ -4404,7 +6199,7 @@ export const InfiniteCanvas: React.FC = () => {
                 onChange={(e) => setSandboxConditions({ solvent: e.target.value as SandboxSolvent })}
                 className={`px-1.5 py-0.5 rounded bg-slate-950 border text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] ${
                   solventRec.avoidSolvents.includes(sandboxConditions.solvent)
-                    ? 'border-rose-500/70 text-rose-200'
+                    ? 'cb-border-danger-soft cb-text-danger'
                     : 'border-slate-700'
                 }`}
                 title={`反应溶剂体系（推荐：${solventRec.label} — ${solventRec.reason}）`}
@@ -4435,7 +6230,7 @@ export const InfiniteCanvas: React.FC = () => {
                   type="button"
                   onClick={() => setSandboxConditions({ solvent: solventRec.solvent })}
                   title={solventRec.reason}
-                  className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
+                  className="px-1.5 py-0.5 rounded cb-bg-success-soft border cb-border-success-soft cb-text-success hover:cb-bg-success-soft-hover text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
                 >
                   推荐:{solventRec.label}
                 </button>
@@ -4447,7 +6242,7 @@ export const InfiniteCanvas: React.FC = () => {
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
               title="将已选物质的反应计量数一键恢复为默认足量（自动配平）"
             >
-              <RotateCcw className="w-3 h-3 text-sky-300" />
+              <RotateCcw className="w-3 h-3 cb-text-accent" />
               恢复足量
             </button>
             <button
@@ -4498,7 +6293,7 @@ export const InfiniteCanvas: React.FC = () => {
                   }
                 }}
                 title="反应温度（支持 0–9999 K，回车或失焦生效）"
-                className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-amber-400"
+                className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-warn font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:cb-border-accent"
               />
               <button
                 type="button"
@@ -4530,13 +6325,13 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { k: 77, name: '深冷', range: `< ${formatTempBound(120)} ${tempUnitSuffix}`, ex: '液氮', dot: 'text-violet-300' },
-                      { k: 195, name: '极低温', range: `${formatTempBound(120)}–${formatTempBound(220)} ${tempUnitSuffix}`, ex: '干冰浴', dot: 'text-indigo-300' },
-                      { k: 273, name: '低温', range: `${formatTempBound(220)}–${formatTempBound(280)} ${tempUnitSuffix}`, ex: '冰水浴', dot: 'text-blue-300' },
-                      { k: 298, name: '常温', range: `${formatTempBound(280)}–${formatTempBound(320)} ${tempUnitSuffix}`, ex: '室温', dot: 'text-emerald-300' },
-                      { k: 353, name: '加热', range: `${formatTempBound(320)}–${formatTempBound(480)} ${tempUnitSuffix}`, ex: '回流', dot: 'text-yellow-300' },
-                      { k: 800, name: '高温', range: `${formatTempBound(480)}–${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '管式炉', dot: 'text-orange-300' },
-                      { k: 1500, name: '超高温', range: `≥ ${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '烧结', dot: 'text-rose-300' },
+                      { k: 77, name: '深冷', range: `< ${formatTempBound(120)} ${tempUnitSuffix}`, ex: '液氮', dot: 'cb-text-kinetics' },
+                      { k: 195, name: '极低温', range: `${formatTempBound(120)}–${formatTempBound(220)} ${tempUnitSuffix}`, ex: '干冰浴', dot: 'cb-text-kinetics' },
+                      { k: 273, name: '低温', range: `${formatTempBound(220)}–${formatTempBound(280)} ${tempUnitSuffix}`, ex: '冰水浴', dot: 'cb-text-accent' },
+                      { k: 298, name: '常温', range: `${formatTempBound(280)}–${formatTempBound(320)} ${tempUnitSuffix}`, ex: '室温', dot: 'cb-text-success' },
+                      { k: 353, name: '加热', range: `${formatTempBound(320)}–${formatTempBound(480)} ${tempUnitSuffix}`, ex: '回流', dot: 'cb-text-warn' },
+                      { k: 800, name: '高温', range: `${formatTempBound(480)}–${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '管式炉', dot: 'cb-text-warn' },
+                      { k: 1500, name: '超高温', range: `≥ ${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '烧结', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -4594,7 +6389,7 @@ export const InfiniteCanvas: React.FC = () => {
                   }
                 }}
                 title="反应压力（支持 0.0001–10000 atm，影响气相平衡与 ΔG）"
-                className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-cyan-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-cyan-400"
+                className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:cb-border-accent"
               />
               <button
                 type="button"
@@ -4626,12 +6421,12 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { atm: 0.001, name: '真空', range: `< ${formatPressureBound(0.01)} ${pressureUnit}`, ex: '', dot: 'text-violet-300' },
-                      { atm: 0.1, name: '低压', range: `${formatPressureBound(0.01)}–${formatPressureBound(0.8)} ${pressureUnit}`, ex: '减压', dot: 'text-blue-300' },
-                      { atm: 1, name: '常压', range: `${formatPressureBound(0.8)}–${formatPressureBound(1.5)} ${pressureUnit}`, ex: '标准', dot: 'text-emerald-300' },
-                      { atm: 10, name: '高压', range: `${formatPressureBound(1.5)}–${formatPressureBound(50)} ${pressureUnit}`, ex: '高压釜', dot: 'text-yellow-300' },
-                      { atm: 200, name: '超高压', range: `${formatPressureBound(50)}–${formatPressureBound(500)} ${pressureUnit}`, ex: '', dot: 'text-orange-300' },
-                      { atm: 1000, name: '超超高压', range: `> ${formatPressureBound(500)} ${pressureUnit}`, ex: '', dot: 'text-rose-300' },
+                      { atm: 0.001, name: '真空', range: `< ${formatPressureBound(0.01)} ${pressureUnit}`, ex: '', dot: 'cb-text-kinetics' },
+                      { atm: 0.1, name: '低压', range: `${formatPressureBound(0.01)}–${formatPressureBound(0.8)} ${pressureUnit}`, ex: '减压', dot: 'cb-text-accent' },
+                      { atm: 1, name: '常压', range: `${formatPressureBound(0.8)}–${formatPressureBound(1.5)} ${pressureUnit}`, ex: '标准', dot: 'cb-text-success' },
+                      { atm: 10, name: '高压', range: `${formatPressureBound(1.5)}–${formatPressureBound(50)} ${pressureUnit}`, ex: '高压釜', dot: 'cb-text-warn' },
+                      { atm: 200, name: '超高压', range: `${formatPressureBound(50)}–${formatPressureBound(500)} ${pressureUnit}`, ex: '', dot: 'cb-text-warn' },
+                      { atm: 1000, name: '超超高压', range: `> ${formatPressureBound(500)} ${pressureUnit}`, ex: '', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -4699,8 +6494,8 @@ export const InfiniteCanvas: React.FC = () => {
                 title="光照波长 / 光子能量（留空或 0 为暗态热反应；支持 10–100000 nm）"
                 className={`w-14 px-1.5 py-0.5 rounded bg-slate-950 border font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none ${
                   sandboxConditions.wavelengthNm
-                    ? 'border-violet-400/70 text-violet-300 focus:border-violet-300'
-                    : 'border-slate-700 text-slate-400 focus:border-violet-400'
+                    ? 'cb-border-kinetics-soft cb-text-kinetics focus:cb-border-accent'
+                    : 'border-slate-700 text-slate-400 focus:cb-border-accent'
                 }`}
               />
               <button
@@ -4740,12 +6535,12 @@ export const InfiniteCanvas: React.FC = () => {
                   {(
                     [
                       { nm: null, name: '暗态', range: '无光照', ex: '', dot: 'text-slate-300' },
-                      { nm: 254, name: 'UVC', range: formatLightRange(null, 280), ex: '汞灯', dot: 'text-violet-300' },
-                      { nm: 302, name: 'UVB', range: formatLightRange(280, 315), ex: '', dot: 'text-violet-300' },
-                      { nm: 365, name: 'UVA', range: formatLightRange(315, 400), ex: 'LED', dot: 'text-indigo-300' },
-                      { nm: 450, name: '可见光 蓝', range: formatLightRange(400, 500), ex: '光催化', dot: 'text-amber-300' },
-                      { nm: 532, name: '可见光 绿', range: formatLightRange(500, 700), ex: '', dot: 'text-amber-300' },
-                      { nm: 808, name: '红外线', range: formatLightRange(700, null), ex: 'NIR', dot: 'text-rose-300' },
+                      { nm: 254, name: 'UVC', range: formatLightRange(null, 280), ex: '汞灯', dot: 'cb-text-kinetics' },
+                      { nm: 302, name: 'UVB', range: formatLightRange(280, 315), ex: '', dot: 'cb-text-kinetics' },
+                      { nm: 365, name: 'UVA', range: formatLightRange(315, 400), ex: 'LED', dot: 'cb-text-kinetics' },
+                      { nm: 450, name: '可见光 蓝', range: formatLightRange(400, 500), ex: '光催化', dot: 'cb-text-warn' },
+                      { nm: 532, name: '可见光 绿', range: formatLightRange(500, 700), ex: '', dot: 'cb-text-warn' },
+                      { nm: 808, name: '红外线', range: formatLightRange(700, null), ex: 'NIR', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -4778,7 +6573,7 @@ export const InfiniteCanvas: React.FC = () => {
 
           {/* 第一遍实时溶剂冲突预检条（多选即预警，不必等推演结束） */}
           {liveSolventConflict && (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-[calc(0.6875rem*var(--cb-text-scale))]">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg cb-bg-danger-soft border cb-border-danger-soft cb-text-danger text-[calc(0.6875rem*var(--cb-text-scale))]">
               <span className="truncate" title={liveSolventConflict.mechanism}>
                 ⚠️ 溶剂冲突：{liveSolventConflict.shortReason}
               </span>
@@ -4787,7 +6582,7 @@ export const InfiniteCanvas: React.FC = () => {
                 onClick={() =>
                   setSandboxConditions({ solvent: liveSolventConflict.recommendedSolvent })
                 }
-                className="shrink-0 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-semibold whitespace-nowrap"
+                className="shrink-0 px-2 py-0.5 rounded cb-bg-success-soft hover:cb-bg-success-soft-hover border cb-border-success-soft cb-text-success font-semibold whitespace-nowrap"
               >
                 一键换为 {liveSolventConflict.recommendedSolventLabel}
               </button>
@@ -4808,10 +6603,10 @@ export const InfiniteCanvas: React.FC = () => {
           <button
             type="button"
             onClick={() => setSandboxReportOpen(true)}
-            className="inline-flex items-center gap-1.5 text-slate-200 hover:text-sky-300 font-medium max-w-[280px] truncate"
+            className="inline-flex items-center gap-1.5 text-slate-200 hover:cb-text-accent font-medium max-w-[280px] truncate"
             title="重新打开反应推演报告面板"
           >
-            <FlaskConical className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <FlaskConical className="w-3.5 h-3.5 cb-text-accent shrink-0" />
             <span className="truncate">展开推演报告 · {lastSandboxReport.title}</span>
           </button>
           <button
@@ -4822,1699 +6617,6 @@ export const InfiniteCanvas: React.FC = () => {
           >
             <X className="w-3 h-3" />
           </button>
-        </div>
-      )}
-
-      {lastSandboxReport && sandboxReportOpen && (
-        <div
-          data-layer="overlay"
-          onPointerDown={(e) => e.stopPropagation()}
-          onWheel={(e) => e.stopPropagation()}
-          className="cb-bauhaus-card absolute bottom-14 left-3 z-30 w-[410px] max-w-[92vw] max-h-[54vh] overflow-y-auto rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md select-text"
-        >
-          {/* 顶部醒目「已编辑」提示条，防止人工修改内容被误认为纯自动计算 */}
-          {activeReportEdge?.user_edited && (
-            <div className="rounded-lg bg-amber-500/15 border border-amber-500/45 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-amber-200">
-              <span className="font-semibold">
-                已编辑 · 本反应内容含人工修改，请注意核验
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  resetEdgeDetailEdits(activeReportEdge.id);
-                  setIsEditingReport(false);
-                }}
-                className="shrink-0 px-1.5 py-0.5 rounded bg-slate-900 border border-amber-500/40 text-amber-300 hover:bg-slate-800 text-[calc(0.625rem*var(--cb-text-scale))]"
-              >
-                恢复自动
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold text-slate-100 leading-snug">{effectiveReportTitle}</div>
-              {(activeReportEdge?.reagents_text || lastSandboxReport.conditionsUsed) && (
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-0.5 font-mono">
-                  条件：{activeReportEdge?.reagents_text || (
-                    lastSandboxReport.conditionsUsed
-                      ? `${(() => {
-                          if (lastSandboxReport.stoichSummary) return lastSandboxReport.stoichSummary;
-                          if ((lastSandboxReport.stage1ReactantIds?.length ?? 0) === 1) {
-                            const singleNode = doc.nodes.find((n) => n.id === lastSandboxReport.stage1ReactantIds![0]);
-                            return `${singleNode ? stripFormulaSuffixFromTitle(singleNode.title) : '单组分'}(单组分)`;
-                          }
-                          return lastSandboxReport.stoichNotice
-                            ? '按配平系数（足量）'
-                            : `${lastSandboxReport.conditionsUsed.equiv} equiv`;
-                        })()} · ${({
-                          neat: '无溶剂',
-                          water: '水 H₂O',
-                          ccl4: '四氯化碳 CCl₄',
-                          dcm: '二氯甲烷 DCM',
-                          anhydrous_thf: '无水 THF',
-                          toluene: '甲苯 Toluene',
-                          acetonitrile: '乙腈 MeCN',
-                          dmso: 'DMSO',
-                          dmf: 'DMF',
-                          protic_alcohol: '醇相 ROH',
-                          liquid_nh3: '液氨 NH₃(l)',
-                        } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · ${formatTempDisplay(lastSandboxReport.conditionsUsed.tempK, tempUnit)} · ${formatPressureDisplay(lastSandboxReport.conditionsUsed.pressureAtm ?? 1.0, pressureUnit)}`
-                      : ''
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {activeReportEdge && (
-                <button
-                  type="button"
-                  onClick={() => (isEditingReport ? setIsEditingReport(false) : handleStartEditReport())}
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] border transition-colors ${
-                    isEditingReport
-                      ? 'cb-block-active font-semibold'
-                      : 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800'
-                  }`}
-                  title="手动编辑反应标题、条件、说明与机理笔记"
-                >
-                  <Edit3 className="w-3 h-3" />
-                  编辑
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleExportReactionNote}
-                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] bg-slate-950 border border-slate-700 text-slate-300 hover:bg-slate-800"
-                title="将当前反应详情与编辑内容导出为 Markdown 笔记 (.md)"
-              >
-                <BookOpen className="w-3 h-3" />
-                导出笔记
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditingReport(false);
-                  setSandboxReportOpen(false);
-                  setOpenEdgeId(null);
-                }}
-                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-100"
-                title="收起统一反应与机理卡片（可随时在左下角重新打开）"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {/* 内联手动编辑表单（适用于自动推演与顺序连接） */}
-          {isEditingReport && activeReportEdge && (
-            <div className="rounded-lg bg-slate-950 border border-slate-700 p-2.5 space-y-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
-              <div className="space-y-1">
-                <label className="text-slate-400 block">反应标题</label>
-                <input
-                  type="text"
-                  value={editReportTitle}
-                  onChange={(e) => setEditReportTitle(e.target.value)}
-                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100"
-                  placeholder="输入自定义反应名称…"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-slate-400 block">反应条件</label>
-                <input
-                  type="text"
-                  value={editReportReagents}
-                  onChange={(e) => setEditReportReagents(e.target.value)}
-                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono"
-                  placeholder="例如：水 H₂O · 80°C · 浓酸催化"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-slate-400 block">反应说明 / 结论</label>
-                <textarea
-                  rows={2}
-                  value={editReportSummary}
-                  onChange={(e) => setEditReportSummary(e.target.value)}
-                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 resize-y"
-                  placeholder="记录实验现象、副产物或判断依据…"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-slate-400 block">反应机理笔记（选填）</label>
-                <textarea
-                  rows={3}
-                  value={editReportMechNote}
-                  onChange={(e) => setEditReportMechNote(e.target.value)}
-                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 resize-y"
-                  placeholder="补充决速步、过渡态、电子流向或文献备注…"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-1.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingReport(false)}
-                  className="cb-btn-secondary px-2.5 py-1 rounded"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateEdgeDetailNote(activeReportEdge.id, {
-                      custom_title: editReportTitle,
-                      reagents_text: editReportReagents,
-                      custom_summary: editReportSummary,
-                      custom_mechanism_note: editReportMechNote,
-                    });
-                    setIsEditingReport(false);
-                  }}
-                  className="cb-btn-primary px-2.5 py-1 rounded font-semibold"
-                >
-                  保存编辑
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 统一反应计算与机理卡片主标签：仅在算出机理或存在人工机理笔记时显示「机理与弯箭头」 */}
-          <div className="flex items-center justify-between gap-1.5 border-b border-slate-800 pb-1.5">
-            <div className="inline-flex items-center rounded-md bg-slate-950/80 border border-slate-800 p-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-              <button
-                type="button"
-                onClick={() => setReportTab('overview')}
-                className={`px-2 py-0.5 rounded transition-colors ${
-                  reportTab === 'overview' || !hasCalculatedMechanism
-                    ? 'bg-sky-500/25 text-sky-200 font-semibold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                计算与产物
-              </button>
-              {hasCalculatedMechanism && (
-                <button
-                  type="button"
-                  onClick={() => setReportTab('mechanism')}
-                  className={`px-2 py-0.5 rounded transition-colors ${
-                    reportTab === 'mechanism'
-                      ? 'bg-violet-500/25 text-violet-200 font-semibold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {/完全燃烧|自由基取代|自由基卤代/.test(lastSandboxReport.title)
-                    ? '自由基链式机理'
-                    : '机理与弯箭头'}
-                  {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0
-                    ? ` (${lastSandboxReport.mechanismStages.length})`
-                    : ''}
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-              <div
-                className="inline-flex items-center rounded bg-slate-950 border border-slate-800 p-0.5"
-                role="group"
-                aria-label="报告详略模式"
-              >
-                <button
-                  type="button"
-                  onClick={() => setReportViewMode('simple')}
-                  className={`px-2 py-0.5 rounded transition-colors ${
-                    reportViewMode === 'simple'
-                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                  title="简洁模式：聚焦结论、主产物、ΔG/ΔG‡ 与关键警示"
-                >
-                  简洁
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReportViewMode('audit')}
-                  className={`px-2 py-0.5 rounded transition-colors ${
-                    reportViewMode === 'audit'
-                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                  title="完整模式：展开多引擎核算审计、竞争路径与详细操作说明"
-                >
-                  完整
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const macroIds = activeReportEdge
-                    ? [
-                        ...activeReportEdge.reactants.map((r) => r.node_id),
-                        ...(activeReportEdge.catalysts ?? []).map((c) => c.node_id),
-                      ]
-                    : lastSandboxReport.stage1ReactantIds ?? [];
-                  setShowMacroLabModal(true, macroIds.length > 0 ? macroIds : null);
-                }}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-medium"
-                title="仅带入当前反应的反应物与催化剂进入宏观实验模拟器"
-              >
-                <FlaskConical className="w-3 h-3 shrink-0" />
-                宏观实验
-              </button>
-            </div>
-          </div>
-
-          {/* 反应自由能剖面微图（R → TS‡ → P）：强制 ΔG‡ ≥ max(0, ΔG) 热力学自洽基准 */}
-          {(() => {
-            const s2 = lastSandboxReport.stage2Report;
-            const liveDg =
-              activeReportThermo && activeReportThermo.deltaGKjMol !== null
-                ? activeReportThermo.deltaGKjMol
-                : null;
-            const s2HasValidProduct = Boolean(
-              s2 && (s2.aiTopSmiles || (lastSandboxReport.stage1Products?.length ?? 0) > 0)
-            );
-            const s2Dg =
-              s2HasValidProduct && typeof s2?.deltaGKjMol === 'number' && Number.isFinite(s2.deltaGKjMol)
-                ? s2.deltaGKjMol
-                : null;
-            const s1Dg =
-              typeof lastSandboxReport.stage1DeltaGKjMol === 'number' &&
-              Number.isFinite(lastSandboxReport.stage1DeltaGKjMol)
-                ? lastSandboxReport.stage1DeltaGKjMol
-                : null;
-            // 若半经验 GFN2-xTB 出现正负号反转偏差（例如重卤素 Br₂ 气相熵项偏差导致 +81 vs 经验 -44），优先取实时/经验一致口径，杜绝曲线与卡片符号打架
-            const hasSignDivergence = Boolean(s2Dg !== null && s1Dg !== null && s2Dg > 2 && s1Dg < -10);
-            const dgVal = liveDg ?? (hasSignDivergence ? s1Dg : s2Dg) ?? s1Dg;
-            const topCandBarrier = s2?.aiCandidates?.find(
-              (c) => !c.atomMismatchWarning && typeof c.deltaGDaggerKjMol === 'number' && Number.isFinite(c.deltaGDaggerKjMol)
-            )?.deltaGDaggerKjMol;
-            const explicitBarrier =
-              s2?.deltaGDaggerKjMol ??
-              topCandBarrier ??
-              lastSandboxReport.deltaGDaggerKjMol ??
-              null;
-            const hasExplicitBarrier = explicitBarrier !== null;
-            const rawBarrier =
-              explicitBarrier ??
-              (dgVal !== null ? Math.round(Math.max(45, Math.min(185, 68 + 0.25 * dgVal)) * 10) / 10 : null);
-            if (rawBarrier === null && dgVal === null) return null;
-            const dg = dgVal ?? 0;
-            const baseBarrier = rawBarrier ?? 65;
-            // 过渡态理论与微观可逆性硬约束：ΔG‡ 必然 >= max(0, ΔG)
-            const barrier =
-              dg > 0 && baseBarrier < dg
-                ? Math.round((dg + Math.max(4, Math.min(18, baseBarrier))) * 10) / 10
-                : baseBarrier;
-            const yR = 34;
-            const yTS = Math.max(8, Math.min(24, yR - Math.min(24, barrier * 0.22)));
-            // SVG Y 轴向下增大：放热 (dg < 0) 产物能量低于 R -> yP > yR；吸热 (dg > 0) 产物能量高于 R -> yP < yR 且低于 TS‡
-            const yP =
-              dg < 0
-                ? Math.min(54, yR + Math.min(20, Math.max(4, Math.abs(dg) * 0.16)))
-                : dg > 0
-                  ? Math.max(yTS + 5, yR - Math.min(18, Math.max(3, dg * 0.16)))
-                  : yR;
-            const usedCond = lastSandboxReport.conditionsUsed ?? sandboxConditions;
-            const eqPressure = usedCond.pressureAtm ?? 1.0;
-            const reactantFormulas = (lastSandboxReport.stage1ReactantIds ?? [])
-              .map((id) => doc.nodes.find((n) => n.id === id))
-              .filter((n): n is CanvasNode => Boolean(n))
-              .map((n) => computeSummary(n.graph).formula);
-            const productFormulas = (lastSandboxReport.stage1Products ?? []).map((p) =>
-              computeSummary(p.graph).formula
-            );
-            const eqSummary = evaluateContinuousEquilibrium({
-              deltaGKjMol: dg,
-              tempK: usedCond.tempK ?? 298.15,
-              pressureAtm: eqPressure,
-              reactantFormulas,
-              productFormulas,
-              titleHint: lastSandboxReport.title,
-            });
-            const phaseWarnings = evaluateThermalPhaseBoundaries({
-              tempK: usedCond.tempK ?? 298.15,
-              pressureAtm: usedCond.pressureAtm ?? 1.0,
-              solvent: usedCond.solvent ?? 'neat',
-              species: (lastSandboxReport.stage1ReactantIds ?? [])
-                .map((id) => doc.nodes.find((n) => n.id === id))
-                .filter((n): n is CanvasNode => Boolean(n))
-                .map((n) => ({ title: n.title, formula: computeSummary(n.graph).formula })),
-            });
-            return (
-              <div className="space-y-1.5">
-              <div className="rounded-lg bg-slate-950/75 border border-slate-800/90 px-2.5 py-1.5">
-                <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] mb-0.5">
-                  <span className="font-semibold text-slate-300">反应坐标能垒剖面</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-violet-300">
-                      {hasExplicitBarrier
-                        ? `ΔG‡ ≈ ${barrier} kJ/mol${lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}`
-                        : 'ΔG‡ 未评估（示意势能面）'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowThermoCurve((v) => !v)}
-                      className="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-medium transition-colors"
-                      title="展开或收起反应速率与平衡曲线面板"
-                    >
-                      {showThermoCurve ? '收起反应速率与平衡' : '反应速率与平衡'}
-                    </button>
-                  </div>
-                </div>
-                <svg
-                  viewBox="0 0 280 64"
-                  className="w-full h-14 overflow-visible"
-                  role="img"
-                  aria-label="反应自由能剖面图"
-                >
-                  <line x1="16" y1={yR} x2="264" y2={yR} stroke="currentColor" strokeOpacity="0.16" strokeDasharray="3 3" />
-                  <path
-                    d={`M 20 ${yR} C 68 ${yR}, 96 ${yTS}, 140 ${yTS} C 184 ${yTS}, 212 ${yP}, 260 ${yP}`}
-                    fill="none"
-                    stroke="var(--cb-sem-kinetics, #a78bfa)"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                  />
-                  <line x1="140" y1={yTS} x2="140" y2={yR} stroke="var(--cb-sem-kinetics, #a78bfa)" strokeWidth="1" strokeDasharray="2 2" />
-                  <circle cx="24" cy={yR} r="3" fill="var(--cb-sem-mech, #38bdf8)" />
-                  <circle cx="140" cy={yTS} r="3.2" fill="var(--cb-sem-kinetics, #a78bfa)" />
-                  <circle cx="256" cy={yP} r="3" fill={dg <= 0 ? 'var(--cb-sem-thermo, #34d399)' : 'var(--cb-sem-danger, #fb7185)'} />
-                  <text x="20" y={Math.min(60, yR + 13)} fontSize="9" fill="currentColor" fillOpacity="0.72">R</text>
-                  <text x="140" y={Math.max(8, yTS - 4)} textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--cb-sem-kinetics, #a78bfa)">
-                    {hasExplicitBarrier ? `TS‡ (${barrier})` : 'TS‡ (未评估)'}
-                  </text>
-                  <text x="256" y={yP >= 48 ? yP - 6 : Math.min(60, yP + 13)} textAnchor="end" fontSize="9" fill="currentColor" fillOpacity="0.82">
-                    P{dgVal !== null ? ` (ΔG ${dgVal > 0 ? '+' : ''}${dgVal})` : ''}
-                  </text>
-                </svg>
-
-                {/* v0.8.0 连续可逆平衡与交互式 ΔrG(T, P) / 转化率曲线面板 */}
-                {showThermoCurve && (() => {
-                  const pts = eqSummary.curvePoints;
-                  const minT = pts[0]?.tempK ?? 250;
-                  const maxT = pts[pts.length - 1]?.tempK ?? 900;
-                  const tSpan = Math.max(1, maxT - minT);
-                  const dgs = pts.map((p) => p.deltaGKj);
-                  const minG = Math.min(-20, ...dgs);
-                  const maxG = Math.max(20, ...dgs);
-                  const gSpan = Math.max(10, maxG - minG);
-                  const xOf = (t: number) => 22 + ((t - minT) / tSpan) * 236;
-                  const yConv = (c: number) => 66 - (c / 100) * 52;
-                  const yDg = (g: number) => 66 - ((g - minG) / gSpan) * 52;
-                  const convPath = pts
-                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.tempK).toFixed(1)} ${yConv(p.conversionPct).toFixed(1)}`)
-                    .join(' ');
-                  const dgPath = pts
-                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.tempK).toFixed(1)} ${yDg(p.deltaGKj).toFixed(1)}`)
-                    .join(' ');
-                  const curX = xOf(Math.max(minT, Math.min(maxT, eqSummary.tempK)));
-                  const isVirtuallyIrreversible = eqSummary.conversionPct >= 99.9 && dg < -40;
-                  return (
-                    <div className="mt-1.5 pt-1.5 border-t border-slate-800 space-y-1 text-[calc(0.625rem*var(--cb-text-scale))]">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="font-semibold text-sky-300">{eqSummary.systemLabelZh}</span>
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap font-mono text-slate-300">
-                        <span>K = {eqSummary.kFormatted}</span>
-                        <span>·</span>
-                        {isVirtuallyIrreversible ? (
-                          <span className="text-emerald-300 font-sans">热力学强倾向正向，当前条件下近似完全转化</span>
-                        ) : (
-                          <span className="text-emerald-300">平衡转化率 α ≈ {eqSummary.conversionPct}%</span>
-                        )}
-                        {eqSummary.inversionTempK !== null && (
-                          <>
-                            <span>·</span>
-                            <span className="text-amber-300">反转零点 T* ≈ {eqSummary.inversionTempK} K</span>
-                          </>
-                        )}
-                      </div>
-                      <svg viewBox="0 0 280 78" className="w-full h-20 overflow-visible" role="img" aria-label="反应速率与平衡曲线">
-                        <line x1="22" y1={yDg(0)} x2="258" y2={yDg(0)} stroke="#94a3b8" strokeOpacity="0.3" strokeDasharray="3 3" />
-                        <line x1={curX} y1="12" x2={curX} y2="66" stroke="#fbbf24" strokeOpacity="0.7" strokeDasharray="2 2" />
-                        <path d={dgPath} fill="none" stroke="#38bdf8" strokeWidth="1.6" />
-                        <path d={convPath} fill="none" stroke="#34d399" strokeWidth="1.8" />
-                        <text x="22" y="76" fontSize="8" fill="#94a3b8">{Math.round(minT)} K</text>
-                        <text x={curX} y="10" textAnchor="middle" fontSize="8" fill="#fbbf24">{Math.round(eqSummary.tempK)} K</text>
-                        <text x="258" y="76" textAnchor="end" fontSize="8" fill="#94a3b8">{Math.round(maxT)} K</text>
-                        <text x="258" y="20" textAnchor="end" fontSize="8" fill="#34d399">α%</text>
-                        <text x="22" y="20" fontSize="8" fill="#38bdf8">ΔG</text>
-                      </svg>
-                      {!isVirtuallyIrreversible && (
-                        <div className="flex items-center gap-1.5 flex-wrap text-slate-400">
-                          {eqSummary.equilibriumMoleFractions.map((mf) => (
-                            <span key={mf.label} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono">
-                              {mf.label}: {mf.fractionPct}%
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {eqSummary.catalyticWindowZh && (
-                        <div className="text-amber-200 leading-snug">{eqSummary.catalyticWindowZh}</div>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-              {phaseWarnings.length > 0 && (
-                <div className="space-y-1">
-                  {phaseWarnings.map((pw, idx) => (
-                    <div
-                      key={`${pw.kind}-${idx}`}
-                      className={`rounded-lg px-2.5 py-1.5 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
-                        pw.severity === 'danger'
-                          ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
-                          : pw.severity === 'warning'
-                            ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
-                            : 'bg-sky-500/10 border-sky-500/30 text-sky-200'
-                      }`}
-                    >
-                      <div className="font-semibold">{pw.title}</div>
-                      <div className="opacity-90">{pw.detail}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              </div>
-            );
-          })()}
-
-          {reportTab === 'mechanism' && hasCalculatedMechanism ? (
-            <div className="space-y-2">
-              {activeReportEdge?.custom_mechanism_note && (
-                <div className="rounded-lg bg-slate-950 border border-amber-500/40 px-2.5 py-2 space-y-1">
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-amber-300">
-                    人工机理笔记（已编辑）
-                  </div>
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 whitespace-pre-wrap leading-relaxed">
-                    {activeReportEdge.custom_mechanism_note}
-                  </div>
-                </div>
-              )}
-              {activeReportEdge && (
-                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-950/80 border border-slate-800 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-                  <span className="font-semibold text-slate-300 truncate">
-                    机理图谱与分步过程
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {(activeReportDynamicMech || activeReportVisualMech) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAtlasModalId(activeReportDynamicMech?.id ?? activeReportVisualMech?.id ?? null);
-                          setShowAtlasModal(true);
-                        }}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-indigo-200 font-medium"
-                      >
-                        放大图谱
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void playEdge3DTrajectory(activeReportEdge.id)}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-medium"
-                    >
-                      <Play className="w-2.5 h-2.5" />
-                      3D 动画
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {(activeReportDynamicMech || activeReportVisualMech) && (
-                <div className="rounded-lg bg-slate-950/90 border border-emerald-500/40 p-2 space-y-1.5">
-                  <MechanismVisualViewer
-                    compact
-                    initialAtlasId={
-                      activeReportDynamicMech ? activeReportDynamicMech.id : activeReportVisualMech?.id
-                    }
-                    dynamicEntry={activeReportDynamicMech}
-                  />
-                </div>
-              )}
-
-              {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 ? (
-                <div className="rounded-lg bg-slate-900/90 border border-violet-500/30 px-2.5 py-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-violet-300">
-                      {lastSandboxReport.mechanismName || '分步反应机理与关键过渡态'}
-                    </span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {lastSandboxReport.mechanismStages.map((st, idx) => (
-                      <div
-                        key={`${st.shortLabel}-${idx}`}
-                        className={`rounded px-2 py-1.5 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
-                          st.kind === 'intermediate'
-                            ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
-                            : 'bg-amber-500/10 border-amber-500/35 text-amber-200'
-                        }`}
-                      >
-                        <div className="font-semibold flex items-center justify-between gap-2">
-                          <span>{st.label}</span>
-                          <span className="font-mono opacity-80">ξ ≈ {st.xi.toFixed(2)}</span>
-                        </div>
-                        <div className="opacity-90 mt-0.5">{st.description}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : !(activeReportDynamicMech || activeReportVisualMech) ? (
-                <div className="rounded-lg bg-slate-900/80 border border-slate-800 px-2.5 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
-                  当前反应暂无内联分步过渡态记录；可点击上方「3D 动画」查看反应轨迹或切换至「计算与产物」查看定量热力学。
-                </div>
-              ) : null}
-
-              {lastSandboxReport.intermediates && lastSandboxReport.intermediates.length > 0 && (() => {
-                const reportEdgeId = lastSandboxReport.edgeIds?.[0];
-                const expandedOnCanvas = Boolean(reportEdgeId && expandedIntermediateShifts[reportEdgeId]);
-                const isConcerted =
-                  /Diels|周环|协同|SN2|S_N2|E2|环加成|过渡态/i.test(
-                    `${lastSandboxReport.mechanismName ?? ''} ${lastSandboxReport.title ?? ''} ${lastSandboxReport.intermediates[0]?.title ?? ''}`
-                  ) ||
-                  Boolean(
-                    lastSandboxReport.mechanismStages &&
-                      lastSandboxReport.mechanismStages.length > 0 &&
-                      lastSandboxReport.mechanismStages.every((s) => s.kind !== 'intermediate')
-                  );
-                const entityNoun = isConcerted ? '协同过渡态' : '反应中间体';
-                return (
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowIntermediates((v) => !v)}
-                      className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
-                    >
-                      <span>
-                        {showIntermediates
-                          ? `收起${entityNoun}（${lastSandboxReport.intermediates.length}）`
-                          : `查看${entityNoun}（${lastSandboxReport.intermediates.length}）`}
-                      </span>
-                      {showIntermediates ? (
-                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                    </button>
-                    {reportEdgeId && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          toggleEdgeIntermediateExpansion(
-                            reportEdgeId,
-                            lastSandboxReport.intermediates?.[0]?.counterionGraph ? 2 : 1
-                          )
-                        }
-                        className={`shrink-0 px-2.5 py-1.5 rounded-lg border text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors ${
-                          expandedOnCanvas
-                            ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/45 text-amber-200'
-                            : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/40 text-sky-200'
-                        }`}
-                        title={
-                          expandedOnCanvas
-                            ? `收起画布箭头中间的${entityNoun}并恢复原布局`
-                            : `在画布反应箭头中间展开${entityNoun}（反应物 ──▶ [${entityNoun}] ──▶ 产物）`
-                        }
-                      >
-                        {expandedOnCanvas ? '从画布收起' : '在箭头中展开'}
-                      </button>
-                    )}
-                  </div>
-                  {showIntermediates && (
-                    <div className="space-y-2">
-                      {lastSandboxReport.intermediates.map((inter, idx) => (
-                        <div
-                          key={`${inter.title}-${idx}`}
-                          className="rounded-lg bg-slate-950/90 border border-dashed border-emerald-500/45 p-2.5 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-emerald-200 truncate">
-                              [ {inter.title} ]
-                            </div>
-                            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-emerald-300/90 shrink-0">
-                              {inter.formula} · ξ ≈ {inter.xi.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className={`grid gap-2 ${inter.counterionGraph ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                            <div className="rounded bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col items-center">
-                              <div className="w-full h-28 flex items-center justify-center">
-                                <svg
-                                  viewBox={computeGraphViewBox(
-                                    { graph: inter.graph } as CanvasNode,
-                                    hydrogenDisplayMode,
-                                    customAtomDisplay
-                                  )}
-                                  preserveAspectRatio="xMidYMid meet"
-                                  className="w-full h-full"
-                                >
-                                  <MoleculeSvg
-                                    graph={inter.graph}
-                                    showLonePairs={showLonePairs}
-                                    showFormalCharges={showFormalCharges}
-                                    showDelocalizedPi={showDelocalizedPi}
-                                  />
-                                </svg>
-                              </div>
-                              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-emerald-300 mt-0.5">
-                                {inter.formula}
-                              </div>
-                            </div>
-                            {inter.counterionGraph && (
-                              <div className="rounded bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col items-center">
-                                <div className="w-full h-28 flex items-center justify-center">
-                                  <svg
-                                    viewBox={computeGraphViewBox(
-                                      { graph: inter.counterionGraph } as CanvasNode,
-                                      hydrogenDisplayMode,
-                                      customAtomDisplay
-                                    )}
-                                    preserveAspectRatio="xMidYMid meet"
-                                    className="w-full h-full"
-                                  >
-                                    <MoleculeSvg
-                                      graph={inter.counterionGraph}
-                                      showLonePairs={showLonePairs}
-                                      showFormalCharges={showFormalCharges}
-                                      showDelocalizedPi={showDelocalizedPi}
-                                    />
-                                  </svg>
-                                </div>
-                                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-sky-300 mt-0.5">
-                                  {inter.counterionTitle || inter.counterionFormula}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
-                            {inter.description}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                );
-              })()}
-
-              {lastSandboxReport.curvedArrowSuggestions &&
-                lastSandboxReport.curvedArrowSuggestions.length > 0 && (
-                  <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 space-y-1">
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-cyan-300">
-                      守恒型电子流向建议（Top-{lastSandboxReport.curvedArrowSuggestions.length} 弯箭头参考）
-                    </div>
-                    {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
-                      <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 flex items-center justify-between gap-2">
-                        <span className="truncate">{arr.rationale}</span>
-                        <span className="text-cyan-400 font-mono shrink-0">{Math.min(99.9, Math.max(0, Math.round(arr.score * 100)))}%</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-              {lastSandboxReport.competingPathways &&
-                lastSandboxReport.competingPathways.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-300">竞争路径与副反应预警</div>
-                    {lastSandboxReport.competingPathways.map((cp, idx) => (
-                      <div
-                        key={idx}
-                        className={`rounded-lg border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-0.5 ${
-                          cp.severity === 'danger'
-                            ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
-                            : cp.severity === 'warning'
-                              ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
-                              : 'bg-sky-500/10 border-sky-500/35 text-sky-200'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 font-semibold">
-                          <span>{cp.label}</span>
-                          <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{cp.estimatedShare}</span>
-                        </div>
-                        <div className="opacity-90 leading-relaxed">{cp.mechanism}</div>
-                        <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-80">副产物：{cp.sideProducts}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-            </div>
-          ) : (
-            <>
-
-          {/* 顶部紧凑状态条：确定度 + 参与引擎（ΔG/ΔG‡ 已统一合并至下方热力学与动力学卡片，避免重复） */}
-          {(lastSandboxReport.confidenceTier ||
-            (lastSandboxReport.stage2Report?.participatingTracks?.length ?? 0) > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-              {(() => {
-                const s2 = lastSandboxReport.stage2Report;
-                const s2HasRealCalc = Boolean(
-                  s2 &&
-                    s2.deltaGKjMol !== null &&
-                    s2.deltaGKjMol !== undefined &&
-                    s2.deltaGSource &&
-                    !/L1-BDE|规则/i.test(s2.deltaGSource)
-                );
-                const s1Dg = lastSandboxReport.stage1DeltaGKjMol;
-                const hasThermoDivergence = Boolean(
-                  s2HasRealCalc &&
-                    s2?.deltaGKjMol != null &&
-                    s1Dg != null &&
-                    ((s2.deltaGKjMol > 2 && s1Dg < -10) || Math.abs(s2.deltaGKjMol - s1Dg) > 35)
-                );
-                const isDeterministicBlock = Boolean(
-                  lastSandboxReport.solventConflict || lastSandboxReport.stage1Blocked
-                );
-                const fellBackToL1Est = Boolean(
-                  s2 &&
-                    s2.deltaGSource === 'L1-BDE-Est' &&
-                    s2.details?.some((d) => d.includes('回退至 L1 估算'))
-                );
-                const effectiveTier = isDeterministicBlock
-                  ? 'blocked'
-                  : hasThermoDivergence && lastSandboxReport.confidenceTier === 'high'
-                    ? 'competing'
-                    : fellBackToL1Est && lastSandboxReport.confidenceTier === 'high'
-                      ? 'competing'
-                      : lastSandboxReport.confidenceTier;
-                const provenanceTier = isDeterministicBlock
-                  ? { label: 'L1 严格物理/守恒引擎', cls: 'bg-rose-500/15 border-rose-500/40 text-rose-200' }
-                  : s2?.deltaGSource === 'GFN2-xTB' || activeReportThermo?.source === 'GFN2-xTB'
-                    ? { label: 'L2 量子/实测基线', cls: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' }
-                    : fellBackToL1Est
-                      ? { label: 'L1 键能估算（xTB 回退）', cls: 'bg-amber-500/15 border-amber-500/40 text-amber-300' }
-                      : lastSandboxReport.confidenceTier === 'high' ||
-                          s2?.deltaGSource === 'Inorganic-GEM' ||
-                          s2?.deltaGSource === 'pKa-Eq'
-                        ? { label: 'L1 严格物理/守恒引擎', cls: 'bg-sky-500/15 border-sky-500/40 text-sky-300' }
-                        : s2 && (s2.participatingTracks?.length ?? 0) > 0
-                          ? { label: 'L3 端侧轻模型估算', cls: 'bg-amber-500/15 border-amber-500/40 text-amber-300' }
-                          : { label: 'OOD 超出适用域/已拦截', cls: 'bg-slate-800 border-slate-600 text-slate-300' };
-                return (
-                  <>
-                    {effectiveTier && (
-                      <span
-                        title={
-                          hasThermoDivergence
-                            ? `经验 ΔG° ≈ ${s1Dg} kJ/mol 与 ${s2?.deltaGSource} 计算值 ${s2?.deltaGKjMol} kJ/mol 存在显著分歧，已自动降级确定度`
-                            : fellBackToL1Est
-                              ? 'GFN2-xTB 未完成并回退至 L1 键能估算，确定度已同步降级'
-                              : undefined
-                        }
-                        className={`px-2 py-0.5 rounded-full font-semibold border ${
-                          effectiveTier === 'blocked'
-                            ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
-                            : effectiveTier === 'high'
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                              : effectiveTier === 'competing'
-                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                                : 'bg-slate-800 border-slate-600 text-slate-300'
-                        }`}
-                      >
-                        {effectiveTier === 'blocked'
-                          ? '确定性拦截'
-                          : hasThermoDivergence
-                            ? '方法分歧 · 谨慎参考'
-                            : fellBackToL1Est
-                              ? '中确定度 · L1 估算'
-                              : effectiveTier === 'high'
-                                ? '高确定度'
-                                : effectiveTier === 'competing'
-                                  ? '多路径竞争'
-                                  : '低确定度 · 建议 AI 复核'}
-                      </span>
-                    )}
-                    <span className={`px-2 py-0.5 rounded-full font-medium border ${provenanceTier.cls}`}>
-                      {provenanceTier.label}
-                    </span>
-                  </>
-                );
-              })()}
-              {lastSandboxReport.stage2Report?.participatingTracks?.map((trackName) => (
-                <span
-                  key={trackName}
-                  className="px-1.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300"
-                >
-                  {trackName}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* 统一热力学与动力学卡片（合并实时 ΔG 核算、动力学估算与多引擎核验，简洁/完整双模式去重） */}
-          {(() => {
-            const s2 = lastSandboxReport.stage2Report;
-            const liveDg =
-              activeReportThermo && activeReportThermo.deltaGKjMol !== null
-                ? activeReportThermo.deltaGKjMol
-                : null;
-            const s2Dg =
-              s2 && typeof s2.deltaGKjMol === 'number' && Number.isFinite(s2.deltaGKjMol)
-                ? s2.deltaGKjMol
-                : null;
-            const s1Dg =
-              typeof lastSandboxReport.stage1DeltaGKjMol === 'number' &&
-              Number.isFinite(lastSandboxReport.stage1DeltaGKjMol)
-                ? lastSandboxReport.stage1DeltaGKjMol
-                : null;
-            const hasSignDivergence = Boolean(s2Dg !== null && s1Dg !== null && s2Dg > 2 && s1Dg < -10);
-            const primaryDg = liveDg ?? (hasSignDivergence ? s1Dg : s2Dg) ?? s1Dg;
-            const primaryDgSource =
-              liveDg !== null
-                ? activeReportThermo?.source
-                : !hasSignDivergence && s2Dg !== null
-                  ? s2?.deltaGSource
-                  : '经验估算';
-            const realBarrier = s2?.deltaGDaggerKjMol ?? null;
-            const estBarrier = lastSandboxReport.deltaGDaggerKjMol ?? null;
-            const hasAnyDg = primaryDg !== null;
-            const hasThermoDivergence = Boolean(
-              s2Dg !== null &&
-                s1Dg !== null &&
-                ((s2Dg > 2 && s1Dg < -10) || Math.abs(s2Dg - s1Dg) > 35)
-            );
-            const compactKin = lastSandboxReport.kineticsSummary
-              ? lastSandboxReport.kineticsSummary.replace(/^一阶段经验估算\s*·\s*/, '')
-              : null;
-
-            if (
-              !activeReportEdge &&
-              !hasAnyDg &&
-              !compactKin &&
-              !lastSandboxReport.isStage2Running &&
-              !s2
-            ) {
-              return null;
-            }
-
-            return (
-              <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <span className="font-semibold text-slate-200">热力学与动力学</span>
-                    <span className="text-slate-400">
-                      {(sandboxConditions.tempK - 273.15).toFixed(1)} °C ·{' '}
-                      {/完全燃烧/.test(lastSandboxReport.title) && sandboxConditions.solvent === 'neat'
-                        ? '气相 / O₂ 气氛'
-                        : sandboxConditions.solvent}
-                    </span>
-                  </div>
-                  {activeReportEdge && (
-                    <button
-                      type="button"
-                      disabled={activeReportThermo?.loading}
-                      onClick={() =>
-                        void computeEdgeThermodynamics(
-                          activeReportEdge.id,
-                          sandboxConditions.tempK,
-                          sandboxConditions.solvent,
-                          sandboxConditions.pressureAtm ?? 1.0
-                        )
-                      }
-                      className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium disabled:opacity-50"
-                    >
-                      <Zap className="w-3 h-3" />
-                      {activeReportThermo?.loading
-                        ? '计算中…'
-                        : hasAnyDg
-                          ? '重算 ΔG'
-                          : '计算 ΔG'}
-                    </button>
-                  )}
-                </div>
-
-                {/* 主结果行：统一展示 ΔG 与 ΔG‡，不重复堆叠 */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {activeReportThermo?.loading ? (
-                    <span className="inline-flex items-center gap-1 text-sky-300">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                      正在实时核算 ΔG…
-                    </span>
-                  ) : s2?.missingThermoData && primaryDg === null ? (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-200 font-mono">
-                      {s2.missingThermoSpecies && s2.missingThermoSpecies.length > 0
-                        ? `ΔG 未知（缺 ${s2.missingThermoSpecies.join('、')} 基线）`
-                        : 'ΔG 未知（缺失基线）'}
-                    </span>
-                  ) : primaryDg !== null ? (
-                    <span
-                      className={`px-2 py-0.5 rounded-full font-mono border ${
-                        hasThermoDivergence
-                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
-                          : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
-                      }`}
-                    >
-                      ΔG ≈ {primaryDg > 0 ? '+' : ''}
-                      {primaryDg} kJ/mol{primaryDgSource ? ` · ${primaryDgSource}` : ''}
-                    </span>
-                  ) : null}
-
-                  {realBarrier !== null ? (
-                    <span
-                      title={s2?.kineticVerdict || 'GFN2-xTB --path 过渡态实算活化自由能垒'}
-                      className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-200 font-mono"
-                    >
-                      ΔG‡ ≈ {realBarrier} kJ/mol · GFN2-xTB
-                    </span>
-                  ) : estBarrier !== null ? (
-                    <span className="px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/35 text-violet-200 font-mono">
-                      ΔG‡ ≈ {estBarrier} kJ/mol
-                      {lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* 完整模式扩展：经验对比与多引擎核验结论（合并在同一卡片内） */}
-                {reportViewMode === 'audit' && (
-                  <div className="space-y-1 pt-0.5 border-t border-slate-800/80">
-                    {compactKin && (
-                      <div className="text-slate-300 leading-relaxed">
-                        <span className="font-semibold text-indigo-300 mr-1.5">动力学估算：</span>
-                        <span className="font-mono">{compactKin}</span>
-                      </div>
-                    )}
-                    {lastSandboxReport.isStage2Running ? (
-                      <div className="text-slate-400">
-                        多引擎核算：正在异步运行多轨交叉求解与量子化学精算…
-                      </div>
-                    ) : lastSandboxReport.stage1Blocked || lastSandboxReport.solventConflict ? (
-                      <div className="text-rose-200 leading-relaxed">
-                        <span className="font-semibold text-rose-300 mr-1.5">一阶段门控：</span>
-                        <span>已由一阶段确定性物理/溶剂相容性门控终结（已跳过二级预测）</span>
-                      </div>
-                    ) : s2?.summary ? (
-                      <div className="text-slate-200 leading-relaxed">
-                        <span className="font-semibold text-emerald-300 mr-1.5">多引擎核算：</span>
-                        <span>{s2.summary}</span>
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* 反应说明：简洁模式展示精炼结论，详细模式展示完整结论与计量比提示 */}
-          {reportViewMode === 'audit' ? (
-            <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-300">
-                反应结论与机理说明
-              </div>
-              <div className="text-slate-200 leading-relaxed">{lastSandboxReport.summary}</div>
-              {lastSandboxReport.stoichNotice && (
-                <div className="rounded bg-sky-500/10 border border-sky-500/30 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-200 leading-relaxed">
-                  {lastSandboxReport.stoichNotice}
-                </div>
-              )}
-              {lastSandboxReport.curvedArrowSuggestions &&
-                lastSandboxReport.curvedArrowSuggestions.length > 0 && (
-                  <div className="rounded-lg bg-slate-950/90 border border-slate-800 px-2 py-1.5 space-y-1">
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-cyan-300">
-                      2D 弯箭头电子流向参考（Top-{lastSandboxReport.curvedArrowSuggestions.length}）
-                    </div>
-                    {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
-                      <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 flex items-center justify-between gap-2">
-                        <span className="truncate">{arr.rationale}</span>
-                        <span className="text-cyan-400 font-mono shrink-0">{Math.min(99.9, Math.max(0, Math.round(arr.score * 100)))}%</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-            </div>
-          ) : (
-            (() => {
-              // P2: 使用括号深度匹配器替代非嵌套正则，避免嵌套括号截断留下孤立 "）"
-              const stripNestedDeltaG = (input: string): string => {
-                let out = '';
-                let i = 0;
-                while (i < input.length) {
-                  const ch = input[i];
-                  if (ch === '（' || ch === '(') {
-                    let depth = 0;
-                    let j = i;
-                    while (j < input.length) {
-                      if (input[j] === '（' || input[j] === '(') depth++;
-                      else if (input[j] === '）' || input[j] === ')') {
-                        depth--;
-                        if (depth === 0) break;
-                      }
-                      j++;
-                    }
-                    if (depth === 0 && j < input.length) {
-                      const seg = input.slice(i, j + 1);
-                      if (/ΔG/.test(seg)) {
-                        i = j + 1;
-                        continue;
-                      }
-                    }
-                  }
-                  out += ch;
-                  i++;
-                }
-                return out;
-              };
-              const cleanSimpleSummary = stripNestedDeltaG(
-                lastSandboxReport.summary.replace(
-                  /（提示：未指定分子比例，已默认按足量（自动配平）推演）$/g,
-                  ''
-                )
-              )
-                .replace(/。\s*$/g, '。')
-                .trim();
-              if (!cleanSimpleSummary) return null;
-              return (
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
-                  {cleanSimpleSummary}
-                </div>
-              );
-            })()
-          )}
-
-          {lastSandboxReport.isStale && (
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-amber-500/15 border border-amber-500/40 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-amber-200">
-              <span>反应条件或计量比已变更，当前报告已过期</span>
-              <button
-                type="button"
-                onClick={() => {
-                  const ids =
-                    selectedNodeIds.length > 0
-                      ? selectedNodeIds
-                      : lastSandboxReport.stage1ReactantIds ?? [];
-                  if (ids.length > 0) void deduceSandboxReactionOnCanvas(ids);
-                }}
-                className="shrink-0 px-2 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-medium"
-              >
-                立即重算
-              </button>
-            </div>
-          )}
-
-          {lastSandboxReport.stage2Report?.spectatorFormulas &&
-            lastSandboxReport.stage2Report.spectatorFormulas.length > 0 && (
-              <div className="rounded-lg bg-slate-900/80 border border-slate-800 px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 font-mono">
-                未转化 / 旁观组分：
-                {lastSandboxReport.stage2Report.spectatorFormulas
-                  .map((f) => formatDisplayFormulaSubscript(f))
-                  .join('、')}
-              </div>
-            )}
-
-          {lastSandboxReport.writeError && (
-            <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-rose-200 leading-relaxed">
-              {lastSandboxReport.writeError}
-            </div>
-          )}
-
-          {lastSandboxReport.safetyWarning && (
-            <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-rose-200 leading-relaxed flex items-center justify-between gap-2">
-              <span className="min-w-0 flex-1">{lastSandboxReport.safetyWarning}</span>
-              {lastSandboxReport.solventConflict && activeReportEdge && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReportTab('overview');
-                    void switchEdgeToRecommendedOrNeatSolvent(activeReportEdge.id).then(() => {
-                      setOpenEdgeId(null);
-                      setReportTab('overview');
-                    });
-                  }}
-                  className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold whitespace-nowrap"
-                  title="有推荐安全溶剂时一键换用推荐溶剂；无推荐溶剂时自动改为无溶剂（Neat）并原地重算"
-                >
-                  <Droplets className="w-3 h-3" />
-                  使用推荐溶剂
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* 置顶产物区（简洁与详细模式均置顶）：无论来自规则引擎、无机 GEM 还是多轨 AI/图编辑，均直接置顶展示 */}
-          {lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0 && (
-            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-sky-300">
-                  推演产物
-                </span>
-                {lastSandboxReport.stage1Products.length > 1 && (() => {
-                  const allWritten = lastSandboxReport.stage1Products.every((p) =>
-                    Boolean(p.writtenNodeId && doc.nodes.some((n) => n.id === p.writtenNodeId))
-                  );
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => void writeAllStage1ProductsToCanvas()}
-                      className={`${allWritten ? 'cb-pill-success' : 'cb-pill-accent'} px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium`}
-                      title={
-                        allWritten
-                          ? '全套产物均已在画布中，点击直接定位（不会重复写入）'
-                          : '将全部产物与副产物接入同一反应边写入画布'
-                      }
-                    >
-                      {allWritten ? '已写入 · 定位' : '写入全套产物'}
-                    </button>
-                  );
-                })()}
-              </div>
-              <div className="space-y-1">
-                {lastSandboxReport.stage1Products.map((prod, idx) => {
-                  const writtenNode = prod.writtenNodeId
-                    ? doc.nodes.find((n) => n.id === prod.writtenNodeId)
-                    : undefined;
-                  const writtenExists = Boolean(writtenNode);
-                  const condTempK = lastSandboxReport.conditionsUsed?.tempK ?? sandboxConditions.tempK;
-                  const condSolvent = lastSandboxReport.conditionsUsed?.solvent ?? sandboxConditions.solvent;
-                  const prodPhase =
-                    prod.graph?.atoms?.length > 0
-                      ? resolvePhysicalState(prod.graph, condTempK, condSolvent, prod.title)
-                      : null;
-                  const cleanProdTitle = stripFormulaSuffixFromTitle(
-                    writtenNode?.title || prod.title
-                  );
-                  return (
-                    <div
-                      key={`${cleanProdTitle}-${idx}`}
-                      className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
-                    >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (writtenExists && prod.writtenNodeId) {
-                              selectNode(prod.writtenNodeId);
-                            }
-                          }}
-                          className={`text-left font-medium truncate block w-full ${
-                            writtenExists
-                              ? 'text-slate-100 hover:text-sky-300 cursor-pointer'
-                              : 'text-slate-200 cursor-default'
-                          }`}
-                          title={prod.notes}
-                        >
-                          {cleanProdTitle}
-                        </button>
-                        <div className="text-slate-400 font-mono flex flex-wrap items-center gap-1.5">
-                          <span>{formatDisplayFormulaSubscript(prod.graph?.atoms?.length ? prod.graph : prod.formula)}</span>
-                          {prodPhase && (
-                            <span
-                              title={`${prodPhase.labelZh} · ${prodPhase.sourceLabel}（${prodPhase.reason}）`}
-                              className="px-1 py-0 rounded border border-slate-700 bg-slate-800/80 font-sans text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-300"
-                            >
-                              {prodPhase.badge} {prodPhase.sourceLabel}
-                            </span>
-                          )}
-                          {writtenExists && (
-                            <span className="px-1 py-0.2 rounded bg-emerald-500/15 text-emerald-300">
-                              已写入
-                            </span>
-                          )}
-                        </div>
-                        {reportViewMode === 'audit' && (() => {
-                          const uniqueNote =
-                            prod.notes && prod.notes.trim() !== (lastSandboxReport.summary || '').trim()
-                              ? prod.notes.trim()
-                              : '';
-                          if (!prodPhase?.reason && !uniqueNote) return null;
-                          return (
-                            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 leading-snug">
-                              {prodPhase?.reason ? `相态依据：${prodPhase.reason}` : ''}
-                              {prodPhase?.reason && uniqueNote ? ' · ' : ''}
-                              {uniqueNote}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void writeStage1ProductToCanvas(idx)}
-                        className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300"
-                      >
-                        {writtenExists ? '定位/更新' : '写入'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 当由多引擎求解（无机 GEM / ReactionT5v2 / 图编辑 / xTB）给出有效候选或存在分歧时，同样直接置顶展示 */}
-          {(lastSandboxReport.isStage2Running || lastSandboxReport.stage2Report) && (() => {
-            const s2 = lastSandboxReport.stage2Report;
-            const hasPrimaryProducts = Boolean(
-              lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0
-            );
-            const shouldPinCandidatesAtTop =
-              !hasPrimaryProducts || s2?.status === 'diverged';
-            const isSimpleCompact =
-              reportViewMode === 'simple' &&
-              !lastSandboxReport.isStage2Running &&
-              Boolean(s2) &&
-              !shouldPinCandidatesAtTop;
-            if (isSimpleCompact && s2) {
-              return (
-                <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-950/75 border border-slate-800 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                    <span className="font-semibold text-emerald-300 shrink-0">✓ 多引擎已核验</span>
-                    {s2.participatingTracks?.slice(0, 2).map((trackName) => (
-                      <span
-                        key={trackName}
-                        className="px-1.5 py-0 rounded bg-slate-800 border border-slate-700 text-slate-300"
-                      >
-                        {trackName}
-                      </span>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setReportViewMode('audit')}
-                    className="shrink-0 text-sky-300 hover:text-sky-200 underline underline-offset-2"
-                  >
-                    查看详情
-                  </button>
-                </div>
-              );
-            }
-            if (!shouldPinCandidatesAtTop && reportViewMode === 'audit') {
-              return null;
-            }
-            const independentSubCands = (s2?.aiCandidates ?? []).filter(
-              (c) => !c.atomMismatchWarning && c.reactantNodeIds && c.reactantNodeIds.length > 0
-            );
-            const hasMultipleSubReactions =
-              independentSubCands.length >= 2 &&
-              new Set(independentSubCands.map((c) => [...(c.reactantNodeIds ?? [])].sort().join(','))).size >= 2;
-            return (
-            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-semibold text-emerald-300">
-                  {hasPrimaryProducts
-                    ? '多引擎竞争候选与仲裁'
-                    : hasMultipleSubReactions
-                      ? `推演产物（已拆分为 ${independentSubCands.length} 组独立子反应）`
-                      : '推演产物与候选方案'}
-                </span>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {hasMultipleSubReactions && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void (async () => {
-                          for (const cand of independentSubCands) {
-                            await materializePredictedProduct(
-                              cand.netProductSmiles ?? cand.smiles,
-                              cand.tracks && cand.tracks.length > 0
-                                ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
-                                : `多引擎 · ${cand.deltaGSource}`,
-                              cand.score,
-                              cand.atomMismatchWarning,
-                              {
-                                reactantIds: cand.reactantNodeIds,
-                                reactantCoeffs: cand.reactantCoeffs,
-                                catalystNodeIds: cand.catalystNodeIds,
-                                byproducts: cand.byproducts,
-                                stepLabel: resolveCanonicalReactionName(cand.reactionLabel || lastSandboxReport.title),
-                              }
-                            );
-                          }
-                        })();
-                      }}
-                      className="cb-pill-accent px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
-                      title="将所有元素独立的子反应拆分为各自独立的反应箭头写入画布，并将未消耗催化剂自动居中放置"
-                    >
-                      拆分写入全部子反应
-                    </button>
-                  )}
-                  {s2?.deltaGSource && s2.deltaGKjMol !== null && s2.deltaGKjMol !== undefined && (
-                    <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                      {s2.deltaGSource}
-                    </span>
-                  )}
-                </div>
-              </div>
-              {lastSandboxReport.isStage2Running ? (
-                <div className="text-slate-400">正在运行热力学与多引擎交叉求解…</div>
-              ) : s2 ? (
-                <>
-                  {(() => {
-                    const allCands = (s2.aiCandidates ?? []).slice(0, 10);
-                    const validSimpleCands = allCands.filter((cand) => !cand.atomMismatchWarning);
-                    const visibleCands =
-                      reportViewMode === 'audit'
-                        ? allCands
-                        : showAllSimpleCandidates
-                          ? validSimpleCands
-                          : validSimpleCands.slice(0, 1);
-                    const hasMoreSimple =
-                      reportViewMode !== 'audit' && validSimpleCands.length > 1;
-                    if (visibleCands.length > 0) {
-                      return (
-                    <div className="space-y-1 pt-0.5">
-                      {visibleCands.map((cand, idx) => (
-                        <div
-                          key={`${cand.smiles}-${idx}`}
-                          className="flex items-start justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]"
-                        >
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="font-mono text-slate-200 flex flex-wrap items-center gap-1.5">
-                              <span
-                                title={cand.displayLabel ?? cand.smiles}
-                                className={
-                                  cand.atomMismatchWarning
-                                    ? 'text-slate-400 break-words whitespace-normal leading-snug'
-                                    : 'break-words whitespace-normal leading-snug'
-                                }
-                              >
-                                #{idx + 1}{' '}
-                                {cand.displayLabel ?? cand.smiles}
-                              </span>
-                              {cand.deltaGSource !== 'Inorganic-GEM' &&
-                                cand.byproducts &&
-                                cand.byproducts.length > 0 && (
-                                <span className="inline-flex flex-wrap items-center gap-1">
-                                  {cand.byproducts.map((b, bi) => (
-                                    <span
-                                      key={`${b.formula}-${bi}`}
-                                      title={b.note}
-                                      className={
-                                        b.plausibility === 'residual' || b.plausibility === 'implausible'
-                                          ? 'text-rose-300'
-                                          : b.plausibility === 'unreacted'
-                                            ? 'text-amber-300'
-                                            : 'text-sky-300'
-                                      }
-                                    >
-                                        + {b.coeff > 1 ? `${b.coeff} ` : ''}
-                                        {formatDisplayFormulaSubscript(b.formula)}
-                                      </span>
-                                    ))}
-                                  </span>
-                                )}
-                              {cand.atomMismatchWarning && (
-                                <span className="px-1.5 py-0 rounded bg-slate-800 border border-slate-700 text-slate-400 font-sans">
-                                  已拦截（参考碎片）
-                                </span>
-                              )}
-                              {!cand.atomMismatchWarning && cand.consensusLevel === 'multi_track_consensus' && (
-                                <span
-                                  title={cand.consensusNote}
-                                  className="px-1.5 py-0 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-sans"
-                                >
-                                  多轨共识
-                                </span>
-                              )}
-                              {!cand.atomMismatchWarning && cand.consensusLevel === 'disputed_xtb_arbitrated' && (
-                                <span
-                                  title={cand.consensusNote}
-                                  className="px-1.5 py-0 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-sans"
-                                >
-                                  {cand.deltaGSource === 'GFN2-xTB' ? 'xTB 仲裁' : '热力学排序'}
-                                </span>
-                              )}
-                              {cand.isRuleMatch && (
-                                <span className="text-emerald-400 font-sans">[与规则一致]</span>
-                              )}
-                            </div>
-                            <div className="text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              {!cand.atomMismatchWarning && (
-                                <span>置信 {Math.min(99.9, Math.max(0, cand.score > 1 ? cand.score : cand.score * 100)).toFixed(1)}%</span>
-                              )}
-                              {reportViewMode === 'audit' && cand.consensusNote && (
-                                <span className="text-slate-400">{cand.consensusNote}</span>
-                              )}
-                              {cand.byproductAudit && (
-                                <span
-                                  title={cand.byproductAudit.rationale}
-                                  className={`px-1 py-0 rounded border font-medium ${
-                                    cand.byproductAudit.verdict === 'confirmed_stable'
-                                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                                      : cand.byproductAudit.verdict === 'unreacted_partner'
-                                        ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
-                                        : 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                                  }`}
-                                >
-                                  {cand.byproductAudit.label}
-                                </span>
-                              )}
-                              {cand.deltaGKjMol !== null && (
-                                <span className="font-mono text-sky-300">
-                                  ΔG ≈ {cand.deltaGKjMol > 0 ? '+' : ''}
-                                  {cand.deltaGKjMol} kJ/mol
-                                  {reportViewMode === 'audit' ? ` · ${cand.deltaGSource}` : ''}
-                                </span>
-                              )}
-                              {cand.atomMismatchWarning && (
-                                <span className="font-mono text-rose-300">
-                                  {cand.byproductAudit ? '原始候选守恒差额（补碎片前）：' : '守恒诊断：'}
-                                  {cand.atomMismatchWarning}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          {cand.atomMismatchWarning ? (
-                            <span
-                              title={`该候选未通过原子守恒或价态校验（${cand.atomMismatchWarning}），已禁止写入画布`}
-                              className="shrink-0 px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-200 text-[calc(0.625rem*var(--cb-text-scale))] cursor-not-allowed select-none"
-                            >
-                              已拦截 · 禁止写入
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void materializePredictedProduct(
-                                  cand.netProductSmiles ?? cand.smiles,
-                                  cand.tracks && cand.tracks.length > 0
-                                    ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
-                                    : `ReactionT5 + ${cand.deltaGSource}`,
-                                  cand.score,
-                                  cand.atomMismatchWarning,
-                                  {
-                                    reactantIds:
-                                      cand.reactantNodeIds && cand.reactantNodeIds.length > 0
-                                        ? cand.reactantNodeIds
-                                        : lastSandboxReport.stage1ReactantIds,
-                                    reactantCoeffs: cand.reactantCoeffs,
-                                    catalystNodeIds: cand.catalystNodeIds,
-                                    byproducts: cand.byproducts,
-                                    stepLabel: resolveCanonicalReactionName(cand.reactionLabel || lastSandboxReport.title),
-                                  }
-                                )
-                              }
-                              className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300"
-                            >
-                              写入
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                      {hasMoreSimple && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllSimpleCandidates((v) => !v)}
-                          className="w-full py-1 bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors"
-                        >
-                          {showAllSimpleCandidates ? '收起更多' : '展开更多'}
-                        </button>
-                      )}
-                    </div>
-                      );
-                    }
-                    if (!s2.aiTopSmiles) {
-                      return (
-                        <div className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300">
-                          <span className="min-w-0 flex-1 leading-relaxed">
-                            {lastSandboxReport.stage1Blocked || lastSandboxReport.solventConflict
-                              ? '已由一阶段确定性门控终结，未生成可写入画布的反应产物；请按上方建议切换安全溶剂或调整反应条件。'
-                              : allCands.length > 0
-                                ? `已安全拦截 ${allCands.length} 条原子不守恒或热力学禁阻候选（切换至「完整」视图查看拦截诊断）。`
-                                : s2.summary || '当前未生成可自动写入画布的守恒产物结构；请参考上方反应结论与安全预警，或转交右侧 AI 副驾驶定性分析。'}
-                          </span>
-                          {allCands.length > 0 && reportViewMode !== 'audit' && (
-                            <button
-                              type="button"
-                              onClick={() => setReportViewMode('audit')}
-                              className="shrink-0 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
-                            >
-                              查看拦截详情
-                            </button>
-                          )}
-                        </div>
-                      );
-                    }
-                    return null;
-                  })()}
-                  {!s2.aiCandidates?.length && s2.aiTopSmiles && (
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void materializePredictedProduct(
-                            s2.aiTopSmiles!,
-                            '多引擎预测候选',
-                            s2.aiConfidence ?? 0.5,
-                            undefined,
-                            {
-                              reactantIds: lastSandboxReport.stage1ReactantIds,
-                              stepLabel: lastSandboxReport.title,
-                            }
-                          )
-                        }
-                        className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                      >
-                        写入预测产物
-                      </button>
-                    </div>
-                  )}
-                </>
-              ) : null}
-            </div>
-            );
-          })()}
-
-          {/* 热力学与动力学评估已合并至上方统一「热力学与动力学」卡片，避免重复 */}
-
-          {/* 反应机理、竞争路径与电子流向已统一归入「机理与弯箭头」标签页，避免双卡重复 */}
-
-          {/* 详细模式：多引擎审计日志与引擎状态 */}
-          {reportViewMode === 'audit' && lastSandboxReport.stage2Report && (() => {
-            const s2 = lastSandboxReport.stage2Report;
-            const hasPrimaryProducts = Boolean(
-              lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0
-            );
-            const showExtraCandidatesHere = hasPrimaryProducts && s2.status !== 'diverged' && (s2.aiCandidates?.length ?? 0) > 0;
-            return (
-            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-semibold text-slate-300">多引擎求解审计明细</span>
-              </div>
-              {s2.details.length > 0 && (
-                <ul className="space-y-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 list-disc pl-3.5">
-                  {s2.details.map((d, i) => (
-                    <li key={i}>{d}</li>
-                  ))}
-                </ul>
-              )}
-              {showExtraCandidatesHere && s2.aiCandidates && (
-                <div className="space-y-1 pt-1">
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                    多模型排序候选 · 前 {Math.min(10, s2.aiCandidates.length)} 种
-                  </div>
-                  {s2.aiCandidates.slice(0, 10).map((cand, idx) => (
-                    <div
-                      key={`${cand.smiles}-${idx}`}
-                      className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="font-mono text-slate-200 truncate">
-                          #{idx + 1} {cand.displayLabel ?? cand.smiles}
-                          {cand.isRuleMatch && (
-                            <span className="ml-1.5 text-emerald-400"> [与主结论一致]</span>
-                          )}
-                        </div>
-                        <div className="text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span>置信 {Math.min(99.9, Math.max(0, cand.score > 1 ? cand.score : cand.score * 100)).toFixed(1)}%</span>
-                          {cand.deltaGKjMol !== null && (
-                            <span className="font-mono text-sky-300">
-                              ΔG ≈ {cand.deltaGKjMol > 0 ? '+' : ''}
-                              {cand.deltaGKjMol} kJ/mol ({cand.deltaGSource})
-                            </span>
-                          )}
-                          {cand.deltaGDaggerKjMol != null && (
-                            <span className="font-mono text-amber-300">
-                              ΔG‡ ≈ {cand.deltaGDaggerKjMol} kJ/mol ({cand.barrierSource || 'Barrier-GNN'})
-                            </span>
-                          )}
-                          {cand.tracks && cand.tracks.length > 0 && (
-                            <span className="text-emerald-300/90">
-                              [{cand.tracks.join(' + ')}]
-                            </span>
-                          )}
-                        </div>
-                        {cand.consensusNote && (
-                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate" title={cand.consensusNote}>
-                            {cand.consensusNote}
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void materializePredictedProduct(
-                            cand.netProductSmiles ?? cand.smiles,
-                            cand.atomMismatchWarning
-                              ? '原子不守恒参考碎片'
-                              : cand.tracks && cand.tracks.length > 0
-                                ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
-                                : `ReactionT5 + ${cand.deltaGSource}`,
-                            cand.score,
-                            cand.atomMismatchWarning,
-                            {
-                              reactantIds:
-                                cand.reactantNodeIds && cand.reactantNodeIds.length > 0
-                                  ? cand.reactantNodeIds
-                                  : lastSandboxReport.stage1ReactantIds,
-                              reactantCoeffs: cand.reactantCoeffs,
-                              catalystNodeIds: cand.catalystNodeIds,
-                              byproducts: cand.byproducts,
-                              stepLabel: resolveCanonicalReactionName(cand.reactionLabel || lastSandboxReport.title),
-                            }
-                          )
-                        }
-                        className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300"
-                      >
-                        写入
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {reactionModelEnabled && isReactionModelReady(reactionModelStatus) ? (
-                  <button
-                    type="button"
-                    onClick={() => openEnginesModal()}
-                    className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                  >
-                    ReactionT5v2 已就绪
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => openEnginesModal()}
-                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                  >
-                    配置 ReactionT5
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => openEnginesModal()}
-                  className={`px-2 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] ${
-                    graphEditModelStatus?.onnxReady
-                      ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300'
-                      : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300'
-                  }`}
-                >
-                  {graphEditModelStatus?.onnxReady ? 'GraphEdit ONNX 已就绪' : 'GraphEdit BE 核已内置'}
-                </button>
-                {capabilities?.xtb?.available ? (
-                  <button
-                    type="button"
-                    onClick={() => openEnginesModal()}
-                    className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                  >
-                    GFN2-xTB 已就绪
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => openEnginesModal()}
-                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                  >
-                    配置 / 安装 xTB
-                  </button>
-                )}
-              </div>
-            </div>
-            );
-          })()}
-            </>
-          )}
         </div>
       )}
 
@@ -6537,7 +6639,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openNodeEditor(canvasCtxMenu.nodeId!)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 font-medium text-sky-300"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 font-medium cb-text-accent"
                 >
                   编辑 2D 结构与弯箭头
                 </button>
@@ -6572,7 +6674,7 @@ export const InfiniteCanvas: React.FC = () => {
                     selectNode(canvasCtxMenu.nodeId!);
                     setShowRetroModal(true);
                   }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-violet-300 font-medium"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 cb-text-kinetics font-medium"
                 >
                   逆合成断键规划 (⇒)
                 </button>
@@ -6586,7 +6688,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void deleteNode(canvasCtxMenu.nodeId!)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
+                  className="w-full text-left px-3 py-1.5 hover:cb-bg-danger-soft-hover cb-text-danger border-t border-slate-800"
                 >
                   删除节点
                 </button>
@@ -6597,7 +6699,7 @@ export const InfiniteCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => addBlankNode(canvasCtxMenu.worldX, canvasCtxMenu.worldY)}
-                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-sky-300 font-medium"
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 cb-text-accent font-medium"
               >
                 在此处新建分子节点
               </button>
@@ -6709,7 +6811,7 @@ export const InfiniteCanvas: React.FC = () => {
                 }}
                 className="cb-btn-ghost w-full py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] font-medium"
               >
-                浏览 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾 / 自由基 / 有机 / 无机）
+                浏览 50 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）
               </button>
             </div>
           </div>
@@ -6731,7 +6833,7 @@ export const InfiniteCanvas: React.FC = () => {
             <button
               type="button"
               onClick={() => void recalculateAllDirtyEdges()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] shadow-xl backdrop-blur-md transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full cb-bg-warn-soft hover:cb-bg-warn-soft-hover border cb-border-warn-soft cb-text-warn font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] shadow-xl backdrop-blur-md transition-colors"
               title="上游物质结构或化学计量比已变更，点击按拓扑序一键级联重算全部受影响反应步并恢复实线"
             >
               <span>全路线待重算 ({dirtyEdgeCount} 步) · 点击同步</span>
@@ -6744,15 +6846,19 @@ export const InfiniteCanvas: React.FC = () => {
       {moveBirdseyeActive && (
         <div
           data-layer="overlay"
-          className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/60 text-sky-200 text-xs font-semibold shadow-lg backdrop-blur-md"
+          className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full cb-bg-accent-soft border cb-border-accent-soft cb-text-accent text-xs font-semibold shadow-lg backdrop-blur-md"
         >
           鸟瞰定位中 · 移动鼠标瞄准目标位置，松开右键立即着陆
         </div>
       )}
 
-      {/* 构成主义双区画布操作坞 — 左下角：线性图标 + 文字 */}
+      {/* 构成主义双区画布操作坞 — 左下角：宽画布图标+文字，窄画布自动折叠为纯图标（防止与右下操控坞重叠） */}
+      {(() => {
+        const compactDockLeft = canvasWidthPx < 1080;
+        return (
       <div
         data-layer="overlay"
+        data-compact-dock={compactDockLeft ? 'true' : 'false'}
         className="cb-canvas-dock cb-dock-left absolute bottom-4 left-4 z-20 flex items-center gap-0.5 p-1 text-xs"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
@@ -6760,11 +6866,13 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowQuickAddModal(true)}
-          className="cb-btn-primary inline-flex items-center gap-1.5 h-7 px-3 font-semibold tracking-wide"
+          className={`cb-btn-primary inline-flex items-center justify-center gap-1.5 h-7 ${
+            compactDockLeft ? 'w-7 px-0' : 'px-3'
+          } font-semibold tracking-wide`}
           title="添加无机、配合物、卡宾/自由基、有机或空白分子"
         >
           <Plus className="w-3.5 h-3.5 shrink-0" />
-          添加物质
+          {!compactDockLeft && <span>添加物质</span>}
         </button>
         <span className="cb-divider-v" />
         <button
@@ -6773,23 +6881,27 @@ export const InfiniteCanvas: React.FC = () => {
             setAtlasModalId(activeReportVisualMech?.id ?? 'carbene_ccl2_generation');
             setShowAtlasModal(true);
           }}
-          className="cb-btn-ghost inline-flex items-center gap-1.5 h-7 px-2.5 font-medium"
-          title="打开 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）"
+          className={`cb-btn-ghost inline-flex items-center justify-center gap-1.5 h-7 ${
+            compactDockLeft ? 'w-7 px-0' : 'px-2.5'
+          } font-medium`}
+          title="打开 50 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）"
         >
           <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          机理图谱
+          {!compactDockLeft && <span>机理图谱</span>}
         </button>
         <button
           ref={displayBtnRef}
           type="button"
           onClick={handleToggleDisplayMenu}
-          className={`inline-flex items-center gap-1.5 h-7 px-2.5 font-medium transition-colors ${
+          className={`inline-flex items-center justify-center gap-1.5 h-7 ${
+            compactDockLeft ? 'w-7 px-0' : 'px-2.5'
+          } font-medium transition-colors ${
             showDisplayMenu ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
           }`}
           title="2D 原子显示、孤对电子、手性 R/S、氢键与电子热图"
         >
           <Eye className="w-3.5 h-3.5 shrink-0" />
-          外观显示
+          {!compactDockLeft && <span>外观显示</span>}
         </button>
         {showDisplayMenu &&
           displayMenuPos &&
@@ -6811,10 +6923,10 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
                 {[
                   { label: '孤对电子', checked: showLonePairs, onToggle: toggleLonePairs },
-                  { label: '形式电荷 (+ / −)', checked: showFormalCharges, onToggle: toggleFormalCharges },
-                  { label: '大 π 键 / 芳香性', checked: showDelocalizedPi, onToggle: toggleDelocalizedPi },
-                  { label: '手性中心标注 (R / S)', checked: showCipLabels, onToggle: toggleCipLabels },
-                  { label: '氢键给体 / 受体 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
+                  { label: '形式电荷 (+/−)', checked: showFormalCharges, onToggle: toggleFormalCharges },
+                  { label: '大 π 键与芳香性', checked: showDelocalizedPi, onToggle: toggleDelocalizedPi },
+                  { label: '手性标注 (R/S)', checked: showCipLabels, onToggle: toggleCipLabels },
+                  { label: '氢键标注 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
                 ].map((item) => (
                   <button
                     key={item.label}
@@ -6912,7 +7024,7 @@ export const InfiniteCanvas: React.FC = () => {
                       type="button"
                       onClick={() => void cancelComputeQueue()}
                       title="点击取消计算任务"
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[10px] font-mono transition-colors"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded cb-bg-warn-soft hover:cb-bg-warn-soft-hover border cb-border-warn-soft cb-text-warn text-[10px] font-mono transition-colors"
                     >
                       <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
                       {computeQueueProgress.completed}/{computeQueueProgress.total}
@@ -7005,63 +7117,70 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}
-          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2.5 font-medium"
+          className={`cb-btn-ghost inline-flex items-center justify-center gap-1 h-7 ${
+            compactDockLeft ? 'w-7 px-0' : 'px-2.5'
+          } font-medium`}
           title="画布快捷键与鼠标操作说明书（快捷键 ?）"
         >
-          <BookOpen className="w-3.5 h-3.5" />
-          <span>说明书</span>
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+          {!compactDockLeft && <span>说明书</span>}
         </button>
       </div>
+        );
+      })()}
 
       {/* 构成主义双区画布操作坞 — 右下角：模式切换 + 撤销/重做/刷新/恢复足量 + 缩放与网格 */}
       <div
         data-layer="overlay"
-        className="cb-canvas-dock cb-dock-right absolute bottom-4 right-4 z-20 flex items-center gap-0.5 p-1 text-xs max-w-[calc(100vw-2rem)] overflow-x-auto"
+        style={{
+          maxWidth: canvasWidthPx < 1080 ? 'calc(100% - 10.5rem)' : 'calc(100% - 22rem)',
+        }}
+        className="cb-canvas-dock cb-dock-right absolute bottom-4 right-4 z-20 flex items-center gap-0.5 p-1 text-xs overflow-x-auto no-scrollbar whitespace-nowrap"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
       >
         <div
-          className="inline-flex items-center bg-slate-950 p-0.5 gap-0.5"
+          className="inline-flex items-center bg-slate-950 p-0.5 gap-0.5 shrink-0"
           role="group"
           aria-label="画布操控模式"
         >
           <button
             type="button"
             onClick={() => setCanvasToolMode('select')}
-            className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-6 px-2 font-medium whitespace-nowrap shrink-0 transition-colors ${
               canvasToolMode === 'select'
                 ? 'cb-major-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
             title="选择模式（V）：左键框选 · 右键拖动画布"
           >
-            <MousePointer2 className="w-3.5 h-3.5" />
+            <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
             <span>选择</span>
           </button>
           <button
             type="button"
             onClick={() => setCanvasToolMode('pan')}
-            className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-6 px-2 font-medium whitespace-nowrap shrink-0 transition-colors ${
               canvasToolMode === 'pan'
                 ? 'cb-major-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
             title="拖动模式（H）：左键抓手拖动画布 · 右键框选（按住 Space 亦可临时拖动）"
           >
-            <Hand className="w-3.5 h-3.5" />
+            <Hand className="w-3.5 h-3.5 shrink-0" />
             <span>拖动</span>
           </button>
           <button
             type="button"
             onClick={() => setCanvasToolMode('move')}
-            className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-6 px-2 font-medium whitespace-nowrap shrink-0 transition-colors ${
               canvasToolMode === 'move'
                 ? 'cb-major-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
             title="移动模式（M）：八象限按住左键持续漫游 · 右键短按瞬移居中 · 右键长按鸟瞰着陆 · 键盘 ↑↓←→"
           >
-            <Move className="w-3.5 h-3.5" />
+            <Move className="w-3.5 h-3.5 shrink-0" />
             <span>移动</span>
           </button>
         </div>
@@ -7254,7 +7373,7 @@ export const InfiniteCanvas: React.FC = () => {
                   void useWorkspaceStore.getState().deleteReactionEdges(targetReactionEdgeIds);
                 }}
                 disabled={targetReactionEdgeIds.length === 0}
-                className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center text-rose-400 hover:text-rose-300 disabled:opacity-35"
+                className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center cb-text-danger hover:cb-text-danger disabled:opacity-35"
                 title="删除选中反应的全部箭头（保留物质卡片，可 Ctrl+Z 撤销）"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -7410,7 +7529,7 @@ export const InfiniteCanvas: React.FC = () => {
             }}
             aria-label="输入缩放百分比"
             title="输入缩放比例（35–220%），回车生效，留空回车重置为 100%"
-            className="w-12 h-6 px-1 text-center font-mono font-medium text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 border border-sky-500 text-sky-200 focus:outline-none"
+            className="w-12 h-6 px-1 text-center font-mono font-medium text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 border cb-border-accent-soft cb-text-accent focus:outline-none"
           />
         ) : (
           <button
@@ -7504,7 +7623,7 @@ export const InfiniteCanvas: React.FC = () => {
           >
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5 shrink-0">
               <div className="flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-sky-400" />
+                <HelpCircle className="w-4 h-4 cb-text-accent" />
                 <h2 className="text-sm font-semibold text-slate-100">使用说明书</h2>
                 <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
                   v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-rc.1'}
@@ -7537,7 +7656,7 @@ export const InfiniteCanvas: React.FC = () => {
                   onClick={() => setManualTab(tab.id)}
                   className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
                     manualTab === tab.id
-                      ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
+                      ? 'cb-bg-accent-soft cb-text-accent border cb-border-accent-soft'
                       : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 border border-transparent'
                   }`}
                 >
@@ -7552,7 +7671,7 @@ export const InfiniteCanvas: React.FC = () => {
                   {/* 图解区：八象限漫游 + 右键瞬移/鸟瞰（浅色清晰图解） */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col items-center">
-                      <div className="w-full text-[11px] font-semibold text-sky-300 mb-2">图解：移动模式（M）八象限持续漫游</div>
+                      <div className="w-full text-[11px] font-semibold cb-text-accent mb-2">图解：移动模式（M）八象限持续漫游</div>
                       <svg viewBox="0 0 280 156" className="w-full max-w-[280px] h-auto" aria-label="八象限持续漫游示意图">
                         <rect x="6" y="6" width="268" height="144" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
                         {/* 8 象限分割线 */}
@@ -7581,7 +7700,7 @@ export const InfiniteCanvas: React.FC = () => {
                     </div>
 
                     <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col items-center">
-                      <div className="w-full text-[11px] font-semibold text-emerald-300 mb-2">图解：移动模式右键短按瞬移 / 长按鸟瞰</div>
+                      <div className="w-full text-[11px] font-semibold cb-text-success mb-2">图解：移动模式右键短按瞬移 / 长按鸟瞰</div>
                       <svg viewBox="0 0 280 156" className="w-full max-w-[280px] h-auto" aria-label="右键短按瞬移与长按鸟瞰示意图">
                         <rect x="6" y="6" width="268" height="144" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
                         {/* 上半：短按瞬移 */}
@@ -7619,7 +7738,7 @@ export const InfiniteCanvas: React.FC = () => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                      <div className="font-semibold text-sky-300">三种画布操控模式（右下角切换）</div>
+                      <div className="font-semibold cb-text-accent">三种画布操控模式（右下角切换）</div>
                       <ul className="space-y-2 text-slate-300 leading-relaxed">
                         <li>
                           <span className="font-semibold text-slate-100">选择模式（V）：</span>
@@ -7637,7 +7756,7 @@ export const InfiniteCanvas: React.FC = () => {
                     </div>
 
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                      <div className="font-semibold text-emerald-300">移动模式右键专属定位（瞬移 + 鸟瞰）</div>
+                      <div className="font-semibold cb-text-success">移动模式右键专属定位（瞬移 + 鸟瞰）</div>
                       <ul className="space-y-2 text-slate-300 leading-relaxed">
                         <li>
                           <span className="font-semibold text-slate-100">右键短按（瞬移）：</span>
@@ -7661,7 +7780,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <div className="space-y-4">
                   {/* 图解区：碰撞自动推演 vs 端口拉线建步骤（浅色清晰图解） */}
                   <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
-                    <div className="text-[11px] font-semibold text-sky-300 mb-2">图解：两种核心反应推演方式</div>
+                    <div className="text-[11px] font-semibold cb-text-accent mb-2">图解：两种核心反应推演方式</div>
                     <svg viewBox="0 0 580 124" className="w-full h-auto" aria-label="碰撞混合与端口拉线反应示意图">
                       <rect x="4" y="4" width="276" height="116" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
                       <text x="16" y="22" fill="#0369a1" fontSize="10" fontWeight="600">方式 A：拖拽分子卡片碰撞 / 框选 → 自动推演</text>
@@ -7694,7 +7813,7 @@ export const InfiniteCanvas: React.FC = () => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                      <div className="font-semibold text-sky-300">分子编辑与反应连线</div>
+                      <div className="font-semibold cb-text-accent">分子编辑与反应连线</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>双击分子卡片</strong>：进入 2D 结构编辑器绘制或修改原子、键级、手性与电荷。</li>
                         <li>• <strong>拖拽碰撞 / 框选推演</strong>：将一个分子拖到另一卡片上，或框选 ≥2 张卡片点击「自动推演」，支持多步级联反应（如 Fe + Br₂ → FeBr₃ 催化苯溴代）。</li>
@@ -7704,7 +7823,7 @@ export const InfiniteCanvas: React.FC = () => {
                     </div>
 
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                      <div className="font-semibold text-amber-300">机理步骤、热力学与条件沙盒</div>
+                      <div className="font-semibold cb-text-warn">机理步骤、热力学与条件沙盒</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>机理与弯箭头</strong>：反应详情页可展开逐基元步骤、弯箭头电子流及关键中间体（如 Wheland σ-络合物），点击中间体即可在多功能查看器中查看独立 2D/3D 构型。</li>
                         <li>• <strong>能垒剖面与实时热力学</strong>：自动按 ΔG 正负绘制反应坐标能垒剖面，结合无机 GEM / 键能 / 离线 xTB 估算 ΔG 与 ΔG‡，支持一键进入「宏观实验」仿真。</li>
@@ -7719,7 +7838,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                      <div className="font-semibold text-sky-300">量子、波谱与结构实验室</div>
+                      <div className="font-semibold cb-text-accent">量子、波谱与结构实验室</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>量子与波谱计算</strong>：内置休克尔分子轨道（HMO/FMO）、杂化与 VSEPR 分析（自动识别单原子离子、端基原子及含氧酸根/羧酸根共振等价）、氢原子波函数、¹H/¹³C NMR 与 IR/HRMS 预测、无机晶体场（CFT）及热力学/酸碱滴定计算。</li>
                         <li>• <strong>多功能查看器（3D 与物性）</strong>：实时生成 MMFF94s 3D 构象、VdW/ESP 表面、分子轨道叠加；桌面端支持调用本地 GFN2-xTB / GFN-FF 几何优化与福井指数计算。</li>
@@ -7728,7 +7847,7 @@ export const InfiniteCanvas: React.FC = () => {
                     </div>
 
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                      <div className="font-semibold text-emerald-300">物质库、草稿纸与 AI 辅助</div>
+                      <div className="font-semibold cb-text-success">物质库、草稿纸与 AI 辅助</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>添加物质与物质百科</strong>：在「添加物质到画布」中单击任意卡片可展开完整物性、用途、GHS 警示与 SMILES；稀硫酸/浓硫酸、稀硝酸/浓硝酸、稀盐酸/浓盐酸均已独立收录以便精准推演。</li>
                         <li>• <strong>元素周期表与宏观实验</strong>：查看完整 118 种元素周期律与电子排布；在「宏观实验」中模拟试管/烧瓶色变、沉淀与气体产率曲线。</li>
@@ -7744,7 +7863,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <div className="space-y-4">
                   {/* 图解区：工作台三区布局地图（浅色清晰图解） */}
                   <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
-                    <div className="text-[11px] font-semibold text-emerald-300 mb-2">图解：工作台三区布局导览</div>
+                    <div className="text-[11px] font-semibold cb-text-success mb-2">图解：工作台三区布局导览</div>
                     <svg viewBox="0 0 580 142" className="w-full h-auto" aria-label="工作台三区布局示意图">
                       <rect x="4" y="4" width="572" height="134" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
                       {/* 顶栏 */}
@@ -7781,7 +7900,7 @@ export const InfiniteCanvas: React.FC = () => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                      <div className="font-semibold text-sky-300">顶栏搜索、收藏夹、组件与外观</div>
+                      <div className="font-semibold cb-text-accent">顶栏搜索、收藏夹、组件与外观</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>搜索与收藏夹</strong>：顶栏输入关键词检索（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
                         <li>• <strong>独立「组件」开关</strong>：随时显隐多功能查看器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
@@ -7790,7 +7909,7 @@ export const InfiniteCanvas: React.FC = () => {
                     </div>
 
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                      <div className="font-semibold text-emerald-300">桌面端、移动端与 Web 端差异</div>
+                      <div className="font-semibold cb-text-success">桌面端、移动端与 Web 端差异</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>全端共享能力</strong>：无限画布、2D 编辑、全部规则与 WASM 反应推演、3D 构象、VSEPR/HMO/波谱/周期表/物质百科/宏观实验/草稿纸均在桌面、Android 与 Web 端一致可用。</li>
                         <li>• <strong>桌面端专属能力</strong>：本地 GFN2-xTB / GFN-FF / ORCA 量子化学引擎计算、大体积本地缓存与系统原生文件读写。</li>
@@ -7804,21 +7923,21 @@ export const InfiniteCanvas: React.FC = () => {
               {manualTab === 'shortcuts' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                    <div className="font-semibold text-emerald-300">画布与视图快捷键</div>
+                    <div className="font-semibold cb-text-success">画布与视图快捷键</div>
                     <ul className="space-y-1.5 text-slate-300">
                       <li className="flex justify-between gap-2"><span>选择模式</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">V</kbd></li>
                       <li className="flex justify-between gap-2"><span>拖动模式（抓手）</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">H</kbd></li>
                       <li className="flex justify-between gap-2"><span>移动模式（八象限漫游）</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">M</kbd></li>
                       <li className="flex justify-between gap-2"><span>自动排版并适配视口</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">L</kbd></li>
                       <li className="flex justify-between gap-2"><span>适应全部 / 聚焦选中</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">F / Shift+F</kbd></li>
-                      <li className="flex justify-between gap-2"><span>放大 / 缩小 / 100%</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">+ / - / 0</kbd></li>
+                      <li className="flex justify-between gap-2"><span>放大/缩小/100%</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">+ / - / 0</kbd></li>
                       <li className="flex justify-between gap-2"><span>显示/隐藏背景网格</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">G</kbd></li>
                       <li className="flex justify-between gap-2"><span>打开/关闭本说明书</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">?</kbd></li>
                     </ul>
                   </div>
 
                   <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                    <div className="font-semibold text-amber-300">编辑与全局快捷键</div>
+                    <div className="font-semibold cb-text-warn">编辑与全局快捷键</div>
                     <ul className="space-y-1.5 text-slate-300">
                       <li className="flex justify-between gap-2"><span>全局命令面板</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+K</kbd></li>
                       <li className="flex justify-between gap-2"><span>撤销 / 重做</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+Z / Ctrl+Y</kbd></li>
@@ -7836,6 +7955,7 @@ export const InfiniteCanvas: React.FC = () => {
           </div>
         </div>
       )}
+    </div>
     </div>
   );
 };

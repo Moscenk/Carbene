@@ -10,15 +10,12 @@ import {
   Gem,
   GitFork,
   Layers,
-  Loader2,
   Orbit,
-  PanelRightClose,
   Search,
   Sparkles,
   Trash2,
   Waves,
   Wrench,
-  X,
 } from 'lucide-react';
 import type { CanvasNode, ChemGraph } from '../kernel/types';
 import {
@@ -64,8 +61,18 @@ import {
   type InspectorTab,
 } from '../store/useWorkspaceStore';
 import { Mol3DViewer } from '../viewer3d/Mol3DViewer';
+import { DockablePanelShell } from './DockablePanelShell';
 
-export const MolecularInspectorDrawer: React.FC = () => {
+export interface MolecularInspectorDrawerProps {
+  /** 当作为单独小组件停靠在槽位或撕出为浮窗时传入，隐藏内部重复外壳与标签栏 */
+  forcedTab?: InspectorTab;
+  embeddedInSlot?: boolean;
+}
+
+export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> = ({
+  forcedTab,
+  embeddedInSlot = false,
+}) => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
@@ -76,7 +83,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const active3DSource = useWorkspaceStore((s) => s.active3DSource);
   const activeTrajectory = useWorkspaceStore((s) => s.activeTrajectory);
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
-  const inspectorTab = useWorkspaceStore((s) => s.inspectorTab);
+  const storeInspectorTab = useWorkspaceStore((s) => s.inspectorTab);
+  const inspectorTab: InspectorTab = forcedTab ?? storeInspectorTab;
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
@@ -91,8 +99,6 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
   const pendingExpSpecImport = useWorkspaceStore((s) => s.pendingExpSpecImport);
   const setPendingExpSpecImport = useWorkspaceStore((s) => s.setPendingExpSpecImport);
-  const computeQueueProgress = useWorkspaceStore((s) => s.computeQueueProgress);
-  const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
 
   const canvasActiveNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
   const activeNode: CanvasNode | undefined = inspectedIntermediate
@@ -401,88 +407,14 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const cipAtomEntries = activeOclAnalysis?.cipAtoms ?? [];
   const cipBondEntries = activeOclAnalysis?.cipBonds ?? [];
 
-  return (
-    <aside
-      className="shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden"
-      style={{ width: 'clamp(20rem, 28vw, 30rem)' }}
-    >
-      {/* Header */}
-      <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-        <div className="min-w-0 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span className="text-xs font-semibold text-slate-100 truncate">
-            {inspectedPhoton
-              ? `多功能查看器 · 光波与光谱`
-              : inspectorTab === '3d' && activeTrajectory
-                ? `多功能查看器 · ${activeTrajectory.title}`
-                : `多功能查看器 · ${activeNode?.title || '未选中'}`}
-          </span>
-          {inspectedPhoton && (
-            <span
-              style={{ borderColor: 'var(--cb-node-border-photon)', color: 'var(--cb-node-border-photon)' }}
-              className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded border shrink-0 font-mono"
-            >
-              hν
-              <button
-                type="button"
-                onClick={() => inspectPhoton(null)}
-                className="hover:opacity-80"
-                title="退出光谱视图，返回分子检查"
-              >
-                <X className="w-2.5 h-2.5" />
-              </button>
-            </span>
-          )}
-          {inspectedIntermediate && !inspectedPhoton && !(inspectorTab === '3d' && activeTrajectory) && (
-            <span className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
-              中间体
-              <button
-                type="button"
-                onClick={() => inspectIntermediate(null)}
-                className="hover:opacity-80"
-                title="退出中间体检查，返回画布节点"
-              >
-                <X className="w-2.5 h-2.5" />
-              </button>
-            </span>
-          )}
-          {active3DSource && !inspectedPhoton && inspectorTab === '3d' && (
-            <span
-              className={`text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded shrink-0 ${
-                active3DSource === 'GFN2-xTB'
-                  ? 'cb-pill-success font-medium'
-                  : 'bg-[var(--cb-surface-alt)] text-[var(--cb-ink-muted)]'
-              }`}
-            >
-              {active3DSource}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {computeQueueProgress.active && (
-            <button
-              type="button"
-              onClick={() => void cancelComputeQueue()}
-              title="点击取消计算任务"
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.625rem*var(--cb-text-scale))] transition-colors"
-            >
-              <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0 text-amber-300" />
-              <span>
-                {computeQueueProgress.completed}/{computeQueueProgress.total}
-              </span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={toggle3DDrawer}
-            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
-            title="收起右侧多功能查看器"
-          >
-            <PanelRightClose className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+  const titleLabel = inspectedPhoton
+    ? `光波与光谱`
+    : inspectorTab === '3d' && activeTrajectory
+      ? activeTrajectory.title
+      : activeNode?.title || '未选中';
 
+  const inspectorBody = (
+    <>
       {/* 光波/光子专显模式：只显示光谱与波长相关信息，隐去所有分子专属视图 */}
       {inspectedPhoton ? (() => {
         const nm = inspectedPhoton.nm && inspectedPhoton.nm >= 100 && inspectedPhoton.nm <= 1200
@@ -643,7 +575,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
         );
       })() : (
       <>
-      {/* Unified Tab Strip */}
+      {/* Unified Tab Strip (仅非嵌入单组件模式显示) */}
+      {!embeddedInSlot && (
       <div className="px-1.5 pt-1.5 border-b border-slate-800 bg-slate-950/60 grid grid-cols-5 gap-1 shrink-0">
         {tabs.map((t) => (
           <button
@@ -683,6 +616,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
           </button>
         ))}
       </div>
+      )}
 
       {/* Tab 1: 3D Conformer, Volumetric .cube Orbitals, ORCA/Gaussian Bridge */}
       {inspectorTab === '3d' && <Mol3DViewer embedded />}
@@ -748,7 +682,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   onClick={() => expFileRef.current?.click()}
                   className="cb-btn-secondary px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] inline-flex items-center gap-1"
                 >
-                  <FileUp className="w-3 h-3 text-sky-400" />
+                  <FileUp className="w-3 h-3 cb-text-accent" />
                   导入实测 (.jdx/.csv)
                 </button>
                 <button
@@ -785,7 +719,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setExpSpec(null)}
-                  className="text-[calc(0.6875rem*var(--cb-text-scale))] text-rose-400 hover:underline inline-flex items-center gap-0.5"
+                  className="text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-danger hover:underline inline-flex items-center gap-0.5"
                 >
                   <Trash2 className="w-3 h-3" />
                   清除实测
@@ -833,7 +767,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
           <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] px-2 py-1 rounded bg-slate-950/70 border border-slate-800 text-slate-400">
             <span>
               对称归并引擎：
-              <strong className="text-sky-300 ml-1">
+              <strong className="cb-text-accent ml-1">
                 {spec.symmetrySource === 'diastereotopic-ocl'
                   ? 'OpenChemLib 非对映异位 + HOSE 码'
                   : 'WL 拓扑等价类'}
@@ -843,7 +777,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setHighlightedAtomIds([])}
-                className="text-amber-300 hover:underline"
+                className="cb-text-warn hover:underline"
               >
                 清除高亮 ({highlightedAtomIds.length})
               </button>
@@ -910,8 +844,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 </svg>
                 {expSpec && expSpec.modality === 'hnmr' && (
                   <div className="flex justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 px-1 mt-0.5">
-                    <span className="text-sky-400">▲ 上方：理论预测谱</span>
-                    <span className="text-amber-400">▼ 下方：实测镜像谱 ({expSpec.rawFormat.toUpperCase()})</span>
+                    <span className="cb-text-accent">▲ 上方：理论预测谱</span>
+                    <span className="cb-text-warn">▼ 下方：实测镜像谱 ({expSpec.rawFormat.toUpperCase()})</span>
                   </div>
                 )}
               </div>
@@ -937,15 +871,15 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         sig.isSolvent
                           ? 'bg-slate-950/40 border-slate-800/70 opacity-75'
                           : isActive
-                            ? 'bg-amber-500/15 border-amber-400/70'
-                            : 'bg-slate-950/70 border-slate-800 hover:border-sky-500/60'
+                            ? 'cb-bg-warn-soft cb-border-warn-soft'
+                            : 'bg-slate-950/70 border-slate-800 hover:cb-border-accent-soft'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 font-mono">
-                        <span className="font-semibold text-sky-300">
+                        <span className="font-semibold cb-text-accent">
                           δ {sig.shiftPpm.toFixed(2)} ppm
                         </span>
-                        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-emerald-300">
+                        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-success">
                           {sig.isSolvent
                             ? 'Solvent'
                             : `${sig.multiplicity}, ${sig.protons}H${sig.jHz > 0 ? `, J=${sig.jHz}Hz` : ''}`}
@@ -985,12 +919,12 @@ export const MolecularInspectorDrawer: React.FC = () => {
                       sig.isSolvent
                         ? 'bg-slate-950/40 border-slate-800/70 opacity-75'
                         : isActive
-                          ? 'bg-amber-500/15 border-amber-400/70'
-                          : 'bg-slate-950/70 border-slate-800 hover:border-sky-500/60'
+                          ? 'cb-bg-warn-soft cb-border-warn-soft'
+                          : 'bg-slate-950/70 border-slate-800 hover:cb-border-accent-soft'
                     }`}
                   >
                     <div className="flex items-center justify-between font-mono">
-                      <span className="font-semibold text-violet-300">
+                      <span className="font-semibold cb-text-kinetics">
                         δ {sig.shiftPpm.toFixed(1)} ppm
                       </span>
                       <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
@@ -1050,11 +984,11 @@ export const MolecularInspectorDrawer: React.FC = () => {
                       onClick={() => setHighlightedAtomIds(isActive ? [] : p.atomIds)}
                       className={`p-2 rounded border cursor-pointer flex items-center justify-between gap-2 ${
                         isActive
-                          ? 'bg-amber-500/15 border-amber-400/70'
-                          : 'bg-slate-950/70 border-slate-800 hover:border-emerald-500/60'
+                          ? 'cb-bg-warn-soft cb-border-warn-soft'
+                          : 'bg-slate-950/70 border-slate-800 hover:cb-border-success-soft'
                       }`}
                     >
-                      <span className="font-mono font-semibold text-emerald-300">
+                      <span className="font-mono font-semibold cb-text-success">
                         {p.wavenumber} cm⁻¹
                       </span>
                       <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 text-right">{p.assignment}</span>
@@ -1089,11 +1023,11 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 </div>
                 <div className="p-2 rounded bg-slate-950 border border-slate-800">
                   <div className="text-slate-400">{hrmsPattern.adductLabel} m/z</div>
-                  <div className="text-sky-300 font-semibold">{hrmsPattern.monoisotopicMz.toFixed(5)}</div>
+                  <div className="cb-text-accent font-semibold">{hrmsPattern.monoisotopicMz.toFixed(5)}</div>
                 </div>
                 <div className="p-2 rounded bg-slate-950 border border-slate-800">
                   <div className="text-slate-400">基峰 (Base Peak)</div>
-                  <div className="text-emerald-300 font-semibold">{hrmsPattern.basePeakMz.toFixed(5)}</div>
+                  <div className="cb-text-success font-semibold">{hrmsPattern.basePeakMz.toFixed(5)}</div>
                 </div>
                 <div className="p-2 rounded bg-slate-950 border border-slate-800">
                   <div className="text-slate-400">分子式 · 不饱和度 RDB</div>
@@ -1158,9 +1092,9 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         key={`${hit.formula}-${idx}`}
                         className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                       >
-                        <span className="text-emerald-300 font-semibold">{hit.formula}</span>
+                        <span className="cb-text-success font-semibold">{hit.formula}</span>
                         <span className="text-slate-300">{hit.exactMz.toFixed(4)}</span>
-                        <span className="text-sky-300">{hit.ppmError >= 0 ? '+' : ''}{hit.ppmError} ppm</span>
+                        <span className="cb-text-accent">{hit.ppmError >= 0 ? '+' : ''}{hit.ppmError} ppm</span>
                       </div>
                     ))}
                   </div>
@@ -1187,10 +1121,10 @@ export const MolecularInspectorDrawer: React.FC = () => {
           <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-semibold text-slate-100">
-                <GitFork className="w-3.5 h-3.5 text-violet-400" />
+                <GitFork className="w-3.5 h-3.5 cb-text-kinetics" />
                 异构与共振工具
               </div>
-              <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300">
+              <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent">
                 {summary?.formula || '—'}
               </span>
             </div>
@@ -1202,7 +1136,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
               onClick={() => setShowIsomerModal(true)}
               className="cb-btn-secondary w-full py-1.5 px-2.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium inline-flex items-center justify-center gap-1.5"
             >
-              <GitFork className="w-3.5 h-3.5 text-violet-400" />
+              <GitFork className="w-3.5 h-3.5 cb-text-kinetics" />
               打开异构 / 共振 / 同分异构体展开器
             </button>
           </div>
@@ -1216,7 +1150,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 onClick={toggleCipLabels}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
                   showCipLabels
-                    ? 'bg-violet-500/20 text-violet-300 border-violet-500/50'
+                    ? 'cb-bg-kinetics-soft cb-text-kinetics cb-border-kinetics-soft'
                     : 'bg-slate-800 text-slate-400 border-slate-700'
                 }`}
               >
@@ -1226,7 +1160,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
             </div>
             {cipAtomEntries.length === 0 && cipBondEntries.length === 0 ? (
               <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                当前结构未检出确定构型的手性中心或 E/Z 双键（可在 2D 编辑中使用楔形/虚线键标定手性，或导入如 <span className="font-mono text-sky-300">ibuprofen</span>）。
+                当前结构未检出确定构型的手性中心或 E/Z 双键（可在 2D 编辑中使用楔形/虚线键标定手性，或导入如 <span className="font-mono cb-text-accent">ibuprofen</span>）。
               </div>
             ) : (
               <div className="flex flex-wrap gap-1.5">
@@ -1236,7 +1170,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     type="button"
                     onMouseEnter={() => setHighlightedAtomIds([item.atomId])}
                     onMouseLeave={() => setHighlightedAtomIds([])}
-                    className="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-500/40 text-violet-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    className="px-2 py-0.5 rounded cb-bg-kinetics-soft border cb-border-kinetics-soft cb-text-kinetics font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                   >
                     原子 #{item.atomId}: ({item.label})
                   </button>
@@ -1244,7 +1178,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 {cipBondEntries.map((item) => (
                   <span
                     key={`cip-b-${item.bondId}`}
-                    className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    className="px-2 py-0.5 rounded cb-bg-kinetics-soft border cb-border-kinetics-soft cb-text-kinetics font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                   >
                     双键 #{item.bondId}: ({item.label})
                   </span>
@@ -1257,7 +1191,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
           {hybridList.length > 0 && (
             <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
               <div className="flex items-center gap-1 font-semibold text-slate-100">
-                <Layers className="w-3.5 h-3.5 text-sky-400" />
+                <Layers className="w-3.5 h-3.5 cb-text-accent" />
                 杂化轨道与 VSEPR 空间构型
               </div>
               <div className="max-h-56 overflow-y-auto divide-y divide-slate-800/70 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
@@ -1271,8 +1205,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     <span className="text-slate-100 font-semibold">
                       {h.symbol}#{h.atomId}
                     </span>
-                    <span className="text-sky-300">{h.hybridization}</span>
-                    <span className="text-emerald-300">{h.idealAngle}</span>
+                    <span className="cb-text-accent">{h.hybridization}</span>
+                    <span className="cb-text-success">{h.idealAngle}</span>
                     <span className="font-sans text-slate-300 truncate">{h.molecularGeometry}</span>
                   </div>
                 ))}
@@ -1316,7 +1250,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   value={tplQuery}
                   onChange={(e) => setTplQuery(e.target.value)}
                   placeholder="搜索杂环/保护基/配体/药物（如 Boc, 吲哚, BINAP）"
-                  className="cb-search-input w-full pl-7 pr-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="cb-search-input w-full pl-7 pr-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:cb-border-accent"
                 />
               </div>
               <div className="flex flex-wrap gap-1 shrink-0">
@@ -1358,7 +1292,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
                       {tpl.nameEn} · {tpl.formulaHint}
                     </div>
-                    <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono text-sky-400/80 truncate">
+                    <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono cb-text-accent truncate">
                       {tpl.smiles}
                     </div>
                     <div className="flex gap-1">
@@ -1401,14 +1335,14 @@ export const MolecularInspectorDrawer: React.FC = () => {
           {buildSubTab === 'peptide' && (
             <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
               <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                支持 20 种天然 L-氨基酸单字母（如 <span className="font-mono text-sky-300">AGFV</span>、<span className="font-mono text-sky-300">RGD</span>、<span className="font-mono text-sky-300">YGGFL</span>）或三字母连字符写法（<span className="font-mono text-sky-300">Ala-Gly-Phe-Val</span>）。也可在全局查库直接输入 <span className="font-mono text-sky-300">pep:RGD</span>。
+                支持 20 种天然 L-氨基酸单字母（如 <span className="font-mono cb-text-accent">AGFV</span>、<span className="font-mono cb-text-accent">RGD</span>、<span className="font-mono cb-text-accent">YGGFL</span>）或三字母连字符写法（<span className="font-mono cb-text-accent">Ala-Gly-Phe-Val</span>）。也可在全局查库直接输入 <span className="font-mono cb-text-accent">pep:RGD</span>。
               </div>
               <div className="space-y-1.5">
                 <label className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 font-medium">肽链序列 (N → C)</label>
                 <input
                   value={pepSeq}
                   onChange={(e) => setPepSeq(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs text-slate-100 focus:outline-none focus:cb-border-accent"
                   placeholder="例如 AGFV 或 Ala-Gly-Phe-Val"
                 />
                 <div className="flex items-center gap-3 pt-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
@@ -1433,7 +1367,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
 
               {peptidePreview.ok ? (
                 <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-                  <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">
+                  <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent">
                     {peptidePreview.data.sequence3}
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
@@ -1443,11 +1377,11 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     </div>
                     <div className="p-1.5 rounded bg-slate-900">
                       <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">等电点 pI</div>
-                      <div className="text-emerald-300">{peptidePreview.data.isoelectricPoint}</div>
+                      <div className="cb-text-success">{peptidePreview.data.isoelectricPoint}</div>
                     </div>
                     <div className="p-1.5 rounded bg-slate-900">
                       <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">净电荷 pH7.4</div>
-                      <div className="text-amber-300">
+                      <div className="cb-text-warn">
                         {peptidePreview.data.netChargePh74 >= 0 ? '+' : ''}
                         {peptidePreview.data.netChargePh74}
                       </div>
@@ -1472,7 +1406,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   输入 1 字母或 3 字母氨基酸序列后，此处将实时显示分子量、等电点 pI 与生成按钮。
                 </div>
               ) : (
-                <div className="p-2 rounded bg-rose-950/40 border border-rose-500/40 text-rose-200 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                <div className="p-2 rounded cb-bg-danger-soft border cb-border-danger-soft cb-text-danger text-[calc(0.6875rem*var(--cb-text-scale))]">
                   {peptidePreview.error}
                 </div>
               )}
@@ -1482,7 +1416,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
           {buildSubTab === 'nucleic' && (
             <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
               <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                自动按 5&apos;→3&apos; 磷酸二酯键构建 DNA / RNA 寡核苷酸骨架与手性核糖，同时估算 GC% 与 Wallace 解链温度 Tₘ。全局查库支持 <span className="font-mono text-sky-300">dna:ATGC</span> / <span className="font-mono text-sky-300">rna:AUGC</span>。
+                自动按 5&apos;→3&apos; 磷酸二酯键构建 DNA / RNA 寡核苷酸骨架与手性核糖，同时估算 GC% 与 Wallace 解链温度 Tₘ。全局查库支持 <span className="font-mono cb-text-accent">dna:ATGC</span> / <span className="font-mono cb-text-accent">rna:AUGC</span>。
               </div>
               <div className="flex gap-1.5">
                 {(['DNA', 'RNA'] as const).map((k) => (
@@ -1507,7 +1441,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
               <input
                 value={nucSeq}
                 onChange={(e) => setNucSeq(e.target.value.toUpperCase())}
-                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs text-slate-100 focus:outline-none focus:cb-border-accent"
                 placeholder={nucKind === 'DNA' ? '例如 ATGC' : '例如 AUGC'}
               />
 
@@ -1520,11 +1454,11 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     </div>
                     <div className="p-1.5 rounded bg-slate-900">
                       <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">GC 含量</div>
-                      <div className="text-sky-300">{nucleicPreview.data.gcPercent}%</div>
+                      <div className="cb-text-accent">{nucleicPreview.data.gcPercent}%</div>
                     </div>
                     <div className="p-1.5 rounded bg-slate-900">
                       <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">估算 Tₘ</div>
-                      <div className="text-amber-300">{nucleicPreview.data.tmCelsius} °C</div>
+                      <div className="cb-text-warn">{nucleicPreview.data.tmCelsius} °C</div>
                     </div>
                   </div>
                   <button
@@ -1546,7 +1480,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   输入 5&apos;→3&apos; 碱基序列后，此处将实时计算 MW、GC% 与估算 Tₘ。
                 </div>
               ) : (
-                <div className="p-2 rounded bg-rose-950/40 border border-rose-500/40 text-rose-200 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                <div className="p-2 rounded cb-bg-danger-soft border cb-border-danger-soft cb-text-danger text-[calc(0.6875rem*var(--cb-text-scale))]">
                   {nucleicPreview.error}
                 </div>
               )}
@@ -1592,7 +1526,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         <span className="font-semibold text-slate-100 truncate">
                           当前分子理化参数 · {activeNode.title}
                         </span>
-                        <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 shrink-0">
+                        <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent shrink-0">
                           {summary.formula}
                         </span>
                       </div>
@@ -1603,11 +1537,11 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         </div>
                         <div className="p-1.5 rounded bg-slate-900">
                           <div className="text-slate-400">精确质量</div>
-                          <div className="text-sky-300">{summary.exact_mass.toFixed(4)}</div>
+                          <div className="cb-text-accent">{summary.exact_mass.toFixed(4)}</div>
                         </div>
                         <div className="p-1.5 rounded bg-slate-900">
                           <div className="text-slate-400">重原子 / 键</div>
-                          <div className="text-emerald-300">
+                          <div className="cb-text-success">
                             {activeNode.graph.atoms.filter((a) => a.atomic_num > 1).length} / {activeNode.graph.bonds.length}
                           </div>
                         </div>
@@ -1633,7 +1567,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                             </div>
                           );
                         })()}
-                        <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 break-all">
+                        <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent break-all">
                           {cleanNodeIupacEn || offlineIupac || '—'}
                         </div>
                         {activeNode?.inchikey && (
@@ -1666,7 +1600,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                             value={customAliasInput}
                             onChange={(e) => setCustomAliasInput(e.target.value)}
                             placeholder={`记住自定义俗名（当前：${activeNode.title}）`}
-                            className="flex-1 min-w-0 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 focus:outline-none focus:border-sky-500"
+                            className="flex-1 min-w-0 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 focus:outline-none focus:cb-border-accent"
                           />
                           <button
                             type="button"
@@ -1681,7 +1615,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                                 window.setTimeout(() => setAliasSavedHint(false), 1500);
                               });
                             }}
-                            className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0"
+                            className="px-2 py-0.5 rounded cb-bg-accent-soft hover:cb-bg-accent-soft-hover border cb-border-accent-soft cb-text-accent text-[calc(0.625rem*var(--cb-text-scale))] shrink-0"
                             title="保存为自定义常用名，下次自动优先显示"
                           >
                             {aliasSavedHint ? '已记住' : '记住俗名'}
@@ -1696,13 +1630,13 @@ export const MolecularInspectorDrawer: React.FC = () => {
                       <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
                         <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
                           <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">cLogP</div>
-                          <div className="text-sky-300">
+                          <div className="cb-text-accent">
                             {activeOclAnalysis ? activeOclAnalysis.cLogP.toFixed(2) : '…'}
                           </div>
                         </div>
                         <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
                           <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">TPSA (Å²)</div>
-                          <div className="text-emerald-300">
+                          <div className="cb-text-success">
                             {activeOclAnalysis ? activeOclAnalysis.tpsa.toFixed(1) : '…'}
                           </div>
                         </div>
@@ -1713,7 +1647,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                           </div>
                         </div>
                         <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">HBD / HBA</div>
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">HBD/HBA</div>
                           <div className="text-slate-200">
                             {activeOclAnalysis
                               ? `${activeOclAnalysis.hbd} / ${activeOclAnalysis.hba}`
@@ -1736,9 +1670,9 @@ export const MolecularInspectorDrawer: React.FC = () => {
                       return (
                         <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-2.5 space-y-2 select-text">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-sky-300">实时 pKa 与微物种分布（Hammett/Taft）</span>
+                            <span className="font-semibold cb-text-accent">实时 pKa 与微物种分布（Hammett/Taft）</span>
                             {pkaRep.isoelectricPoint !== null && (
-                              <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300">
+                              <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded cb-bg-kinetics-soft cb-text-kinetics">
                                 pI ≈ {pkaRep.isoelectricPoint}
                               </span>
                             )}
@@ -1753,12 +1687,12 @@ export const MolecularInspectorDrawer: React.FC = () => {
                                 {pkaRep.sites.map((site, i) => (
                                   <div key={i} className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-900/80 rounded px-2 py-1">
                                     <span className="text-slate-200">{site.groupLabel} (#{site.atomId})</span>
-                                    <span className="font-mono font-semibold text-amber-300">pKa ≈ {site.pka}</span>
+                                    <span className="font-mono font-semibold cb-text-warn">pKa ≈ {site.pka}</span>
                                   </div>
                                 ))}
                               </div>
                               <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                                生理 pH 7.4 优势形态：<span className="text-emerald-300 font-medium">{pkaRep.dominantAtPh74.label}</span>（{pkaRep.dominantAtPh74.fractionPct}%，净电荷 {pkaRep.dominantAtPh74.netCharge > 0 ? '+' : ''}{pkaRep.dominantAtPh74.netCharge}）
+                                生理 pH 7.4 优势形态：<span className="cb-text-success font-medium">{pkaRep.dominantAtPh74.label}</span>（{pkaRep.dominantAtPh74.fractionPct}%，净电荷 {pkaRep.dominantAtPh74.netCharge > 0 ? '+' : ''}{pkaRep.dominantAtPh74.netCharge}）
                               </div>
                               <svg viewBox="0 0 260 90" className="w-full h-24 rounded bg-slate-900 border border-slate-800">
                                 <line x1="22" y1="74" x2="250" y2="74" stroke="#334155" strokeWidth="1" />
@@ -1787,7 +1721,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                               </svg>
                               {condRecs.length > 0 && (
                                 <div className="space-y-1 pt-1 border-t border-slate-800">
-                                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-emerald-300">数据驱动碱 / 溶剂条件推荐</div>
+                                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold cb-text-success">数据驱动碱 / 溶剂条件推荐</div>
                                   {condRecs.map((rec, rIdx) => (
                                     <div key={rIdx} className="rounded bg-slate-900/70 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] space-y-0.5">
                                       <div className="font-semibold text-slate-200">{rec.goal}：{rec.recommendedBaseOrReagent}</div>
@@ -1851,7 +1785,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         <div className="grid grid-cols-2 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
                           <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
                             <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">HOMO–LUMO 能隙</div>
-                            <div className="text-emerald-300">
+                            <div className="cb-text-success">
                               {huckel.homoLumoGapBeta !== null
                                 ? `${huckel.homoLumoGapBeta.toFixed(2)} |β| (${huckel.homoLumoGapEv?.toFixed(1)} eV)`
                                 : '—'}
@@ -1859,7 +1793,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                           </div>
                           <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
                             <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">π 离域能</div>
-                            <div className="text-amber-300">
+                            <div className="cb-text-warn">
                               {huckel.delocalizationEnergyBeta.toFixed(2)} |β|
                             </div>
                           </div>
@@ -1871,9 +1805,9 @@ export const MolecularInspectorDrawer: React.FC = () => {
                               key={o.index}
                               className={`flex items-center justify-between px-2 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono border ${
                                 o.label === 'HOMO' || o.label === 'SOMO'
-                                  ? 'bg-sky-500/15 border-sky-500/50 text-sky-200'
+                                  ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
                                   : o.label === 'LUMO'
-                                    ? 'bg-violet-500/15 border-violet-500/50 text-violet-200'
+                                    ? 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics'
                                     : 'bg-slate-900 border-slate-800 text-slate-400'
                               }`}
                             >
@@ -1883,7 +1817,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                               <span>
                                 α {o.xBeta >= 0 ? `+${o.xBeta.toFixed(2)}` : o.xBeta.toFixed(2)}β
                               </span>
-                              <span className="text-amber-300">
+                              <span className="cb-text-warn">
                                 {o.occupancy === 2 ? '↑↓' : o.occupancy === 1 ? '↑' : '—'}
                               </span>
                             </div>
@@ -1923,7 +1857,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   <div className="space-y-2.5">
                     <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-sky-300">
+                        <span className="font-semibold cb-text-accent">
                           检测到配位中心：{detectedComplex.metalSymbol} (#{detectedComplex.metalAtom.id})
                         </span>
                         <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
@@ -1955,7 +1889,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                             <div className="font-semibold text-slate-100">
                               {detectedComplex.detectedMetalSpec?.label} · {detectedComplex.detectedLigandSpec.formula} 估算：{detectedComplex.analysis.observedColorName} ({detectedComplex.analysis.spinState})
                             </div>
-                            <div className="font-mono text-sky-300">
+                            <div className="font-mono cb-text-accent">
                               Δ = {detectedComplex.analysis.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ {detectedComplex.analysis.lambdaAbsNm ? `${detectedComplex.analysis.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}
                             </div>
                             <div className="font-mono text-slate-400">
@@ -1964,7 +1898,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                           </div>
                         </div>
                         <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
-                          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300">
+                          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-text-success">
                             CFSE = {detectedComplex.analysis.cfseFormulaText} ({detectedComplex.analysis.cfseKjMol.toFixed(1)} kJ/mol)
                           </div>
                           <div className="space-y-1 pt-1">
@@ -1973,11 +1907,11 @@ export const MolecularInspectorDrawer: React.FC = () => {
                                 key={lv.label}
                                 className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
                               >
-                                <span className="text-sky-300">{lv.label}</span>
+                                <span className="cb-text-accent">{lv.label}</span>
                                 <span className="text-slate-400">
                                   {lv.energyRelDeltaO >= 0 ? `+${lv.energyRelDeltaO.toFixed(2)}` : lv.energyRelDeltaO.toFixed(2)} Δ₀
                                 </span>
-                                <span className="text-amber-300">
+                                <span className="cb-text-warn">
                                   {lv.slotElectrons.map((occ) => (occ === 2 ? '[↑↓]' : occ === 1 ? '[↑ ]' : '[  ]')).join(' ')}
                                 </span>
                               </div>
@@ -1999,6 +1933,68 @@ export const MolecularInspectorDrawer: React.FC = () => {
       )}
       </>
       )}
-    </aside>
+    </>
+  );
+
+  if (embeddedInSlot) {
+    return (
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--cb-surface)] text-[var(--cb-ink)]">
+        <div
+          style={{ borderColor: 'var(--cb-border)', backgroundColor: 'var(--cb-surface)' }}
+          className="h-7 px-2.5 border-b flex items-center justify-between gap-2 shrink-0 text-[calc(0.6875rem*var(--cb-text-scale))]"
+        >
+          <span className="font-medium truncate text-[var(--cb-ink)]">{titleLabel}</span>
+          {inspectedPhoton && (
+            <button
+              type="button"
+              onClick={() => inspectPhoton(null)}
+              className="text-[10px] cb-text-accent hover:underline shrink-0"
+            >
+              返回分子
+            </button>
+          )}
+          {inspectedIntermediate && !inspectedPhoton && (
+            <button
+              type="button"
+              onClick={() => inspectIntermediate(null)}
+              className="text-[10px] cb-text-warn hover:underline shrink-0"
+            >
+              退出中间体
+            </button>
+          )}
+          {!inspectedPhoton && !inspectedIntermediate && active3DSource && inspectorTab === '3d' && (
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[var(--cb-ink-muted)] shrink-0">
+              {active3DSource}
+            </span>
+          )}
+        </div>
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {inspectorBody}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <DockablePanelShell
+      panelId="molecular-inspector"
+      dockSide="right"
+      defaultDockedSize={400}
+      minDockedSize={320}
+      maxDockedSize={640}
+      defaultFloatRect={{ x: 820, y: 84, w: 430, h: 640 }}
+      onClose={toggle3DDrawer}
+      closeTitle="收起多功能查看器"
+      headerContent={
+        <div className="min-w-0 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 cb-text-accent shrink-0" />
+          <span className="text-xs font-semibold text-slate-100 truncate">
+            多功能查看器 · {titleLabel}
+          </span>
+        </div>
+      }
+    >
+      {inspectorBody}
+    </DockablePanelShell>
   );
 };

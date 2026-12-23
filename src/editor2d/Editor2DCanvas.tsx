@@ -1662,7 +1662,7 @@ export const Editor2DCanvas: React.FC = () => {
           <span className="h-4 w-px bg-slate-800 shrink-0" />
 
           <span
-            className="font-semibold text-sky-300 truncate max-w-[200px] px-1"
+            className="font-semibold cb-text-accent truncate max-w-[200px] px-1"
             title={activeNode.title}
           >
             {activeNode.title}
@@ -1768,7 +1768,7 @@ export const Editor2DCanvas: React.FC = () => {
 
           {selectedAtomIds.length > 0 && (
             <div className="flex items-center gap-1 pl-2 ml-1 border-l border-slate-700">
-              <span className="text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] mr-0.5">
+              <span className="cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] mr-0.5">
                 已选 {selectedAtomIds.length} 原子
               </span>
               <button
@@ -1780,7 +1780,7 @@ export const Editor2DCanvas: React.FC = () => {
                   }
                   setSelectedAtomIds(Array.from(expanded));
                 }}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 cb-text-accent text-[calc(0.6875rem*var(--cb-text-scale))]"
                 title="扩展选中至所属整个连通分子（也可在选择模式下双击任意原子/化学键）"
               >
                 选整分子
@@ -1838,7 +1838,7 @@ export const Editor2DCanvas: React.FC = () => {
                     }
                   }, '选中原子形式电荷 +1');
                 }}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 cb-text-warn font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 title="选中原子电荷 +1"
               >
                 +
@@ -1853,7 +1853,7 @@ export const Editor2DCanvas: React.FC = () => {
                     }
                   }, '选中原子形式电荷 -1');
                 }}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 title="选中原子电荷 -1"
               >
                 −
@@ -1870,7 +1870,7 @@ export const Editor2DCanvas: React.FC = () => {
                     }
                   }, '切换单电子自由基标记 •');
                 }}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 cb-text-warn font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 title="切换自由基单电子 •"
               >
                 •
@@ -1878,7 +1878,7 @@ export const Editor2DCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={deleteSelectedAtoms}
-                className="p-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300"
+                className="p-1 rounded cb-bg-danger-soft hover:cb-bg-danger-soft-hover cb-text-danger"
                 title="删除选中原子 (Delete)"
               >
                 <Trash2 className="w-3 h-3" />
@@ -2147,7 +2147,7 @@ export const Editor2DCanvas: React.FC = () => {
             className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
               navMode === null && activeTool === 'erase'
                 ? 'cb-major-active'
-                : 'cb-btn-ghost text-rose-500 hover:text-rose-400'
+                : 'cb-btn-ghost cb-text-danger hover:cb-text-danger'
             }`}
             title={
               selectedAtomIds.length > 0 && activeTool !== 'erase'
@@ -2235,7 +2235,7 @@ export const Editor2DCanvas: React.FC = () => {
         {moveBirdseyeActive && (
           <div
             data-layer="overlay"
-            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/60 text-sky-200 text-xs font-semibold shadow-lg backdrop-blur-md"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full cb-bg-accent-soft border cb-border-accent-soft cb-text-accent text-xs font-semibold shadow-lg backdrop-blur-md"
           >
             鸟瞰定位中 · 移动鼠标瞄准目标位置，松开右键立即着陆
           </div>
@@ -2438,7 +2438,7 @@ export const Editor2DCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={deleteSelectedAtoms}
-                  className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300"
+                  className="w-full text-left px-3 py-1.5 hover:cb-bg-danger-soft-hover cb-text-danger"
                 >
                   删除选中原子 ({selectedAtomIds.length})
                 </button>
@@ -2452,7 +2452,7 @@ export const Editor2DCanvas: React.FC = () => {
                     addPolymerSGroup(draft, selectedAtomIds, 'n', 'SRU');
                   }, `已为 ${selectedAtomIds.length} 个原子添加聚合物重复单元 [...]n`);
                 }}
-                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-violet-300"
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 cb-text-kinetics"
               >
                 包装为聚合物 S-Group [...]n
               </button>
@@ -2469,7 +2469,7 @@ export const Editor2DCanvas: React.FC = () => {
                       expandMode: true,
                     });
                   }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-emerald-300 border-t border-slate-800"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 cb-text-success border-t border-slate-800"
                 >
                   超原子缩写 / R-group (Enter)
                 </button>
@@ -2483,14 +2483,14 @@ export const Editor2DCanvas: React.FC = () => {
                       assignEnhancedStereoGroup(draft, ctxMenu.atomId!, nextKind, 1);
                     }, '切换增强立体化学标注 (ABS / OR1 / AND1)');
                   }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-amber-300"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 cb-text-warn"
                 >
                   切换增强立体 (ABS / OR1 / AND1)
                 </button>
                 <button
                   type="button"
                   onClick={() => void deleteAtom(ctxMenu.atomId!)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
+                  className="w-full text-left px-3 py-1.5 hover:cb-bg-danger-soft-hover cb-text-danger border-t border-slate-800"
                 >
                   删除原子 #{ctxMenu.atomId}
                 </button>
@@ -2500,7 +2500,7 @@ export const Editor2DCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void deleteBond(ctxMenu.bondId!)}
-                className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
+                className="w-full text-left px-3 py-1.5 hover:cb-bg-danger-soft-hover cb-text-danger border-t border-slate-800"
               >
                 删除化学键 #{ctxMenu.bondId}
               </button>
@@ -2519,10 +2519,10 @@ export const Editor2DCanvas: React.FC = () => {
         {hotspotPrompt && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-16 left-1/2 -translate-x-1/2 z-40 w-[340px] rounded-xl bg-slate-900/95 border border-emerald-500/50 shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md"
+            className="absolute top-16 left-1/2 -translate-x-1/2 z-40 w-[340px] rounded-xl bg-slate-900/95 border cb-border-success-soft shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md"
           >
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-emerald-300">
+              <span className="font-semibold cb-text-success">
                 Hotspot 超原子 / R-group（原子 #{hotspotPrompt.atomId}）
               </span>
               <button
@@ -2559,7 +2559,7 @@ export const Editor2DCanvas: React.FC = () => {
                   if (e.key === 'Escape') setHotspotPrompt(null);
                 }}
                 placeholder="输入 Boc / Ph / OTf / Ts / CO2Me / CF3 / R1..."
-                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-400 focus:outline-none"
+                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:cb-border-accent focus:outline-none"
               />
               <div className="flex flex-wrap gap-1">
                 {['Ph', 'Boc', 'OTf', 'CO2Me', 'CF3', 'Ts', 'TMS', 'R1'].map((chip) => (
@@ -2567,7 +2567,7 @@ export const Editor2DCanvas: React.FC = () => {
                     key={chip}
                     type="button"
                     onClick={() => setHotspotPrompt({ ...hotspotPrompt, value: chip })}
-                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-200 font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 cb-text-success font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
                   >
                     {chip}
                   </button>
@@ -2579,7 +2579,7 @@ export const Editor2DCanvas: React.FC = () => {
                     type="checkbox"
                     checked={hotspotPrompt.expandMode}
                     onChange={(e) => setHotspotPrompt({ ...hotspotPrompt, expandMode: e.target.checked })}
-                    className="accent-emerald-400"
+                    className="cb-accent-success"
                   />
                   <span>立即展开为完整原子图（不勾选则折叠缩写）</span>
                 </label>
@@ -2600,13 +2600,13 @@ export const Editor2DCanvas: React.FC = () => {
         {(draftArrows.length > 0 || mechanismError) && (
           <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[92%]">
             {mechanismError && (
-              <div className="px-3.5 py-1.5 rounded-lg bg-rose-950/90 border border-rose-500/50 text-xs text-rose-200 shadow-lg">
+              <div className="px-3.5 py-1.5 rounded-lg cb-bg-danger-soft border cb-border-danger-soft text-xs cb-text-danger shadow-lg">
                 {mechanismError}
               </div>
             )}
             {draftArrows.length > 0 && (
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-amber-500/40 shadow-2xl text-xs backdrop-blur-md">
-                <span className="text-amber-300 font-medium">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900/95 border cb-border-warn-soft shadow-2xl text-xs backdrop-blur-md">
+                <span className="cb-text-warn font-medium">
                   弯箭头草稿态：{draftArrows.length} 根并发箭头
                 </span>
                 <button
@@ -2663,7 +2663,7 @@ export const Editor2DCanvas: React.FC = () => {
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">C N O P S</kbd> 碳/氮/氧/磷/硫</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">F L R I</kbd> 氟/氯/溴/碘（Shift+R 标 R1）</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">B H</kbd> 硼 / 氢</div>
-                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">+ / -</kbd> 悬停增减形式电荷</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">+/−</kbd> 悬停增减形式电荷</div>
                 </div>
                 <div className="space-y-1">
                   <div className="text-slate-400 font-semibold">键/工具与编辑</div>
@@ -2671,7 +2671,7 @@ export const Editor2DCanvas: React.FC = () => {
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">W / D</kbd> 悬停键设楔形/虚线键</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">V / H / M</kbd> 选择 / 拖动 / 移动（8 象限巡航·鸟瞰）</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">↑↓←→</kbd> 平移视图（Shift 加倍）· <kbd className="px-1 rounded bg-slate-800 font-mono">F</kbd> 居中</div>
-                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">B / K / E / Z</kbd> 键 / 碳链 / 橡皮 / 苯环</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">B/K/E/Z</kbd> 键 / 碳链 / 橡皮 / 苯环</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">Ctrl+C / V</kbd> 复制SMILES/跨软件粘贴</div>
                 </div>
               </div>

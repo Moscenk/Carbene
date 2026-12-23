@@ -5778,5 +5778,6714 @@
         "caption": "氧化还原反应完成：Zn 被氧化进入溶液，Cu²⁺ 被还原析出红色单质铜。"
       }
     ]
+  },
+  {
+    "id": "friedel_crafts_acylation",
+    "titleZh": "Friedel–Crafts 酰基化（ArH + RCOCl / AlCl₃）",
+    "titleEn": "Friedel–Crafts Acylation",
+    "domain": "organic",
+    "equationSummary": "PhH + RCOCl + AlCl₃ ⟶ PhCOR + HCl + AlCl₃",
+    "electronKindLabel": "2e 芳环亲电取代 SEAr",
+    "sourceRef": "Clayden Ch.21 / Carey & Sundberg",
+    "keywords": [
+      "friedel",
+      "crafts",
+      "酰基化",
+      "acylation",
+      "alcl3",
+      "sear",
+      "芳酮"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：酰氯活化生成酰基正离子（[R–C≡O]⁺）",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "RCOCl",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "AlCl₃"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R–C≡O⁺",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "2e"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Cl 孤对配位至 AlCl₃ 离去",
+            "tone": "info"
+          }
+        ],
+        "caption": "路易斯酸促进 C–Cl 断裂形成共振稳定酰基正离子",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：芳环 π 电子亲核进攻酰基碳（Wheland 中间体）",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Ph",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "C(=O)R",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "σ-络合物",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Ar π 键 → C=O⁺"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Ar π 键 → C=O⁺",
+            "tone": "info"
+          }
+        ],
+        "caption": "破坏芳香性生成环己二烯基正离子（决速步）",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：去质子化恢复芳香性",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "σ-络合物",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "AlCl₄⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "ArCOR + HCl",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C–H σ 键 → 芳环 π"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C–H σ 键 → 芳环 π",
+            "tone": "info"
+          }
+        ],
+        "caption": "快速恢复芳环稳定体系，产物不发生过度酰基化",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "friedel_crafts_alkylation",
+    "titleZh": "Friedel–Crafts 烷基化（ArH + RCl / AlCl₃）",
+    "titleEn": "Friedel–Crafts Alkylation",
+    "domain": "organic",
+    "equationSummary": "PhH + RCl + AlCl₃ ⟶ PhR + HCl",
+    "electronKindLabel": "2e 芳环亲电取代 SEAr",
+    "sourceRef": "Clayden Ch.21 / PMechDB",
+    "keywords": [
+      "friedel",
+      "crafts",
+      "烷基化",
+      "alkylation",
+      "alcl3",
+      "碳正离子"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：卤代烃经 AlCl₃ 离解形成碳正离子",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R–Cl",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "AlCl₃"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R⁺ + AlCl₄⁻",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C–Cl 异裂至 Al"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C–Cl 异裂至 Al",
+            "tone": "info"
+          }
+        ],
+        "caption": "伯卤烃易伴随 1,2-氢/烷基迁移重排",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：苯环进攻 R⁺ 形成 σ-络合物",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Ph",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "R⁺",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "[Ar(H)R]⁺",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Ar π → R⁺"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Ar π → R⁺",
+            "tone": "info"
+          }
+        ],
+        "caption": "亲电加成破坏芳香性（决速步）",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：去质子化生成烷基苯",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "[Ar(H)R]⁺",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "AlCl₄⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "PhR + HCl",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C–H → 芳环"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C–H → 芳环",
+            "tone": "info"
+          }
+        ],
+        "caption": "给电子烷基活化苯环，需防多烷基化",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "michael_addition",
+    "titleZh": "Michael 1,4-共轭加成",
+    "titleEn": "Michael Conjugate Addition",
+    "domain": "organic",
+    "equationSummary": "Nu⁻ + C=C–C=O ⟶ Nu–C–C=C–O⁻ ⟶ Nu–C–CH–C=O",
+    "electronKindLabel": "2e 1,4-亲核共轭加成",
+    "sourceRef": "Clayden Ch.22 / RMechDB",
+    "keywords": [
+      "michael",
+      "迈克尔",
+      "共轭加成",
+      "1,4-加成",
+      "烯酮",
+      "烯醇"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：软亲核试剂（烯醇负离子）形成",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "CH₂(EWG)₂",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "B⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Nu⁻",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "B⁻ 夺取 α-H"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "B⁻ 夺取 α-H",
+            "tone": "info"
+          }
+        ],
+        "caption": "双吸电子基显著降低 α-H pKa",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：进攻 α,β-不饱和羰基 β-碳",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Nu⁻",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Cβ=Cα–C=O",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "烯醇负离子",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Nu⁻ → β-C 推电子至 O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Nu⁻ → β-C 推电子至 O",
+            "tone": "info"
+          }
+        ],
+        "caption": "受热力学与 HSAB 软软匹配驱动",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：质子化得到 1,5-二羰基产物",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "烯醇负离子",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H–B"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "1,5-二羰基",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Cα → H⁺"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Cα → H⁺",
+            "tone": "info"
+          }
+        ],
+        "caption": "酮-烯醇互变生成稳定羰基",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "robinson_annulation",
+    "titleZh": "Robinson 关环成烯酮（Michael + Aldol）",
+    "titleEn": "Robinson Annulation",
+    "domain": "organic",
+    "equationSummary": "环酮 + 甲基乙烯基酮 ⟶ 双环 α,β-不饱和酮 + H₂O",
+    "electronKindLabel": "2e 串联 Michael–Aldol 脱水",
+    "sourceRef": "Clayden Ch.26 / Carey & Sundberg",
+    "keywords": [
+      "robinson",
+      "罗宾逊",
+      "关环",
+      "annulation",
+      "mvk",
+      "双环烯酮"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：烯醇负离子与 MVK 发生 Michael 加成",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "烯醇负离子",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "MVK"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "1,5-二酮",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "α-C → β-C"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "α-C → β-C",
+            "tone": "info"
+          }
+        ],
+        "caption": "建立六元环前体 C–C 键",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：分子内 Aldol 关环形成 β-羟基酮",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "末端烯醇",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "C=O",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "六元 β-醇酮",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C → C=O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C → C=O",
+            "tone": "info"
+          }
+        ],
+        "caption": "动力学优选六元环闭合",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：E1cb 消除脱水生成共轭烯酮",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "β-羟基酮",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "OH⁻ / Δ"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "双环烯酮",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C–H → C=C, −OH⁻"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C–H → C=C, −OH⁻",
+            "tone": "info"
+          }
+        ],
+        "caption": "共轭效应驱动不可逆脱水",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cannizzaro_reaction",
+    "titleZh": "Cannizzaro 无 α-H 醛歧化反应",
+    "titleEn": "Cannizzaro Disproportionation",
+    "domain": "organic",
+    "equationSummary": "2 ArCHO + OH⁻ ⟶ ArCOO⁻ + ArCH₂OH",
+    "electronKindLabel": "2e 亲核加成 + 氢负离子转移",
+    "sourceRef": "Clayden Ch.23 / PMechDB",
+    "keywords": [
+      "cannizzaro",
+      "康尼扎罗",
+      "歧化",
+      "氢负离子转移",
+      "无α-H醛"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：OH⁻ 亲核加成至醛羰基形成四面体中间体",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "ArCHO",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "OH⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "ArCH(OH)O⁻",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "HO⁻ → C=O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "HO⁻ → C=O",
+            "tone": "info"
+          }
+        ],
+        "caption": "无 α-H 避免自身 Aldol 缩合",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：决速步分子间氢负离子（H⁻）转移",
+        "stageKind": "transition_state",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "ArCH(O⁻)₂",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "ArCHO",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "ArCOOH + ArCH₂O⁻",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "partial"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "H⁻ → 第二分子醛"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "H⁻ → 第二分子醛",
+            "tone": "warn"
+          }
+        ],
+        "caption": "强碱下去质子化二负离子加速 H⁻ 给出",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": true,
+          "topRight": "‡"
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：不可逆质子交换生成羧酸盐与醇",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "ArCOOH",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "ArCH₂O⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "ArCOO⁻ + ArCH₂OH",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "O⁻ → H⁺"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "O⁻ → H⁺",
+            "tone": "info"
+          }
+        ],
+        "caption": "酸碱平衡彻底拉动反应向右",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "baeyer_villiger_oxidation",
+    "titleZh": "Baeyer–Villiger 过氧酸氧化扩环/成酯",
+    "titleEn": "Baeyer–Villiger Oxidation",
+    "domain": "organic",
+    "equationSummary": "R¹–C(=O)–R² + mCPBA ⟶ R¹–C(=O)–O–R² + ArCOOH",
+    "electronKindLabel": "2e 协同 1,2-烷基迁移",
+    "sourceRef": "Clayden Ch.36 / Carey & Sundberg",
+    "keywords": [
+      "baeyer",
+      "villiger",
+      "拜耳",
+      "维立格",
+      "扩环",
+      "内酯",
+      "mcpba"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：过氧酸加成至羰基形成 Criegee 中间体",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R¹COR²",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "mCPBA"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Criegee",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "OOH → C=O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "OOH → C=O",
+            "tone": "info"
+          }
+        ],
+        "caption": "酸催化质子化羰基提高亲电性",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：σ 键反式共平面 1,2-迁移并切断弱 O–O 键",
+        "stageKind": "transition_state",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "O⁻–C(R²)",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "O–OAr",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "酯 + ArCOO⁻",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "partial"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "R² σ → O, −OAr"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "R² σ → O, −OAr",
+            "tone": "warn"
+          }
+        ],
+        "caption": "迁移能力：H > 叔 > 环己基 ≈ 仲 ≈ Ph > 伯 > Me",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": true,
+          "topRight": "‡"
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：去质子化得到酯/内酯（构型严格保持）",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R¹C(=O⁺H)OR²",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "ArCOO⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R¹COOR²",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "O–H → O⁻"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "O–H → O⁻",
+            "tone": "info"
+          }
+        ],
+        "caption": "环酮高效扩环生成对应内酯",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hofmann_rearrangement",
+    "titleZh": "Hofmann 酰胺降级重排",
+    "titleEn": "Hofmann Rearrangement",
+    "domain": "organic",
+    "equationSummary": "RCONH₂ + Br₂ + 4 OH⁻ ⟶ RNH₂ + CO₃²⁻ + 2 Br⁻ + 2 H₂O",
+    "electronKindLabel": "2e 协同 1,2-迁移（构型保持）",
+    "sourceRef": "Clayden Ch.36 / RMechDB",
+    "keywords": [
+      "hofmann",
+      "霍夫曼",
+      "酰胺",
+      "异氰酸酯",
+      "降碳",
+      "重排"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：碱性 N-溴代并去质子化形成溴代酰胺负离子",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "RCONH₂",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Br₂ / OH⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "RCON⁻Br",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "N–H 去质子化与溴代"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "N–H 去质子化与溴代",
+            "tone": "info"
+          }
+        ],
+        "caption": "α-溴代显著增强 N–H 酸性",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：R 基协同 1,2-迁移至 N 同步脱 Br⁻",
+        "stageKind": "transition_state",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R–C(=O)–N⁻",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Br",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R–N=C=O",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "partial"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "R–C σ → N, −Br⁻"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "R–C σ → N, −Br⁻",
+            "tone": "warn"
+          }
+        ],
+        "caption": "手性中心构型 100% 保持，无游离氮宾",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": true,
+          "topRight": "‡"
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：异氰酸酯水解脱羧生成伯胺",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R–N=C=O",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H₂O / OH⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "RNH₂ + CO₂",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "H₂O → C=O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "H₂O → C=O",
+            "tone": "info"
+          }
+        ],
+        "caption": "比原酰胺少一个碳原子",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "curtius_rearrangement",
+    "titleZh": "Curtius 酰基叠氮热重排",
+    "titleEn": "Curtius Rearrangement",
+    "domain": "organic",
+    "equationSummary": "RCON₃ —[Δ]→ R–N=C=O + N₂↑ ⟶ RNH₂ / 氨基甲酸酯",
+    "electronKindLabel": "2e 热协同 1,2-迁移",
+    "sourceRef": "Clayden Ch.36 / PMechDB",
+    "keywords": [
+      "curtius",
+      "库尔修斯",
+      "酰基叠氮",
+      "异氰酸酯",
+      "n2",
+      "重排"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：酰基叠氮加热活化",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R–C(=O)",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "N₃"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "活化态",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "热激发弱 N–N₂ 键"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "热激发弱 N–N₂ 键",
+            "tone": "info"
+          }
+        ],
+        "caption": "极佳离去基 N₂ 驱动重排",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：协同迁移脱除 N₂ 生成异氰酸酯",
+        "stageKind": "transition_state",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R–C(=O)",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "N–N₂⁺",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R–N=C=O + N₂",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "partial"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "R–C σ → N, −N₂↑"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "R–C σ → N, −N₂↑",
+            "tone": "warn"
+          }
+        ],
+        "caption": "构型完全保持，可被醇捕获为 Boc/Cbz 胺",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": true,
+          "topRight": "‡"
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：醇/水捕获生成氨基甲酸酯或伯胺",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R–N=C=O",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "R′OH"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "RNHCOOR′",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "ROH → C=O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "ROH → C=O",
+            "tone": "info"
+          }
+        ],
+        "caption": "条件温和中性，广泛用于全合成",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "williamson_ether_synthesis",
+    "titleZh": "Williamson 醚合成（SN2）",
+    "titleEn": "Williamson Ether Synthesis",
+    "domain": "organic",
+    "equationSummary": "R¹OH + NaH + R²X ⟶ R¹–O–R² + NaX + H₂↑",
+    "electronKindLabel": "2e 酸碱脱质子 + SN2",
+    "sourceRef": "Clayden Ch.15 / PMechDB",
+    "keywords": [
+      "williamson",
+      "威廉姆森",
+      "醚",
+      "醇盐",
+      "sn2",
+      "构型翻转"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：强碱夺取醇羟基质子生成醇氧负离子",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R¹–OH",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R¹–O⁻ + H₂↑",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "H⁻ → H–O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "H⁻ → H–O",
+            "tone": "info"
+          }
+        ],
+        "caption": "NaH 析出 H₂ 使脱质子不可逆",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：R¹O⁻ 背面进攻伯卤代烃 σ* 轨道",
+        "stageKind": "transition_state",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R¹–O⁻",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "R²–X",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "[O···R²···X]⁻",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "partial"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "O LP → C, −X⁻"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "O LP → C, −X⁻",
+            "tone": "warn"
+          }
+        ],
+        "caption": "叔卤烃会改走 E2 消除路径",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": true,
+          "topRight": "‡"
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：得到不对称醚与卤化物盐",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R¹–O–R²",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "NaX"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "醚产物",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C–O 键建立"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C–O 键建立",
+            "tone": "info"
+          }
+        ],
+        "caption": "选位阻小的卤代烃与位阻大的醇盐",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "gabriel_synthesis",
+    "titleZh": "Gabriel 邻苯二甲酰亚胺合成伯胺",
+    "titleEn": "Gabriel Primary Amine Synthesis",
+    "domain": "organic",
+    "equationSummary": "PhthNK + RCH₂X ⟶ PhthNCH₂R —[N₂H₄]→ RCH₂NH₂",
+    "electronKindLabel": "2e SN2 + 肼解开环",
+    "sourceRef": "Clayden Ch.15 / Carey & Sundberg",
+    "keywords": [
+      "gabriel",
+      "加布里埃尔",
+      "伯胺",
+      "邻苯二甲酰亚胺",
+      "肼解"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：邻苯二甲酰亚胺钾盐 SN2 烷基化",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "PhthN⁻",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "R–X"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "PhthN–R",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "N LP → C, −X⁻"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "N LP → C, −X⁻",
+            "tone": "info"
+          }
+        ],
+        "caption": "避免普通氨烷基化的过度取代",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：水合肼（N₂H₄）亲核进攻酰亚胺羰基",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "PhthN–R",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "N₂H₄",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "四面体加合物",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "NH₂ → C=O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "NH₂ → C=O",
+            "tone": "info"
+          }
+        ],
+        "caption": "两次酰基取代裂解 C–N 键",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：分子内关环释放纯净伯胺",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "酰肼中间体",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H⁺ 转移"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "RNH₂ + 环酰肼",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "NH₂ → 第二 C=O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "NH₂ → 第二 C=O",
+            "tone": "info"
+          }
+        ],
+        "caption": "专一制备无仲/叔胺污染的伯胺",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "strecker_synthesis",
+    "titleZh": "Strecker α-氨基酸合成",
+    "titleEn": "Strecker Amino Acid Synthesis",
+    "domain": "organic",
+    "equationSummary": "RCHO + NH₃ + HCN ⟶ RCH(NH₂)CN —[H₃O⁺]→ RCH(NH₂)COOH",
+    "electronKindLabel": "2e 亚胺亲核加成 + 水解",
+    "sourceRef": "Clayden Ch.25 / RMechDB",
+    "keywords": [
+      "strecker",
+      "施特雷克",
+      "氨基酸",
+      "亚胺",
+      "氰醇",
+      "α-氨基腈"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：醛与氨缩合脱水生成亚胺",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "RCHO",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "NH₃"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "RCH=NH + H₂O",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "NH₃ → C=O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "NH₃ → C=O",
+            "tone": "info"
+          }
+        ],
+        "caption": "质子化亚胺鎓离子更具亲电性",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：CN⁻ 加成至亚胺鎓碳生成 α-氨基腈",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "RCH=NH₂⁺",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "CN⁻",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "RCH(NH₂)CN",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "CN⁻ → C=N"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "CN⁻ → C=N",
+            "tone": "info"
+          }
+        ],
+        "caption": "手性催化剂可实现不对称 Strecker",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：强酸水解氰基为羧基",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "α-氨基腈",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "2 H₂O / H⁺"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "α-氨基酸",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "H₂O → C≡N"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "H₂O → C≡N",
+            "tone": "info"
+          }
+        ],
+        "caption": "工业合成蛋氨酸等大宗氨基酸",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sandmeyer_reaction",
+    "titleZh": "Sandmeyer 芳基重氮盐置换（CuX）",
+    "titleEn": "Sandmeyer Reaction",
+    "domain": "organic",
+    "equationSummary": "ArN₂⁺ + CuX ⟶ ArX + N₂↑ + Cu⁺",
+    "electronKindLabel": "1e 单电子转移 SET + 芳基自由基",
+    "sourceRef": "Clayden Ch.23 / PMechDB",
+    "keywords": [
+      "sandmeyer",
+      "桑德迈尔",
+      "重氮盐",
+      "cucl",
+      "cubr",
+      "cucn",
+      "芳基自由基"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：Cu(I) 向芳基重氮盐单电子转移（SET）",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Ar–N₂⁺",
+            "accent": "nucleophile",
+            "radicals": [
+              {
+                "angleDeg": -90,
+                "spin": "up"
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "CuX"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Ar• + N₂↑",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "1e",
+            "from": {
+              "radical": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Cu(I) 1e⁻ → N₂⁺"
+          },
+          {
+            "kind": "1e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Cu(I) 1e⁻ → N₂⁺",
+            "tone": "radical"
+          }
+        ],
+        "caption": "不可逆释放 N₂ 驱动芳基自由基形成",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：芳基自由基夺取 Cu(II)–X 配体卤素",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Ar•",
+            "radicals": [
+              {
+                "angleDeg": -90,
+                "spin": "up"
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "X–Cu(II)",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Ar–X + Cu(I)",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "1e",
+            "from": {
+              "radical": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Ar• 1e⁻ ↔ X–Cu"
+          },
+          {
+            "kind": "1e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Ar• 1e⁻ ↔ X–Cu",
+            "tone": "radical"
+          }
+        ],
+        "caption": "Cu(I) 催化再生闭环",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：生成芳基卤/芳腈并释出 N₂ 气体",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Ar–X",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "N₂↑"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "置换产物",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C–X 键完成"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C–X 键完成",
+            "tone": "info"
+          }
+        ],
+        "caption": "Cl/Br/CN 均可高效引入苯环",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "swern_oxidation",
+    "titleZh": "Swern 低温温和氧化（DMSO / (COCl)₂）",
+    "titleEn": "Swern Oxidation",
+    "domain": "organic",
+    "equationSummary": "RCH₂OH + DMSO + (COCl)₂ + Et₃N ⟶ RCHO + Me₂S + CO + CO₂",
+    "electronKindLabel": "2e 分子内叶立德 β-消除",
+    "sourceRef": "Clayden Ch.37 / Carey & Sundberg",
+    "keywords": [
+      "swern",
+      "斯文",
+      "dmso",
+      "草酰氯",
+      "醛",
+      "低温氧化",
+      "叶立德"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：DMSO 与草酰氯在 −78°C 活化脱气",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Me₂S⁺–O⁻",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "(COCl)₂"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Me₂S⁺Cl",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "2e"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "O⁻ → C=O, −CO/CO₂",
+            "tone": "info"
+          }
+        ],
+        "caption": "生成高活性氯二甲基锍盐",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：醇进攻 S⁺ 随后 Et₃N 夺取 α-H 形成硫叶立德",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "RCH₂O–S⁺Me₂",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Et₃N",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "RCH₂O–S⁺MeCH₂⁻",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Et₃N → α-CH₃"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Et₃N → α-CH₃",
+            "tone": "info"
+          }
+        ],
+        "caption": "−78°C 抑制 Pummerer 副反应",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：五元环协同氢转移生成醛与 Me₂S",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "硫叶立德",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "协同消除"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "RCHO + Me₂S",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "CH₂⁻ → H–Cα"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "CH₂⁻ → H–Cα",
+            "tone": "info"
+          }
+        ],
+        "caption": "绝不过氧化至羧酸，底物耐受性极佳",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ozonolysis_alkene",
+    "titleZh": "烯烃臭氧化裂解（Criegee 机理）",
+    "titleEn": "Alkene Ozonolysis (Criegee Mechanism)",
+    "domain": "organic",
+    "equationSummary": "R¹R²C=CR³R⁴ + O₃ —[Me₂S]→ R¹R²C=O + O=CR³R⁴ + DMSO",
+    "electronKindLabel": "2e [3+2] 偶极环加成 / 逆环加成",
+    "sourceRef": "Clayden Ch.34 / PMechDB",
+    "keywords": [
+      "ozonolysis",
+      "臭氧化",
+      "o3",
+      "criegee",
+      "臭氧化物",
+      "烯烃裂解"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：O₃ 与烯烃 [3+2] 偶极环加成生成初级臭氧化物",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "C=C",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "O₃"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "1,2,3-三氧杂环",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "协同环加成"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "协同环加成",
+            "tone": "info"
+          }
+        ],
+        "caption": "初级臭氧化物极为不稳定",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：逆 [3+2] 裂解后翻转重组为次级臭氧化物",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "羰基氧化物",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "C=O",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "1,2,4-三氧杂环",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "再环加成"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "再环加成",
+            "tone": "info"
+          }
+        ],
+        "caption": "Criegee 经典裂解–重组两步路径",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：还原性后处理（Me₂S/Zn）切断 O–O 键",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "次级臭氧化物",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Me₂S"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "双羰基 + DMSO",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "S LP → O–O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "S LP → O–O",
+            "tone": "info"
+          }
+        ],
+        "caption": "双氧水氧化性后处理则得羧酸",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "birch_reduction",
+    "titleZh": "Birch 液氨溶解金属还原（芳环 → 1,4-二烯）",
+    "titleEn": "Birch Reduction",
+    "domain": "organic",
+    "equationSummary": "PhH + 2 Na + 2 EtOH —[NH₃(l)]→ 1,4-环己二烯",
+    "electronKindLabel": "1e 溶剂化电子 SET + 质子化",
+    "sourceRef": "Clayden Ch.23 / Carey & Sundberg",
+    "keywords": [
+      "birch",
+      "伯奇",
+      "液氨",
+      "溶解金属",
+      "1,4-二烯",
+      "自由基负离子"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：溶剂化电子注入芳环反键轨道生成自由基负离子",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "ArH",
+            "accent": "nucleophile",
+            "radicals": [
+              {
+                "angleDeg": -90,
+                "spin": "up"
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "e⁻(NH₃)"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "ArH•⁻",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "1e",
+            "from": {
+              "radical": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "1e⁻ → π* 轨道"
+          },
+          {
+            "kind": "1e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "1e⁻ → π* 轨道",
+            "tone": "radical"
+          }
+        ],
+        "caption": "深蓝色液氨溶剂化电子体系",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：醇质子化后再接收第二个电子",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "ArH•⁻",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "EtOH / e⁻",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "环己二烯基负离子",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "先质子化再还原"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "先质子化再还原",
+            "tone": "info"
+          }
+        ],
+        "caption": "给电子基避开取代位，吸电子基落在取代位",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：中心碳质子化专一生成非共轭 1,4-环己二烯",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "二烯负离子",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "EtOH"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "1,4-二烯",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C3⁻ → H–OEt"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C3⁻ → H–OEt",
+            "tone": "info"
+          }
+        ],
+        "caption": "动力学控制避免共轭 1,3-二烯",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "wolff_kishner_reduction",
+    "titleZh": "Wolff–Kishner 羰基脱氧还原为亚甲基",
+    "titleEn": "Wolff–Kishner Reduction",
+    "domain": "organic",
+    "equationSummary": "R₂C=O + N₂H₄ + KOH —[Δ]→ R₂CH₂ + N₂↑ + H₂O",
+    "electronKindLabel": "2e 碱催化异构化脱 N₂",
+    "sourceRef": "Clayden Ch.23 / Carey & Sundberg",
+    "keywords": [
+      "wolff",
+      "kishner",
+      "沃尔夫",
+      "基什内尔",
+      "腙",
+      "脱氧还原"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：酮与肼缩合生成腙（R₂C=N–NH₂）",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R₂C=O",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "N₂H₄"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R₂C=NNH₂",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "缩合失水"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "缩合失水",
+            "tone": "info"
+          }
+        ],
+        "caption": "碱性高温条件适合耐碱不耐酸底物",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：强碱夺质子异构化为偶氮中间体",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R₂C=N–NH₂",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "HO⁻ / Δ",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R₂CH–N=NH",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "H⁺ 经溶剂迁移"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "H⁺ 经溶剂迁移",
+            "tone": "info"
+          }
+        ],
+        "caption": "Huang-Minlon 改进法一锅回流",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：去质子化不可逆放出 N₂ 生成烃",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R₂CH–N=N⁻",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H₂O"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R₂CH₂ + N₂↑",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "N⁻ → N≡N↑"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "N⁻ → N≡N↑",
+            "tone": "info"
+          }
+        ],
+        "caption": "强烈熵增与放热驱动反应彻底",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pinacol_rearrangement",
+    "titleZh": "Pinacol 频哪醇酸催化重排",
+    "titleEn": "Pinacol Rearrangement",
+    "domain": "organic",
+    "equationSummary": "Me₂C(OH)–C(OH)Me₂ —[H⁺]→ Me₃C–C(=O)–Me + H₂O",
+    "electronKindLabel": "2e 脱水形成碳正离子 + 1,2-迁移",
+    "sourceRef": "Clayden Ch.36 / PMechDB",
+    "keywords": [
+      "pinacol",
+      "频哪醇",
+      "邻二醇",
+      "1,2-迁移",
+      "重排"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：一侧羟基质子化后离去形成叔碳正离子",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "邻二醇",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H⁺"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "β-羟基碳正离子",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C–O 异裂 −H₂O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C–O 异裂 −H₂O",
+            "tone": "info"
+          }
+        ],
+        "caption": "优先失去生成更稳定碳正离子一侧的 OH",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：相邻基团 1,2-迁移并由羟基孤对推动成 C=O",
+        "stageKind": "transition_state",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "R–C(OH)–C⁺",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "迁移基",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "质子化酮",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "partial"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "2e"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "R σ → C⁺, O LP → C=O",
+            "tone": "warn"
+          }
+        ],
+        "caption": "电子富集基团迁移速度更快",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": true,
+          "topRight": "‡"
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：去质子化得到重排酮/醛",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "RC(=O⁺H)CR₃",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H₂O"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "频哪酮",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "O–H → H₂O"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "O–H → H₂O",
+            "tone": "info"
+          }
+        ],
+        "caption": "生成稳定强 C=O 双键",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "claisen_rearrangement",
+    "titleZh": "Claisen 烯丙基乙烯基醚 [3,3]-σ 重排",
+    "titleEn": "Claisen [3,3]-Sigmatropic Rearrangement",
+    "domain": "organic",
+    "equationSummary": "CH₂=CH–O–CH₂–CH=CH₂ —[Δ]→ O=CH–CH₂–CH₂–CH=CH₂",
+    "electronKindLabel": "2e 协同 [3,3]-σ 迁移（6π 芳族过渡态）",
+    "sourceRef": "Clayden Ch.35 / Woodward–Hoffmann",
+    "keywords": [
+      "claisen",
+      "克莱森",
+      "3,3",
+      "σ重排",
+      "烯丙基乙烯基醚",
+      "周环"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：烯丙基乙烯基醚呈椅式构象预组织",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "C=C–O",
+            "accent": "nucleophile",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "C–C=C"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "椅式构象",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "6π 轨道重叠"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "6π 轨道重叠",
+            "tone": "info"
+          }
+        ],
+        "caption": "无须酸碱催化剂，纯热驱动",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：六电子环状协同断键–成键过渡态",
+        "stageKind": "transition_state",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "O–C 断",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "C–C 成",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "[6π 芳族 TS]‡",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "partial"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "环状三箭头协同"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "环状三箭头协同",
+            "tone": "warn"
+          }
+        ],
+        "caption": "形成强 C=O 双键强烈放热（ΔH ≈ −85 kJ/mol）",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": true,
+          "topRight": "‡"
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：生成 γ,δ-不饱和羰基化合物",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "新 C–C",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "新 C=O"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "γ,δ-不饱和醛/酮",
+            "accent": "carbene"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "高立体选择性"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "高立体选择性",
+            "tone": "info"
+          }
+        ],
+        "caption": "椅式过渡态决定 (E)/(Z) 构型传递",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "heck_coupling",
+    "titleZh": "Mizoroki–Heck 钯催化烯烃芳基化偶联",
+    "titleEn": "Mizoroki–Heck Cross-Coupling",
+    "domain": "inorganic",
+    "equationSummary": "ArX + CH₂=CHR + Et₃N —[Pd(0)]→ (E)-ArCH=CHR + Et₃NH⁺X⁻",
+    "electronKindLabel": "2e 氧化加成 → 迁移插入 → β-H 消除",
+    "sourceRef": "Shriver & Atkins / Clayden Ch.48",
+    "keywords": [
+      "heck",
+      "赫克",
+      "钯催化",
+      "pd",
+      "迁移插入",
+      "β-h消除",
+      "偶联"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：Pd(0) 对 Ar–X 氧化加成生成 Ar–Pd(II)–X",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Pd(0)L₂",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Ar–X"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Ar–Pd(II)–X",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Pd d → σ*Ar-X"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Pd d → σ*Ar-X",
+            "tone": "info"
+          }
+        ],
+        "caption": "反应性：ArI > ArOTf > ArBr ≫ ArCl",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：烯烃顺式迁移插入生成烷基钯(II)中间体",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Ar–Pd–X",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "C=CHR",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "ArCH₂CH(Pd)R",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "顺式 1,2-插入"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "顺式 1,2-插入",
+            "tone": "info"
+          }
+        ],
+        "caption": "芳基优先落于位阻较小端碳",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：顺式 β-H 消除并由碱还原消除再生 Pd(0)",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "烷基钯(II)",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Et₃N"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "(E)-ArCH=CHR + Pd(0)",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "β-C–H → Pd"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "β-C–H → Pd",
+            "tone": "info"
+          }
+        ],
+        "caption": "内旋后顺式消除专一得到 (E)-烯烃",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sonogashira_coupling",
+    "titleZh": "Sonogashira 端炔–芳基卤 Pd/Cu 双催化偶联",
+    "titleEn": "Sonogashira Cross-Coupling",
+    "domain": "inorganic",
+    "equationSummary": "ArX + HC≡CR + R′₃N —[Pd/Cu]→ Ar–C≡CR + R′₃NH⁺X⁻",
+    "electronKindLabel": "2e Pd/Cu 双循环转金属化",
+    "sourceRef": "Miessler & Tarr / Clayden Ch.48",
+    "keywords": [
+      "sonogashira",
+      "园头",
+      "端炔",
+      "pd",
+      "cui",
+      "转金属化",
+      "偶联"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：Pd(0) 氧化加成 + Cu(I) 活化端炔成铜炔",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Ar–Pd–X",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Cu–C≡CR"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "双循环汇合",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Cu(I) 降低炔 H pKa"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Cu(I) 降低炔 H pKa",
+            "tone": "info"
+          }
+        ],
+        "caption": "严格除氧防止炔烃自偶联（Glaser）",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：转金属化生成 Ar–Pd(II)–C≡CR",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Ar–Pd–X",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Cu–C≡CR",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Ar–Pd–C≡CR",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "炔基转移至 Pd"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "炔基转移至 Pd",
+            "tone": "info"
+          }
+        ],
+        "caption": "释放 CuX 回到铜催化循环",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：还原消除形成内炔并再生 Pd(0)",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "cis-ArPdC≡CR",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "还原消除"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Ar–C≡CR + Pd(0)",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "C(sp²)–C(sp) 成键"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "C(sp²)–C(sp) 成键",
+            "tone": "info"
+          }
+        ],
+        "caption": "室温即可高效偶联 sp² 与 sp 碳",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "olefin_metathesis_grubbs",
+    "titleZh": "Grubbs 烯烃复分解（Chauvin 金属环丁烷机理）",
+    "titleEn": "Olefin Metathesis (Chauvin Mechanism)",
+    "domain": "inorganic",
+    "equationSummary": "R¹CH=CHR¹ + R²CH=CHR² —[[Ru]=CHR]→ 2 R¹CH=CHR²",
+    "electronKindLabel": "2e [2+2] 环加成 / 金属环丁烷",
+    "sourceRef": "Shriver & Atkins / Nobel 2005",
+    "keywords": [
+      "grubbs",
+      "格拉布斯",
+      "复分解",
+      "metathesis",
+      "ru",
+      "金属环丁烷",
+      "chauvin"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：Ru 卡宾配合物与烯烃配位 [2+2] 环加成",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "[Ru]=CHR¹",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "CH₂=CHR²"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "金属环丁烷",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "协同 [2+2]"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "协同 [2+2]",
+            "tone": "info"
+          }
+        ],
+        "caption": "Grubbs II/HG-II 催化剂耐受极性官能团",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：金属环丁烷四元环中间体",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "[Ru]–C",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "C–C",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Ru–C–C–C",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "正交逆 [2+2] 开环"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "正交逆 [2+2] 开环",
+            "tone": "info"
+          }
+        ],
+        "caption": "Chauvin 机理是复分解反应统一核心",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：逆环加成释放新烯烃与活性亚甲基钌",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "[Ru]=CH₂",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "R¹CH=CHR²"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "新烯烃",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "放出乙烯推动平衡"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "放出乙烯推动平衡",
+            "tone": "info"
+          }
+        ],
+        "caption": "RCM 关环复分解广泛构筑大环天然产物",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "wilkinson_hydrogenation",
+    "titleZh": "Wilkinson 均相催化烯烃加氢（RhCl(PPh₃)₃）",
+    "titleEn": "Wilkinson Homogeneous Hydrogenation",
+    "domain": "inorganic",
+    "equationSummary": "RCH=CH₂ + H₂ —[RhCl(PPh₃)₃]→ RCH₂–CH₃",
+    "electronKindLabel": "2e Rh(I)/Rh(III) 氧化加成–插入–还原消除",
+    "sourceRef": "Miessler & Tarr / Shriver & Atkins",
+    "keywords": [
+      "wilkinson",
+      "威尔金森",
+      "均相加氢",
+      "rh",
+      "顺式加氢",
+      "氧化加成"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：解离 PPh₃ 后 H₂ 顺式氧化加成至 Rh(I)",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Rh(I)ClL₂",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H₂"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "H₂Rh(III)ClL₂",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "σ*H-H ← Rh d"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "σ*H-H ← Rh d",
+            "tone": "info"
+          }
+        ],
+        "caption": "14e 活性物种极速活化 H–H 键",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：烯烃配位并顺式迁移插入 Rh–H 键",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "H₂Rh(烯烃)",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "顺式插入",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "HRh–CH₂CH₂R",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Rh–H → C=C"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Rh–H → C=C",
+            "tone": "info"
+          }
+        ],
+        "caption": "位阻越小的末端烯烃加氢越快",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：C–H 还原消除释放烷烃并再生 Rh(I)",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "HRh–R′",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "还原消除"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R′H + Rh(I)",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "顺式同面交付两氢"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "顺式同面交付两氢",
+            "tone": "info"
+          }
+        ],
+        "caption": "高化学选择性，不还原硝基/酯/酮",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "haber_bosch_catalysis",
+    "titleZh": "Haber–Bosch 铁催化合成氨表面机理",
+    "titleEn": "Haber–Bosch Surface Ammonia Synthesis",
+    "domain": "inorganic",
+    "equationSummary": "N₂ + 3 H₂ ⇌ 2 NH₃ (Fe, 450°C, 200 atm)",
+    "electronKindLabel": "多相解离吸附 + 逐步加氢",
+    "sourceRef": "Shriver & Atkins / Ertl Nobel 2007",
+    "keywords": [
+      "haber",
+      "bosch",
+      "哈伯",
+      "合成氨",
+      "n2",
+      "nh3",
+      "fe",
+      "多相催化"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：N₂ 与 H₂ 在 Fe 表面解离化学吸附（决速步）",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "N≡N + H₂",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Fe* 表面"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "2 N* + 2 H*",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "d→π* 反馈削弱 N≡N"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "d→π* 反馈削弱 N≡N",
+            "tone": "info"
+          }
+        ],
+        "caption": "K₂O/Al₂O₃ 助剂降低 N₂ 解离能垒",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：表面原子逐步氢化生成 NH* 与 NH₂*",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "N* + H*",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "NH* + H*",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "NH₂*",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "2e"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Langmuir–Hinshelwood",
+            "tone": "info"
+          }
+        ],
+        "caption": "强放热但高温高压权衡速率与平衡",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：第三次加氢脱附放出 NH₃",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "NH₂* + H*",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "脱附"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "NH₃(g) + Fe*",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "活性位点再生"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "活性位点再生",
+            "tone": "info"
+          }
+        ],
+        "caption": "工业循环冷凝分离液氨持续拉动平衡",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fenton_radical_oxidation",
+    "titleZh": "Fenton 铁催化过氧化氢羟基自由基氧化",
+    "titleEn": "Fenton Radical Oxidation",
+    "domain": "inorganic",
+    "equationSummary": "Fe²⁺ + H₂O₂ ⟶ Fe³⁺ + •OH + OH⁻",
+    "electronKindLabel": "1e 内球单电子转移 SET",
+    "sourceRef": "Shriver & Atkins / Environmental Chem",
+    "keywords": [
+      "fenton",
+      "芬顿",
+      "h2o2",
+      "羟基自由基",
+      "fe2+",
+      "fe3+",
+      "set"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：Fe(II) 向 H₂O₂ 单电子转移断裂弱 O–O 键",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Fe²⁺",
+            "accent": "metal",
+            "radicals": [
+              {
+                "angleDeg": -90,
+                "spin": "up"
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H₂O₂"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Fe³⁺ + •OH + OH⁻",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "1e",
+            "from": {
+              "radical": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "Fe 1e⁻ → σ*O-O"
+          },
+          {
+            "kind": "1e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "Fe 1e⁻ → σ*O-O",
+            "tone": "radical"
+          }
+        ],
+        "caption": "产生极强氧化性 •OH (E° ≈ +2.8 V)",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：•OH 夺氢或加成降解有机底物",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "•OH",
+            "accent": "metal",
+            "radicals": [
+              {
+                "angleDeg": -90,
+                "spin": "up"
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "R–H",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "R• + H₂O",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "1e",
+            "from": {
+              "radical": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "1e 氢原子转移 HAT"
+          },
+          {
+            "kind": "1e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "1e 氢原子转移 HAT",
+            "tone": "radical"
+          }
+        ],
+        "caption": "广泛用于废水高级氧化处理 (AOP)",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：Fe(III) 与 H₂O₂ 慢速再生 Fe(II)",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "Fe³⁺",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H₂O₂"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "Fe²⁺ + HOO• + H⁺",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "再生速率为限速步"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "再生速率为限速步",
+            "tone": "info"
+          }
+        ],
+        "caption": "pH 2.8–3.5 活性最佳，防止 Fe(OH)₃ 沉淀",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ligand_substitution_sn1cb",
+    "titleZh": "配合物共轭碱解离取代（SN1CB）",
+    "titleEn": "Octahedral Ligand Substitution (SN1CB)",
+    "domain": "inorganic",
+    "equationSummary": "[Co(NH₃)₅Cl]²⁺ + OH⁻ ⟶ [Co(NH₃)₅OH]²⁺ + Cl⁻",
+    "electronKindLabel": "2e 快速酸碱平衡 + 解离 D 步",
+    "sourceRef": "Miessler & Tarr Ch.12 / Shriver & Atkins",
+    "keywords": [
+      "sn1cb",
+      "共轭碱",
+      "配体取代",
+      "co",
+      "nh3",
+      "八面体",
+      "解离机理"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "title": "步骤 1：OH⁻ 快速去质子化胺配体形成酰胺基共轭碱",
+        "stageKind": "reactants",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "[(NH₃)₅CoCl]²⁺",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "OH⁻"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "[(NH₂)(NH₃)₄CoCl]⁺",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "HO⁻ → N–H"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "HO⁻ → N–H",
+            "tone": "info"
+          }
+        ],
+        "caption": "必须含至少一个可去质子化的 N–H 配体",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      },
+      {
+        "stepNumber": 2,
+        "title": "步骤 2：NH₂⁻ 强 π-给电子稳定五配位三角双锥并挤出 Cl⁻",
+        "stageKind": "intermediate",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "[Co–NH₂]",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "Cl⁻",
+            "accent": "leaving"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "五配位 TBP + Cl⁻",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "a",
+            "to": "b",
+            "style": "partial"
+          },
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "N LP → Co, −Cl⁻"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "N LP → Co, −Cl⁻",
+            "tone": "info"
+          }
+        ],
+        "caption": "速率常数比普通水合快 10⁴–10⁶ 倍",
+        "bracketBox": {
+          "x": 46,
+          "y": 66,
+          "w": 424,
+          "h": 112,
+          "isTs": false
+        }
+      },
+      {
+        "stepNumber": 3,
+        "title": "步骤 3：H₂O 配位并质子重排得羟基配合物",
+        "stageKind": "product",
+        "atoms": [
+          {
+            "id": "a",
+            "x": 112,
+            "y": 122,
+            "label": "五配位 TBP",
+            "accent": "metal",
+            "lonePairs": [
+              {
+                "angleDeg": -90
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "x": 260,
+            "y": 122,
+            "label": "H₂O"
+          },
+          {
+            "id": "c",
+            "x": 416,
+            "y": 122,
+            "label": "[(NH₃)₅CoOH]²⁺",
+            "accent": "metal"
+          }
+        ],
+        "bonds": [
+          {
+            "from": "b",
+            "to": "c",
+            "style": "coord"
+          }
+        ],
+        "arrows": [
+          {
+            "kind": "2e",
+            "from": {
+              "lonePair": "a",
+              "index": 0
+            },
+            "to": {
+              "atom": "b"
+            },
+            "bend": -34,
+            "label": "H₂O → Co"
+          },
+          {
+            "kind": "2e",
+            "from": {
+              "bond": [
+                "a",
+                "b"
+              ]
+            },
+            "to": {
+              "atom": "c"
+            },
+            "bend": 32
+          }
+        ],
+        "callouts": [
+          {
+            "x": 260,
+            "y": 214,
+            "text": "H₂O → Co",
+            "tone": "info"
+          }
+        ],
+        "caption": "动力学表观呈二级速率 v = k[Co][OH⁻]",
+        "plusSigns": [
+          [
+            186,
+            122
+          ]
+        ]
+      }
+    ]
   }
 ]

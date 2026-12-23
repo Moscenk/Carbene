@@ -245,7 +245,7 @@ export const MacroLabModal: React.FC = () => {
                   onClick={() => void handleCopyEln()}
                   className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-xs"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? <Check className="w-3.5 h-3.5 cb-text-success" /> : <Copy className="w-3.5 h-3.5" />}
                   {copied ? '已复制' : '复制 ELN'}
                 </button>
                 <button
@@ -292,8 +292,8 @@ export const MacroLabModal: React.FC = () => {
               </div>
 
               {snapshot.solventConflictWarning && (
-                <div className="rounded-lg border border-rose-500/50 bg-rose-500/12 px-3 py-2 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
+                <div className="rounded-lg border cb-border-danger-soft cb-bg-danger-soft px-3 py-2 text-xs cb-text-danger dark:cb-text-danger flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 cb-text-danger" />
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold">
                       溶剂冲突放热警报：{snapshot.solventConflictWarning.title}
@@ -316,14 +316,14 @@ export const MacroLabModal: React.FC = () => {
               )}
 
               {snapshot.heterogeneousNote && (
-                <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300 flex items-start gap-2">
+                <div className="rounded-lg border cb-border-accent-soft cb-bg-accent-soft px-3 py-2 text-xs cb-text-accent dark:cb-text-accent flex items-start gap-2">
                   <Beaker className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>{snapshot.heterogeneousNote}</div>
                 </div>
               )}
 
               {snapshot.belowThresholdWarning && !snapshot.solventConflictWarning && (
-                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-300 flex items-start gap-2">
+                <div className="rounded-lg border cb-border-warn-soft cb-bg-warn-soft px-3 py-2 text-xs cb-text-warn dark:cb-text-warn flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
                     <div>{snapshot.belowThresholdWarning}</div>
@@ -611,7 +611,7 @@ export const MacroLabModal: React.FC = () => {
                     {point.solutionLabel}
                   </span>
                   {snapshot.precipitate && point.precipitateLoad > 0.05 && (
-                    <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border border-amber-500/40 text-amber-500">
+                    <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border cb-border-warn-soft cb-text-warn">
                       沉淀：{snapshot.precipitate.formula} ({Math.round(point.precipitateLoad * 100)}%)
                     </span>
                   )}
@@ -622,7 +622,7 @@ export const MacroLabModal: React.FC = () => {
                     </span>
                   )}
                   {snapshot.heterogeneousNote && (
-                    <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border border-sky-500/40 text-sky-500">
+                    <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border cb-border-accent-soft cb-text-accent">
                       非均相固-液悬浮
                     </span>
                   )}
@@ -803,7 +803,7 @@ export const MacroLabModal: React.FC = () => {
 
               {/* 风险警告 */}
               {snapshot.hazardWarnings.length > 0 && (
-                <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300 space-y-1">
+                <div className="rounded-lg border cb-border-danger-soft cb-bg-danger-soft px-3 py-2 text-xs cb-text-danger dark:cb-text-danger space-y-1">
                   {snapshot.hazardWarnings.map((w, i) => (
                     <div key={i} className="flex items-start gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />

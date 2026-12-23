@@ -94,7 +94,7 @@ export const ReactionPredictModal: React.FC = () => {
       >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <FlaskConical className="w-4 h-4 text-sky-400" />
+            <FlaskConical className="w-4 h-4 cb-text-accent" />
             <h2 className="text-sm font-semibold text-slate-100">
               反应预测
             </h2>
@@ -121,7 +121,7 @@ export const ReactionPredictModal: React.FC = () => {
                   <span
                     className={`text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded ${
                       reactionModelEnabled
-                        ? 'bg-emerald-500/20 text-emerald-300'
+                        ? 'cb-bg-success-soft cb-text-success'
                         : 'bg-slate-800 text-slate-400'
                     }`}
                   >
@@ -153,9 +153,9 @@ export const ReactionPredictModal: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <span className="text-slate-300 flex items-center gap-1.5">
                       {reactionReady ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <CheckCircle2 className="w-3.5 h-3.5 cb-text-success" />
                       ) : (
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                        <AlertTriangle className="w-3.5 h-3.5 cb-text-warn" />
                       )}
                       {reactionModelStatus.message}
                     </span>
@@ -205,7 +205,7 @@ export const ReactionPredictModal: React.FC = () => {
                 value={reactantSmiles}
                 onChange={(e) => setReactantSmiles(e.target.value)}
                 placeholder="例如：CC(=O)OC 或 任意非预设复杂分子 SMILES"
-                className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-1.5 text-xs font-mono text-slate-100 outline-none focus:border-sky-500"
+                className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-1.5 text-xs font-mono text-slate-100 outline-none focus:cb-border-accent"
               />
             </div>
 
@@ -217,7 +217,7 @@ export const ReactionPredictModal: React.FC = () => {
                 value={reagentInput}
                 onChange={(e) => setReagentInput(e.target.value)}
                 placeholder="例如：NaOH, H2O  或  NaBH4, MeOH  或  PCl3"
-                className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-sky-500"
+                className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-1.5 text-xs text-slate-100 outline-none focus:cb-border-accent"
               />
               {parsedReagents.smilesList.length > 0 && (
                 <div className="mt-1 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500">
@@ -232,8 +232,8 @@ export const ReactionPredictModal: React.FC = () => {
                 key={i}
                 className={`rounded-lg border p-2.5 text-xs space-y-1 ${
                   c.severity === 'error'
-                    ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
-                    : 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                    ? 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger'
+                    : 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn'
                 }`}
               >
                 <div className="font-semibold flex items-center justify-between gap-2 flex-wrap">
@@ -246,12 +246,12 @@ export const ReactionPredictModal: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-[calc(0.6875rem*var(--cb-text-scale))] opacity-90 leading-relaxed">{c.detail}</div>
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">建议：{c.suggestion}</div>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent">建议：{c.suggestion}</div>
               </div>
             ))}
 
             {localError && (
-              <div className="rounded-md bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-200">
+              <div className="rounded-md cb-bg-danger-soft border cb-border-danger-soft px-3 py-2 text-xs cb-text-danger">
                 {localError}
               </div>
             )}
@@ -298,10 +298,10 @@ export const ReactionPredictModal: React.FC = () => {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">
+                        <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded cb-bg-accent-soft cb-text-accent">
                           Top {idx + 1}
                         </span>
-                        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300">
+                        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-text-success">
                           置信分 {(cand.score * 100).toFixed(1)}%
                         </span>
                       </div>
@@ -319,7 +319,7 @@ export const ReactionPredictModal: React.FC = () => {
                         );
                         setOpen(false);
                       }}
-                      className="shrink-0 px-2.5 py-1.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-medium"
+                      className="shrink-0 px-2.5 py-1.5 rounded cb-bg-success-soft hover:cb-bg-success-soft-hover border cb-border-success-soft cb-text-success text-xs font-medium"
                     >
                       生成产物节点
                     </button>
