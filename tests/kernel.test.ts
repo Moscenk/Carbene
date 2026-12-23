@@ -11533,8 +11533,8 @@ async function runAsyncArchitectureTests() {
     });
     const borders = resolveSemanticNodeBorders(warmTheme);
     const arrows = resolveSemanticArrowsAndStates(warmTheme);
-    if (borders.normal !== warmTheme.border || borders.intermediate === borders.transitionState || borders.solventConflict === borders.intermediate) {
-      throw new Error(`Semantic borders still collide or normal != border: ${JSON.stringify(borders)}`);
+    if (borders.normal === warmTheme.border || borders.intermediate === borders.transitionState || borders.solventConflict === borders.intermediate || borders.normal === borders.intermediate) {
+      throw new Error(`Semantic borders still collide or normal stayed neutral grey: ${JSON.stringify(borders)}`);
     }
     if (!arrows.arrowDefault || !arrows.arrowActive || !arrows.arrowNuclear) {
       throw new Error(`Independent arrow tokens missing: ${JSON.stringify(arrows)}`);
@@ -11697,6 +11697,9 @@ async function runAsyncArchitectureTests() {
   try {
     if (WIDGET_LABEL_ZH['3d'] !== '视图') {
       throw new Error(`Widget '3d' label must stay '视图', got '${WIDGET_LABEL_ZH['3d']}'`);
+    }
+    if (SLOT_WIDGET_IDS.right1[0] !== '3d' || SLOT_WIDGET_IDS.right1[1] !== 'reaction') {
+      throw new Error(`Expected right1 tabs to start with ['3d','reaction'], got ${SLOT_WIDGET_IDS.right1.slice(0, 2).join(',')}`);
     }
     if (SLOT_LABEL_ZH.right2 !== '演算与草稿') {
       throw new Error(`Expected right2 label '演算与草稿', got '${SLOT_LABEL_ZH.right2}'`);

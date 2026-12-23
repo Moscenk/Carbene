@@ -103,7 +103,7 @@ export { hasSpecialCoordinationLayer };
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 
 let activeEditorSession: EditorSessionSnapshot | null = null;
-export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
+export interface ActiveTrajectoryState { edgeId?: string; title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 export interface StatusHistoryEntry {
   id: number;
   timestamp: number;
@@ -813,6 +813,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   const nChcl3: CanvasNode = {
     id: 'carb-chcl3',
     title: '氯仿',
+    iupac_en: 'Chloroform',
     x: 0,
     y: 0,
     graph: buildPresetGraph('carb-chcl3', pChcl3.atoms, pChcl3.bonds, false),
@@ -821,24 +822,62 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   const nOh: CanvasNode = {
     id: 'carb-oh',
     title: '氢氧根',
+    iupac_en: 'Hydroxide ion',
     x: 0,
     y: 0,
-    kind: 'reagent',
     graph: buildPresetGraph('carb-oh', pOh.atoms, pOh.bonds, true),
     notes: '显式共反应物：用孤对电子夺取氯仿 α-H',
   };
   const nCcl2: CanvasNode = {
     id: 'carb-ccl2',
     title: '二氯卡宾',
+    iupac_en: 'Dichlorocarbene',
+    kind: 'intermediate',
     x: 0,
     y: 0,
     spin_label: '单线态 ↑↓ · 109.2°',
     graph: buildPresetGraph('carb-ccl2', pCcl2.atoms, pCcl2.bonds, true),
-    notes: 'sp² 孤对电子 + 空 2p 轨道，由 CHCl₃ + HO⁻ 经 [Cl₃C⁻] α-消除生成，与烯烃一步协同环丙烷化',
+    notes: '不稳定活泼中间体（sp² 孤对电子 + 空 2p 轨道），由 CHCl₃ + HO⁻ 经 [Cl₃C⁻] α-消除生成，与烯烃一步协同环丙烷化',
+  };
+  const nWater: CanvasNode = {
+    id: 'carb-h2o',
+    title: '水',
+    iupac_en: 'Water',
+    x: 0,
+    y: 0,
+    graph: buildPresetGraph(
+      'carb-h2o',
+      [
+        { id: 1, z: 8, x: 260, y: 158, implicit_h: 0, lone_pairs: 2 },
+        { id: 2, z: 1, x: 224, y: 192, implicit_h: 0 },
+        { id: 3, z: 1, x: 296, y: 192, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+      ],
+      true
+    ),
+    notes: 'α-消除质子转移副产物（HO⁻ 夺取 CHCl₃ 的 α-H 生成 H₂O）',
+  };
+  const nCl: CanvasNode = {
+    id: 'carb-cl',
+    title: '氯离子',
+    iupac_en: 'Chloride ion',
+    x: 0,
+    y: 0,
+    graph: buildPresetGraph(
+      'carb-cl',
+      [{ id: 1, z: 17, x: 260, y: 172, formal_charge: -1, implicit_h: 0, lone_pairs: 4 }],
+      [],
+      true
+    ),
+    notes: 'α-消除离去基团（[Cl₃C⁻] 离去一个 Cl⁻ 生成单线态 :CCl₂）',
   };
   const nButeneA: CanvasNode = {
     id: 'carb-butene-a',
     title: '顺-2-丁烯',
+    iupac_en: '(Z)-But-2-ene',
     x: 0,
     y: 0,
     graph: buildPresetGraph('carb-butene-a', pButene.atoms, pButene.bonds, false),
@@ -847,9 +886,9 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   const nCisCcl2Prod: CanvasNode = {
     id: 'carb-prod-cis-ccl2',
     title: '顺-1,1-二氯-2,3-二甲基环丙烷',
+    iupac_en: 'cis-1,1-Dichloro-2,3-dimethylcyclopropane',
     x: 0,
     y: 0,
-    spin_label: '100% 顺式保持',
     graph: buildPresetGraph(
       'carb-prod-cis-ccl2',
       [
@@ -878,15 +917,18 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   const nCh2Triplet: CanvasNode = {
     id: 'carb-ch2-triplet',
     title: '亚甲基',
+    iupac_en: 'Methylene (triplet)',
+    kind: 'intermediate',
     x: 0,
     y: 0,
     spin_label: '三线态 ↑↑ · 133.7°',
     graph: buildPresetGraph('carb-ch2-triplet', pCh2.atoms, pCh2.bonds, true),
-    notes: '软件 Logo 本体！两个平行自旋未成对电子只能通过 1e 鱼钩分步反应（点击反应箭头可展开 [1,3-双自由基] 中间体）',
+    notes: '软件 Logo 本体！高活性三线态双自由基中间体，两个平行自旋未成对电子只能通过 1e 鱼钩分步反应（点击反应箭头可展开 [1,3-双自由基] 中间体）',
   };
   const nButeneB: CanvasNode = {
     id: 'carb-butene-b',
     title: '顺-2-丁烯',
+    iupac_en: '(Z)-But-2-ene',
     x: 0,
     y: 0,
     graph: buildPresetGraph('carb-butene-b', pButene.atoms, pButene.bonds, false),
@@ -895,9 +937,9 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   const nCisProd: CanvasNode = {
     id: 'carb-prod-cis',
     title: '顺-1,2-二甲基环丙烷',
+    iupac_en: 'cis-1,2-Dimethylcyclopropane',
     x: 0,
     y: 0,
-    spin_label: '顺式异构体',
     graph: buildPresetGraph(
       'carb-prod-cis',
       [
@@ -920,9 +962,9 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   const nTransProd: CanvasNode = {
     id: 'carb-prod-trans',
     title: '反-1,2-二甲基环丙烷',
+    iupac_en: 'trans-1,2-Dimethylcyclopropane',
     x: 0,
     y: 0,
-    spin_label: '反式异构体（键旋转产物）',
     graph: buildPresetGraph(
       'carb-prod-trans',
       [
@@ -950,6 +992,8 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
       nChcl3,
       nOh,
       nCcl2,
+      nWater,
+      nCl,
       nButeneA,
       nCisCcl2Prod,
       nCh2Triplet,
@@ -966,9 +1010,11 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
         ],
         products: [
           { node_id: 'carb-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          { node_id: 'carb-h2o', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          { node_id: 'carb-cl', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         yield_percent: 90,
-        reagents_text: 'α-消除 (−H₂O, −Cl⁻)',
+        reagents_text: 'α-消除（生成 :CCl₂ + H₂O + Cl⁻）',
         step_label: '生成单线态卡宾',
         arrow_kind: 'forward',
         mechanism_atlas_id: 'carbene_ccl2_generation',
@@ -993,12 +1039,12 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
       {
         id: 'carb-e3',
         reactants: [
-          { node_id: 'carb-ch2-triplet', coeff: 1, equiv: 1, mass_g: 1.4, moles_mmol: 0, is_limiting: true },
-          { node_id: 'carb-butene-b', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          { node_id: 'carb-ch2-triplet', coeff: 2, equiv: 1, mass_g: 2.81, moles_mmol: 0, is_limiting: true },
+          { node_id: 'carb-butene-b', coeff: 2, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         products: [
-          { node_id: 'carb-prod-cis', coeff: 0.5, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
-          { node_id: 'carb-prod-trans', coeff: 0.5, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          { node_id: 'carb-prod-cis', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          { node_id: 'carb-prod-trans', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         yield_percent: 85,
         reagents_text: '1e 自由基分步 + ISC 关环',
@@ -2057,6 +2103,12 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       slots.bottom1 = { ...slots.bottom1, dockedSize: null };
     }
     const migratedMinW = needsSizeMig && minW === 420 ? 300 : minW;
+    if ((parsed.sizeMigration ?? 0) < 5) {
+      const r1Order = slots.right1.tabOrder;
+      if (r1Order[0] === 'reaction' && r1Order[1] === '3d') {
+        slots.right1 = { ...slots.right1, tabOrder: ['3d', 'reaction', ...r1Order.slice(2)] };
+      }
+    }
 
     const layoutMode: WorkspaceLayoutMode =
       parsed.layoutMode === 'fullscreen' || parsed.layoutMode === 'single' || parsed.layoutMode === 'multi'
@@ -2077,7 +2129,7 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       startupLayoutPref: pref,
       canvasMinWidthPx: migratedMinW,
       autoComputeDeltaG: autoDg,
-      sizeMigration: 4,
+      sizeMigration: 5,
       singleRightSplitRatio,
       singleBottomSplitRatio,
       slots,
@@ -5578,6 +5630,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       persistWorkspaceLayout(nextLayout);
       set({
         activeTrajectory: {
+          edgeId,
           title: fullTitle,
           trajectory: traj,
           energyProfile: [],

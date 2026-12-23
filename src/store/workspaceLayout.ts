@@ -78,7 +78,7 @@ export const SLOT_LABEL_ZH: Record<DockSlotId, string> = {
 };
 
 export const SLOT_WIDGET_IDS: Record<DockSlotId, WorkspaceWidgetId[]> = {
-  right1: ['reaction', '3d', 'tools', 'quantum', 'spec', 'build'],
+  right1: ['3d', 'reaction', 'tools', 'quantum', 'spec', 'build'],
   right2: ['copilot', 'scratchpad', 'compute_card', 'health_check'],
   bottom1: ['geom_data', 'stoich', 'batch'],
 };
@@ -245,7 +245,7 @@ export function createDefaultWorkspaceLayout(pref: StartupLayoutPref = 'remember
     startupLayoutPref: pref,
     canvasMinWidthPx: 300,
     autoComputeDeltaG: true,
-    sizeMigration: 4,
+    sizeMigration: 5,
     singleRightSplitRatio: 0.58,
     singleBottomSplitRatio: 0.65,
     slots,

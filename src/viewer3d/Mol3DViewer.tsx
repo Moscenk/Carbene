@@ -9,6 +9,8 @@ import {
   Box,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
   Download,
   Eye,
@@ -328,6 +330,10 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
+  const lastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
+  const selectNode = useWorkspaceStore((s) => s.selectNode);
+  const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
   const active3DSdf = useWorkspaceStore((s) => s.active3DSdf);
   const active3DSource = useWorkspaceStore((s) => s.active3DSource);
@@ -1210,6 +1216,151 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           </button>
         </div>
       )}
+
+      {/* 视图模式切换（单分子 / 反应动画）与多选/多步分页条 */}
+      {(doc.edges.length > 0 || selectedNodeIds.length >= 2 || activeTrajectory) && (() => {
+        const currentEdgeIdx = doc.edges.length > 0
+          ? Math.max(
+              0,
+              doc.edges.findIndex(
+                (e) =>
+                  (activeTrajectory?.edgeId && e.id === activeTrajectory.edgeId) ||
+                  (!activeTrajectory?.edgeId && lastSandboxReport?.edgeIds?.[0] && e.id === lastSandboxReport.edgeIds[0])
+              )
+            )
+          : -1;
+        const targetEdge = currentEdgeIdx >= 0 ? doc.edges[currentEdgeIdx] : doc.edges[0];
+        const browseItems: Array<{ id: string; title: string; role: string }> = [];
+        const seen = new Set<string>();
+        const isMultiPick = selectedNodeIds.length >= 2;
+        if (isMultiPick) {
+          for (const nid of selectedNodeIds) {
+            const n = doc.nodes.find((x) => x.id === nid);
+            if (n && !seen.has(n.id)) {
+              seen.add(n.id);
+              browseItems.push({ id: n.id, title: n.title, role: '多选' });
+            }
+          }
+        } else if (targetEdge) {
+          for (const r of targetEdge.reactants) {
+            const n = doc.nodes.find((x) => x.id === r.node_id);
+            if (n && !seen.has(n.id)) {
+              seen.add(n.id);
+              browseItems.push({ id: n.id, title: n.title, role: '反应物' });
+            }
+          }
+          for (const c of targetEdge.catalysts ?? []) {
+            const n = doc.nodes.find((x) => x.id === c.node_id);
+            if (n && !seen.has(n.id)) {
+              seen.add(n.id);
+              browseItems.push({ id: n.id, title: n.title, role: '催化剂' });
+            }
+          }
+          for (const p of targetEdge.products) {
+            const n = doc.nodes.find((x) => x.id === p.node_id);
+            if (n && !seen.has(n.id)) {
+              seen.add(n.id);
+              browseItems.push({ id: n.id, title: n.title, role: '产物' });
+            }
+          }
+        }
+        const curBrowseIdx = Math.max(0, browseItems.findIndex((it) => it.id === activeNodeId));
+        const jumpNode = (delta: number) => {
+          if (browseItems.length < 2) return;
+          const next = browseItems[(curBrowseIdx + delta + browseItems.length) % browseItems.length];
+          if (isMultiPick) {
+            useWorkspaceStore.setState({ activeNodeId: next.id });
+            void useWorkspaceStore.getState().refreshActive3D();
+          } else {
+            selectNode(next.id);
+          }
+        };
+        const jumpEdge = (delta: number) => {
+          if (doc.edges.length === 0) return;
+          const nextEdge = doc.edges[(currentEdgeIdx + delta + doc.edges.length) % doc.edges.length];
+          void playEdge3DTrajectory(nextEdge.id);
+        };
+        return (
+          <div className="px-2.5 py-1 border-b border-slate-800 flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] bg-slate-950/70 shrink-0">
+            <div className="cb-seg-group shrink-0" role="group" aria-label="3D 视图模式">
+              <button
+                type="button"
+                onClick={() => setActiveTrajectory(null)}
+                className={`px-2 py-0.5 whitespace-nowrap ${
+                  !activeTrajectory ? 'cb-seg-active' : 'cb-seg-item'
+                }`}
+              >
+                单分子
+              </button>
+              {doc.edges.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => targetEdge && void playEdge3DTrajectory(targetEdge.id)}
+                  className={`px-2 py-0.5 whitespace-nowrap ${
+                    activeTrajectory ? 'cb-seg-active' : 'cb-seg-item'
+                  }`}
+                >
+                  反应动画
+                </button>
+              )}
+            </div>
+
+            {activeTrajectory && doc.edges.length > 0 ? (
+              <div className="flex items-center gap-1 min-w-0">
+                <button
+                  type="button"
+                  disabled={doc.edges.length < 2}
+                  onClick={() => jumpEdge(-1)}
+                  className="cb-btn-crisp p-0.5 disabled:opacity-40"
+                  title="上一条反应动画"
+                >
+                  <ChevronLeft className="w-3 h-3" />
+                </button>
+                <span className="font-mono text-slate-300 whitespace-nowrap">
+                  {currentEdgeIdx + 1}/{doc.edges.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={doc.edges.length < 2}
+                  onClick={() => jumpEdge(1)}
+                  className="cb-btn-crisp p-0.5 disabled:opacity-40"
+                  title="下一条反应动画"
+                >
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
+            ) : browseItems.length >= 2 ? (
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="px-1 py-0.5 bg-slate-900 border border-slate-700 text-slate-300 shrink-0 whitespace-nowrap">
+                  {browseItems[curBrowseIdx]?.role}
+                </span>
+                <span className="text-slate-200 truncate max-w-[78px]" title={browseItems[curBrowseIdx]?.title}>
+                  {browseItems[curBrowseIdx]?.title}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => jumpNode(-1)}
+                  className="cb-btn-crisp p-0.5 shrink-0"
+                  title="上一个分子"
+                >
+                  <ChevronLeft className="w-3 h-3" />
+                </button>
+                <span className="font-mono text-slate-300 whitespace-nowrap shrink-0">
+                  {curBrowseIdx + 1}/{browseItems.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => jumpNode(1)}
+                  className="cb-btn-crisp p-0.5 shrink-0"
+                  title="下一个分子"
+                >
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
+            ) : null}
+          </div>
+        );
+      })()}
 
       {/* 样式、表面与键长控制条 */}
       <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-900 shrink-0">

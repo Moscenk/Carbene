@@ -5185,8 +5185,17 @@ export const InfiniteCanvas: React.FC = () => {
                 : isCatalystNode
                   ? 'var(--cb-node-border-catalyst)'
                   : isSelected
-                    ? 'var(--cb-accent)'
+                    ? 'var(--cb-arrow-active)'
                     : 'var(--cb-node-border-normal)';
+          const selectionShadow = cardDrop
+            ? undefined
+            : isMultiPicked && selectedNodeIds.length >= 2
+              ? '0 0 0 2.5px var(--cb-arrow-active)'
+              : isSelected
+                ? '0 0 0 2px color-mix(in srgb, var(--cb-arrow-active) 55%, transparent)'
+                : isSolventConflict
+                  ? '0 0 0 1px color-mix(in srgb, var(--cb-node-border-solvent-conflict) 45%, transparent)'
+                  : undefined;
 
           return (
             <div
@@ -5197,9 +5206,12 @@ export const InfiniteCanvas: React.FC = () => {
                 width: CARD_W,
                 height: CARD_H,
                 zIndex: isDraggingThis ? 40 : cardDrop ? 30 : 10,
-                borderColor: cardDrop || (isMultiPicked && selectedNodeIds.length >= 2)
+                borderColor: cardDrop
                   ? undefined
-                  : semanticBorderColor,
+                  : isMultiPicked && selectedNodeIds.length >= 2 && !isSolventConflict && !isTs && !isIntermediate && !isCatalystNode
+                    ? 'var(--cb-arrow-active)'
+                    : semanticBorderColor,
+                boxShadow: selectionShadow,
               }}
               onContextMenu={(e) => {
                 const selText = window.getSelection()?.toString().trim() ?? '';
@@ -5262,21 +5274,7 @@ export const InfiniteCanvas: React.FC = () => {
                   ? 'cb-border-success-soft ring-4 cb-ring-accent'
                   : cardDrop?.mode === 'connect'
                     ? 'cb-border-accent-soft ring-4 cb-ring-accent'
-                    : isMultiPicked && selectedNodeIds.length >= 2
-                      ? 'cb-border-success-soft ring-2 cb-ring-accent'
-                      : isSelected
-                        ? isSolventConflict
-                          ? 'ring-2 cb-ring-accent'
-                          : isTs
-                            ? 'ring-2 cb-ring-accent'
-                            : isIntermediate
-                              ? 'ring-2 cb-ring-accent'
-                              : isCatalystNode
-                                ? 'ring-2 cb-ring-accent'
-                                : 'ring-2 cb-ring-accent'
-                        : isSolventConflict
-                          ? 'ring-1 cb-ring-accent'
-                          : ''
+                    : ''
               } ${isDraggingThis ? 'opacity-90 shadow-2xl' : ''}`}
             >
               {/* 碰撞混合 / 端口连线悬停浮标 */}

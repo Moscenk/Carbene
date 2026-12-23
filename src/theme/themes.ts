@@ -61,8 +61,8 @@ export interface CustomThemeColors {
   semKinetics?: string;
 }
 
-export const DEFAULT_NODE_BORDER_PHOTON_LIGHT = '#6D28D9';
-export const DEFAULT_NODE_BORDER_PHOTON_DARK = '#A78BFA';
+export const DEFAULT_NODE_BORDER_PHOTON_LIGHT = '#9333EA';
+export const DEFAULT_NODE_BORDER_PHOTON_DARK = '#C084FC';
 
 export function resolveSemanticNodeBorders(theme: ThemePalette): {
   normal: string;
@@ -73,11 +73,11 @@ export function resolveSemanticNodeBorders(theme: ThemePalette): {
   photon: string;
 } {
   return {
-    normal: theme.nodeBorderNormal || theme.border,
-    catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#10B981' : '#047857'),
-    solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#F43F5E' : '#C8231B'),
-    intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#FBBF24' : '#D97706'),
-    transitionState: theme.nodeBorderTransitionState || (theme.isDark ? '#22D3EE' : '#0E7490'),
+    normal: theme.nodeBorderNormal || (theme.isDark ? '#3B82F6' : '#3B6FD4'),
+    catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#2DD4BF' : '#0D9488'),
+    solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#FB7185' : '#DC2626'),
+    intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#FB923C' : '#EA580C'),
+    transitionState: theme.nodeBorderTransitionState || (theme.isDark ? '#22D3EE' : '#0891B2'),
     photon: theme.nodeBorderPhoton || (theme.isDark ? DEFAULT_NODE_BORDER_PHOTON_DARK : DEFAULT_NODE_BORDER_PHOTON_LIGHT),
   };
 }
@@ -92,13 +92,13 @@ export function resolveSemanticArrowsAndStates(theme: ThemePalette): {
   semKinetics: string;
 } {
   return {
-    arrowDefault: theme.arrowDefault || theme.accent,
-    arrowActive: theme.arrowActive || (theme.isDark ? '#FBBF24' : '#D97706'),
-    arrowNuclear: theme.arrowNuclear || (theme.isDark ? '#A78BFA' : '#6D28D9'),
+    arrowDefault: theme.arrowDefault || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
+    arrowActive: theme.arrowActive || (theme.isDark ? '#FBBF24' : '#F59E0B'),
+    arrowNuclear: theme.arrowNuclear || (theme.isDark ? '#F472B6' : '#DB2777'),
     semSuccess: theme.semSuccess || (theme.isDark ? '#34D399' : '#15803D'),
-    semWarning: theme.semWarning || (theme.isDark ? '#FBBF24' : '#B45309'),
-    semDanger: theme.semDanger || (theme.isDark ? '#FF6B70' : '#C8231B'),
-    semKinetics: theme.semKinetics || (theme.isDark ? '#A78BFA' : '#6D28D9'),
+    semWarning: theme.semWarning || (theme.isDark ? '#FBBF24' : '#C25E00'),
+    semDanger: theme.semDanger || (theme.isDark ? '#FF6B70' : '#DC2626'),
+    semKinetics: theme.semKinetics || (theme.isDark ? '#818CF8' : '#4F46E5'),
   };
 }
 
