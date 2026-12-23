@@ -6,7 +6,7 @@ import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
 import { DockSlotContainer } from './ui/DockSlotContainer';
 import { FloatingWidgetsHost } from './ui/FloatingWidgetsHost';
 import { setWidgetPortalHost } from './ui/widgetPortalHost';
-import { DEFAULT_SLOT_DOCKED_SIZE, SLOT_SIZE_LIMITS, type WorkspaceWidgetId } from './store/workspaceLayout';
+import { DEFAULT_SLOT_DOCKED_SIZE, SLOT_SIZE_LIMITS, getInSlotTabs, type WorkspaceWidgetId } from './store/workspaceLayout';
 import {
   clearCrashAutosave,
   forceCloseMainWindow,
@@ -985,10 +985,21 @@ export const App: React.FC = () => {
         {layoutMode === 'single' ? (
           (() => {
             const ws = workspaceLayout;
-            const r1Open = ws.slots.right1.open && ws.slots.right1.mode === 'docked';
-            const r2Open = ws.slots.right2.open && ws.slots.right2.mode === 'docked';
+            const r1Open =
+              ws.slots.right1.open &&
+              ws.slots.right1.mode === 'docked' &&
+              getInSlotTabs(ws, 'right1').length > 0;
+            const r2Open =
+              ws.slots.right2.open &&
+              ws.slots.right2.mode === 'docked' &&
+              getInSlotTabs(ws, 'right2').length > 0;
             if (!r1Open && !r2Open) return null;
-            const stackW = ws.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 351;
+            const widthSlot: 'right1' | 'right2' = r1Open ? 'right1' : 'right2';
+            const widthLimits = SLOT_SIZE_LIMITS[widthSlot];
+            const stackW =
+              ws.slots[widthSlot].dockedSize ??
+              DEFAULT_SLOT_DOCKED_SIZE[widthSlot] ??
+              (r1Open ? 351 : 251);
             return (
               <aside
                 style={{
@@ -1006,11 +1017,15 @@ export const App: React.FC = () => {
                     const startX = e.clientX;
                     const startW = stackW;
                     const onMove = (ev: PointerEvent) => {
-                      const next = Math.max(
-                        SLOT_SIZE_LIMITS.right1.min,
-                        Math.min(SLOT_SIZE_LIMITS.right1.max, Math.round(startW - (ev.clientX - startX)))
+                      const maxAllowed = Math.max(
+                        widthLimits.min,
+                        Math.min(widthLimits.max, window.innerWidth - ws.canvasMinWidthPx)
                       );
-                      useWorkspaceStore.getState().setSlotDockedSize('right1', next);
+                      const next = Math.max(
+                        widthLimits.min,
+                        Math.min(maxAllowed, Math.round(startW - (ev.clientX - startX)))
+                      );
+                      useWorkspaceStore.getState().setSlotDockedSize(widthSlot, next);
                     };
                     const onUp = () => {
                       window.removeEventListener('pointermove', onMove);
@@ -1020,7 +1035,7 @@ export const App: React.FC = () => {
                     window.addEventListener('pointerup', onUp);
                   }}
                   onDoubleClick={() =>
-                    useWorkspaceStore.getState().setSlotDockedSize('right1', DEFAULT_SLOT_DOCKED_SIZE.right1)
+                    useWorkspaceStore.getState().setSlotDockedSize(widthSlot, DEFAULT_SLOT_DOCKED_SIZE[widthSlot])
                   }
                   title="左右拖动调整单栏宽度 · 双击恢复默认宽度"
                   className="absolute top-0 left-0 bottom-0 w-1.5 z-30 cursor-col-resize hover:cb-bg-accent-soft transition-colors"

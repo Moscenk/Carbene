@@ -44,27 +44,27 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.0.0-rc.2 瑞士包豪斯架构：二层整栏页签工作区、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.0.0 瑞士包豪斯架构：二层整栏页签工作区、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
-![Carbene v1.0.0-rc.2 核化学与核素实验室：AME2020/SEMF 衰变链、解析 Bateman 动力学曲线、Q 值/阈值配平与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
+![Carbene v1.0.0 核化学与核素实验室：AME2020/SEMF 衰变链、解析 Bateman 动力学曲线、Q 值/阈值配平与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
-![Carbene v1.0.0-rc.2 瑞士包豪斯暖白工作台：对称极简顶栏、三图标布局切换、二层整栏+页签工作区与左侧竖排底栏（自适应零死白）](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.0.0 瑞士包豪斯暖白工作台：对称极简顶栏、三图标布局切换、二层整栏+页签工作区与左侧竖排底栏（自适应零死白）](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.0.0-rc.2 2D 高配位正交/45° × 外展排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.0.0 2D 高配位正交/45° × 外展排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
 
-![Carbene v1.0.0-rc.2 统一三区包豪斯 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
+![Carbene v1.0.0 统一三区包豪斯 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
 
-![Carbene v1.0.0-rc.2 统一三区包豪斯 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
+![Carbene v1.0.0 统一三区包豪斯 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
 
-![Carbene v1.0.0-rc.2 6 分类二字标题包豪斯设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统](docs/assets/screenshot-settings.png)
+![Carbene v1.0.0 6 分类二字标题包豪斯设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统](docs/assets/screenshot-settings.png)
 
 ![Carbene 5 标签页浅色包豪斯图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0-rc.2 移动端竖屏模式（390×844）：统一包豪斯上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0 移动端竖屏模式（390×844）：统一包豪斯上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
 </p>
 
-![Carbene v1.0.0-rc.2 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
+![Carbene v1.0.0 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
 
 ---
 
@@ -78,12 +78,16 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
-### v1.0.0-rc.2 新特性亮点（13 组件「整栏 + 页签」工作区 · `50–75px` 等距页签 · 统一 `百科图谱` · 4 档高对比按钮 · Macro Lab 重绘 · AI `ChemMarkdown`）
-- **13 组件二层「整栏 + 页签」工作区与 `50–75px` 等距统一宽度（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
-  - 清晰收敛为 **3 栏 × 13 组件**：`right1` 多功能查看器（`视图 / 反应 / 物化 / 立体 / 波谱 / 模板`，默认/最小 `351px`，支持 `单分子 | 反应动画` 切换与多选/多步分页）；`right2` 演算与草稿（`AI / 草稿 / 任务 / 健康`，默认/最小 `251px`）；`bottom1` 实验与筛选（**`几何数据` 置顶** · `实验计算 / 批量筛选表`，靠左 **`100px`** 均分竖排页签 + 等高合并按钮格：**单栏 `25–50px` / 严格封顶 `102–202px`**、**多栏 `50–75px` / 严格封顶 `202–302px`**，左轨零空隙且内容自适应滚动）。
-  - 右侧两栏页签与合并按钮格严格统一为 **`50×50px`** 正方形（拉宽页签最大 `75px`），间距 100% 一致；双击分隔线或点 `组件 → 重置宽度` 一键复位，`组件 → 重置布局` 可将所有浮窗固定归位并重置默认宽度（不改变当前分栏模式）。
-  - 新增 3 个专业面板：**`任务`**（ORCA / Gaussian / xTB / Psi4 量化输入生成器 + 实时脚本预览）、**`健康`**（聚焦价态 / 2D 原子重叠 / 反应未配平 / 同锅高危冲突 4 类可解释硬问题 + 一键定位居中与自动配平）、**`几何数据`**（`原子与坐标` 双向高亮 + XYZ、`键长与键角`、`构象能量`、`画布对比` 含 `Fsp³ / QED / SA / Lipinski` 与单行横滚 CSV 导出）。
+### v1.0.0 正式版新特性亮点（13 组件「整栏 + 页签」工作区 · 单栏自适应零空隙 · 通用分批异构枚举 · 高区分度语义配色 · Macro Lab 重绘 · AI `ChemMarkdown`）
+- **13 组件二层「整栏 + 页签」工作区与单栏自适应零空隙排布（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
+  - 清晰收敛为 **3 栏 × 13 组件**：`right1` 多功能查看器（**`视图` 置顶** · `反应 / 物化 / 立体 / 波谱 / 模板`，默认/最小 `351px`，支持 `单分子 | 反应动画` 切换与多选/多步分页）；`right2` 演算与草稿（`AI / 草稿 / 任务 / 健康`，默认/最小 `251px`）；`bottom1` 实验与筛选（**`几何数据` 置顶** · `实验计算 / 批量筛选表`，靠左 **`100px`** 均分竖排页签 + 等高合并按钮格：**单栏 `25–50px` / 严格封顶 `102–202px`**、**多栏 `50–75px` / 严格封顶 `202–302px`**，左轨零空隙且内容自适应滚动）。
+  - **单栏堆叠与多栏等距页签**：多栏模式或单独展示时右侧页签与合并按钮格严格统一为 **`50×50px`** 正方形（拉宽页签最大 `75px`）；单栏模式下 `right2` 与 `right1` 上下并排时自动**均匀铺满整行零空隙**（默认 `351px` 下为 **`4×75px`**，手动拉宽拉窄实时自适应；关闭 `right1` 后自动回落 `251px` / `4×50px`）。双击分隔线或点 `组件 → 重置宽度` 一键复位，`组件 → 重置布局` 可将所有浮窗固定归位并重置默认宽度（不改变当前分栏模式）。
+  - 新增 3 个专业面板：**`任务`**（ORCA / Gaussian / xTB / Psi4 量化输入生成器 + 实时脚本预览）、**`健康`**（聚焦价态 / 2D 原子重叠 / 反应未配平 / 同锅高危冲突 4 类可解释硬问题 + 一键定位居中与自动配平，旗舰教学关 **`健康 0 异常`**）、**`几何数据`**（`原子与坐标` 双向高亮 + XYZ、`键长与键角`、`构象能量`、`画布对比` 含 `Fsp³ / QED / SA / Lipinski` 与单行横滚 CSV 导出）。
   - 对称极简顶栏移除独立 `草稿`/`AI` 按钮，将 `设置` 移至 `组件` 左侧；标签栏最右侧为 **3 枚纯图标布局按钮**；浮窗 `z-index` 严格封顶于 `30–48`。
+- **通用分批构造异构枚举、高区分度语义配色与旗舰教学关配平**：
+  - 新增通用可续算分批构造异构枚举器（支持 `C/H/N/O/S/P/F/Cl/Br/I` 任意中性闭壳层有机分子式，如 `C₆H₅Br` 毫秒级输出「溴苯」等首批 `50` 种唯一异构体并支持 `继续枚举下一批`；`设置 → 计算` 可配 **`50 / 100 / 200`** 批大小）。
+  - 全面升级语义配色：默认卡片边框统一为高辨识蓝色，`arrowActive` 升级为统一 **`选中状态色`**（鲜艳橙黄 `#F59E0B` / `#FBBF24`，作用于选中卡片与选中/待重算箭头），并对催化剂、中间体（虚线橙框）、过渡态、光波、核反应等建立清晰色差。
+  - 旗舰卡宾教学关全步严格原子守恒（显式补齐 `H₂O`/`Cl⁻`、整数计量比、`:CCl₂`/`:CH₂` 中间体虚线标记），开箱即 **`全部 0 · 错误 0 · 警告 0`**。
 - **4 档包豪斯高对比度按钮规范、反应详情合并与统一 `百科图谱`**：
   - 新增 `.cb-seg-group` / `.cb-seg-active`（浅石凹槽 + 深炭墨白字高对比选中态）与 `.cb-btn-crisp`（纯净白底清晰深框），零硬编码 Tailwind 彩色类名（`tw_color_classes: 0`）。
   - 反应详情合并 `计算与产物` + `机理与弯箭头` 为连贯单轴视图，`[简洁 | 完整]` 移至最左侧并附画布全部步骤速切列表；`物化` 补齐实时 **相态与温度尺**，`立体` 取消限高并加对称拓扑概览，`波谱` 新增 **`四谱总览`**。
@@ -434,9 +438,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **Tier 1 离线核心数据库（v2.0.0，`carbene_core.sqlite`）**：桌面端支持读取 `<data_dir>/kb/carbene_core.sqlite`（内置在 Release 全量便携包/安装包中，或可在百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip` 安装），收录 **567,468 条去重物质**（Tier 0 + 557,468 PubChemLite `2026-05-29` Tier 1，含结构化 `GHS 码` 与 `XLogP`）及 **12 张开源化学参考表**（NASA Glenn CEA 无机热力学 2,030 条、标准电极电势 E° 98 条、K<sub>sp</sub>、pK<sub>a</sub>、溶剂 NMR 残留峰、IR/NMR 参考等）。经 256 MB mmap 与严格索引改造，预热检索仅 **`0.46–0.99 ms`**。
 - **PubChem 在线兜底**：离线未收录的极冷门物质自动联网检索 PubChem（覆盖 1.19 亿化合物 + GHS 安全摘要，中文名经 Wikidata 自动映射）。
 
-![Carbene v1.0.0-rc.2「添加物质到画布」：5×20 网格展示三维分类（单质/无机物/有机物/混合物 · 用途角色 · 气态/液态/固态/水溶液）、97 项常用溶液与 GHS 标签](docs/assets/screenshot-quick-add.png)
+![Carbene v1.0.0「添加物质到画布」：5×20 网格展示三维分类（单质/无机物/有机物/混合物 · 用途角色 · 气态/液态/固态/水溶液）、97 项常用溶液与 GHS 标签](docs/assets/screenshot-quick-add.png)
 
-![Carbene v1.0.0-rc.2 统一「百科图谱」（物质百科 + 50 套精绘机理 + 189 条反应机理库），并与「添加物质」双向联动](docs/assets/screenshot-encyclopedia.png)
+![Carbene v1.0.0 统一「百科图谱」（物质百科 + 50 套精绘机理 + 189 条反应机理库），并与「添加物质」双向联动](docs/assets/screenshot-encyclopedia.png)
 
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
 - 不内置任何私有 Key；所有密钥仅保存于本机 `data/config.json`。
@@ -506,12 +510,16 @@ Carbene is an open-source, **local-first desktop chemistry workbench** built wit
 
 Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
 
-### What's New in v1.0.0-rc.2
+### What's New in v1.0.0
 
-- **13-Widget "Slot + Tab" Workspace & Unified `50–75px` Tab Geometry (`workspaceLayout.ts`, `DockSlotContainer.tsx`, `FloatingWidgetsHost.tsx`)**:
-  - **3 slots × 13 widgets**: `right1` (`视图 / 反应 / 物化 / 立体 / 波谱 / 模板`, default/min `351px`, with `单分子 | 反应动画` mode toggle & multi-select/step pagination), `right2` (`AI / 草稿 / 任务 / 健康`, default/min `251px`), and `bottom1` (**`几何数据` first**, `实验计算 / 批量筛选表`, **`100px`** left vertical equal-flex rail strictly bounded to **`102–202px` single (`25–50px` cells) / `202–302px` multi (`50–75px` cells)** with zero rail gaps and scrollable content).
-  - Right-side tabs and the combined action cell share an exact **`50×50px`** square footprint at default width (tabs grow up to **`75px`**); `重置布局` docks all floating windows and resets widths without changing the current layout mode, and `重置宽度` restores default dimensions.
-  - Adds **`任务`** (Avogadro 2–style ORCA / Gaussian / xTB / Psi4 input generator with live editable scripts), **`健康`** (plain-language checks for valence, 2D overlap, reaction balance, and incompatible mixtures with auto-center focus), and **`几何数据`** (4 engineering tables: `原子与坐标` + XYZ, `键长与键角`, `构象能量`, `画布对比` with `Fsp³ / QED / SA / Lipinski` & CSV export).
+- **13-Widget "Slot + Tab" Workspace & Zero-Gap Adaptive Tab Geometry (`workspaceLayout.ts`, `DockSlotContainer.tsx`, `FloatingWidgetsHost.tsx`)**:
+  - **3 slots × 13 widgets**: `right1` (**`视图` first**, `反应 / 物化 / 立体 / 波谱 / 模板`, default/min `351px`, with `单分子 | 反应动画` mode toggle & multi-select/step pagination), `right2` (`AI / 草稿 / 任务 / 健康`, default/min `251px`), and `bottom1` (**`几何数据` first**, `实验计算 / 批量筛选表`, **`100px`** left vertical equal-flex rail strictly bounded to **`102–202px` single (`25–50px` cells) / `202–302px` multi (`50–75px` cells)** with zero rail gaps and scrollable content).
+  - **Adaptive stacked tabs**: in multi-column or solo mode, right-side tabs and the combined action cell share an exact **`50×50px`** square footprint (growing up to **`75px`**); when `right2` is stacked below `right1` in single-column mode, its 4 tabs evenly stretch across the full bar with **`0px` gap** (**`4×75px`** at default `351px`, fluidly scaling on drag; snaps cleanly back to **`251px` / `4×50px`** when `right1` is closed). `重置布局` docks all floating windows and resets widths without changing the current layout mode, and `重置宽度` restores default dimensions.
+  - Adds **`任务`** (Avogadro 2–style ORCA / Gaussian / xTB / Psi4 input generator with live editable scripts), **`健康`** (plain-language checks for valence, 2D overlap, reaction balance, and incompatible mixtures with auto-center focus — **`0` warnings** on the flagship route), and **`几何数据`** (4 engineering tables: `原子与坐标` + XYZ, `键长与键角`, `构象能量`, `画布对比` with `Fsp³ / QED / SA / Lipinski` & CSV export).
+- **Resumable Batched Isomer Enumerator, High-Distinction Palette & Balanced Flagship Route**:
+  - Adds a general resumable constitutional isomer enumerator for closed-shell organic formulas (`C/H/N/O/S/P/F/Cl/Br/I`, e.g., `C₆H₅Br` yields bromobenzene first in `50`-item batches with `50 / 100 / 200` configurable in Settings).
+  - Unifies default blue card borders and a vivid amber-orange **`选中状态色`** (`#F59E0B` / `#FBBF24`) across selected cards and arrows, with distinct semantic hues for catalysts, dashed orange carbene intermediates, TS, photon, and nuclear arrows.
+  - Balances the flagship Carbene teaching route with explicit `H₂O`/`Cl⁻` byproducts, integer stoichiometry, and dashed carbene intermediate nodes.
 - **4-Level High-Contrast Button Grammar, Merged Reaction Detail & Unified `百科图谱`**:
   - Introduces `.cb-seg-group` / `.cb-seg-active` (high-contrast charcoal active pills) and `.cb-btn-crisp` (clean white secondary buttons, `tw_color_classes: 0`).
   - Merges `计算与产物` + `机理与弯箭头` into one continuous scroll view with `[简洁 | 完整]` on the far left and a clickable route step list; enriches `物化` (phase/temperature ruler), `立体` (symmetry overview, uncapped VSEPR table), and `波谱` (`四谱总览`).

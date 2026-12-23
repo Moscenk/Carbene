@@ -467,26 +467,12 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
 
   // ---- 右侧槽位 right1 / right2：顶部 icon+label 页签栏（所有页签与合并按钮格严格同为 50×50px 正方形） ----
   const hasMissing = getMissingWidgetsForSlot(layout, slot).length > 0;
-  const r1HasMissing = getMissingWidgetsForSlot(layout, 'right1').length > 0;
-  const r1ActionCellW = r1HasMissing ? 74 : 50;
   const r1InStack =
     embeddedInStack &&
     slot === 'right2' &&
     layout.slots.right1.open &&
     layout.slots.right1.mode === 'docked' &&
     getInSlotTabs(layout, 'right1').length > 0;
-  const stackedSyncTabW = r1InStack
-    ? Math.max(
-        50,
-        Math.min(
-          75,
-          Math.floor(
-            ((layout.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 351) - 1 - r1ActionCellW) /
-              Math.max(1, getInSlotTabs(layout, 'right1').length)
-          )
-        )
-      )
-    : null;
 
   return (
     <aside
@@ -559,8 +545,9 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
                 onClick={() => openWidget(id)}
                 onDoubleClick={() => tearOutWidget(id)}
                 title={`${WIDGET_LABEL_ZH[id]}（拖拽排序 · 拖出页签栏拆为独立浮窗 · 双击拆为浮窗）`}
-                style={stackedSyncTabW !== null ? { width: stackedSyncTabW, flex: '0 0 auto' } : undefined}
-                className={`group relative flex-1 min-w-[50px] max-w-[75px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] border-b-2 transition-colors ${
+                className={`group relative ${
+                  r1InStack ? 'flex-1 min-w-[50px]' : 'flex-1 min-w-[50px] max-w-[75px]'
+                } flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] border-b-2 transition-colors ${
                   isActive
                     ? 'bg-[var(--cb-surface)] cb-text-accent font-semibold border-[color:var(--cb-accent)]'
                     : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] border-transparent'

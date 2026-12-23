@@ -32,6 +32,7 @@ const TARGETS = [
   // crates/* 使用 version.workspace = true，继承 workspace.package.version，无需单独改写
   { file: 'src-tauri/tauri.conf.json', re: /("version"\s*:\s*")(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(")/ },
   { file: 'src/kernel/kernelBridge.ts', re: /(__APP_VERSION__\s*:\s*')(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(')/g },
+  { file: 'src/ui/ThemeModal.tsx', re: /(__APP_VERSION__\s*:\s*')(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(')/g },
   { file: 'public/sw.js', re: /(const\s+VERSION\s*=\s*'carbene-v)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(')/ },
 ];
 
