@@ -1006,8 +1006,10 @@ export const InfiniteCanvas: React.FC = () => {
       if (e.key === 'Escape') {
         setCanvasCtxMenu(null);
         setEditingStoichBadge(null);
-        if (selectedNodeIds.length > 1) {
-          setSelectedNodeIds(activeNodeId ? [activeNodeId] : []);
+        if (selectedNodeIds.length > 0 || activeNodeId || openEdgeId) {
+          setSelectedNodeIds([]);
+          setOpenEdgeId(null);
+          setOpenConditionPreset(null);
         }
         return;
       }
@@ -1053,7 +1055,7 @@ export const InfiniteCanvas: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [doc.nodes, selectedNodeIds, activeNodeId, setSelectedNodeIds, duplicateNodes, deleteNodesBatch, moveNodesBatch, showQuickAddModal, showAtlasModal, showShortcutsModal, undo, redo, autoLayoutCanvas, canvasToolMode]);
+  }, [doc.nodes, selectedNodeIds, activeNodeId, openEdgeId, setSelectedNodeIds, duplicateNodes, deleteNodesBatch, moveNodesBatch, showQuickAddModal, showAtlasModal, showShortcutsModal, undo, redo, autoLayoutCanvas, canvasToolMode]);
 
   const [spacePressed, setSpacePressed] = useState(false);
   const [marqueeBox, setMarqueeBox] = useState<{
@@ -1164,12 +1166,18 @@ export const InfiniteCanvas: React.FC = () => {
     return map;
   }, [doc.edges, doc.nodes, rawLastSandboxReport, edgeSandboxReports]);
 
-  // 与分子页签（默认回退 doc.nodes[0]）保持一致：画布存在反应边时自动选中第 1 条，不再显示大空页
-  const openEdge = openEdgeId
-    ? doc.edges.find((e) => e.id === openEdgeId) ?? doc.edges[0] ?? null
-    : !rawLastSandboxReport && doc.edges.length > 0
-      ? doc.edges[0]
-      : null;
+  // 与分子页签（默认回退 doc.nodes[0]）保持一致：反应详情面板可默认预览第 1 条；
+  // 而画布「显式选中反应边」selectedEdge 仅在 openEdgeId 非空时成立，确保点击空白处 / Esc 能彻底取消选中。
+  const selectedEdge = openEdgeId
+    ? doc.edges.find((e) => e.id === openEdgeId) ?? null
+    : null;
+  const openEdge = selectedEdge
+    ? selectedEdge
+    : openEdgeId
+      ? doc.edges[0] ?? null
+      : !rawLastSandboxReport && doc.edges.length > 0
+        ? doc.edges[0]
+        : null;
   const openEdgeThermo = openEdge ? edgeThermoById[openEdge.id] : undefined;
 
   // 合二为一：无论刚算完反应还是点击画布任意反应箭头的「详情」，都严格使用同一份统一报告视图模型
@@ -2165,6 +2173,10 @@ export const InfiniteCanvas: React.FC = () => {
             ? Array.from(new Set([...selectedNodeIds, ...hitIds]))
             : hitIds
         );
+        if (!mRef.additive && hitIds.length === 0) {
+          setOpenEdgeId(null);
+          setOpenConditionPreset(null);
+        }
       } else if (mRef.button === 2) {
         // 拖动模式下短按右键（未拖出框选矩形）仍弹出画布右键菜单
         const w = clientToWorld(e.clientX, e.clientY);
@@ -2178,6 +2190,8 @@ export const InfiniteCanvas: React.FC = () => {
         });
       } else if (!mRef.additive) {
         setSelectedNodeIds([]);
+        setOpenEdgeId(null);
+        setOpenConditionPreset(null);
       }
       marqueeRef.current = null;
       setMarqueeBox(null);
@@ -2235,6 +2249,10 @@ export const InfiniteCanvas: React.FC = () => {
           nodeId: null,
           edgeId: null,
         });
+      } else if (p.button === 0 && !p.moved) {
+        setSelectedNodeIds([]);
+        setOpenEdgeId(null);
+        setOpenConditionPreset(null);
       }
       return;
     }
@@ -5787,7 +5805,7 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 选中悬浮快捷操作条（框选 ≥1 个物质，或选中反应边时均显示） */}
       {(() => {
         const validSelectedIds = selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id));
-        const isEdgeSelectionMode = Boolean(openEdge) && validSelectedIds.length === 0;
+        const isEdgeSelectionMode = Boolean(selectedEdge) && validSelectedIds.length === 0;
         const selectedNodesForBar = doc.nodes.filter((n) => validSelectedIds.includes(n.id));
         const catalystNodeIdSet = new Set<string>();
         for (const e of doc.edges) {
@@ -5801,13 +5819,13 @@ export const InfiniteCanvas: React.FC = () => {
             Boolean((n.node_role && n.node_role !== 'normal') || catalystNodeIdSet.has(n.id))
           );
         const openEdgeConflictNode =
-          isEdgeSelectionMode && openEdge
-            ? openEdge.reactants
+          isEdgeSelectionMode && selectedEdge
+            ? selectedEdge.reactants
                 .map((r) => doc.nodes.find((n) => n.id === r.node_id))
                 .find((n) => n?.node_role === 'solvent_conflict')
             : undefined;
         const isSolventConflictEdge = Boolean(openEdgeConflictNode);
-        if (validSelectedIds.length === 0 && !openEdge) return null;
+        if (validSelectedIds.length === 0 && !selectedEdge) return null;
         return (
         <div
           ref={conditionBarRef}
@@ -5824,8 +5842,8 @@ export const InfiniteCanvas: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                const targetIds = isEdgeSelectionMode && openEdge
-                  ? openEdge.reactants.map((r) => r.node_id)
+                const targetIds = isEdgeSelectionMode && selectedEdge
+                  ? selectedEdge.reactants.map((r) => r.node_id)
                   : validSelectedIds;
                 if (targetIds.length === 0) return;
                 void deduceSandboxReactionOnCanvas(targetIds).then((res) => {
@@ -5857,12 +5875,12 @@ export const InfiniteCanvas: React.FC = () => {
               自动推演
             </button>
             {/* 自适应蓝色主操作按钮（5 态合一）：溶剂冲突反应→更换溶剂；常规反应→更新条件；全为异常卡→清除标记；单物质→添加物质；多物质→顺序连接 */}
-            {isEdgeSelectionMode && openEdge ? (
+            {isEdgeSelectionMode && selectedEdge ? (
               isSolventConflictEdge ? (
                 <button
                   type="button"
                   onClick={() => {
-                    void switchEdgeToRecommendedOrNeatSolvent(openEdge.id).then((res) => {
+                    void switchEdgeToRecommendedOrNeatSolvent(selectedEdge.id).then((res) => {
                       setOpenEdgeId(null);
                       if (res.focusNodeIds && res.focusNodeIds.length > 0) {
                         window.setTimeout(() => {
@@ -5895,7 +5913,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    void reDeduceReactionEdgeInPlace(openEdge.id).then((res) => {
+                    void reDeduceReactionEdgeInPlace(selectedEdge.id).then((res) => {
                       setOpenEdgeId(null);
                       if (res.focusNodeIds && res.focusNodeIds.length > 0) {
                         window.setTimeout(() => {
@@ -5999,9 +6017,9 @@ export const InfiniteCanvas: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                if (isEdgeSelectionMode && openEdge) {
+                if (isEdgeSelectionMode && selectedEdge) {
                   setOpenEdgeId(null);
-                  void useWorkspaceStore.getState().deleteReactionEdges([openEdge.id]);
+                  void useWorkspaceStore.getState().deleteReactionEdges([selectedEdge.id]);
                 } else {
                   void deleteNodesBatch(validSelectedIds);
                 }
@@ -6080,8 +6098,9 @@ export const InfiniteCanvas: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setSelectedNodeIds([]);
+                setOpenEdgeId(null);
                 setOpenConditionPreset(null);
-                selectNode('');
               }}
               className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 ml-0.5"
               title="清空多选"
@@ -7105,7 +7124,7 @@ export const InfiniteCanvas: React.FC = () => {
           }
           const targetReactionEdgeIds = Array.from(touchedEdgeIds);
           const validBottomSelIds = selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id));
-          const isBottomEdgeMode = Boolean(openEdge) && validBottomSelIds.length === 0;
+          const isBottomEdgeMode = Boolean(selectedEdge) && validBottomSelIds.length === 0;
           const bottomSelNodes = doc.nodes.filter((n) => validBottomSelIds.includes(n.id));
           const bottomCatalystNodeIdSet = new Set<string>();
           for (const e of doc.edges) {
@@ -7119,8 +7138,8 @@ export const InfiniteCanvas: React.FC = () => {
               Boolean((n.node_role && n.node_role !== 'normal') || bottomCatalystNodeIdSet.has(n.id))
             );
           const bottomSolventConflictNode =
-            isBottomEdgeMode && openEdge
-              ? openEdge.reactants
+            isBottomEdgeMode && selectedEdge
+              ? selectedEdge.reactants
                   .map((r) => doc.nodes.find((n) => n.id === r.node_id))
                   .find((n) => n?.node_role === 'solvent_conflict')
               : undefined;
@@ -7131,13 +7150,13 @@ export const InfiniteCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  if (isBottomEdgeMode && openEdge) {
+                  if (isBottomEdgeMode && selectedEdge) {
                     if (bottomIsSolventConflictEdge) {
-                      void switchEdgeToRecommendedOrNeatSolvent(openEdge.id).then(() => {
+                      void switchEdgeToRecommendedOrNeatSolvent(selectedEdge.id).then(() => {
                         setOpenEdgeId(null);
                       });
                     } else {
-                      void reDeduceReactionEdgeInPlace(openEdge.id).then(() => {
+                      void reDeduceReactionEdgeInPlace(selectedEdge.id).then(() => {
                         setOpenEdgeId(null);
                       });
                     }

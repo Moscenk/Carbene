@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Columns3, Copy, Cpu, Download, FolderOpen, Maximize2, PanelRight, Plus, X } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
@@ -161,6 +161,17 @@ export const App: React.FC = () => {
   const [closePromptMode, setClosePromptMode] = useState<'app' | 'tab'>('app');
   const [closePromptIdx, setClosePromptIdx] = useState(0);
   const [closeBusy, setCloseBusy] = useState(false);
+  const closePromptOpenRef = useRef(false);
+  useEffect(() => {
+    closePromptOpenRef.current = Boolean(closePromptQueue);
+  }, [closePromptQueue]);
+
+  const refocusWindowIfTauri = () => {
+    if (!isTauriRuntime()) return;
+    void import('@tauri-apps/api/window')
+      .then(({ getCurrentWindow }) => getCurrentWindow().setFocus())
+      .catch(() => {});
+  };
 
   const requestCloseTab = (tabId: string) => {
     const st = useWorkspaceStore.getState();
@@ -411,6 +422,10 @@ export const App: React.FC = () => {
         const win = getCurrentWindow();
         unlisten = await win.onCloseRequested((event) => {
           event.preventDefault();
+          if (closePromptOpenRef.current) {
+            refocusWindowIfTauri();
+            return;
+          }
           const st = useWorkspaceStore.getState();
           if (st.closeBehavior === 'autosave_exit') {
             const snapshot = {
@@ -461,8 +476,19 @@ export const App: React.FC = () => {
     try {
       const st = useWorkspaceStore.getState();
       if (action === 'save_all') {
-        for (const item of closePromptQueue.slice(closePromptIdx)) {
-          await st.saveTabById(item.id);
+        for (let i = closePromptIdx; i < closePromptQueue.length; i++) {
+          const item = closePromptQueue[i];
+          let ok = false;
+          try {
+            ok = await st.saveTabById(item.id);
+          } catch {
+            ok = false;
+          }
+          if (!ok) {
+            setClosePromptIdx(i);
+            refocusWindowIfTauri();
+            return;
+          }
         }
         await clearCrashAutosave();
         await forceCloseMainWindow();
@@ -475,8 +501,14 @@ export const App: React.FC = () => {
       }
       const curItem = closePromptQueue[closePromptIdx];
       if ((action === 'save' || action === 'save_as') && curItem) {
-        const ok = await st.saveTabById(curItem.id, { forceSaveAs: action === 'save_as' });
+        let ok = false;
+        try {
+          ok = await st.saveTabById(curItem.id, { forceSaveAs: action === 'save_as' });
+        } catch {
+          ok = false;
+        }
         if (!ok) {
+          refocusWindowIfTauri();
           return;
         }
       }

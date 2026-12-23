@@ -2909,8 +2909,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setSelectedNodeIds: (ids) => {
     const unique = Array.from(new Set(ids));
     const cur = get();
-    const nextActive = unique.length > 0 ? (unique.includes(cur.activeNodeId) ? cur.activeNodeId : unique[0]) : cur.activeNodeId;
-    set({ selectedNodeIds: unique, activeNodeId: nextActive });
+    const nextActive =
+      unique.length > 0
+        ? unique.includes(cur.activeNodeId)
+          ? cur.activeNodeId
+          : unique[0]
+        : '';
+    set({
+      selectedNodeIds: unique,
+      activeNodeId: nextActive,
+      ...(unique.length === 0
+        ? {
+            inspectedIntermediate: null,
+            inspectedPhoton: null,
+            activeTrajectory: null,
+            highlightedAtomIds: [],
+          }
+        : {}),
+    });
     if (nextActive && nextActive !== cur.activeNodeId) {
       void get().refreshActive3D();
     }
@@ -2926,8 +2942,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const next = exists
       ? cur.selectedNodeIds.filter((id) => id !== nodeId)
       : [...cur.selectedNodeIds, nodeId];
-    const nextActive = next.length > 0 ? (next.includes(cur.activeNodeId) ? cur.activeNodeId : next[0]) : cur.activeNodeId;
-    set({ selectedNodeIds: next, activeNodeId: nextActive });
+    const nextActive =
+      next.length > 0
+        ? next.includes(cur.activeNodeId)
+          ? cur.activeNodeId
+          : next[0]
+        : '';
+    set({
+      selectedNodeIds: next,
+      activeNodeId: nextActive,
+      ...(next.length === 0
+        ? {
+            inspectedIntermediate: null,
+            inspectedPhoton: null,
+            activeTrajectory: null,
+            highlightedAtomIds: [],
+          }
+        : {}),
+    });
   },
 
   openNodeEditor: (nodeId, preserveDraftArrows = false) => {
@@ -11023,29 +11055,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
     }
     const safeName = targetDoc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
-    const savedPath = await saveTextFile(
-      `${safeName}.r2c`,
-      'Carbene 工程文件 (.r2c)',
-      ['r2c'],
-      serializeR2cProject(targetDoc)
-    );
-    if (savedPath) {
-      const savedBaseName = savedPath.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc)$/i, '').trim() || targetDoc.title;
+    let savedPath: string | null = null;
+    try {
+      savedPath = await saveTextFile(
+        `${safeName}.r2c`,
+        'Carbene 工程文件 (.r2c)',
+        ['r2c'],
+        serializeR2cProject(targetDoc)
+      );
+    } catch (err) {
+      console.error('[saveTabById] saveTextFile failed:', err);
+      set({ statusMessage: '已取消保存' });
+      return false;
+    }
+    const cleanSavedPath = typeof savedPath === 'string' ? savedPath.trim() : '';
+    if (cleanSavedPath.length > 0) {
+      const savedBaseName = cleanSavedPath.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc)$/i, '').trim() || targetDoc.title;
       const titledDoc: CanvasDocument = { ...targetDoc, title: savedBaseName };
-      rememberPersistedFilePath(tabId, titledDoc.id, savedPath);
+      rememberPersistedFilePath(tabId, titledDoc.id, cleanSavedPath);
       set((st) => {
         const nextDoc = tabId === activeTabId ? titledDoc : st.doc;
-        const nextTabs = st.tabs.map((t) => (t.id === tabId ? { ...t, title: savedBaseName, doc: titledDoc, filePath: savedPath } : t));
+        const nextTabs = st.tabs.map((t) => (t.id === tabId ? { ...t, title: savedBaseName, doc: titledDoc, filePath: cleanSavedPath } : t));
         savePersistedWorkspaceTabs(nextTabs, st.activeTabId, nextDoc, st.activeNodeId);
         return {
           doc: nextDoc,
           tabs: nextTabs,
-          statusMessage: `已保存工程文件：${savedPath}`,
+          statusMessage: `已保存工程文件：${cleanSavedPath}`,
         };
       });
       void dbSaveProject(titledDoc).catch(() => {});
       return true;
     }
+    set({ statusMessage: '已取消保存' });
     return false;
   },
 

@@ -367,6 +367,12 @@ pub fn copy_text_to_os_clipboard(text: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(desktop)]
+fn main_window_for_dialog(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    app.get_webview_window("main")
+        .or_else(|| app.webview_windows().values().next().cloned())
+}
+
 pub async fn save_text_dialog(
     app: &AppHandle,
     default_name: String,
@@ -376,15 +382,22 @@ pub async fn save_text_dialog(
 ) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let ext_refs: Vec<&str> = extensions.iter().map(|s| s.as_str()).collect();
-    app.dialog()
+    let mut dialog = app
+        .dialog()
         .file()
         .set_file_name(&default_name)
-        .add_filter(&filter_name, &ext_refs)
-        .save_file(move |path| {
-            let _ = tx.send(path);
-        });
+        .add_filter(&filter_name, &ext_refs);
+    #[cfg(desktop)]
+    if let Some(win) = main_window_for_dialog(app) {
+        dialog = dialog.set_parent(&win);
+    }
+    dialog.save_file(move |path| {
+        let _ = tx.send(path);
+    });
 
-    let chosen = rx.await.map_err(|_| "保存对话框取消".to_string())?;
+    let Ok(chosen) = rx.await else {
+        return Ok(None);
+    };
     let Some(fp) = chosen else {
         return Ok(None);
     };
@@ -406,10 +419,16 @@ pub async fn save_text_dialog(
 #[cfg(desktop)]
 pub async fn pick_folder_dialog(app: &AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_folder(move |path| {
+    let mut dialog = app.dialog().file();
+    if let Some(win) = main_window_for_dialog(app) {
+        dialog = dialog.set_parent(&win);
+    }
+    dialog.pick_folder(move |path| {
         let _ = tx.send(path);
     });
-    let chosen = rx.await.map_err(|_| "目录选择取消".to_string())?;
+    let Ok(chosen) = rx.await else {
+        return Ok(None);
+    };
     let Some(fp) = chosen else {
         return Ok(None);
     };
@@ -472,15 +491,22 @@ pub async fn save_smart_png_dialog(
     let smart_bytes = embed_smart_png_metadata(&raw, &graph_json)?;
 
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
+    let mut dialog = app
+        .dialog()
         .file()
         .set_file_name(&default_name)
-        .add_filter("Carbene Smart-PNG", &["png"])
-        .save_file(move |path| {
-            let _ = tx.send(path);
-        });
+        .add_filter("Carbene Smart-PNG", &["png"]);
+    #[cfg(desktop)]
+    if let Some(win) = main_window_for_dialog(app) {
+        dialog = dialog.set_parent(&win);
+    }
+    dialog.save_file(move |path| {
+        let _ = tx.send(path);
+    });
 
-    let chosen = rx.await.map_err(|_| "保存对话框取消".to_string())?;
+    let Ok(chosen) = rx.await else {
+        return Ok(None);
+    };
     let Some(fp) = chosen else {
         return Ok(None);
     };
@@ -493,17 +519,21 @@ pub async fn save_smart_png_dialog(
 
 pub async fn open_chem_file_dialog(app: &AppHandle) -> Result<Option<OpenedFilePayload>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .add_filter(
-            "Carbene 工程与化学文件",
-            &["r2c", "chemdoc", "cdxml", "mol", "sdf", "sd", "xyz", "png", "svg", "cdx", "cif", "mol2"],
-        )
-        .pick_file(move |path| {
-            let _ = tx.send(path);
-        });
+    let mut dialog = app.dialog().file().add_filter(
+        "Carbene 工程与化学文件",
+        &["r2c", "chemdoc", "cdxml", "mol", "sdf", "sd", "xyz", "png", "svg", "cdx", "cif", "mol2"],
+    );
+    #[cfg(desktop)]
+    if let Some(win) = main_window_for_dialog(app) {
+        dialog = dialog.set_parent(&win);
+    }
+    dialog.pick_file(move |path| {
+        let _ = tx.send(path);
+    });
 
-    let chosen = rx.await.map_err(|_| "打开对话框取消".to_string())?;
+    let Ok(chosen) = rx.await else {
+        return Ok(None);
+    };
     let Some(fp) = chosen else {
         return Ok(None);
     };

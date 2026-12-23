@@ -50,3 +50,8 @@ benchmarks/fuzzer/.oracle_cache.json
 benchmarks/fuzzer/.smoke_*
 benchmarks/runs/
 tests/fuzz_failures/failures_*.jsonl
+
+# ---- 宣传片本地渲染大文件 ----
+docs/promo/carbene_promo_1080p.mp4
+docs/promo/bgm.mp3
+docs/promo/frames/

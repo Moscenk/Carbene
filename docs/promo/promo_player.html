@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Carbene v1.0.0-rc.1 — 开源化学工作台宣传片</title>
+<title>Carbene v1.0.0 — 开源本地化学工作台宣传片</title>
 <style>
   @font-face {
     font-family: 'Sarasa UI SC';
-    src: url('../../public/fonts/SarasaUiSC-Regular.woff2') format('woff2');
+    src: url('/fonts/SarasaUiSC-Regular.woff2') format('woff2');
     font-weight: 400;
   }
   @font-face {
     font-family: 'Sarasa UI SC';
-    src: url('../../public/fonts/SarasaUiSC-SemiBold.woff2') format('woff2');
+    src: url('/fonts/SarasaUiSC-SemiBold.woff2') format('woff2');
     font-weight: 600 800;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -56,9 +56,8 @@
     cursor: pointer;
   }
   button.primary { background: #C8231B; color: #FFFFFF; }
-  button:hover { opacity: 0.9; }
   input[type=range] { flex: 1; accent-color: #C8231B; }
-  .meta { font-variant-numeric: tabular-nums; color: #B5B0A6; min-width: 96px; text-align: right; }
+  .meta { font-variant-numeric: tabular-nums; color: #B5B0A6; min-width: 112px; text-align: right; }
 </style>
 </head>
 <body>
@@ -66,33 +65,48 @@
     <canvas id="stage" width="1920" height="1080"></canvas>
   </div>
   <div class="controls">
-    <button id="playBtn">暂停</button>
+    <button id="playBtn">播放</button>
     <button id="restartBtn">重播</button>
     <input id="scrub" type="range" min="0" max="1000" value="0" />
     <span class="meta" id="timeLabel">0.0 / 0.0 s</span>
-    <button id="exportBtn" class="primary">导出 1080p WebM</button>
+    <button id="exportBtn" class="primary">导出 WebM</button>
   </div>
+  <audio id="bgm" src="./bgm.mp3" preload="auto"></audio>
 <script>
 const CONFIG = {
-  "title": "Carbene v1.0.0-rc.1 — 开源化学工作台宣传片",
+  "title": "Carbene v1.0.0 — 开源本地化学工作台宣传片",
   "resolution": {
     "width": 1920,
     "height": 1080
   },
-  "fps": 60,
-  "transitionSec": 0.6,
+  "fps": 30,
+  "transitionSec": 0.45,
+  "audio": {
+    "file": "bgm.mp3",
+    "bpm": 122,
+    "durationSec": 58.91,
+    "dropTimesSec": [
+      8,
+      23.74,
+      39.48,
+      54.7
+    ]
+  },
   "brand": {
     "name": "Carbene",
-    "tagline": "语义化弯箭头 · 反应推演 · 核化学 · 量子工作台",
-    "url": "github.com/Moscenk/Carbene"
+    "version": "v1.0.0",
+    "tagline": "本地优先 · 开源化学画图与反应推演工作台",
+    "url": "github.com/Moscenk/Carbene",
+    "webUrl": "carbene.pages.dev",
+    "platforms": "Windows (Lite / Standard / Extended)  ·  macOS  ·  Linux  ·  Android  ·  Web Demo"
   },
   "scenes": [
     {
-      "id": "01_workbench",
-      "durationSec": 6,
+      "id": "01_workbench_light",
+      "durationSec": 8,
       "titleZh": "瑞士包豪斯化学工作台",
       "titleEn": "Swiss Bauhaus Chemistry Workbench",
-      "subtitleZh": "全站统一自定义配色令牌 · 高对比印刷级排版 · 零联网本地即开即用",
+      "subtitleZh": "25px 模数网格 · 旗舰卡宾路线全步守恒 · 健康检查零异常",
       "accentToken": "#1446A0",
       "kenBurns": {
         "startScale": 1,
@@ -103,73 +117,111 @@ const CONFIG = {
         "endY": -8
       },
       "captureAction": {
-        "type": "default"
+        "type": "workbench_light"
       }
     },
     {
-      "id": "02_reaction_detail_docked",
-      "durationSec": 7,
-      "titleZh": "可停靠 · 可浮窗的反应详情面板",
-      "titleEn": "Dockable & Floating Reaction Inspector",
-      "subtitleZh": "独立反应方程式与条件条 · 四大核心组件全面支持自由拖拽与八向缩放",
-      "accentToken": "#C8231B",
+      "id": "02_dark_theme_drop",
+      "durationSec": 3.93,
+      "titleZh": "暗夜主题 · 高区分度语义配色",
+      "titleEn": "Dark Theme & Semantic Palette",
+      "subtitleZh": "统一蓝框卡片 · 鲜艳橙黄选中态 · 6 套明暗主题无损瞬切",
+      "accentToken": "#F59E0B",
+      "kenBurns": {
+        "startScale": 1.04,
+        "endScale": 1,
+        "startX": -12,
+        "endX": 10,
+        "startY": 0,
+        "endY": 0
+      },
+      "captureAction": {
+        "type": "workbench_dark"
+      }
+    },
+    {
+      "id": "03_3d_rxn_anim",
+      "durationSec": 3.94,
+      "titleZh": "3D 视图置顶 · 60 帧反应路径动画",
+      "titleEn": "3D View & 60-Frame Reaction Trajectory",
+      "subtitleZh": "「单分子 | 反应动画」一键切换 · 多选分页与实时力场优化",
+      "accentToken": "#0891B2",
       "kenBurns": {
         "startScale": 1.02,
         "endScale": 1.08,
-        "startX": -12,
-        "endX": 14,
-        "startY": 0,
+        "startX": -26,
+        "endX": -10,
+        "startY": 6,
         "endY": -6
       },
       "captureAction": {
-        "type": "open_reaction_detail"
+        "type": "rxn_anim_3d"
       }
     },
     {
-      "id": "03_mechanism_atlas_50",
-      "durationSec": 7,
-      "titleZh": "50 套教材级弯箭头机理图谱",
-      "titleEn": "50 Textbook Curved-Arrow Mechanisms",
-      "subtitleZh": "几何语义锚定 · 自动避碰弧线求解器 · 打通 189+ 反应机理库",
-      "accentToken": "#6D28D9",
+      "id": "04_reaction_engine",
+      "durationSec": 3.93,
+      "titleZh": "多轨反应推演与热力学交叉校验",
+      "titleEn": "Multi-Track Reaction & Thermo Engine",
+      "subtitleZh": "确定性规则漏斗 · 32 个本地 ONNX · GFN2-xTB · 无机 GEM",
+      "accentToken": "#C8231B",
+      "kenBurns": {
+        "startScale": 1.01,
+        "endScale": 1.06,
+        "startX": -16,
+        "endX": 4,
+        "startY": -4,
+        "endY": 4
+      },
+      "captureAction": {
+        "type": "reaction_detail"
+      }
+    },
+    {
+      "id": "05_encyclopedia_atlas",
+      "durationSec": 3.94,
+      "titleZh": "统一「百科图谱」",
+      "titleEn": "Unified Encyclopedia & Mechanism Atlas",
+      "subtitleZh": "56.7 万离线物质库 · 50 套精绘弯箭头图谱 · 189+ 机理库联动",
+      "accentToken": "#9333EA",
       "kenBurns": {
         "startScale": 1,
-        "endScale": 1.05,
+        "endScale": 1.06,
         "startX": 0,
         "endX": 0,
         "startY": 8,
         "endY": -8
       },
       "captureAction": {
-        "type": "open_atlas"
+        "type": "encyclopedia_atlas"
       }
     },
     {
-      "id": "04_macro_lab",
-      "durationSec": 6,
-      "titleZh": "宏观实验过程模拟器（Macro Lab）",
-      "titleEn": "Macro Lab Process Simulator",
-      "subtitleZh": "深色光学器皿视窗 · 自适应动力学曲线 · 实时相态与 SOP",
-      "accentToken": "#B45309",
+      "id": "06_editor_2d",
+      "durationSec": 3.93,
+      "titleZh": "统一三区 2D / 3D 节点编辑器",
+      "titleEn": "Unified 2D & 3D Node Editors",
+      "subtitleZh": "完整复刻八象限漫游 · 「规范化 + 全部补齐氢 + 外观显示」",
+      "accentToken": "#0D9488",
       "kenBurns": {
         "startScale": 1.02,
         "endScale": 1.07,
         "startX": 10,
         "endX": -10,
         "startY": 0,
-        "endY": 0
+        "endY": -4
       },
       "captureAction": {
-        "type": "open_macro_lab"
+        "type": "editor_2d"
       }
     },
     {
-      "id": "05_nuclear_lab",
-      "durationSec": 6,
-      "titleZh": "核化学与核素实验室",
-      "titleEn": "Nuclear Chemistry & Nuclide Lab",
-      "subtitleZh": "AME2020 / SEMF 衰变链 · 解析 Bateman 动力学 · 与画布同位素双向联动",
-      "accentToken": "#15803D",
+      "id": "07_isomer_enum",
+      "durationSec": 3.94,
+      "titleZh": "通用分批构造异构枚举",
+      "titleEn": "Resumable Batched Isomer Enumerator",
+      "subtitleZh": "支持任意闭壳层分子式实时计算 · 50/100/200 分批续算",
+      "accentToken": "#1446A0",
       "kenBurns": {
         "startScale": 1,
         "endScale": 1.06,
@@ -179,34 +231,72 @@ const CONFIG = {
         "endY": -4
       },
       "captureAction": {
-        "type": "open_nuclear_lab"
+        "type": "isomer_enum"
       }
     },
     {
-      "id": "06_encyclopedia",
-      "durationSec": 5,
-      "titleZh": "56.7 万级离线化学百科",
-      "titleEn": "567K Offline Chemical Knowledge Base",
-      "subtitleZh": "1 万极速库 + PubChemLite SQLite · 中文相态与 GHS 安全提示",
-      "accentToken": "#1446A0",
+      "id": "08_macro_lab",
+      "durationSec": 3.93,
+      "titleZh": "宏观实验过程模拟 Macro Lab",
+      "titleEn": "Macro Lab Process Simulator",
+      "subtitleZh": "7 种交互玻璃仪器 · 深色光学视窗 · Eyring 动力学曲线与 SOP",
+      "accentToken": "#C25E00",
       "kenBurns": {
         "startScale": 1.02,
         "endScale": 1.07,
-        "startX": 0,
-        "endX": 0,
-        "startY": -6,
-        "endY": 6
+        "startX": 10,
+        "endX": -10,
+        "startY": 0,
+        "endY": 0
       },
       "captureAction": {
-        "type": "open_encyclopedia"
+        "type": "macro_lab"
       }
     },
     {
-      "id": "07_theme_palette",
-      "durationSec": 5,
-      "titleZh": "20 项语义化自定义配色",
-      "titleEn": "20-Token Semantic Custom Palette",
-      "subtitleZh": "6 套预设主题 · 明暗 WCAG 对比度门禁全量通过",
+      "id": "09_nuclear_lab",
+      "durationSec": 3.94,
+      "titleZh": "核化学与核素实验室",
+      "titleEn": "Nuclear Chemistry & Nuclide Lab",
+      "subtitleZh": "AME2020 / SEMF 衰变链 · 解析 Bateman 动力学 · 画布同位素联动",
+      "accentToken": "#DB2777",
+      "kenBurns": {
+        "startScale": 1,
+        "endScale": 1.06,
+        "startX": -10,
+        "endX": 10,
+        "startY": -4,
+        "endY": 4
+      },
+      "captureAction": {
+        "type": "nuclear_lab"
+      }
+    },
+    {
+      "id": "10_ai_task",
+      "durationSec": 3.93,
+      "titleZh": "AI 化学副驾驶 & 量化任务生成器",
+      "titleEn": "AI Copilot & Quantum Input Builder",
+      "subtitleZh": "零依赖 ChemMarkdown · 本地工具调用 · ORCA / Gaussian / xTB 脚本",
+      "accentToken": "#4F46E5",
+      "kenBurns": {
+        "startScale": 1.03,
+        "endScale": 1.07,
+        "startX": -22,
+        "endX": -6,
+        "startY": 0,
+        "endY": -4
+      },
+      "captureAction": {
+        "type": "ai_and_task"
+      }
+    },
+    {
+      "id": "11_settings_palette",
+      "durationSec": 3.93,
+      "titleZh": "6 分类设置中心与 20 项语义色板",
+      "titleEn": "6-Tab Settings & 20-Token Palette",
+      "subtitleZh": "外观 · 画布 · 导出 · 计算 · 网络 · 系统 · WCAG 对比度全达标",
       "accentToken": "#C8231B",
       "kenBurns": {
         "startScale": 1,
@@ -221,15 +311,34 @@ const CONFIG = {
       }
     },
     {
-      "id": "08_closing",
-      "durationSec": 5,
-      "titleZh": "Carbene — 开源 · 本地 · 跨平台",
+      "id": "12_single_col_layout",
+      "durationSec": 3.94,
+      "titleZh": "13 组件整栏页签 · 全模式零空隙",
+      "titleEn": "13-Widget Adaptive Dock Layout",
+      "subtitleZh": "单栏 / 多栏 / 自由浮窗无缝切换 · 手动拉宽实时均匀自适应",
+      "accentToken": "#15803D",
+      "kenBurns": {
+        "startScale": 1.01,
+        "endScale": 1.06,
+        "startX": -14,
+        "endX": 0,
+        "startY": 4,
+        "endY": -6
+      },
+      "captureAction": {
+        "type": "single_col_layout"
+      }
+    },
+    {
+      "id": "13_closing",
+      "durationSec": 7.63,
+      "titleZh": "Carbene v1.0.0",
       "titleEn": "Open Source · Local-First · Cross-Platform",
-      "subtitleZh": "Windows · macOS · Linux · Android · Web Demo",
-      "accentToken": "#1446A0",
+      "subtitleZh": "开源 · 本地优先 · 零 Python 运行时 · AGPL-3.0",
+      "accentToken": "#C8231B",
       "kenBurns": {
         "startScale": 1,
-        "endScale": 1.04,
+        "endScale": 1.03,
         "startX": 0,
         "endX": 0,
         "startY": 0,
@@ -249,6 +358,7 @@ const restartBtn = document.getElementById('restartBtn');
 const scrub = document.getElementById('scrub');
 const timeLabel = document.getElementById('timeLabel');
 const exportBtn = document.getElementById('exportBtn');
+const bgm = document.getElementById('bgm');
 
 const timeline = [];
 let totalSec = 0;
@@ -256,53 +366,109 @@ for (const s of CONFIG.scenes) {
   timeline.push({ ...s, start: totalSec, end: totalSec + s.durationSec });
   totalSec += s.durationSec;
 }
+const drops = (CONFIG.audio && CONFIG.audio.dropTimesSec) || [];
 
 const images = {};
-Promise.all(CONFIG.scenes.map((s) => new Promise((res) => {
-  const img = new Image();
-  img.onload = () => { images[s.id] = img; res(); };
-  img.onerror = () => { res(); };
-  img.src = './frames/' + s.id + '.png';
-}))).then(() => {
-  startLoop();
-});
-
-let curTime = 0;
-let playing = true;
-let lastTs = performance.now();
-let recording = false;
+window.__promoReady = false;
+window.__promoTotalSec = totalSec;
 
 function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 function easeInOut(t) { return t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2; }
 
-function drawScene(scene, localT, alpha) {
+function drawCarbeneLogo(cx, cy, size, dark = false) {
+  const s = size / 100;
+  ctx.save();
+  ctx.translate(cx - size / 2, cy - size / 2);
+  ctx.scale(s, s);
+  ctx.fillStyle = dark ? '#000000' : '#FFFFFF';
+  ctx.fillRect(0, 0, 100, 100);
+  ctx.strokeStyle = dark ? '#2A2A28' : '#181715';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(1.25, 1.25, 97.5, 97.5);
+  ctx.fillStyle = '#FF0000';
+  ctx.beginPath(); ctx.arc(37.5, 32, 7.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(62.5, 32, 7.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = dark ? '#FFFFFF' : '#000000';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
+  ctx.beginPath();
+  ctx.moveTo(16.5, 67);
+  ctx.lineTo(50, 52.5);
+  ctx.lineTo(83.5, 67);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawScene(scene, localT, alpha, globalT) {
   const p = Math.max(0, Math.min(1, localT / scene.durationSec));
   const e = easeInOut(p);
   ctx.save();
   ctx.globalAlpha = alpha;
 
   if (scene.captureAction?.type === 'closing_card') {
+    const hitTime = drops.length >= 4 ? drops[3] : scene.start + 3.4;
+    const hitDelta = globalT - hitTime;
+    const pulse = hitDelta >= 0 && hitDelta < 0.7 ? Math.exp(-hitDelta * 6) * 0.045 : 0;
+
     ctx.fillStyle = '#FAF9F6';
     ctx.fillRect(0, 0, W, H);
+    // Subtle Bauhaus grid
+    ctx.strokeStyle = '#EAE6DC';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < W; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 0; y < H; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+    // Side Bauhaus pillars
     ctx.fillStyle = '#C8231B';
-    ctx.fillRect(0, 0, 26, H);
+    ctx.fillRect(0, 0, 28, H);
     ctx.fillStyle = '#1446A0';
-    ctx.fillRect(W - 26, 0, 26, H);
-    ctx.fillStyle = '#181715';
-    ctx.font = '800 96px "Sarasa UI SC", sans-serif';
+    ctx.fillRect(W - 28, 0, 28, H);
+
+    const enter = easeOutCubic(Math.min(1, localT / 0.7));
+    const scale = 0.96 + 0.04 * enter + pulse;
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(scale, scale);
+
+    drawCarbeneLogo(0, -185, 168, false);
+
     ctx.textAlign = 'center';
-    ctx.fillText(CONFIG.brand.name, W / 2, H / 2 - 48);
+    ctx.fillStyle = '#181715';
+    ctx.font = '800 92px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(CONFIG.brand.name, 0, -20);
+
+    // v1.0.0 badge
+    ctx.fillStyle = '#181715';
+    ctx.fillRect(198, -86, 134, 46);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 28px "Sarasa UI SC", monospace';
+    ctx.fillText(CONFIG.brand.version || 'v1.0.0', 265, -53);
+
     ctx.fillStyle = '#5A564E';
-    ctx.font = '600 34px "Sarasa UI SC", sans-serif';
-    ctx.fillText(scene.subtitleZh, W / 2, H / 2 + 24);
+    ctx.font = '600 34px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(scene.subtitleZh, 0, 44);
+
+    // Platform strip
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(-520, 88, 1040, 56);
+    ctx.strokeStyle = '#181715';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-520, 88, 1040, 56);
+    ctx.fillStyle = '#181715';
+    ctx.font = '600 24px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(CONFIG.brand.platforms || 'Windows · macOS · Linux · Android · Web Demo', 0, 125);
+
     ctx.fillStyle = '#1446A0';
-    ctx.font = '700 30px "Sarasa UI SC", sans-serif';
-    ctx.fillText(CONFIG.brand.url, W / 2, H / 2 + 96);
+    ctx.font = '700 32px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText((CONFIG.brand.webUrl || 'carbene.pages.dev') + '   ·   ' + CONFIG.brand.url, 0, 208);
+
+    ctx.restore();
     ctx.restore();
     return;
   }
 
-  ctx.fillStyle = '#FAF9F6';
+  ctx.fillStyle = scene.id === '02_dark_theme_drop' ? '#0E1117' : '#FAF9F6';
   ctx.fillRect(0, 0, W, H);
   const img = images[scene.id];
   if (img) {
@@ -314,103 +480,147 @@ function drawScene(scene, localT, alpha) {
     ctx.drawImage(img, (W - dw) / 2 + ox, (H - dh) / 2 + oy, dw, dh);
   }
 
+  // Opening title chip on first 3.5s
+  if (scene.id === '01_workbench_light' && localT < 6.8) {
+    const chipA = localT < 0.5 ? easeOutCubic(localT / 0.5) : localT > 6.1 ? Math.max(0, (6.8 - localT) / 0.7) : 1;
+    ctx.save();
+    ctx.globalAlpha = alpha * chipA;
+    drawCarbeneLogo(116, 134, 84, false);
+    ctx.fillStyle = 'rgba(24, 23, 21, 0.92)';
+    ctx.fillRect(172, 92, 412, 84);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.font = '800 38px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('Carbene v1.0.0', 194, 136);
+    ctx.fillStyle = '#DEDAD0';
+    ctx.font = '500 18px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('开源 · 本地优先 · 化学工作台', 194, 162);
+    ctx.restore();
+  }
+
   // Bauhaus lower-third bar
-  const slideIn = easeOutCubic(Math.min(1, localT / 0.55));
-  const barY = H - 186 + (1 - slideIn) * 190;
-  ctx.fillStyle = 'rgba(24, 23, 21, 0.92)';
-  ctx.fillRect(64, barY, 1080, 134);
+  const slideIn = easeOutCubic(Math.min(1, localT / 0.42));
+  const slideOut = scene.durationSec - localT < 0.25 ? Math.max(0, (scene.durationSec - localT) / 0.25) : 1;
+  const vis = Math.min(slideIn, slideOut);
+  const barY = H - 180 + (1 - vis) * 185;
+  ctx.fillStyle = 'rgba(24, 23, 21, 0.93)';
+  ctx.fillRect(60, barY, 1140, 132);
   ctx.fillStyle = scene.accentToken || '#C8231B';
-  ctx.fillRect(64, barY, 12, 134);
+  ctx.fillRect(60, barY, 14, 132);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 42px "Sarasa UI SC", sans-serif';
-  ctx.fillText(scene.titleZh, 100, barY + 58);
+  ctx.font = '700 42px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(scene.titleZh, 98, barY + 56);
 
   ctx.fillStyle = '#DEDAD0';
-  ctx.font = '500 24px "Sarasa UI SC", sans-serif';
-  ctx.fillText(scene.subtitleZh, 100, barY + 102);
+  ctx.font = '500 24px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(scene.subtitleZh, 98, barY + 100);
 
-  // Subtle top progress strip
+  // Subtle scene tag top-right
   ctx.fillStyle = scene.accentToken || '#C8231B';
-  ctx.fillRect(0, 0, W * (curTime / totalSec), 6);
+  ctx.fillRect(0, 0, W * Math.min(1, globalT / totalSec), 7);
   ctx.restore();
 }
 
-function renderFrame() {
+function renderAt(tSec) {
+  const globalT = Math.max(0, Math.min(totalSec, tSec));
   ctx.clearRect(0, 0, W, H);
-  const tr = CONFIG.transitionSec || 0.6;
-  const activeIdx = Math.max(0, timeline.findIndex((s) => curTime >= s.start && curTime < s.end));
-  const idx = activeIdx === -1 ? timeline.length - 1 : activeIdx;
+  const tr = CONFIG.transitionSec || 0.45;
+  let idx = timeline.findIndex((s) => globalT >= s.start && globalT < s.end);
+  if (idx === -1) idx = timeline.length - 1;
   const scene = timeline[idx];
-  const localT = curTime - scene.start;
+  const localT = globalT - scene.start;
 
   if (idx > 0 && localT < tr) {
     const prev = timeline[idx - 1];
-    drawScene(prev, prev.durationSec, 1);
-    drawScene(scene, localT, easeInOut(localT / tr));
+    drawScene(prev, prev.durationSec, 1, globalT);
+    drawScene(scene, localT, easeInOut(localT / tr), globalT);
   } else {
-    drawScene(scene, localT, 1);
+    drawScene(scene, localT, 1, globalT);
   }
-  scrub.value = String(Math.round((curTime / totalSec) * 1000));
-  timeLabel.textContent = curTime.toFixed(1) + ' / ' + totalSec.toFixed(1) + ' s';
+
+  // Subtle Bauhaus accent flash on major drops
+  for (const dt of drops.slice(0, 3)) {
+    const d = globalT - dt;
+    if (d >= 0 && d < 0.28) {
+      const f = (1 - d / 0.28) * 0.22;
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 255, 255, ' + f.toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+  }
+
+  // Clean fade-out on final 1.2s
+  if (totalSec - globalT < 1.2) {
+    const a = 1 - Math.max(0, (totalSec - globalT) / 1.2);
+    ctx.save();
+    ctx.fillStyle = 'rgba(17, 17, 17, ' + a.toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  scrub.value = String(Math.round((globalT / totalSec) * 1000));
+  timeLabel.textContent = globalT.toFixed(1) + ' / ' + totalSec.toFixed(1) + ' s';
 }
 
-function startLoop() {
+window.__promoRenderAt = renderAt;
+
+let curTime = 0;
+let playing = false;
+let lastTs = performance.now();
+
+Promise.all([
+  document.fonts.ready,
+  ...CONFIG.scenes.map((s) => new Promise((res) => {
+    if (s.captureAction?.type === 'closing_card') { res(); return; }
+    const img = new Image();
+    img.onload = () => { images[s.id] = img; res(); };
+    img.onerror = () => { res(); };
+    img.src = './frames/' + s.id + '.png';
+  })),
+]).then(() => {
+  renderAt(0);
+  window.__promoReady = true;
   const tick = (now) => {
     const dt = Math.min(0.05, (now - lastTs) / 1000);
     lastTs = now;
     if (playing) {
-      curTime += dt;
+      curTime = bgm && !bgm.paused ? bgm.currentTime : curTime + dt;
       if (curTime >= totalSec) {
-        if (recording) {
-          curTime = totalSec;
-          renderFrame();
-          playing = false;
-          return;
-        }
         curTime = 0;
+        if (bgm) { bgm.currentTime = 0; bgm.play().catch(() => {}); }
       }
+      renderAt(curTime);
     }
-    renderFrame();
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
-}
+});
 
-playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? '暂停' : '播放'; };
-restartBtn.onclick = () => { curTime = 0; playing = true; playBtn.textContent = '暂停'; };
-scrub.oninput = () => { curTime = (Number(scrub.value) / 1000) * totalSec; renderFrame(); };
-
-exportBtn.onclick = async () => {
-  if (recording) return;
-  recording = true;
-  exportBtn.textContent = '录制中…';
+playBtn.onclick = () => {
+  playing = !playing;
+  playBtn.textContent = playing ? '暂停' : '播放';
+  if (bgm) {
+    if (playing) { bgm.currentTime = curTime; bgm.play().catch(() => {}); }
+    else bgm.pause();
+  }
+};
+restartBtn.onclick = () => {
   curTime = 0;
   playing = true;
-  const stream = canvas.captureStream(CONFIG.fps || 60);
-  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
-  const chunks = [];
-  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  rec.onstop = () => {
-    const blob = new Blob(chunks, { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'carbene_promo_1080p.webm';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    recording = false;
-    exportBtn.textContent = '导出 1080p WebM';
-  };
-  rec.start();
-  const stopCheck = setInterval(() => {
-    if (!playing || curTime >= totalSec) {
-      clearInterval(stopCheck);
-      rec.stop();
-    }
-  }, 150);
+  playBtn.textContent = '暂停';
+  if (bgm) { bgm.currentTime = 0; bgm.play().catch(() => {}); }
+  renderAt(0);
+};
+scrub.oninput = () => {
+  curTime = (Number(scrub.value) / 1000) * totalSec;
+  if (bgm) bgm.currentTime = curTime;
+  renderAt(curTime);
+};
+exportBtn.onclick = () => {
+  alert('请运行 node scripts/promo_video/render_promo.mjs 以导出带音轨的 1080p H.264 MP4。');
 };
 </script>
 </body>

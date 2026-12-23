@@ -469,7 +469,7 @@ export const FloatingWidgetsHost: React.FC<FloatingWidgetsHostProps> = ({ render
                 style={{ backgroundColor: 'var(--cb-surface)', borderColor: 'var(--cb-border)' }}
                 className="flex items-center justify-between gap-1 px-1.5 py-1 border-b shrink-0 overflow-x-auto no-scrollbar"
               >
-                <div className="flex items-center gap-0.5 min-w-0">
+                <div className="flex-1 min-w-0 flex items-stretch gap-0.5">
                   {tabs.map((id) => (
                     <button
                       key={id}
@@ -477,7 +477,7 @@ export const FloatingWidgetsHost: React.FC<FloatingWidgetsHostProps> = ({ render
                       onClick={() => openWidget(id)}
                       onDoubleClick={() => tearOutWidget(id)}
                       title={`${WIDGET_LABEL_ZH[id]}（双击拆出为独立浮窗）`}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] whitespace-nowrap border transition-colors ${
+                      className={`inline-flex flex-1 min-w-[56px] items-center justify-center gap-1 px-2 py-0.5 text-[11px] whitespace-nowrap border transition-colors ${
                         id === activeId
                           ? 'cb-btn-accent-soft font-semibold'
                           : 'border-transparent text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
