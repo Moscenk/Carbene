@@ -58,6 +58,7 @@ export interface WorkspaceLayoutSnapshot {
   startupLayoutPref: StartupLayoutPref;
   canvasMinWidthPx: number;
   autoComputeDeltaG: boolean;
+  sizeMigration?: number;
   /** 单栏模式下右侧上下堆叠栏（right1 / right2）高度比例 */
   singleRightSplitRatio: number;
   /** 单栏模式下底栏左实验右筛选宽度比例（container >= 960px） */
@@ -137,15 +138,15 @@ export const WIDGET_DEFAULT_FLOAT_RECT: Record<WorkspaceWidgetId, WidgetFloatRec
 };
 
 export const DEFAULT_SLOT_DOCKED_SIZE: Record<DockSlotId, number | null> = {
-  right1: 518, // 6 × 75px + 68px 工具区
-  right2: 368, // 4 × 75px + 68px 工具区（两栏页签间距 100% 一致）
+  right1: 368, // 6 × 50px + 68px 工具区（默认 = 最小 = 单页签 50px，拉宽最大 75px）
+  right2: 268, // 4 × 50px + 68px 工具区（两栏默认页签同宽 50px，拉宽最大 75px）
   bottom1: null, // 默认自适应内容高度，零死白
 };
 
 export const SLOT_SIZE_LIMITS: Record<DockSlotId, { min: number; max: number }> = {
   right1: { min: 368, max: 680 }, // 6 × 50px + 68px
   right2: { min: 268, max: 620 }, // 4 × 50px + 68px
-  bottom1: { min: 104, max: 520 },
+  bottom1: { min: 112, max: 520 }, // 保证左侧 3 页签 + 底部 [浮窗|×] 在最小高度下 100% 完整可见
 };
 
 export const ALL_WIDGET_IDS: WorkspaceWidgetId[] = [
@@ -232,6 +233,7 @@ export function createDefaultWorkspaceLayout(pref: StartupLayoutPref = 'remember
     startupLayoutPref: pref,
     canvasMinWidthPx: 420,
     autoComputeDeltaG: true,
+    sizeMigration: 3,
     singleRightSplitRatio: 0.58,
     singleBottomSplitRatio: 0.65,
     slots,

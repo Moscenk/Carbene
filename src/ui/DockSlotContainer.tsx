@@ -335,8 +335,14 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
         style={{
-          height: slotEntry.dockedSize !== null ? slotEntry.dockedSize : 'auto',
-          maxHeight: layout.layoutMode === 'single' ? '25vh' : '50vh',
+          height: 'auto',
+          minHeight: SLOT_SIZE_LIMITS.bottom1.min,
+          maxHeight:
+            slotEntry.dockedSize !== null
+              ? slotEntry.dockedSize
+              : layout.layoutMode === 'single'
+                ? '25vh'
+                : '50vh',
           width: '100%',
           backgroundColor: 'var(--cb-surface)',
           color: 'var(--cb-ink)',
@@ -358,9 +364,9 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
             backgroundColor: 'var(--cb-surface-alt)',
             borderColor: 'var(--cb-border)',
           }}
-          className="w-[96px] shrink-0 border-r flex flex-col justify-between select-none"
+          className="w-[96px] shrink-0 border-r flex flex-col justify-between min-h-0 select-none"
         >
-          <div className="flex flex-col py-1">
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col py-0.5">
             {tabs.map((id) => {
               const isActive = id === activeId;
               return (
@@ -384,7 +390,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
                   onClick={() => openWidget(id)}
                   onDoubleClick={() => tearOutWidget(id)}
                   title={`${WIDGET_LABEL_ZH[id]}（拖出页签栏可拆为独立浮窗 · 双击拆为浮窗）`}
-                  className={`group relative w-full flex items-center gap-1.5 px-2 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] border-l-2 text-left transition-colors ${
+                  className={`group relative w-full flex items-center gap-1.5 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] border-l-2 text-left transition-colors ${
                     isActive
                       ? 'bg-[var(--cb-surface)] cb-text-accent font-semibold border-[color:var(--cb-accent)]'
                       : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] border-transparent'
@@ -447,6 +453,25 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
   }
 
   // ---- 右侧槽位 right1 / right2：顶部 icon+label 页签栏 ----
+  const r1InStack =
+    embeddedInStack &&
+    slot === 'right2' &&
+    layout.slots.right1.open &&
+    layout.slots.right1.mode === 'docked' &&
+    getInSlotTabs(layout, 'right1').length > 0;
+  const stackedSyncTabW = r1InStack
+    ? Math.max(
+        50,
+        Math.min(
+          75,
+          Math.floor(
+            ((layout.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 368) - 68) /
+              Math.max(1, getInSlotTabs(layout, 'right1').length)
+          )
+        )
+      )
+    : null;
+
   return (
     <aside
       ref={rootRef as React.RefObject<HTMLElement>}
@@ -464,7 +489,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
               ...stackStyle,
             }
           : {
-              width: slotEntry.dockedSize ?? 400,
+              width: slotEntry.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE[slot] ?? 368,
               height: '100%',
               backgroundColor: 'var(--cb-surface)',
               color: 'var(--cb-ink)',
@@ -518,6 +543,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
                 onClick={() => openWidget(id)}
                 onDoubleClick={() => tearOutWidget(id)}
                 title={`${WIDGET_LABEL_ZH[id]}（拖拽排序 · 拖出页签栏拆为独立浮窗 · 双击拆为浮窗）`}
+                style={stackedSyncTabW !== null ? { width: stackedSyncTabW, flex: '0 0 auto' } : undefined}
                 className={`group relative flex-1 min-w-[50px] max-w-[75px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] border-b-2 transition-colors ${
                   isActive
                     ? 'bg-[var(--cb-surface)] cb-text-accent font-semibold border-[color:var(--cb-accent)]'

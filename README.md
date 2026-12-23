@@ -78,10 +78,10 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
-### v1.0.0-rc.2 新特性亮点（13 组件「整栏 + 页签」工作区 · `75px` 等距页签 · 统一 `百科图谱` · 4 档高对比按钮 · Macro Lab 重绘 · AI `ChemMarkdown`）
-- **13 组件二层「整栏 + 页签」工作区与 `75px` 等距统一宽度（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
-  - 清晰收敛为 **3 栏 × 13 组件**：`right1` 多功能查看器（`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`，默认 `518px` / 最小 `368px`）；`right2` 演算与草稿（`AI / 草稿 / 任务 / 健康`，默认 `368px` / 最小 `268px`）；`bottom1` 实验与筛选（**`几何数据` 置顶** · `实验计算 / 批量筛选表`，靠左竖排页签 + **单栏 `25vh` / 多栏 `50vh`** 自适应高度）。
-  - 右侧两栏页签统一锁定 **`min 50px / default 75px`**，间距 100% 一致；双击侧栏分隔线或点 `组件 → 恢复默认宽度` 一键复位；单栏模式改为右侧 `right1` + `right2` 上下堆叠（`75px` 左对齐）。
+### v1.0.0-rc.2 新特性亮点（13 组件「整栏 + 页签」工作区 · `50–75px` 等距页签 · 统一 `百科图谱` · 4 档高对比按钮 · Macro Lab 重绘 · AI `ChemMarkdown`）
+- **13 组件二层「整栏 + 页签」工作区与 `50–75px` 等距统一宽度（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
+  - 清晰收敛为 **3 栏 × 13 组件**：`right1` 多功能查看器（`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`，默认/最小 `368px`）；`right2` 演算与草稿（`AI / 草稿 / 任务 / 健康`，默认/最小 `268px`）；`bottom1` 实验与筛选（**`几何数据` 置顶** · `实验计算 / 批量筛选表`，靠左竖排页签 + **单栏 `25vh` / 多栏 `50vh`** 自适应贴合高度、最小高度 `112px` 不裁切左下操作栏）。
+  - 右侧两栏页签统一锁定 **`默认/最小 50px、最大 75px`**，间距 100% 一致；双击侧栏分隔线或点 `组件 → 恢复默认宽度` 一键复位；单栏模式改为右侧 `right1` + `right2` 上下堆叠（页签等宽左对齐）。
   - 新增 3 个专业面板：**`任务`**（ORCA / Gaussian / xTB / Psi4 量化输入生成器 + 实时脚本预览）、**`健康`**（聚焦价态 / 2D 原子重叠 / 反应未配平 / 同锅高危冲突 4 类可解释硬问题 + 一键定位居中与自动配平）、**`几何数据`**（`原子与坐标` 双向高亮 + XYZ、`键长与键角`、`构象能量`、`画布对比` 含 `Fsp³ / QED / SA / Lipinski` 与单行横滚 CSV 导出）。
   - 对称极简顶栏移除独立 `草稿`/`AI` 按钮，将 `设置` 移至 `组件` 左侧；标签栏最右侧为 **3 枚纯图标布局按钮**；浮窗 `z-index` 严格封顶于 `30–48`。
 - **4 档包豪斯高对比度按钮规范、反应详情合并与统一 `百科图谱`**：
@@ -508,9 +508,9 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 
 ### What's New in v1.0.0-rc.2
 
-- **13-Widget "Slot + Tab" Workspace & Unified `75px` Tab Geometry (`workspaceLayout.ts`, `DockSlotContainer.tsx`, `FloatingWidgetsHost.tsx`)**:
-  - **3 slots × 13 widgets**: `right1` (`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`, default `518px` / min `368px`), `right2` (`AI / 草稿 / 任务 / 健康`, default `368px` / min `268px`), and `bottom1` (**`几何数据` first**, `实验计算 / 批量筛选表`, left vertical rail with **`25vh` single / `50vh` multi** auto-fit height).
-  - Right-side tab buttons share an identical **`50px min / 75px default`** width across both columns and in stacked single-column mode; double-click resize handles or click `组件 → 恢复默认宽度` to reset.
+- **13-Widget "Slot + Tab" Workspace & Unified `50–75px` Tab Geometry (`workspaceLayout.ts`, `DockSlotContainer.tsx`, `FloatingWidgetsHost.tsx`)**:
+  - **3 slots × 13 widgets**: `right1` (`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`, default/min `368px`), `right2` (`AI / 草稿 / 任务 / 健康`, default/min `268px`), and `bottom1` (**`几何数据` first**, `实验计算 / 批量筛选表`, left vertical rail with **`25vh` single / `50vh` multi** content-hugging auto-fit height and `112px` minimum so rail buttons never clip).
+  - Right-side tab buttons share an identical **`50px default/min → 75px max`** width across both columns and in stacked single-column mode; double-click resize handles or click `组件 → 恢复默认宽度` to reset.
   - Adds **`任务`** (Avogadro 2–style ORCA / Gaussian / xTB / Psi4 input generator with live editable scripts), **`健康`** (plain-language checks for valence, 2D overlap, reaction balance, and incompatible mixtures with auto-center focus), and **`几何数据`** (4 engineering tables: `原子与坐标` + XYZ, `键长与键角`, `构象能量`, `画布对比` with `Fsp³ / QED / SA / Lipinski` & CSV export).
 - **4-Level High-Contrast Button Grammar, Merged Reaction Detail & Unified `百科图谱`**:
   - Introduces `.cb-seg-group` / `.cb-seg-active` (high-contrast charcoal active pills) and `.cb-btn-crisp` (clean white secondary buttons, `tw_color_classes: 0`).

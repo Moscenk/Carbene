@@ -11715,12 +11715,13 @@ async function runAsyncArchitectureTests() {
       throw new Error(`right2 short labels mismatch: ${WIDGET_LABEL_ZH.copilot}/${WIDGET_LABEL_ZH.scratchpad}/${WIDGET_LABEL_ZH.compute_card}/${WIDGET_LABEL_ZH.health_check}`);
     }
     if (
-      DEFAULT_SLOT_DOCKED_SIZE.right1 !== 518 ||
-      DEFAULT_SLOT_DOCKED_SIZE.right2 !== 368 ||
+      DEFAULT_SLOT_DOCKED_SIZE.right1 !== 368 ||
+      DEFAULT_SLOT_DOCKED_SIZE.right2 !== 268 ||
       SLOT_SIZE_LIMITS.right1.min !== 368 ||
-      SLOT_SIZE_LIMITS.right2.min !== 268
+      SLOT_SIZE_LIMITS.right2.min !== 268 ||
+      SLOT_SIZE_LIMITS.bottom1.min !== 112
     ) {
-      throw new Error('Default/min right slot widths must align to 75px/50px unified tab steps');
+      throw new Error('Default/min right slot widths must align to 50px default/min (max 75px) and bottom1 min height 112px');
     }
     const base = createDefaultWorkspaceLayout('multi');
     if (getMissingWidgetsForSlot(base, 'right1').length !== 0) {

@@ -2023,6 +2023,17 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       }
     }
 
+    const needsSizeMig = (parsed.sizeMigration ?? 0) < 3;
+    if (needsSizeMig) {
+      if (slots.right1.dockedSize === 518 || slots.right1.dockedSize === 430 || slots.right1.dockedSize === 400) {
+        slots.right1 = { ...slots.right1, dockedSize: def.slots.right1.dockedSize };
+      }
+      if (slots.right2.dockedSize === 368 || slots.right2.dockedSize === 410 || slots.right2.dockedSize === 380) {
+        slots.right2 = { ...slots.right2, dockedSize: def.slots.right2.dockedSize };
+      }
+      slots.bottom1 = { ...slots.bottom1, dockedSize: null };
+    }
+
     const layoutMode: WorkspaceLayoutMode =
       parsed.layoutMode === 'fullscreen' || parsed.layoutMode === 'single' || parsed.layoutMode === 'multi'
         ? parsed.layoutMode
@@ -2042,6 +2053,7 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       startupLayoutPref: pref,
       canvasMinWidthPx: minW,
       autoComputeDeltaG: autoDg,
+      sizeMigration: 3,
       singleRightSplitRatio,
       singleBottomSplitRatio,
       slots,

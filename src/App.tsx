@@ -988,7 +988,7 @@ export const App: React.FC = () => {
             const r1Open = ws.slots.right1.open && ws.slots.right1.mode === 'docked';
             const r2Open = ws.slots.right2.open && ws.slots.right2.mode === 'docked';
             if (!r1Open && !r2Open) return null;
-            const stackW = ws.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 518;
+            const stackW = ws.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 368;
             return (
               <aside
                 style={{
