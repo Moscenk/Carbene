@@ -55,8 +55,23 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
   const [showSopCard, setShowSopCard] = useState(false);
   const [showElnMenu, setShowElnMenu] = useState(false);
   const [elnFeedback, setElnFeedback] = useState<string | null>(null);
+  const [panelHeight, setPanelHeight] = useState(180);
+  const rootRef = useRef<HTMLElement>(null);
   const stepsScrollRef = useRef<HTMLDivElement>(null);
   const elnMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!embedded || !rootRef.current || typeof ResizeObserver === 'undefined') return;
+    const el = rootRef.current;
+    const update = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) setPanelHeight(h);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [embedded]);
   const [dragEdgeIdx, setDragEdgeIdx] = useState<number | null>(null);
   const [dragEntry, setDragEntry] = useState<{
     edgeId: string;
@@ -114,13 +129,17 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
   });
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
+  const wrapSteps = embedded && panelHeight >= 175;
+  const showCompactFooter = embedded && expanded && !showSopCard && Boolean(sopCard) && panelHeight >= 180;
+
   return (
     <section
+      ref={rootRef}
       className={`cb-stoich-bar px-2.5 ${expanded ? 'py-1.5' : 'py-1'} text-xs select-text ${
-        embedded ? 'flex-1 min-h-0 overflow-y-auto border-0' : 'shrink-0'
+        embedded ? 'flex-1 min-h-0 flex flex-col overflow-hidden border-0' : 'shrink-0'
       }`}
     >
-      <div className={`flex items-center gap-2 flex-wrap ${expanded ? 'mb-1.5' : ''}`}>
+      <div className={`flex items-center gap-2 flex-wrap shrink-0 ${expanded ? 'mb-1.5' : ''}`}>
         {!embedded && (
           <button
             type="button"
@@ -172,7 +191,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                 RME {greenMetrics.rmePct}% · PMI {greenMetrics.pmi} · E={greenMetrics.eFactor}
               </span>
             )}
-            {expanded && doc.edges.length > 1 && (
+            {expanded && doc.edges.length > 1 && !wrapSteps && (
               <div className="inline-flex items-center gap-0.5 font-sans">
                 <button
                   type="button"
@@ -329,7 +348,14 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
       )}
 
       {expanded && (
-      <div ref={stepsScrollRef} className="flex items-stretch gap-2 overflow-x-auto pb-1">
+      <div
+        ref={stepsScrollRef}
+        className={
+          wrapSteps
+            ? 'flex-1 min-h-0 overflow-y-auto flex flex-wrap content-start items-stretch gap-2 pr-1 pb-1'
+            : 'flex-1 min-h-0 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1'
+        }
+      >
         {doc.edges.map((edge, idx) => {
           if (edge.reactants.length === 0 && edge.products.length === 0) return null;
 
@@ -593,6 +619,26 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
           );
         })}
       </div>
+      )}
+
+      {showCompactFooter && sopCard && (
+        <div
+          style={{ borderColor: 'var(--cb-border)' }}
+          className="mt-auto shrink-0 pt-1.5 border-t flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] min-w-0"
+        >
+          <span className="truncate min-w-0" title={`投料：${sopCard.chargingOrder} · 控温：${sopCard.tempAtmosphere}`}>
+            <strong className="text-[var(--cb-ink)] font-semibold">投料</strong>：{sopCard.chargingOrder}
+            <span className="mx-1.5 opacity-40">|</span>
+            <strong className="text-[var(--cb-ink)] font-semibold">控温</strong>：{sopCard.tempAtmosphere}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowSopCard(true)}
+            className="cb-btn-crisp px-1.5 py-0.5 text-[10px] font-medium shrink-0 whitespace-nowrap"
+          >
+            展开完整 SOP
+          </button>
+        </div>
       )}
     </section>
   );

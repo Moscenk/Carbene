@@ -146,12 +146,19 @@ export const DEFAULT_SLOT_DOCKED_SIZE: Record<DockSlotId, number | null> = {
 export const SLOT_SIZE_LIMITS: Record<DockSlotId, { min: number; max: number }> = {
   right1: { min: 351, max: 680 }, // 6 × 50px + 50px + 1px
   right2: { min: 251, max: 620 }, // 4 × 50px + 50px + 1px
-  bottom1: { min: 102, max: 520 }, // single 最小 4×25+2=102px；multi 运行时按 4×50+2=202px 约束
+  bottom1: { min: 102, max: 302 }, // single 102–202px (4×25..50+2)；multi 202–302px (4×50..75+2)，左轨绝无空隙
 };
 
-/** 底栏左侧 3 页签 + 1 合并按钮格（共 4 等高格）对应的最小高度 */
-export function getBottomSlotMinHeight(layoutMode: WorkspaceLayoutMode): number {
-  return layoutMode === 'single' ? 102 : 202;
+/** 底栏左侧 N 页签 + 1 合并按钮格（共 N+1 等高格）对应的最小高度 */
+export function getBottomSlotMinHeight(layoutMode: WorkspaceLayoutMode, tabCount = 3): number {
+  const cells = Math.max(1, tabCount) + 1;
+  return cells * (layoutMode === 'single' ? 25 : 50) + 2;
+}
+
+/** 底栏左侧 N 页签 + 1 合并按钮格（共 N+1 等高格）对应的最大高度（超出的内容由右侧滚动条滚动） */
+export function getBottomSlotMaxHeight(layoutMode: WorkspaceLayoutMode, tabCount = 3): number {
+  const cells = Math.max(1, tabCount) + 1;
+  return cells * (layoutMode === 'single' ? 50 : 75) + 2;
 }
 
 export const ALL_WIDGET_IDS: WorkspaceWidgetId[] = [

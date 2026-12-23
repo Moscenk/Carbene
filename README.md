@@ -80,7 +80,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 ### v1.0.0-rc.2 新特性亮点（13 组件「整栏 + 页签」工作区 · `50–75px` 等距页签 · 统一 `百科图谱` · 4 档高对比按钮 · Macro Lab 重绘 · AI `ChemMarkdown`）
 - **13 组件二层「整栏 + 页签」工作区与 `50–75px` 等距统一宽度（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
-  - 清晰收敛为 **3 栏 × 13 组件**：`right1` 多功能查看器（`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`，默认/最小 `351px`）；`right2` 演算与草稿（`AI / 草稿 / 任务 / 健康`，默认/最小 `251px`）；`bottom1` 实验与筛选（**`几何数据` 置顶** · `实验计算 / 批量筛选表`，靠左 **`100px`** 均分竖排页签 + 等高合并按钮格：**单栏 `25–50px` / 最小 `102px`**、**多栏 `50–75px` / 最小 `202px`**，支持真实高度上下自由拖拽）。
+  - 清晰收敛为 **3 栏 × 13 组件**：`right1` 多功能查看器（`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`，默认/最小 `351px`）；`right2` 演算与草稿（`AI / 草稿 / 任务 / 健康`，默认/最小 `251px`）；`bottom1` 实验与筛选（**`几何数据` 置顶** · `实验计算 / 批量筛选表`，靠左 **`100px`** 均分竖排页签 + 等高合并按钮格：**单栏 `25–50px` / 严格封顶 `102–202px`**、**多栏 `50–75px` / 严格封顶 `202–302px`**，左轨零空隙且内容自适应滚动）。
   - 右侧两栏页签与合并按钮格严格统一为 **`50×50px`** 正方形（拉宽页签最大 `75px`），间距 100% 一致；双击分隔线或点 `组件 → 重置宽度` 一键复位，`组件 → 重置布局` 可将所有浮窗固定归位并重置默认宽度（不改变当前分栏模式）。
   - 新增 3 个专业面板：**`任务`**（ORCA / Gaussian / xTB / Psi4 量化输入生成器 + 实时脚本预览）、**`健康`**（聚焦价态 / 2D 原子重叠 / 反应未配平 / 同锅高危冲突 4 类可解释硬问题 + 一键定位居中与自动配平）、**`几何数据`**（`原子与坐标` 双向高亮 + XYZ、`键长与键角`、`构象能量`、`画布对比` 含 `Fsp³ / QED / SA / Lipinski` 与单行横滚 CSV 导出）。
   - 对称极简顶栏移除独立 `草稿`/`AI` 按钮，将 `设置` 移至 `组件` 左侧；标签栏最右侧为 **3 枚纯图标布局按钮**；浮窗 `z-index` 严格封顶于 `30–48`。
@@ -92,7 +92,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 右上角指示灯固定紧凑宽度并内置 `2px` 细进度条，下拉升级为 L3 高对比筛选条、任务细进度条、左侧状态色条、相对时间与一键 **`复制日志`**。
   - 移动端竖屏（`390×844`）采用统一包豪斯上拉抽屉（`42%/68%/90%`）；横屏（`844×390`）压缩顶栏且底栏/侧栏**零重叠**。
   - Macro Lab 移除硬编码分子式白名单，改用 `resolvePhysicalState` 实时判定（`异丁烯 + HBr` 不再误判 `固相干烧`），并将 `test_tube_dry` 重绘为居中 `440×220` 教材级倾斜试管排水集气装置。
-- **AI 副驾驶升级、无机金属卤化物相态与 CI 稳健性（`154/154 TS PASS` + `28/28 chem-core Rust PASS`）**：
+- **AI 副驾驶升级、无机金属卤化物相态与 CI 稳健性（`156/156 TS PASS` + `28/28 chem-core Rust PASS`）**：
   - 机理库多词分词 + 同义词联合检索 **189+ 机理库 + 50 套弯箭头图谱**；新增 `get_reaction_report` 与零依赖 XSS 安全 **`ChemMarkdown`** 渲染器；补齐 `FeBr₃`/`CrBr₃` `(s)` vs `TiCl₄` `(l)` 晶格能路由；`pages.yml` 支持 `CFAPI`/`CFID` 回退。
 
 <details>
@@ -509,7 +509,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 ### What's New in v1.0.0-rc.2
 
 - **13-Widget "Slot + Tab" Workspace & Unified `50–75px` Tab Geometry (`workspaceLayout.ts`, `DockSlotContainer.tsx`, `FloatingWidgetsHost.tsx`)**:
-  - **3 slots × 13 widgets**: `right1` (`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`, default/min `351px`), `right2` (`AI / 草稿 / 任务 / 健康`, default/min `251px`), and `bottom1` (**`几何数据` first**, `实验计算 / 批量筛选表`, **`100px`** left vertical equal-flex rail with **`25–50px` (`102px` min) single / `50–75px` (`202px` min) multi** tabs & matching combined action cell, freely resizable vertically).
+  - **3 slots × 13 widgets**: `right1` (`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`, default/min `351px`), `right2` (`AI / 草稿 / 任务 / 健康`, default/min `251px`), and `bottom1` (**`几何数据` first**, `实验计算 / 批量筛选表`, **`100px`** left vertical equal-flex rail strictly bounded to **`102–202px` single (`25–50px` cells) / `202–302px` multi (`50–75px` cells)** with zero rail gaps and scrollable content).
   - Right-side tabs and the combined action cell share an exact **`50×50px`** square footprint at default width (tabs grow up to **`75px`**); `重置布局` docks all floating windows and resets widths without changing the current layout mode, and `重置宽度` restores default dimensions.
   - Adds **`任务`** (Avogadro 2–style ORCA / Gaussian / xTB / Psi4 input generator with live editable scripts), **`健康`** (plain-language checks for valence, 2D overlap, reaction balance, and incompatible mixtures with auto-center focus), and **`几何数据`** (4 engineering tables: `原子与坐标` + XYZ, `键长与键角`, `构象能量`, `画布对比` with `Fsp³ / QED / SA / Lipinski` & CSV export).
 - **4-Level High-Contrast Button Grammar, Merged Reaction Detail & Unified `百科图谱`**:
@@ -520,7 +520,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Compact fixed-width status button with a subtle `2px` progress bar; upgraded dropdown with `.cb-seg-group` filters, running-task progress bars, left status stripes, relative timestamps, and `复制日志`.
   - Mobile portrait (`390×844`) unified sheet (`42%/68%/90%`) and non-overlapping landscape (`844×390`) overlay drawers.
   - Macro Lab replaces the hardcoded neat-liquid whitelist with `resolvePhysicalState` (`isobutene + HBr` no longer triggers `固相干烧`) and redraws `test_tube_dry` as a balanced `440×220` textbook setup.
-- **AI Copilot Overhaul, Metal Halide Phase Fix & CI Robustness (`154/154 TS PASS` + `28/28 chem-core Rust PASS`)**:
+- **AI Copilot Overhaul, Metal Halide Phase Fix & CI Robustness (`156/156 TS PASS` + `28/28 chem-core Rust PASS`)**:
   - Multi-token/synonym KB + 50-atlas joint search, `get_reaction_report`, XSS-safe `ChemMarkdown`, `FeBr₃`/`CrBr₃` `(s)` vs `TiCl₄` `(l)` routing, and Cloudflare Pages `CFAPI`/`CFID` fallbacks.
 
 <details>

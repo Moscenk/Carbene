@@ -25,6 +25,7 @@ import {
   SLOT_SIZE_LIMITS,
   WIDGET_HOME_SLOT,
   WIDGET_LABEL_ZH,
+  getBottomSlotMaxHeight,
   getBottomSlotMinHeight,
   getInSlotTabs,
   getMissingWidgetsForSlot,
@@ -261,7 +262,8 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
     slotEntry.activeWidget && tabs.includes(slotEntry.activeWidget) ? slotEntry.activeWidget : tabs[0];
   const isBottom = slot === 'bottom1';
   const limits = SLOT_SIZE_LIMITS[slot];
-  const bottomMinH = getBottomSlotMinHeight(layout.layoutMode);
+  const bottomMinH = getBottomSlotMinHeight(layout.layoutMode, isBottom ? tabs.length : 3);
+  const bottomMaxH = getBottomSlotMaxHeight(layout.layoutMode, isBottom ? tabs.length : 3);
   const isMultiBottom = layout.layoutMode !== 'single';
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -275,7 +277,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
       : Math.round(startRect?.width || (DEFAULT_SLOT_DOCKED_SIZE[slot] ?? 351));
     const onMove = (ev: PointerEvent) => {
       if (isBottom) {
-        const next = Math.max(bottomMinH, Math.min(limits.max, Math.round(startSize - (ev.clientY - startY))));
+        const next = Math.max(bottomMinH, Math.min(bottomMaxH, Math.round(startSize - (ev.clientY - startY))));
         setSlotDockedSize(slot, next);
       } else {
         const otherRightSlot: DockSlotId = slot === 'right1' ? 'right2' : 'right1';
@@ -330,11 +332,11 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
-  // ---- 底部槽位 bottom1：靠左均分竖排页签（单栏 25–50px / 多栏 50–75px，3 页签 + 1 等高按钮格） ----
+  // ---- 底部槽位 bottom1：靠左均分竖排页签（单栏 25–50px / 多栏 50–75px，严格封顶 4 等高格零空隙） ----
   if (isBottom) {
     const effectiveBottomH =
       slotEntry.dockedSize !== null
-        ? Math.max(bottomMinH, Math.min(limits.max, slotEntry.dockedSize))
+        ? Math.max(bottomMinH, Math.min(bottomMaxH, slotEntry.dockedSize))
         : null;
     const tabCellHeightCls = isMultiBottom
       ? 'flex-1 min-h-[50px] max-h-[75px]'
@@ -350,12 +352,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
         style={{
           height: effectiveBottomH !== null ? effectiveBottomH : 'auto',
           minHeight: bottomMinH,
-          maxHeight:
-            effectiveBottomH !== null
-              ? limits.max
-              : isMultiBottom
-                ? '50vh'
-                : '25vh',
+          maxHeight: bottomMaxH,
           width: '100%',
           backgroundColor: 'var(--cb-surface)',
           color: 'var(--cb-ink)',
@@ -421,7 +418,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
           <div
             data-slot-actions="bottom1"
             style={{ borderColor: 'var(--cb-border)' }}
-            className={`mt-auto ${tabCellHeightCls} flex items-center justify-around px-1 border-t shrink-0`}
+            className={`${tabCellHeightCls} flex items-center justify-around px-1 border-t shrink-0`}
           >
             <MissingWidgetsButton slot="bottom1" popoverSide="right-up" />
             <button

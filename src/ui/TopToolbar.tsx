@@ -1475,24 +1475,29 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 onClick={() => toggleHeaderMenu('status')}
                 title={tooltip}
-                className={`cb-topbar-hide-mobile relative w-[112px] shrink-0 h-8 px-2 inline-flex items-center justify-end gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden transition-colors ${
+                className={`cb-topbar-hide-mobile relative w-[108px] shrink-0 h-8 px-2 inline-flex flex-col items-center justify-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden transition-colors ${
                   openMenu === 'status' ? 'cb-btn-ghost-active' : 'cb-btn-ghost'
                 }`}
               >
-                <span
-                  className={`cb-status-led shrink-0${isWorking ? ' cb-status-led-working' : ''}`}
-                  style={{ ['--cb-led-color' as string]: ledColor }}
-                />
-                <span className="truncate">{label}</span>
+                <span className="w-full inline-flex items-center justify-center gap-1.5 min-w-0 leading-none">
+                  <span
+                    className={`cb-status-led shrink-0${isWorking ? ' cb-status-led-working' : ''}`}
+                    style={{ ['--cb-led-color' as string]: ledColor }}
+                  />
+                  <span className="truncate tabular-nums">{label}</span>
+                </span>
                 {isWorking && (
                   <span
                     style={{ backgroundColor: 'var(--cb-surface-alt)' }}
-                    className="pointer-events-none absolute left-1.5 right-1.5 bottom-0.5 h-[2px] overflow-hidden"
+                    className="pointer-events-none block w-full h-[2.5px] overflow-hidden shrink-0"
                   >
                     <span
                       style={{
-                        width: `${Math.max(12, primaryProgressPct)}%`,
-                        backgroundColor: 'var(--cb-accent)',
+                        width: `${Math.max(8, primaryProgressPct)}%`,
+                        backgroundImage:
+                          'linear-gradient(90deg, var(--cb-danger) 0%, var(--cb-warn) 50%, var(--cb-success) 100%)',
+                        backgroundSize: `${Math.round(10000 / Math.max(8, primaryProgressPct))}% 100%`,
+                        backgroundPosition: 'left center',
                       }}
                       className="block h-full transition-all duration-200"
                     />
@@ -1619,8 +1624,11 @@ export const TopToolbar: React.FC = () => {
                               >
                                 <div
                                   style={{
-                                    width: `${pct !== null ? Math.max(6, pct) : 45}%`,
-                                    backgroundColor: 'var(--cb-accent)',
+                                    width: `${pct !== null ? Math.max(8, pct) : 45}%`,
+                                    backgroundImage:
+                                      'linear-gradient(90deg, var(--cb-danger) 0%, var(--cb-warn) 50%, var(--cb-success) 100%)',
+                                    backgroundSize: `${Math.round(10000 / (pct !== null ? Math.max(8, pct) : 45))}% 100%`,
+                                    backgroundPosition: 'left center',
                                   }}
                                   className="h-full transition-all duration-200"
                                 />
@@ -1660,24 +1668,6 @@ export const TopToolbar: React.FC = () => {
                           );
                         })
                       )}
-                    </div>
-
-                    <div
-                      style={{ backgroundColor: 'var(--cb-surface-alt)', borderColor: 'var(--cb-border)' }}
-                      className="px-3 py-1.5 border-t shrink-0 flex justify-end"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          setMenuPos(null);
-                          setCommandPaletteOpen(true);
-                        }}
-                        className="cb-btn-crisp px-2 py-0.5 text-[10.5px] inline-flex items-center gap-1"
-                      >
-                        <Terminal className="w-3 h-3" />
-                        打开控制台
-                      </button>
                     </div>
                   </div>,
                   document.body

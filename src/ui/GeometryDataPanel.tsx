@@ -217,6 +217,29 @@ export const GeometryDataPanel: React.FC = () => {
     });
   }, [doc.nodes, sandboxConditions.tempK, sandboxConditions.solvent]);
 
+  const activeFooterStats = useMemo(() => {
+    if (!activeNode) return null;
+    const m = computeDrugMetrics(activeNode.graph);
+    let maxSpan = 0;
+    for (let i = 0; i < atomRows.length; i++) {
+      for (let j = i + 1; j < atomRows.length; j++) {
+        const d = Math.hypot(
+          atomRows[i].x - atomRows[j].x,
+          atomRows[i].y - atomRows[j].y,
+          atomRows[i].z - atomRows[j].z
+        );
+        if (d > maxSpan) maxSpan = d;
+      }
+    }
+    return {
+      atoms: activeNode.graph.atoms.length,
+      bonds: activeNode.graph.bonds.length,
+      maxSpan,
+      tpsa: m.tpsa,
+      fsp3: m.fsp3,
+    };
+  }, [activeNode, atomRows]);
+
   const handleCopyXyz = () => {
     if (!activeNode || atomRows.length === 0) return;
     const text = [
@@ -489,6 +512,25 @@ export const GeometryDataPanel: React.FC = () => {
           </table>
         )}
       </div>
+
+      {activeFooterStats && (
+        <div
+          style={{ backgroundColor: 'var(--cb-surface-alt)', borderColor: 'var(--cb-border)' }}
+          className="shrink-0 border-t px-2.5 py-1 flex items-center justify-between gap-3 text-[10.5px] font-mono text-[var(--cb-ink-muted)] whitespace-nowrap overflow-x-auto no-scrollbar"
+        >
+          <span>
+            原子 <strong className="text-[var(--cb-ink)]">{activeFooterStats.atoms}</strong> · 键{' '}
+            <strong className="text-[var(--cb-ink)]">{activeFooterStats.bonds}</strong>
+          </span>
+          <span>
+            最大跨距 <strong className="text-[var(--cb-ink)]">{activeFooterStats.maxSpan.toFixed(2)} Å</strong>
+          </span>
+          <span>
+            TPSA <strong className="text-[var(--cb-ink)]">{activeFooterStats.tpsa.toFixed(1)} Å²</strong> · Fsp³{' '}
+            <strong className="text-[var(--cb-ink)]">{(activeFooterStats.fsp3 * 100).toFixed(0)}%</strong>
+          </span>
+        </div>
+      )}
     </div>
   );
 };

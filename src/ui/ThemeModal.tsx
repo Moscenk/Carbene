@@ -119,6 +119,8 @@ export const ThemeModal: React.FC = () => {
   const setCanvasMinWidthPx = useWorkspaceStore((s) => s.setCanvasMinWidthPx);
   const autoComputeDeltaG = useWorkspaceStore((s) => s.autoComputeDeltaG);
   const setAutoComputeDeltaG = useWorkspaceStore((s) => s.setAutoComputeDeltaG);
+  const isomerBatchSize = useWorkspaceStore((s) => s.isomerBatchSize);
+  const setIsomerBatchSize = useWorkspaceStore((s) => s.setIsomerBatchSize);
   const resetWorkspaceLayout = useWorkspaceStore((s) => s.resetWorkspaceLayout);
   const rememberLastDisplay = useWorkspaceStore((s) => s.rememberLastDisplay);
   const setRememberLastDisplay = useWorkspaceStore((s) => s.setRememberLastDisplay);
@@ -1544,6 +1546,36 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
           )}
+
+          {/* 构造异构体枚举设置（全平台可见） */}
+          <section className="space-y-2.5 text-xs">
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <LayoutGrid className="w-3.5 h-3.5 cb-text-accent" />
+              构造异构体枚举设置
+            </div>
+            <div className="bg-slate-950/60 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">每批自动枚举上限</span>
+                <div className="cb-seg-group" role="group" aria-label="每批自动枚举上限">
+                  {([50, 100, 200] as const).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setIsomerBatchSize(n)}
+                      className={`px-2.5 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono whitespace-nowrap ${
+                        isomerBatchSize === n ? 'cb-seg-active' : 'cb-seg-item'
+                      }`}
+                    >
+                      {n} 个
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
+                对任意有机分子式分批执行图论构造异构枚举；达到单批上限后自动暂停，可在「异构与共振」弹窗点击「继续枚举」按需追加，避免大分子组合爆炸卡顿。
+              </p>
+            </div>
+          </section>
                 </>
               )}
 

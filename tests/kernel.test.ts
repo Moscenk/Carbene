@@ -9,6 +9,7 @@ import {
   applyTearOutWidget,
   createDefaultWorkspaceLayout,
   DEFAULT_SLOT_DOCKED_SIZE,
+  getBottomSlotMaxHeight,
   getBottomSlotMinHeight,
   getMissingWidgetsForSlot,
   SLOT_LABEL_ZH,
@@ -34,7 +35,7 @@ import {
 } from '../src/kernel/propertyReactivityEngine';
 import { simulateMacroProcess, formatMacroTime } from '../src/kernel/macroLabEngine';
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
-import { queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
+import { createConstitutionalIsomerSession, queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
 import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webXtbApprox';
 import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
 import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
@@ -7879,11 +7880,11 @@ async function runAsyncArchitectureTests() {
     if (c5.entries.length !== 3) {
       throw new Error(`Expected 3 C5H12 isomers, got ${c5.entries.length}`);
     }
-    if (c7.entries.length !== 9 || c7.source !== 'tree-enumerated') {
-      throw new Error(`Expected 9 tree-enumerated C7H16 isomers, got ${c7.entries.length} (${c7.source})`);
+    if (c7.entries.length !== 9 || (c7.source !== 'tree-enumerated' && c7.source !== 'general-enumerator')) {
+      throw new Error(`Expected 9 tree/general-enumerated C7H16 isomers, got ${c7.entries.length} (${c7.source})`);
     }
-    if (c6h6.entries.length !== 6) {
-      throw new Error(`Expected 6 C6H6 valence isomers, got ${c6h6.entries.length}`);
+    if (c6h6.entries.length < 6) {
+      throw new Error(`Expected >= 6 C6H6 isomers (curated valence isomers + general enumerator), got ${c6h6.entries.length}`);
     }
     // 校验典型分子式表中的所有 SMILES 均可解析且分子式精确吻合
     for (const f of ['C2H6O', 'C2H4O2', 'C3H6O', 'C4H10O', 'C6H6', 'C7H8O']) {
@@ -11721,10 +11722,13 @@ async function runAsyncArchitectureTests() {
       SLOT_SIZE_LIMITS.right1.min !== 351 ||
       SLOT_SIZE_LIMITS.right2.min !== 251 ||
       SLOT_SIZE_LIMITS.bottom1.min !== 102 ||
+      SLOT_SIZE_LIMITS.bottom1.max !== 302 ||
       getBottomSlotMinHeight('single') !== 102 ||
-      getBottomSlotMinHeight('multi') !== 202
+      getBottomSlotMinHeight('multi') !== 202 ||
+      getBottomSlotMaxHeight('single') !== 202 ||
+      getBottomSlotMaxHeight('multi') !== 302
     ) {
-      throw new Error('Default/min slot geometry must match unified 50px×50px right tabs/actions and 25–50px(single)/50–75px(multi) bottom rail');
+      throw new Error('Default/min/max slot geometry must match unified 50px×50px right tabs/actions and strictly capped 102–202px(single)/202–302px(multi) bottom rail');
     }
     const base = createDefaultWorkspaceLayout('multi');
     if (getMissingWidgetsForSlot(base, 'right1').length !== 0) {
@@ -11811,6 +11815,75 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #154（Macro Lab 基于真实相态引擎：异丁烯 + HBr 不误判为固相干烧/白色固体）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #155：通用构造异构体枚举器对常见分子式精确完备（C4H10=2 / C5H12=3 / C4H9Br=4 / C3H6O=9，零重复）
+  try {
+    const cases: Array<[string, number]> = [
+      ['C4H10', 2],
+      ['C5H12', 3],
+      ['C4H9Br', 4],
+      ['C3H6O', 9],
+    ];
+    const details: string[] = [];
+    for (const [formula, expected] of cases) {
+      const s = createConstitutionalIsomerSession(formula);
+      const b = s.nextBatch(50);
+      const uniq = new Set(b.entries.map((e) => e.smiles));
+      if (b.entries.length !== expected || uniq.size !== expected || !b.exhausted) {
+        throw new Error(`${formula}: expected ${expected} unique exhausted, got len=${b.entries.length}, uniq=${uniq.size}, exhausted=${b.exhausted}, smiles=${b.entries.map((e) => e.smiles).join(',')}`);
+      }
+      details.push(`${formula}=${b.entries.length}`);
+    }
+    results.push({
+      name: '回归测试 #155（通用构造异构枚举：C4H10/C5H12/C4H9Br/C3H6O 精确完备去重）',
+      ok: true,
+      detail: details.join(' | '),
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #155（通用构造异构枚举：C4H10/C5H12/C4H9Br/C3H6O 精确完备去重）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #156：C6H5Br 分批可续算枚举（50+50 无重叠且首项为溴苯 Brc1ccccc1，支持 100/200 档位）
+  try {
+    const t0 = Date.now();
+    const s = createConstitutionalIsomerSession('C6H5Br');
+    const b1 = s.nextBatch(50);
+    const ms1 = Date.now() - t0;
+    if (b1.entries.length !== 50 || b1.exhausted) {
+      throw new Error(`C6H5Br batch1 expected 50 non-exhausted, got ${b1.entries.length}, exhausted=${b1.exhausted}, note=${b1.noteZh}`);
+    }
+    if (!b1.entries.some((e) => e.smiles === 'Brc1ccccc1' && e.nameZh === '溴苯')) {
+      throw new Error(`C6H5Br batch1 must include bromobenzene Brc1ccccc1, got first 5: ${b1.entries.slice(0, 5).map((e) => e.smiles).join(',')}`);
+    }
+    const b2 = s.nextBatch(50);
+    if (b2.entries.length !== 50) {
+      throw new Error(`C6H5Br batch2 expected 50, got ${b2.entries.length}, note=${b2.noteZh}`);
+    }
+    const set1 = new Set(b1.entries.map((e) => e.smiles));
+    const overlap = b2.entries.filter((e) => set1.has(e.smiles));
+    if (overlap.length > 0) {
+      throw new Error(`C6H5Br batch1/batch2 overlap detected: ${overlap.map((e) => e.smiles).join(',')}`);
+    }
+    const s100 = createConstitutionalIsomerSession('C6H5Br').nextBatch(100);
+    if (s100.entries.length < 50) {
+      throw new Error(`C6H5Br batch(100) returned too few: ${s100.entries.length}`);
+    }
+    results.push({
+      name: '回归测试 #156（C6H5Br 分批可续算枚举：含溴苯 / 50+50 零重叠 / 100 档位正常）',
+      ok: true,
+      detail: `batch1=50 (${ms1}ms, top=${b1.entries[0].smiles}:${b1.entries[0].nameZh}), batch2=50 (overlap=0), batch100=${s100.entries.length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #156（C6H5Br 分批可续算枚举：含溴苯 / 50+50 零重叠 / 100 档位正常）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

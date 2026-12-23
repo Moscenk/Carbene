@@ -1253,6 +1253,7 @@ export interface WorkspaceState {
   startupLayoutPref: StartupLayoutPref;
   canvasMinWidthPx: number;
   autoComputeDeltaG: boolean;
+  isomerBatchSize: 50 | 100 | 200;
   draggingFloatWidgetId: WorkspaceWidgetId | null;
   showExportModal: boolean;
   showEnginesModal: boolean;
@@ -1624,6 +1625,7 @@ export interface WorkspaceState {
   setStartupLayoutPref: (pref: StartupLayoutPref) => void;
   setCanvasMinWidthPx: (px: number) => void;
   setAutoComputeDeltaG: (enabled: boolean) => void;
+  setIsomerBatchSize: (size: 50 | 100 | 200) => void;
   resetWorkspaceLayout: () => void;
   setDraggingFloatWidgetId: (id: WorkspaceWidgetId | null) => void;
   setShowExportModal: (open: boolean) => void;
@@ -1918,7 +1920,17 @@ const LAST_DISPLAY_KEY = 'carbene.lastDisplay.v1';
 const WORKSPACE_LAYOUT_KEY = 'carbene.workspaceLayout.v2';
 const AUTOSAVE_INTERVAL_KEY = 'carbene.autosaveIntervalSec.v1';
 const AUTOSAVE_MAX_COUNT_KEY = 'carbene.autosaveMaxCount.v1';
+const ISOMER_BATCH_SIZE_KEY = 'carbene.isomerBatchSize.v1';
 const EXT_PREFS_KEY = 'carbene.extPrefs.v1';
+
+function loadIsomerBatchSizePref(): 50 | 100 | 200 {
+  if (typeof localStorage === 'undefined') return 50;
+  try {
+    const raw = Number(localStorage.getItem(ISOMER_BATCH_SIZE_KEY));
+    if (raw === 50 || raw === 100 || raw === 200) return raw;
+  } catch {}
+  return 50;
+}
 
 function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot {
   const def = createDefaultWorkspaceLayout('remember');
@@ -2574,6 +2586,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   startupLayoutPref: initialWorkspaceLayout.startupLayoutPref,
   canvasMinWidthPx: initialWorkspaceLayout.canvasMinWidthPx,
   autoComputeDeltaG: initialWorkspaceLayout.autoComputeDeltaG,
+  isomerBatchSize: loadIsomerBatchSizePref(),
   draggingFloatWidgetId: null,
   showExportModal: false,
   showEnginesModal: false,
@@ -8297,6 +8310,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const next: WorkspaceLayoutSnapshot = { ...st.workspaceLayout, autoComputeDeltaG: enabled };
     persistWorkspaceLayout(next);
     set({ workspaceLayout: next, autoComputeDeltaG: enabled });
+  },
+  setIsomerBatchSize: (size) => {
+    const safe: 50 | 100 | 200 = size === 100 || size === 200 ? size : 50;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(ISOMER_BATCH_SIZE_KEY, String(safe));
+      }
+    } catch {}
+    set({ isomerBatchSize: safe });
   },
   resetWorkspaceLayout: () => {
     const st = get();

@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, GitFork, Loader2, PlusCircle, Replace, Sparkles, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, GitFork, Loader2, Play, PlusCircle, Replace, Sparkles, X } from 'lucide-react';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import {
-  queryConstitutionalIsomers,
+  createConstitutionalIsomerSession,
   type ConstitutionalIsomerEntry,
+  type ConstitutionalIsomerSession,
 } from '../kernel/constitutionalIsomers';
 import {
   canonicalTopologyHash,
@@ -55,11 +56,19 @@ export const IsomerExplorerModal: React.FC = () => {
   const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
   const importGraphAsNewNode = useWorkspaceStore((s) => s.importGraphAsNewNode);
   const replaceNodeGraph = useWorkspaceStore((s) => s.replaceNodeGraph);
+  const isomerBatchSize = useWorkspaceStore((s) => s.isomerBatchSize);
 
   const [tab, setTab] = useState<'stereo' | 'tautomer' | 'resonance' | 'constitutional'>('stereo');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [constCards, setConstCards] = useState<VerifiedConstitutionalCard[]>([]);
   const [constLoading, setConstLoading] = useState(false);
+  const [constLoadingMore, setConstLoadingMore] = useState(false);
+  const [constExhausted, setConstExhausted] = useState(false);
+  const [constSource, setConstSource] = useState<'curated-table' | 'general-enumerator' | 'mixed' | 'unsupported'>('general-enumerator');
+  const [constNote, setConstNote] = useState('');
+  const sessionRef = useRef<ConstitutionalIsomerSession | null>(null);
+  const seenHashesRef = useRef<Set<string>>(new Set());
+  const activeRunIdRef = useRef(0);
 
   useEffect(() => {
     if (!showIsomerModal) return;
@@ -95,55 +104,78 @@ export const IsomerExplorerModal: React.FC = () => {
     () => (activeNode ? canonicalTopologyHash(activeNode.graph) : ''),
     [activeNode]
   );
-  const constitutionalQuery = useMemo(
-    () => (currentSummary?.formula ? queryConstitutionalIsomers(currentSummary.formula) : null),
-    [currentSummary?.formula]
+
+  const runConstitutionalBatch = useCallback(
+    async (isFirst: boolean) => {
+      const formula = currentSummary?.formula;
+      if (!formula) return;
+      const runId = ++activeRunIdRef.current;
+
+      if (isFirst) {
+        sessionRef.current = createConstitutionalIsomerSession(formula);
+        seenHashesRef.current = new Set();
+        setConstCards([]);
+        setConstExhausted(false);
+        setConstLoading(true);
+      } else {
+        if (!sessionRef.current || sessionRef.current.isExhausted()) return;
+        setConstLoadingMore(true);
+      }
+
+      const session = sessionRef.current;
+      if (!session) return;
+
+      const batch = session.nextBatch(isomerBatchSize);
+      if (runId !== activeRunIdRef.current) return;
+
+      setConstSource(batch.source);
+      setConstExhausted(batch.exhausted);
+      setConstNote(batch.noteZh);
+
+      const newCards: VerifiedConstitutionalCard[] = [];
+      const CHUNK = 6;
+      for (let i = 0; i < batch.entries.length; i += CHUNK) {
+        if (runId !== activeRunIdRef.current) return;
+        const slice = batch.entries.slice(i, i + CHUNK);
+        const results = await Promise.all(
+          slice.map(async (entry) => {
+            try {
+              const mol2d = await smilesTo2DMolfileWorker(entry.smiles);
+              const [, graph] = await parseMolfileV2000(mol2d, entry.nameZh);
+              const sum = computeSummary(graph);
+              if (sum.formula !== formula) return null;
+              const hash = canonicalTopologyHash(graph);
+              return { entry, graph, formula: sum.formula, hash, isCurrent: hash === currentHash };
+            } catch {
+              return null;
+            }
+          })
+        );
+        if (runId !== activeRunIdRef.current) return;
+        for (const card of results) {
+          if (!card || seenHashesRef.current.has(card.hash)) continue;
+          seenHashesRef.current.add(card.hash);
+          newCards.push(card);
+        }
+      }
+
+      if (runId !== activeRunIdRef.current) return;
+      setConstCards((prev) => (isFirst ? newCards : [...prev, ...newCards]));
+      setConstLoading(false);
+      setConstLoadingMore(false);
+    },
+    [currentSummary?.formula, currentHash, isomerBatchSize]
   );
 
   useEffect(() => {
-    if (!showIsomerModal || tab !== 'constitutional' || !constitutionalQuery || !currentSummary?.formula) {
+    if (!showIsomerModal || tab !== 'constitutional' || !currentSummary?.formula) {
       return;
     }
-    if (constitutionalQuery.entries.length === 0) {
-      setConstCards([]);
-      setConstLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setConstLoading(true);
-    void (async () => {
-      const seenHashes = new Set<string>();
-      const verified: VerifiedConstitutionalCard[] = [];
-      for (const entry of constitutionalQuery.entries) {
-        if (cancelled) return;
-        try {
-          const mol2d = await smilesTo2DMolfileWorker(entry.smiles);
-          const [, graph] = await parseMolfileV2000(mol2d, entry.nameZh);
-          const sum = computeSummary(graph);
-          if (sum.formula !== currentSummary.formula) continue;
-          const hash = canonicalTopologyHash(graph);
-          if (seenHashes.has(hash)) continue;
-          seenHashes.add(hash);
-          verified.push({
-            entry,
-            graph,
-            formula: sum.formula,
-            hash,
-            isCurrent: hash === currentHash,
-          });
-        } catch {
-          // skip unparseable entry
-        }
-      }
-      if (!cancelled) {
-        setConstCards(verified);
-        setConstLoading(false);
-      }
-    })();
+    void runConstitutionalBatch(true);
     return () => {
-      cancelled = true;
+      activeRunIdRef.current++;
     };
-  }, [showIsomerModal, tab, constitutionalQuery, currentSummary?.formula, currentHash]);
+  }, [showIsomerModal, tab, currentSummary?.formula, runConstitutionalBatch]);
 
   const stereoisomers = useMemo(
     () => (activeNode ? enumerateStereoisomers(activeNode.graph) : []),
@@ -242,7 +274,7 @@ export const IsomerExplorerModal: React.FC = () => {
                   tab === 'constitutional' ? 'cb-pill-accent' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                构造异构 ({constitutionalQuery?.entries.length ?? 0})
+                构造异构{constCards.length > 0 ? ` (${constCards.length}${constExhausted ? '' : '+'})` : ''}
               </button>
             </div>
             <button
@@ -401,89 +433,125 @@ export const IsomerExplorerModal: React.FC = () => {
               {tab === 'constitutional' && (
                 <>
                   <div className="col-span-full rounded-xl bg-slate-950/90 border border-slate-800 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="cb-pill-accent px-2 py-0.5 rounded font-medium">
-                        {constitutionalQuery?.source === 'curated-table'
-                          ? '精编异构表 + 拓扑校验'
-                          : constitutionalQuery?.source === 'tree-enumerated'
-                          ? '树图遍历枚举 + 拓扑校验'
-                          : '暂未收录'}
+                        {constSource === 'curated-table'
+                          ? '精编异构表'
+                          : constSource === 'mixed'
+                            ? '精编 + 图论实时枚举'
+                            : constSource === 'general-enumerator'
+                              ? '图论实时枚举'
+                              : '暂不支持'}
                       </span>
                       <span className="text-slate-300">
-                        {constitutionalQuery?.verifiedCountNote ?? '当前分子式暂无构造异构记录'}
+                        {constNote || '按中性闭壳层价态自动枚举唯一构造异构体'}
                       </span>
                     </div>
-                    {!constLoading && constCards.length > 0 && (
-                      <span className="inline-flex items-center gap-1 cb-text-success font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        已实算校验 {constCards.length} 种唯一拓扑
+                    <div className="flex items-center gap-2 shrink-0 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                        每批 {isomerBatchSize} 个
                       </span>
-                    )}
+                      {!constLoading && constCards.length > 0 && (
+                        <span className="inline-flex items-center gap-1 cb-text-success">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          已校验 {constCards.length} 种
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {constLoading ? (
                     <div className="col-span-full py-10 flex items-center justify-center gap-2 text-xs text-slate-400">
                       <Loader2 className="w-4 h-4 animate-spin cb-text-accent" />
-                      正在生成 2D 结构并执行分子式与拓扑哈希校验...
+                      正在分批枚举并生成 2D 结构与拓扑哈希校验（每批 {isomerBatchSize} 个）...
                     </div>
                   ) : constCards.length === 0 ? (
                     <div className="col-span-full py-10 text-center text-xs text-slate-400">
-                      {constitutionalQuery?.verifiedCountNote ||
-                        '当前分子式暂未收录于内置构造异构表（已支持常见 C2–C8 有机分子式与烷烃树图遍历枚举）。'}
+                      {constNote || '当前分子式暂无可枚举的构造异构体。'}
                     </div>
                   ) : (
-                    constCards.map((card) => (
-                      <div
-                        key={card.hash}
-                        className={`rounded-xl bg-slate-950 border p-3 flex flex-col gap-2 text-xs ${
-                          card.isCurrent ? 'cb-border-success-soft' : 'border-slate-800'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-100 truncate">{card.entry.nameZh}</span>
-                          {card.isCurrent ? (
-                            <span className="cb-pill-success px-1.5 py-0.5 rounded shrink-0">当前结构</span>
-                          ) : (
-                            <span className="cb-pill-ai px-1.5 py-0.5 rounded shrink-0 truncate max-w-[9rem]">
-                              {card.entry.categoryZh}
+                    <>
+                      {constCards.map((card) => (
+                        <div
+                          key={card.hash}
+                          className={`rounded-xl bg-slate-950 border p-3 flex flex-col gap-2 text-xs ${
+                            card.isCurrent ? 'cb-border-success-soft' : 'border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-100 truncate">{card.entry.nameZh}</span>
+                            {card.isCurrent ? (
+                              <span className="cb-pill-success px-1.5 py-0.5 rounded shrink-0">当前结构</span>
+                            ) : (
+                              <span className="cb-pill-ai px-1.5 py-0.5 rounded shrink-0 truncate max-w-[9rem]">
+                                {card.entry.categoryZh}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 truncate">
+                            {card.entry.noteZh || card.entry.categoryZh}
+                          </div>
+                          <div className="h-36 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
+                            <svg viewBox={computeGraphBox(card.graph)} className="w-full h-full">
+                              <MoleculeSvg graph={card.graph} showLonePairs={false} />
+                            </svg>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5 pt-1">
+                            <span className="font-mono text-slate-400 truncate" title={card.entry.smiles}>
+                              {card.formula} · {card.entry.smiles}
                             </span>
-                          )}
-                        </div>
-                        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 truncate">
-                          {card.entry.noteZh || card.entry.categoryZh}
-                        </div>
-                        <div className="h-36 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
-                          <svg viewBox={computeGraphBox(card.graph)} className="w-full h-full">
-                            <MoleculeSvg graph={card.graph} showLonePairs={false} />
-                          </svg>
-                        </div>
-                        <div className="flex items-center justify-between gap-1.5 pt-1">
-                          <span className="font-mono text-slate-400 truncate" title={card.entry.smiles}>
-                            {card.formula} · {card.entry.smiles}
-                          </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {!isIntermediate && !card.isCurrent && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!isIntermediate && !card.isCurrent && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyReplace(card.graph, card.entry.nameZh)}
+                                  className="cb-btn-secondary px-2 py-1 rounded inline-flex items-center gap-1"
+                                >
+                                  <Replace className="w-3 h-3" />
+                                  替换当前
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => handleApplyReplace(card.graph, card.entry.nameZh)}
-                                className="cb-btn-secondary px-2 py-1 rounded inline-flex items-center gap-1"
+                                onClick={() => void handleAddNew(card.graph, card.entry.nameZh)}
+                                className="cb-pill-accent px-2 py-1 rounded inline-flex items-center gap-1"
                               >
-                                <Replace className="w-3 h-3" />
-                                替换当前
+                                <PlusCircle className="w-3 h-3" />
+                                新增节点
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void handleAddNew(card.graph, card.entry.nameZh)}
-                              className="cb-pill-accent px-2 py-1 rounded inline-flex items-center gap-1"
-                            >
-                              <PlusCircle className="w-3 h-3" />
-                              新增节点
-                            </button>
+                            </div>
                           </div>
                         </div>
+                      ))}
+
+                      <div className="col-span-full pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 text-xs">
+                        {!constExhausted ? (
+                          <>
+                            <span className="text-slate-400">
+                              可在「设置 → 计算 → 构造异构体枚举设置」调整每批数量（50 / 100 / 200 个）
+                            </span>
+                            <button
+                              type="button"
+                              disabled={constLoadingMore}
+                              onClick={() => void runConstitutionalBatch(false)}
+                              className="cb-pill-accent px-3.5 py-1.5 rounded-lg inline-flex items-center gap-1.5 font-medium disabled:opacity-60"
+                            >
+                              {constLoadingMore ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5" />
+                              )}
+                              {constLoadingMore ? '正在继续枚举...' : `继续枚举下一批 (+${isomerBatchSize})`}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 cb-text-success font-medium">
+                            <CheckCircle2 className="w-4 h-4" />
+                            已穷举全部 {constCards.length} 种唯一构造异构体
+                          </span>
+                        )}
                       </div>
-                    ))
+                    </>
                   )}
                 </>
               )}
