@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" role="img" aria-labelledby="archTitle archDesc">
+  <!-- Regenerate PNG with bundled Sarasa Gothic fonts via: pnpm docs:arch -->
   <title id="archTitle">Carbene v1.0.0 architecture</title>
   <desc id="archDesc">Carbene local-first chemistry workbench: 2-layer slot+tab workspace with mobile portrait/landscape drawers, first-principles physical state &amp; thermodynamics engine, AI ChemMarkdown &amp; 50-atlas joint search, 31+1 ONNX matrix, 567,468 substance KB with 97 mixtures, and cross-platform editions.</desc>
   <defs>

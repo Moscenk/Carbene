@@ -703,6 +703,57 @@ export const App: React.FC = () => {
       onDragLeave={handleDragLeave}
       onDrop={(e) => void handleDrop(e)}
     >
+      {/* 全局 Lucide 图标 135deg 线性渐变定义（userSpaceOnUse 0..24 规避零高度水平/垂直线段消失） */}
+      <svg
+        aria-hidden="true"
+        width="0"
+        height="0"
+        style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden', pointerEvents: 'none' }}
+      >
+        <defs>
+          <linearGradient id="cb-ig-ink" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+            <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, var(--cb-ink) 74%, var(--cb-surface))' }} />
+            <stop offset="52%" style={{ stopColor: 'var(--cb-ink)' }} />
+            <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, var(--cb-ink) 84%, #000000)' }} />
+          </linearGradient>
+          <linearGradient id="cb-ig-muted" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+            <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, var(--cb-ink-muted) 78%, var(--cb-surface))' }} />
+            <stop offset="52%" style={{ stopColor: 'var(--cb-ink-muted)' }} />
+            <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, var(--cb-ink-muted) 78%, var(--cb-ink))' }} />
+          </linearGradient>
+          <linearGradient id="cb-ig-white" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+            <stop offset="0%" style={{ stopColor: '#ffffff' }} />
+            <stop offset="55%" style={{ stopColor: 'rgba(255, 255, 255, 0.94)' }} />
+            <stop offset="100%" style={{ stopColor: 'rgba(226, 232, 240, 0.80)' }} />
+          </linearGradient>
+          <linearGradient id="cb-ig-accent" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+            <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, var(--cb-accent) 74%, #ffffff)' }} />
+            <stop offset="52%" style={{ stopColor: 'var(--cb-accent)' }} />
+            <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, var(--cb-accent) 78%, #000000)' }} />
+          </linearGradient>
+          <linearGradient id="cb-ig-red" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+            <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, var(--cb-bauhaus-red) 74%, #ffffff)' }} />
+            <stop offset="52%" style={{ stopColor: 'var(--cb-bauhaus-red)' }} />
+            <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, var(--cb-bauhaus-red) 78%, #000000)' }} />
+          </linearGradient>
+          <linearGradient id="cb-ig-success" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+            <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, var(--cb-sem-thermo) 74%, #ffffff)' }} />
+            <stop offset="52%" style={{ stopColor: 'var(--cb-sem-thermo)' }} />
+            <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, var(--cb-sem-thermo) 78%, #000000)' }} />
+          </linearGradient>
+          <linearGradient id="cb-ig-warn" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+            <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, var(--cb-sem-macro) 74%, #ffffff)' }} />
+            <stop offset="52%" style={{ stopColor: 'var(--cb-sem-macro)' }} />
+            <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, var(--cb-sem-macro) 78%, #000000)' }} />
+          </linearGradient>
+          <linearGradient id="cb-ig-kinetics" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+            <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, var(--cb-sem-kinetics) 74%, #ffffff)' }} />
+            <stop offset="52%" style={{ stopColor: 'var(--cb-sem-kinetics)' }} />
+            <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, var(--cb-sem-kinetics) 78%, #000000)' }} />
+          </linearGradient>
+        </defs>
+      </svg>
+
       <div data-layer="toolbar">
         <TopToolbar />
       </div>

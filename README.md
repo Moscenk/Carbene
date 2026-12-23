@@ -88,8 +88,10 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 新增 `.cb-seg-group` / `.cb-seg-active`（浅石凹槽 + 深炭墨白字高对比选中态）与 `.cb-btn-crisp`（纯净白底清晰深框），零硬编码 Tailwind 彩色类名（`tw_color_classes: 0`）。
   - 反应详情合并 `计算与产物` + `机理与弯箭头` 为连贯单轴视图，`[简洁 | 完整]` 移至最左侧并附画布全部步骤速切列表；`物化` 补齐实时 **相态与温度尺**，`立体` 取消限高并加对称拓扑概览，`波谱` 新增 **`四谱总览`**。
   - 左下角按钮升级为 **`百科图谱`**（与工具箱及 `添加物质` 双向联动，内置 `物质百科 | 机理图谱 (50 + 189)` 切换），修复画布 `showScratchpad` 锁定与两处重复图标（`SlidersHorizontal` / `Sparkles`）。
-- **右上角状态进度指示灯、移动端横竖屏抽屉与 Macro Lab 真实相态重绘**：
-  - 右上角指示灯固定紧凑宽度并内置 `2px` 细进度条，下拉升级为 L3 高对比筛选条、任务细进度条、左侧状态色条、相对时间与一键 **`复制日志`**。
+- **右上角深色状态指示器、全站 `135deg` 统一光向与 OpenBabel 一键安装修复**：
+  - 右上角状态区升级为紧凑深色底框（`.cb-status-plate`，`100×28px`）+ 中心同心径向渐变指示灯，并修复进度条色阶 CSS 变量（红→橙→绿渐变实时生效）；下拉面板含 L3 高对比筛选条、左侧状态色条、相对时间与一键 **`复制日志`**。
+  - 全站按钮、四边描边与 Lucide 图标统一采用 **`--cb-grad-angle: 135deg`**（左上→右下）微渐变体系（含 `.cb-seg-active`、`.cb-btn-crisp`、`.cb-btn-*-soft`、`.cb-btn-*-solid`、`.cb-btn-topbar-add` 等全量补齐，SVG 图标通过全局 `userSpaceOnUse` 渐变动态跟随 6 套主题与自定义配色）。
+  - 修复 Windows 端 **OpenBabel 一键安装**：移除失效 `winget` 包名，改为直下官方 `OpenBabel-3.1.1-x64.exe`（自动过滤 HuggingFace 镜像）、NSIS `/S /D=` 静默安装（错误码 `740` 自动 PowerShell `RunAs` 提权）与便携版 `BABEL_LIBDIR`/`BABEL_DATADIR` 注入；新增 `pnpm docs:arch` 永久固化架构图 Sarasa Gothic 字体渲染校验。
   - 移动端竖屏（`390×844`）采用统一上拉抽屉（`42%/68%/90%`）；横屏（`844×390`）压缩顶栏且底栏/侧栏**零重叠**。
   - Macro Lab 移除硬编码分子式白名单，改用 `resolvePhysicalState` 实时判定（`异丁烯 + HBr` 不再误判 `固相干烧`），并将 `test_tube_dry` 重绘为居中 `440×220` 教材级倾斜试管排水集气装置。
 - **AI 副驾驶升级、无机金属卤化物相态与 CI 稳健性（`156/156 TS PASS` + `28/28 chem-core Rust PASS`）**：
@@ -520,8 +522,10 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Introduces `.cb-seg-group` / `.cb-seg-active` (high-contrast charcoal active pills) and `.cb-btn-crisp` (clean white secondary buttons, `tw_color_classes: 0`).
   - Merges `计算与产物` + `机理与弯箭头` into one continuous scroll view with `[简洁 | 完整]` on the far left and a clickable route step list; enriches `物化` (phase/temperature ruler), `立体` (symmetry overview, uncapped VSEPR table), and `波谱` (`四谱总览`).
   - Unifies `百科图谱` (567k Encyclopedia + 50 visual atlases + 189+ KB) bidirectionally with `添加物质` and keeps its Toolbox entry; fixes the `showScratchpad` canvas lock and duplicate dock icons (`SlidersHorizontal` / `Sparkles`).
-- **Top-Right Progress Indicator, Mobile Drawers & Macro Lab Real-Phase SVG Overhaul**:
-  - Compact fixed-width status button with a subtle `2px` progress bar; upgraded dropdown with `.cb-seg-group` filters, running-task progress bars, left status stripes, relative timestamps, and `复制日志`.
+- **Dark Status Plate, Unified `135deg` Lighting System & Windows OpenBabel Installer Fix**:
+  - Upgrades the top-right status control into a compact dark plate (`.cb-status-plate`, `100×28px`) with a centered radial gradient LED and fixed red→amber→green progress-bar CSS variables; dropdown includes `.cb-seg-group` filters, left status stripes, relative timestamps, and `复制日志`.
+  - Unifies `--cb-grad-angle: 135deg` across all button fills, 4-sided borders (`border-image`), and Lucide SVG icons (global `userSpaceOnUse` gradients dynamically tracking all 6 themes and Custom Palette).
+  - Fixes Windows **OpenBabel one-click install** by replacing the missing `winget` package with the official `OpenBabel-3.1.1-x64.exe` silent NSIS install (`/S /D=`, automatic PowerShell `RunAs` elevation on error `740`, portable `BABEL_LIBDIR`/`BABEL_DATADIR` injection, and GitHub mirror input); adds `pnpm docs:arch` to lock Sarasa Gothic fonts when regenerating architecture PNGs.
   - Mobile portrait (`390×844`) unified sheet (`42%/68%/90%`) and non-overlapping landscape (`844×390`) overlay drawers.
   - Macro Lab replaces the hardcoded neat-liquid whitelist with `resolvePhysicalState` (`isobutene + HBr` no longer triggers `固相干烧`) and redraws `test_tube_dry` as a balanced `440×220` textbook setup.
 - **AI Copilot Overhaul, Metal Halide Phase Fix & CI Robustness (`156/156 TS PASS` + `28/28 chem-core Rust PASS`)**:

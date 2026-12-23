@@ -33,6 +33,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "build:wasm": "node scripts/build-wasm.mjs",
+    "docs:arch": "node scripts/render-arch-diagram.mjs",
     "version:show": "node scripts/bump-version.mjs --show",
     "version:patch": "node scripts/bump-version.mjs patch",
     "version:minor": "node scripts/bump-version.mjs minor",
