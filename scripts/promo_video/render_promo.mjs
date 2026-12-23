@@ -34,6 +34,11 @@ const outDir = path.join(repoRoot, 'docs', 'promo');
 const clipsDir = path.join(outDir, 'clips');
 const config = JSON.parse(fs.readFileSync(path.join(scriptDir, 'scenes.json'), 'utf8'));
 const skipCapture = process.argv.includes('--skip-capture');
+const onlyArg = process.argv.find((a) => a.startsWith('--only='));
+const onlySet = onlyArg
+  ? new Set(onlyArg.slice('--only='.length).split(',').map((s) => s.trim()).filter(Boolean))
+  : null;
+const shouldCapture = (clipId) => !skipCapture && (!onlySet || onlySet.has(clipId));
 
 const VW = config.viewport?.width || 1760;
 const VH = config.viewport?.height || 920;
@@ -545,25 +550,32 @@ async function importSubstanceBySearch(cdp, query, matchHint) {
     setter?.call(inp, ${JSON.stringify(query)});
     inp.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await sleep(750);
-  const picked = await cdp.evalVal(`(() => {
-    const rows = Array.from(document.querySelectorAll('.cb-bauhaus-card div.cursor-pointer, [role="listbox"] [role="option"], body div.cursor-pointer'));
-    const hint = ${JSON.stringify(matchHint || query)};
-    const q = ${JSON.stringify(query)};
-    const row = rows.find(el => {
-      const r = el.getBoundingClientRect();
-      if (r.height < 20 || r.height > 92 || r.width < 120) return false;
-      const t = el.textContent || '';
-      return t.includes(q) && (hint ? t.includes(hint) : true);
-    }) || rows.find(el => {
-      const r = el.getBoundingClientRect();
-      if (r.height < 20 || r.height > 92 || r.width < 120) return false;
-      return (el.textContent || '').trim().startsWith(q);
-    });
-    if (!row) return { ok: false };
-    row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    return { ok: true, text: (row.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 80) };
-  })()`);
+
+  // Poll until matching dropdown row mounts (up to 2500ms), then dispatch a single mousedown
+  let picked = { ok: false };
+  const t0 = Date.now();
+  while (Date.now() - t0 < 2500) {
+    picked = await cdp.evalVal(`(() => {
+      const rows = Array.from(document.querySelectorAll('.cb-bauhaus-card div.cursor-pointer, [role="listbox"] [role="option"], body div.cursor-pointer'));
+      const hint = ${JSON.stringify(matchHint || query)};
+      const q = ${JSON.stringify(query)};
+      const row = rows.find(el => {
+        const r = el.getBoundingClientRect();
+        if (r.height < 20 || r.height > 92 || r.width < 120) return false;
+        const t = el.textContent || '';
+        return t.includes(q) && (hint ? t.includes(hint) : true);
+      }) || rows.find(el => {
+        const r = el.getBoundingClientRect();
+        if (r.height < 20 || r.height > 92 || r.width < 120) return false;
+        return (el.textContent || '').trim().startsWith(q);
+      });
+      if (!row) return { ok: false };
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      return { ok: true, text: (row.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 80) };
+    })()`);
+    if (picked?.ok) break;
+    await sleep(100);
+  }
   await sleep(600);
   await cdp.evalVal(`(() => {
     const inp = document.querySelector('header input[type="text"], header input:not([type])');
@@ -841,413 +853,464 @@ async function captureAllClips(edgeBin) {
     await sleep(600);
 
     // --- 01: Brief topbar search + Hero bottom-left 「+ 添加物质」 offline 567k library ---
-    await closeAllOverlays(cdp);
-    await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
-    await sleep(400);
-    await setCursorImmediate(cdp, 620, 420);
-    await recordClip(cdp, '01_kb_quick_add', 6.69, async (ctx) => {
-      // Brief topbar quick search pass (<= 1.3s)
-      await glideAndClickSelector(cdp, 'header input[type="text"], header input:not([type])', { ms: 200, hoverPause: 25 });
-      await cdp.evalVal(`(() => {
-        const inp = document.querySelector('header input[type="text"], header input:not([type])');
-        if (!inp) return;
-        inp.focus();
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        setter?.call(inp, '阿司匹林');
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-      })()`);
-      await ctx.waitUntilVirtual(1250);
-      await cdp.evalVal(`(() => {
-        const inp = document.querySelector('header input[type="text"], header input:not([type])');
-        if (inp) {
-          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-          setter?.call(inp, '');
-          inp.dispatchEvent(new Event('input', { bubbles: true }));
-          inp.blur();
-        }
-        document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-      })()`);
-
-      // Hero showcase: cursor glides down to bottom-left 「添加物质」 button and opens QuickAddSubstanceModal
-      const openedAdd = await glideAndClickFn(cdp, `
-        return Array.from(document.querySelectorAll('button')).find(b => {
-          if (b.offsetParent === null) return false;
-          const r = b.getBoundingClientRect();
-          return r.top > window.innerHeight * 0.65 && r.left < 400 && (b.textContent || '').includes('添加物质');
-        }) || null;
-      `, { ms: 260, hoverPause: 50 });
-      console.log('  [01 quick add open]', openedAdd);
-      await waitForSelector(cdp, '[role="dialog"] input[placeholder*="搜索中文"]', 1500);
-      await sleep(750); // Let viewer appreciate full 5×20 library grid, 4 domains, 7 roles, Chinese phases
-
-      // Focus modal search input and type 咖啡因
-      await glideAndClickSelector(cdp, '[role="dialog"] input[placeholder*="搜索中文"]', { ms: 180, hoverPause: 30 });
-      await cdp.evalVal(`(() => {
-        const inp = document.querySelector('[role="dialog"] input[placeholder*="搜索中文"]');
-        if (!inp) return;
-        inp.focus();
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        setter?.call(inp, '咖啡因');
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-      })()`);
-      await waitForButtonText(cdp, '加入', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1200 });
-      await sleep(650);
-
-      // Click first 「+ 加入」 button inside the modal!
-      const addedOk = await glideAndClickFn(cdp, `
-        const dlg = document.querySelector('[role="dialog"]');
-        if (!dlg) return null;
-        return Array.from(dlg.querySelectorAll('button')).find(b => {
-          if (b.offsetParent === null) return false;
-          const t = (b.textContent || '').trim();
-          return t === '加入' || t.endsWith('+ 加入') || t.includes('加入画布');
-        }) || null;
-      `, { ms: 220, hoverPause: 60 });
-      console.log('  [01 quick add import]', addedOk);
-      await ctx.waitUntilVirtual(6100);
+    if (shouldCapture('01_kb_quick_add')) {
       await closeAllOverlays(cdp);
-    });
+      await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
+      await sleep(400);
+      await setCursorImmediate(cdp, 620, 420);
+      await recordClip(cdp, '01_kb_quick_add', 6.69, async (ctx) => {
+        // Brief topbar quick search pass (<= 1.3s)
+        await glideAndClickSelector(cdp, 'header input[type="text"], header input:not([type])', { ms: 200, hoverPause: 25 });
+        await cdp.evalVal(`(() => {
+          const inp = document.querySelector('header input[type="text"], header input:not([type])');
+          if (!inp) return;
+          inp.focus();
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+          setter?.call(inp, '阿司匹林');
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await ctx.waitUntilVirtual(1250);
+        await cdp.evalVal(`(() => {
+          const inp = document.querySelector('header input[type="text"], header input:not([type])');
+          if (inp) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+            setter?.call(inp, '');
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.blur();
+          }
+          document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+        })()`);
+
+        // Hero showcase: cursor glides down to bottom-left 「添加物质」 button and opens QuickAddSubstanceModal
+        const openedAdd = await glideAndClickFn(cdp, `
+          return Array.from(document.querySelectorAll('button')).find(b => {
+            if (b.offsetParent === null) return false;
+            const r = b.getBoundingClientRect();
+            return r.top > window.innerHeight * 0.65 && r.left < 400 && (b.textContent || '').includes('添加物质');
+          }) || null;
+        `, { ms: 260, hoverPause: 50 });
+        console.log('  [01 quick add open]', openedAdd);
+        await waitForSelector(cdp, '[role="dialog"] input[placeholder*="搜索中文"]', 1500);
+        await sleep(750); // Let viewer appreciate full 5×20 library grid, 4 domains, 7 roles, Chinese phases
+
+        // Focus modal search input and type 咖啡因
+        await glideAndClickSelector(cdp, '[role="dialog"] input[placeholder*="搜索中文"]', { ms: 180, hoverPause: 30 });
+        await cdp.evalVal(`(() => {
+          const inp = document.querySelector('[role="dialog"] input[placeholder*="搜索中文"]');
+          if (!inp) return;
+          inp.focus();
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+          setter?.call(inp, '咖啡因');
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitForButtonText(cdp, '加入', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1200 });
+        await sleep(650);
+
+        // Click first 「+ 加入」 button inside the modal!
+        const addedOk = await glideAndClickFn(cdp, `
+          const dlg = document.querySelector('[role="dialog"]');
+          if (!dlg) return null;
+          return Array.from(dlg.querySelectorAll('button')).find(b => {
+            if (b.offsetParent === null) return false;
+            const t = (b.textContent || '').trim();
+            return t === '加入' || t.endsWith('+ 加入') || t.includes('加入画布');
+          }) || null;
+        `, { ms: 220, hoverPause: 60 });
+        console.log('  [01 quick add import]', addedOk);
+        await ctx.waitUntilVirtual(6100);
+        await closeAllOverlays(cdp);
+      });
+    }
 
     // --- 02: HERO FEATURE — Auto Reaction Prediction (溴乙烷 + 氢氧化钠 -> 乙醇 + 溴化钠) ---
-    await closeAllOverlays(cdp);
-    // Open a clean new canvas tab off-camera while keeping Tab 1 (Flagship) intact
-    const tabBefore = await cdp.evalVal(`document.querySelectorAll('button[title="新建画布标签页 (Alt+N)"]').length`);
-    await cdp.evalVal(`document.querySelector('button[title*="新建画布标签页"], button[title*="New canvas tab"]')?.click()`);
-    await sleep(450);
-    await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
-    const imp1 = await importSubstanceBySearch(cdp, '溴乙烷', 'Bromoethane');
-    for (let w = 0; w < 25; w++) {
-      if ((await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length`)) >= 1) break;
-      await sleep(100);
-    }
-    let imp2 = await importSubstanceBySearch(cdp, '氢氧化钠', 'Sodium hydroxide');
-    let countAfter2 = 0;
-    for (let w = 0; w < 25; w++) {
-      countAfter2 = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length`);
-      if (countAfter2 >= 2) break;
-      await sleep(100);
-    }
-    if (countAfter2 < 2) {
-      imp2 = await importSubstanceBySearch(cdp, '氢氧化钠', 'Sodium hydroxide');
-      for (let w = 0; w < 25; w++) {
+    if (shouldCapture('02_auto_predict')) {
+      await closeAllOverlays(cdp);
+      // Open a clean new canvas tab off-camera while keeping Tab 1 (Flagship) intact
+      const tabBefore = await cdp.evalVal(`document.querySelectorAll('button[title="新建画布标签页 (Alt+N)"]').length`);
+      await cdp.evalVal(`document.querySelector('button[title*="新建画布标签页"], button[title*="New canvas tab"]')?.click()`);
+      await sleep(450);
+      await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
+
+      const imp1 = await importSubstanceBySearch(cdp, '溴乙烷', 'Bromoethane');
+      let countAfter1 = 0;
+      for (let w = 0; w < 40; w++) {
+        countAfter1 = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length`);
+        if (countAfter1 >= 1) break;
+        await sleep(100);
+      }
+
+      // Single import for 氢氧化钠 and wait generously (up to 5000ms) for React + kernel opt mount
+      let imp2 = await importSubstanceBySearch(cdp, '氢氧化钠', 'Sodium hydroxide');
+      let countAfter2 = 0;
+      for (let w = 0; w < 50; w++) {
         countAfter2 = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length`);
         if (countAfter2 >= 2) break;
         await sleep(100);
       }
-    }
-    console.log('  [02 reactants]', JSON.stringify({ tabBefore, imp1, imp2, countAfter2 }));
-    // Space the two reactant cards cleanly side by side and fit viewport
-    await cdp.evalVal(`(() => {
-      const nodes = Array.from(document.querySelectorAll('main div.cursor-grab'));
-      // Deselect any active node so multi-select clicks are ultra clear
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      return nodes.length;
-    })()`);
-    await sleep(250);
-    await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
-    await sleep(450);
-    // If both cards overlap closely, check positions and separate the second card via drag
-    const nodePos = await cdp.evalVal(`(() => {
-      return Array.from(document.querySelectorAll('main div.cursor-grab')).map(el => {
-        const r = el.getBoundingClientRect();
-        return { text: (el.textContent || '').trim().slice(0, 20), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width) };
-      });
-    })()`);
-    console.log('  [02 node positions before drag]', JSON.stringify(nodePos));
-    if (nodePos.length >= 2 && Math.hypot(nodePos[1].x - nodePos[0].x, nodePos[1].y - nodePos[0].y) < 160) {
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: nodePos[1].x, y: nodePos[1].y, button: 'left', clickCount: 1 });
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nodePos[1].x + 260, y: nodePos[1].y, button: 'left', buttons: 1 });
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: nodePos[1].x + 260, y: nodePos[1].y, button: 'left', clickCount: 1 });
-      await sleep(300);
-      await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
-      await sleep(350);
-    }
-    await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await sleep(200);
-    await setCursorImmediate(cdp, 260, 420);
-
-    await recordClip(cdp, '02_auto_predict', 7.0, async (ctx) => {
-      await ctx.waitUntilVirtual(200);
-      // Multi-select card 1 checkbox
-      const c1 = await glideAndClickFn(cdp, `
-        const btns = Array.from(document.querySelectorAll('main button[title*="多选加入反应推演"]'));
-        return btns[0] || null;
-      `, { ms: 260, hoverPause: 60 });
-      await ctx.waitUntilVirtual(850);
-      // Multi-select card 2 checkbox
-      const c2 = await glideAndClickFn(cdp, `
-        const btns = Array.from(document.querySelectorAll('main button[title*="多选加入反应推演"]'));
-        return btns[1] || null;
-      `, { ms: 260, hoverPause: 60 });
-      console.log('  [02 multi-select]', { c1, c2 });
-      await ctx.waitUntilVirtual(1550);
-
-      // Click HERO button 「自动推演」 on floating selection bar!
-      const predOk = await glideAndClickText(cdp, '自动推演', { scope: `document.querySelector('main')`, ms: 300, hoverPause: 90 });
-      console.log('  [02 auto predict click]', predOk);
-      await ctx.waitUntilVirtual(3200);
-
-      // Log predicted products & report text
-      const reportSummary = await cdp.evalVal(`(() => {
-        const right = document.querySelector('[data-dock-slot="right1"]');
-        const nodes = Array.from(document.querySelectorAll('main div.cursor-grab')).map(n => (n.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 24));
-        const hasWriteAll = Array.from(document.querySelectorAll('button')).some(b => b.offsetParent !== null && (b.textContent || '').includes('写入全套产物'));
-        return { nodeCount: nodes.length, nodes, hasWriteAll, reportHead: (right?.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 200) };
-      })()`);
-      console.log('  [02 predict result]', JSON.stringify(reportSummary));
-
-      // If 「写入全套产物」 button is present, click it visibly!
-      if (reportSummary.hasWriteAll) {
-        const writeOk = await glideAndClickText(cdp, '写入全套产物', { ms: 240, hoverPause: 70 });
-        console.log('  [02 write all]', writeOk);
+      if (countAfter2 < 2) {
+        imp2 = await importSubstanceBySearch(cdp, '氢氧化钠', 'Sodium hydroxide');
+        for (let w = 0; w < 50; w++) {
+          countAfter2 = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length`);
+          if (countAfter2 >= 2) break;
+          await sleep(100);
+        }
+      }
+      // If somehow duplicated (>2), delete extra duplicate cards via their trash button
+      let guard = 0;
+      while (countAfter2 > 2 && guard++ < 5) {
+        await cdp.evalVal(`(() => {
+          const cards = Array.from(document.querySelectorAll('main div.cursor-grab'));
+          const seen = new Set();
+          for (let i = cards.length - 1; i >= 0; i--) {
+            const c = cards[i];
+            const txt = (c.textContent || '');
+            const key = txt.includes('氢氧化钠') ? 'NaOH' : txt.includes('溴乙烷') ? 'EtBr' : txt.slice(0, 12);
+            if (seen.has(key)) {
+              const del = Array.from(c.querySelectorAll('button')).find(b => (b.title || '').includes('删除'));
+              del?.click();
+              break;
+            }
+            seen.add(key);
+          }
+        })()`);
+        await sleep(250);
+        countAfter2 = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length`);
       }
 
-      // Let viewer enjoy products + live 3D SN2 TS‡ for ~1.1s, then click 「反应」 tab to reveal ΔG / ΔG‡ / 机理 report!
-      await ctx.waitUntilVirtual(4500);
-      await glideAndClickSelector(cdp, '[data-dock-slot="right1"] [data-slot-tab="reaction"]', { ms: 220, hoverPause: 50 });
-      await sleep(320);
-      const barrierOk = await glideAndClickText(cdp, '能垒曲线', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 200, hoverPause: 50 });
-      console.log('  [02 barrier tab]', barrierOk);
-      await ctx.waitUntilVirtual(6100);
-    });
+      const setupNames = await cdp.evalVal(`Array.from(document.querySelectorAll('main div.cursor-grab')).map(el => (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 24))`);
+      console.log('  [02 reactants]', JSON.stringify({ tabBefore, imp1, imp2, countAfter1, exactCount: countAfter2, setupNames }));
+      if (countAfter2 !== 2) {
+        throw new Error(`02_auto_predict setup expected exactly 2 reactant nodes, got ${countAfter2}: ${JSON.stringify(setupNames)}`);
+      }
+      if (!setupNames.some((n) => n.includes('溴乙烷')) || !setupNames.some((n) => n.includes('氢氧化钠'))) {
+        throw new Error(`02_auto_predict setup missing expected reactants: ${JSON.stringify(setupNames)}`);
+      }
 
-    // Switch back to Tab 1 (Flagship canvas) for scenes 03-10
-    await cdp.evalVal(`(() => {
-      const tabs = Array.from(document.querySelectorAll('[data-tab-id], [role="tab"]'));
-      if (tabs.length > 0) { tabs[0].click(); return; }
-      const flagTab = Array.from(document.querySelectorAll('div, button')).find(el => {
-        const r = el.getBoundingClientRect();
-        return r.top >= 36 && r.top <= 95 && r.left < 220 && ((el.textContent || '').includes('教学') || (el.textContent || '').includes('旗舰'));
+      // Deselect and fit viewport cleanly
+      await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await sleep(250);
+      await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
+      await sleep(450);
+      const nodePos = await cdp.evalVal(`(() => {
+        return Array.from(document.querySelectorAll('main div.cursor-grab')).map(el => {
+          const r = el.getBoundingClientRect();
+          return { text: (el.textContent || '').trim().slice(0, 20), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width) };
+        });
+      })()`);
+      console.log('  [02 node positions before drag]', JSON.stringify(nodePos));
+      if (nodePos.length >= 2 && Math.hypot(nodePos[1].x - nodePos[0].x, nodePos[1].y - nodePos[0].y) < 160) {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: nodePos[1].x, y: nodePos[1].y, button: 'left', clickCount: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nodePos[1].x + 260, y: nodePos[1].y, button: 'left', buttons: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: nodePos[1].x + 260, y: nodePos[1].y, button: 'left', clickCount: 1 });
+        await sleep(300);
+        await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
+        await sleep(350);
+      }
+      await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await sleep(200);
+      await setCursorImmediate(cdp, 260, 420);
+
+      await recordClip(cdp, '02_auto_predict', 7.0, async (ctx) => {
+        await ctx.waitUntilVirtual(200);
+        // Multi-select card 1 checkbox
+        const c1 = await glideAndClickFn(cdp, `
+          const btns = Array.from(document.querySelectorAll('main button[title*="多选加入反应推演"]'));
+          return btns[0] || null;
+        `, { ms: 260, hoverPause: 60 });
+        await ctx.waitUntilVirtual(850);
+        // Multi-select card 2 checkbox
+        const c2 = await glideAndClickFn(cdp, `
+          const btns = Array.from(document.querySelectorAll('main button[title*="多选加入反应推演"]'));
+          return btns[1] || null;
+        `, { ms: 260, hoverPause: 60 });
+        console.log('  [02 multi-select]', { c1, c2 });
+        await ctx.waitUntilVirtual(1550);
+
+        // Click HERO button 「自动推演」 on floating selection bar!
+        const predOk = await glideAndClickText(cdp, '自动推演', { scope: `document.querySelector('main')`, ms: 300, hoverPause: 90 });
+        console.log('  [02 auto predict click]', predOk);
+        await ctx.waitUntilVirtual(3200);
+
+        // Log predicted products & report text
+        const reportSummary = await cdp.evalVal(`(() => {
+          const right = document.querySelector('[data-dock-slot="right1"]');
+          const nodes = Array.from(document.querySelectorAll('main div.cursor-grab')).map(n => (n.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 24));
+          const hasWriteAll = Array.from(document.querySelectorAll('button')).some(b => b.offsetParent !== null && (b.textContent || '').includes('写入全套产物'));
+          return { nodeCount: nodes.length, nodes, hasWriteAll, reportHead: (right?.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 200) };
+        })()`);
+        console.log('  [02 predict result]', JSON.stringify(reportSummary));
+
+        // If 「写入全套产物」 button is present, click it visibly!
+        if (reportSummary.hasWriteAll) {
+          const writeOk = await glideAndClickText(cdp, '写入全套产物', { ms: 240, hoverPause: 70 });
+          console.log('  [02 write all]', writeOk);
+        }
+
+        // Let viewer enjoy products + live 3D SN2 TS‡ for ~1.1s, then click 「反应」 tab to reveal ΔG / ΔG‡ / 机理 report!
+        await ctx.waitUntilVirtual(4500);
+        await glideAndClickSelector(cdp, '[data-dock-slot="right1"] [data-slot-tab="reaction"]', { ms: 220, hoverPause: 50 });
+        await sleep(320);
+        const barrierOk = await glideAndClickText(cdp, '能垒曲线', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 200, hoverPause: 50 });
+        console.log('  [02 barrier tab]', barrierOk);
+        await ctx.waitUntilVirtual(6100);
       });
-      flagTab?.click();
-    })()`);
-    await sleep(550);
-    await ensureFlagship(cdp);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
-    await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
-    await sleep(400);
+
+      // Switch back to Tab 1 (Flagship canvas) for scenes 03-10
+      await cdp.evalVal(`(() => {
+        const tabs = Array.from(document.querySelectorAll('[data-tab-id], [role="tab"]'));
+        if (tabs.length > 0) { tabs[0].click(); return; }
+        const flagTab = Array.from(document.querySelectorAll('div, button')).find(el => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 36 && r.top <= 95 && r.left < 220 && ((el.textContent || '').includes('教学') || (el.textContent || '').includes('旗舰'));
+        });
+        flagTab?.click();
+      })()`);
+      await sleep(550);
+      await ensureFlagship(cdp);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
+      await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
+      await sleep(400);
+    }
 
     // --- 03: Visible double-click into 2D Node Editor (全部补齐氢 -> 规范化) -> 3D 立体 ---
-    await closeAllOverlays(cdp);
-    await setCursorImmediate(cdp, 360, 320);
-    await recordClip(cdp, '03_editor_2d_3d', 4.74, async (ctx) => {
-      await ctx.waitUntilVirtual(150);
-      const opened2d = await glideAndClickFn(cdp, `
-        const nodes = Array.from(document.querySelectorAll('main div.cursor-grab'));
-        return nodes.find(n => (n.textContent || '').includes('丁烯') || (n.textContent || '').includes('环己烯')) || nodes[0] || null;
-      `, { ms: 280, hoverPause: 80, dblclick: true });
-      console.log('  [03 open 2d]', opened2d);
-      await ctx.waitUntilVirtual(1250);
-      await glideAndClickText(cdp, '全部补齐氢', { ms: 240, hoverPause: 60 });
-      await ctx.waitUntilVirtual(2050);
-      await glideAndClickText(cdp, '规范化', { ms: 220, hoverPause: 60 });
-      await ctx.waitUntilVirtual(2850);
-      const sw3d = await glideAndClickText(cdp, '3D 立体', { ms: 240, hoverPause: 70 });
-      console.log('  [03 editor 3d switch]', sw3d);
-      await ctx.waitUntilVirtual(4150);
-      await glideAndClickText(cdp, '完成并返回画布', { ms: 240, hoverPause: 60 });
-    });
+    if (shouldCapture('03_editor_2d_3d')) {
+      await closeAllOverlays(cdp);
+      await setCursorImmediate(cdp, 360, 320);
+      await recordClip(cdp, '03_editor_2d_3d', 4.74, async (ctx) => {
+        await ctx.waitUntilVirtual(150);
+        const opened2d = await glideAndClickFn(cdp, `
+          const nodes = Array.from(document.querySelectorAll('main div.cursor-grab'));
+          return nodes.find(n => (n.textContent || '').includes('丁烯') || (n.textContent || '').includes('环己烯')) || nodes[0] || null;
+        `, { ms: 280, hoverPause: 80, dblclick: true });
+        console.log('  [03 open 2d]', opened2d);
+        await ctx.waitUntilVirtual(1250);
+        await glideAndClickText(cdp, '全部补齐氢', { ms: 240, hoverPause: 60 });
+        await ctx.waitUntilVirtual(2050);
+        await glideAndClickText(cdp, '规范化', { ms: 220, hoverPause: 60 });
+        await ctx.waitUntilVirtual(2850);
+        const sw3d = await glideAndClickText(cdp, '3D 立体', { ms: 240, hoverPause: 70 });
+        console.log('  [03 editor 3d switch]', sw3d);
+        await ctx.waitUntilVirtual(4150);
+        await glideAndClickText(cdp, '完成并返回画布', { ms: 240, hoverPause: 60 });
+      });
+    }
 
     // --- 04: Silky 30fps Stepped 3D Reaction Trajectory + ESP Polarity Surface ---
-    await exitEditorIfNeeded(cdp);
-    await closeAllOverlays(cdp);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
-    await sleep(450);
-    await recordStepped3DTrajectory(cdp, '04_3d_traj_smooth', 4.0);
+    if (shouldCapture('04_3d_traj_smooth')) {
+      await exitEditorIfNeeded(cdp);
+      await closeAllOverlays(cdp);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
+      await sleep(450);
+      await recordStepped3DTrajectory(cdp, '04_3d_traj_smooth', 4.0);
+    }
 
     // --- 05: Visible Toolbox -> Macro Lab opening + Live Play + T(t) Curve ---
-    await closeAllOverlays(cdp);
-    await setCursorImmediate(cdp, 900, 380);
-    await recordClip(cdp, '05_macro_lab', 6.7, async (ctx) => {
-      await ctx.waitUntilVirtual(150);
-      const tb = await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 240, hoverPause: 50 });
-      await ctx.waitUntilVirtual(680);
-      const macroOpen = await glideAndClickText(cdp, '宏观实验', { ms: 220, hoverPause: 60 });
-      await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
-      console.log('  [05 macro open]', { tb, macroOpen });
-      await ctx.waitUntilVirtual(1750);
+    if (shouldCapture('05_macro_lab')) {
+      await closeAllOverlays(cdp);
+      await setCursorImmediate(cdp, 900, 380);
+      await recordClip(cdp, '05_macro_lab', 6.7, async (ctx) => {
+        await ctx.waitUntilVirtual(150);
+        const tb = await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 240, hoverPause: 50 });
+        await ctx.waitUntilVirtual(680);
+        const macroOpen = await glideAndClickText(cdp, '宏观实验', { ms: 220, hoverPause: 60 });
+        await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
+        console.log('  [05 macro open]', { tb, macroOpen });
+        await ctx.waitUntilVirtual(1750);
 
-      const played = await glideAndClickText(cdp, '播放', { exact: true, scope: 'document', ms: 260, hoverPause: 70 });
-      await ctx.waitUntilVirtual(4200);
-      const macroState = await cdp.evalVal(`(() => {
-        const txt = (document.body.innerText || '').replace(/\\s+/g, ' ');
-        const mConv = txt.match(/转化率\\s*\\/\\s*理论收率[^%]{0,20}%/);
-        const mTime = txt.match(/t\\s*=\\s*[0-9.]+\\s*(?:ms|s|min|h)/i);
-        const pauseBtn = Array.from(document.querySelectorAll('button')).some(b => b.offsetParent !== null && (b.textContent || '').trim() === '暂停');
-        return { pauseBtn, time: mTime?.[0] || null, conv: mConv?.[0] || null };
-      })()`);
-      console.log('  [05 macro check]', JSON.stringify({ played, ...macroState }));
-      await ctx.waitUntilVirtual(4850);
-      const switched = await glideAndClickText(cdp, '温度 T(t)', { exact: false, scope: 'document', ms: 240, hoverPause: 70 });
-      console.log('  [05 macro thermo tab]', switched);
-    });
+        const played = await glideAndClickText(cdp, '播放', { exact: true, scope: 'document', ms: 260, hoverPause: 70 });
+        await ctx.waitUntilVirtual(4200);
+        const macroState = await cdp.evalVal(`(() => {
+          const txt = (document.body.innerText || '').replace(/\\s+/g, ' ');
+          const mConv = txt.match(/转化率\\s*\\/\\s*理论收率[^%]{0,20}%/);
+          const mTime = txt.match(/t\\s*=\\s*[0-9.]+\\s*(?:ms|s|min|h)/i);
+          const pauseBtn = Array.from(document.querySelectorAll('button')).some(b => b.offsetParent !== null && (b.textContent || '').trim() === '暂停');
+          return { pauseBtn, time: mTime?.[0] || null, conv: mConv?.[0] || null };
+        })()`);
+        console.log('  [05 macro check]', JSON.stringify({ played, ...macroState }));
+        await ctx.waitUntilVirtual(4850);
+        const switched = await glideAndClickText(cdp, '温度 T(t)', { exact: false, scope: 'document', ms: 240, hoverPause: 70 });
+        console.log('  [05 macro thermo tab]', switched);
+      });
+    }
 
     // --- 06: Real-Substrate Mechanism Steps + Visible bottom-left 「百科图谱」 opening ---
-    await closeAllOverlays(cdp);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
-    await sleep(350);
-    await clickText(cdp, '详情', { exact: true, scope: `document.querySelector('main')` });
-    await sleep(500);
-    await cdp.evalVal(`(() => {
-      const pane = document.querySelector('[data-dock-slot="right1"]');
-      const mech = Array.from(pane?.querySelectorAll('*') || []).find(el => (el.textContent || '').trim().startsWith('实时机理'));
-      mech?.scrollIntoView({ block: 'start' });
-    })()`);
-    await sleep(250);
-    await setCursorImmediate(cdp, 1100, 420);
-    await recordClip(cdp, '06_mech_atlas', 4.54, async (ctx) => {
-      await ctx.waitUntilVirtual(150);
-      await glideAndClickText(cdp, '第1步', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 220, hoverPause: 60 });
-      await ctx.waitUntilVirtual(1150);
-      await glideAndClickText(cdp, '第 2 步', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 220, hoverPause: 60 });
-      await ctx.waitUntilVirtual(2050);
-      await glideAndClickText(cdp, '百科图谱', { scope: 'document', ms: 340, hoverPause: 70 });
-      await ctx.waitUntilVirtual(3050);
-      const atlasOk = await glideAndClickText(cdp, '机理图谱', { scope: `document.querySelector('[role="dialog"]')`, ms: 240, hoverPause: 70 });
-      console.log('  [06 atlas switch]', atlasOk);
-    });
+    if (shouldCapture('06_mech_atlas')) {
+      await closeAllOverlays(cdp);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
+      await sleep(350);
+      await clickText(cdp, '详情', { exact: true, scope: `document.querySelector('main')` });
+      await sleep(500);
+      await cdp.evalVal(`(() => {
+        const pane = document.querySelector('[data-dock-slot="right1"]');
+        const mech = Array.from(pane?.querySelectorAll('*') || []).find(el => (el.textContent || '').trim().startsWith('实时机理'));
+        mech?.scrollIntoView({ block: 'start' });
+      })()`);
+      await sleep(250);
+      await setCursorImmediate(cdp, 1100, 420);
+      await recordClip(cdp, '06_mech_atlas', 4.54, async (ctx) => {
+        await ctx.waitUntilVirtual(150);
+        await glideAndClickText(cdp, '第1步', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 220, hoverPause: 60 });
+        await ctx.waitUntilVirtual(1150);
+        await glideAndClickText(cdp, '第 2 步', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 220, hoverPause: 60 });
+        await ctx.waitUntilVirtual(2050);
+        await glideAndClickText(cdp, '百科图谱', { scope: 'document', ms: 340, hoverPause: 70 });
+        await ctx.waitUntilVirtual(3050);
+        const atlasOk = await glideAndClickText(cdp, '机理图谱', { scope: `document.querySelector('[role="dialog"]')`, ms: 240, hoverPause: 70 });
+        console.log('  [06 atlas switch]', atlasOk);
+      });
+    }
 
     // --- 07: Bromobenzene (C6H5Br) — Visible Toolbox -> 异构与共振 -> 构造异构 (50 isomers) ---
-    await closeAllOverlays(cdp);
-    const pickedBromo = await importSubstanceBySearch(cdp, '溴苯', 'Bromobenzene');
-    console.log('  [07 bromobenzene select]', JSON.stringify(pickedBromo));
-    // IMPORTANT: do NOT press Escape here because it deselects Bromobenzene!
-    await setCursorImmediate(cdp, 860, 420);
-    await recordClip(cdp, '07_isomer_c6h5br', 4.5, async (ctx) => {
-      await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 180, hoverPause: 35 });
-      await waitForButtonText(cdp, '异构与共振', { timeoutMs: 1200 });
-      await glideAndClickText(cdp, '异构与共振', { ms: 170, hoverPause: 40 });
-      await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
-      await waitForButtonText(cdp, '构造异构', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1500 });
-      const tabOk = await glideAndClickText(cdp, '构造异构', { scope: `document.querySelector('[role="dialog"]')`, ms: 170, hoverPause: 40 });
-      await sleep(750);
-      const isoCount = await cdp.evalVal(`(document.querySelector('[role="dialog"]')?.textContent || '').slice(0, 280)`);
-      console.log('  [07 isomer check]', JSON.stringify({ tabOk }), isoCount.replace(/\s+/g, ' '));
-      for (let i = 1; i <= 12; i++) {
-        await sleep(110);
-        const y = Math.round((i / 12) * 720);
-        await cdp.evalVal(`(() => {
-          const dlg = document.querySelector('[role="dialog"]');
-          if (!dlg) return;
-          const sc = [dlg, ...Array.from(dlg.querySelectorAll('*'))].find(el => el.scrollHeight > el.clientHeight + 80);
-          if (sc) sc.scrollTop = ${y};
-        })()`);
-      }
-      await ctx.waitUntilVirtual(4300);
-    });
+    if (shouldCapture('07_isomer_c6h5br')) {
+      await closeAllOverlays(cdp);
+      const pickedBromo = await importSubstanceBySearch(cdp, '溴苯', 'Bromobenzene');
+      console.log('  [07 bromobenzene select]', JSON.stringify(pickedBromo));
+      // IMPORTANT: do NOT press Escape here because it deselects Bromobenzene!
+      await setCursorImmediate(cdp, 860, 420);
+      await recordClip(cdp, '07_isomer_c6h5br', 4.5, async (ctx) => {
+        await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 180, hoverPause: 35 });
+        await waitForButtonText(cdp, '异构与共振', { timeoutMs: 1200 });
+        await glideAndClickText(cdp, '异构与共振', { ms: 170, hoverPause: 40 });
+        await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
+        await waitForButtonText(cdp, '构造异构', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1500 });
+        const tabOk = await glideAndClickText(cdp, '构造异构', { scope: `document.querySelector('[role="dialog"]')`, ms: 170, hoverPause: 40 });
+        await sleep(750);
+        const isoCount = await cdp.evalVal(`(document.querySelector('[role="dialog"]')?.textContent || '').slice(0, 280)`);
+        console.log('  [07 isomer check]', JSON.stringify({ tabOk }), isoCount.replace(/\s+/g, ' '));
+        for (let i = 1; i <= 12; i++) {
+          await sleep(110);
+          const y = Math.round((i / 12) * 720);
+          await cdp.evalVal(`(() => {
+            const dlg = document.querySelector('[role="dialog"]');
+            if (!dlg) return;
+            const sc = [dlg, ...Array.from(dlg.querySelectorAll('*'))].find(el => el.scrollHeight > el.clientHeight + 80);
+            if (sc) sc.scrollTop = ${y};
+          })()`);
+        }
+        await ctx.waitUntilVirtual(4300);
+      });
+    }
 
     // --- 08a: Visible Toolbox -> Nuclear Chemistry Lab (²²⁶Ra + Segrè Nuclide Chart) ---
-    await closeAllOverlays(cdp);
-    await setCursorImmediate(cdp, 880, 380);
-    await recordClip(cdp, '08a_nuclear', 2.9, async (ctx) => {
-      await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 130, hoverPause: 25 });
-      await waitForButtonText(cdp, '核化学', { timeoutMs: 1200 });
-      await glideAndClickText(cdp, '核化学', { ms: 120, hoverPause: 25 });
-      await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
-      await waitForButtonText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1500 });
-      const raOk = await glideAndClickFn(cdp, `
-        const dlg = document.querySelector('[role="dialog"]');
-        if (!dlg) return null;
-        return Array.from(dlg.querySelectorAll('button')).find(b => {
-          if (b.offsetParent === null) return false;
-          const t = (b.textContent || '').trim();
-          return (t.includes('226') || t.includes('²²⁶')) && t.includes('Ra');
-        }) || null;
-      `, { ms: 120, hoverPause: 25 });
-      await sleep(220);
-      const segreOk = await glideAndClickText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')`, ms: 130, hoverPause: 25 });
-      console.log('  [08a nuclear]', JSON.stringify({ raOk, segreOk }));
-      await ctx.waitUntilVirtual(2750);
-    });
+    if (shouldCapture('08a_nuclear')) {
+      await closeAllOverlays(cdp);
+      await setCursorImmediate(cdp, 880, 380);
+      await recordClip(cdp, '08a_nuclear', 2.9, async (ctx) => {
+        await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 130, hoverPause: 25 });
+        await waitForButtonText(cdp, '核化学', { timeoutMs: 1200 });
+        await glideAndClickText(cdp, '核化学', { ms: 120, hoverPause: 25 });
+        await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
+        await waitForButtonText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1500 });
+        const raOk = await glideAndClickFn(cdp, `
+          const dlg = document.querySelector('[role="dialog"]');
+          if (!dlg) return null;
+          return Array.from(dlg.querySelectorAll('button')).find(b => {
+            if (b.offsetParent === null) return false;
+            const t = (b.textContent || '').trim();
+            return (t.includes('226') || t.includes('²²⁶')) && t.includes('Ra');
+          }) || null;
+        `, { ms: 120, hoverPause: 25 });
+        await sleep(220);
+        const segreOk = await glideAndClickText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')`, ms: 130, hoverPause: 25 });
+        console.log('  [08a nuclear]', JSON.stringify({ raOk, segreOk }));
+        await ctx.waitUntilVirtual(2750);
+      });
+    }
 
     // --- 08b: Visible Toolbox -> Periodic Table (118 elements electronegativity heatmap) ---
-    await closeAllOverlays(cdp);
-    await setCursorImmediate(cdp, 880, 380);
-    await recordClip(cdp, '08b_periodic', 2.9, async (ctx) => {
-      const tbOk = await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 130, hoverPause: 25 });
-      await waitForButtonText(cdp, '元素周期表', { timeoutMs: 1200 });
-      const ptOk = await glideAndClickFn(cdp, `
-        return Array.from(document.querySelectorAll('.cb-bauhaus-card button, body button')).find(b => b.offsetParent !== null && (b.textContent || '').includes('元素周期表')) || null;
-      `, { ms: 120, hoverPause: 30 });
-      await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
-      await waitForButtonText(cdp, '电负性', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1600 });
-      const enOk = await glideAndClickText(cdp, '电负性', { scope: `document.querySelector('[role="dialog"]')`, ms: 130, hoverPause: 30 });
-      console.log('  [08b periodic]', JSON.stringify({ tbOk, ptOk, enOk }));
-      await ctx.waitUntilVirtual(2750);
-    });
+    if (shouldCapture('08b_periodic')) {
+      await closeAllOverlays(cdp);
+      await setCursorImmediate(cdp, 880, 380);
+      await recordClip(cdp, '08b_periodic', 2.9, async (ctx) => {
+        const tbOk = await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 130, hoverPause: 25 });
+        await waitForButtonText(cdp, '元素周期表', { timeoutMs: 1200 });
+        const ptOk = await glideAndClickFn(cdp, `
+          return Array.from(document.querySelectorAll('.cb-bauhaus-card button, body button')).find(b => b.offsetParent !== null && (b.textContent || '').includes('元素周期表')) || null;
+        `, { ms: 120, hoverPause: 30 });
+        await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
+        await waitForButtonText(cdp, '电负性', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1600 });
+        const enOk = await glideAndClickText(cdp, '电负性', { scope: `document.querySelector('[role="dialog"]')`, ms: 130, hoverPause: 30 });
+        console.log('  [08b periodic]', JSON.stringify({ tbOk, ptOk, enOk }));
+        await ctx.waitUntilVirtual(2750);
+      });
+    }
 
     // --- 09: Right1 Spectra + Bottom ELN + Right2 Task/AI/Health Tour ---
-    await closeAllOverlays(cdp);
-    await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="compute_card"]')?.click()`);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
-    await sleep(450);
-    await setCursorImmediate(cdp, 980, 320);
-    await recordClip(cdp, '09_spectra_eln_ai', 4.42, async (ctx) => {
-      await ctx.waitUntilVirtual(120);
-      await glideAndClickSelector(cdp, '[data-dock-slot="right1"] [data-slot-tab="spec"]', { ms: 200, hoverPause: 40 });
-      await ctx.waitUntilVirtual(680);
-      await glideAndClickText(cdp, '四谱总览', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 180, hoverPause: 40 });
-      await ctx.waitUntilVirtual(1280);
-      await glideAndClickSelector(cdp, '[data-dock-slot="bottom1"] [data-slot-tab="stoich"]', { ms: 240, hoverPause: 50 });
-      await ctx.waitUntilVirtual(2050);
-      await glideAndClickText(cdp, '¹H NMR', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 200, hoverPause: 40 });
-      await ctx.waitUntilVirtual(2700);
-      await glideAndClickSelector(cdp, '[data-dock-slot="right2"] [data-slot-tab="copilot"]', { ms: 220, hoverPause: 50 });
-      await ctx.waitUntilVirtual(3550);
-      await glideAndClickSelector(cdp, '[data-dock-slot="right2"] [data-slot-tab="health_check"]', { ms: 180, hoverPause: 50 });
-    });
+    if (shouldCapture('09_spectra_eln_ai')) {
+      await closeAllOverlays(cdp);
+      await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="compute_card"]')?.click()`);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
+      await sleep(450);
+      await setCursorImmediate(cdp, 980, 320);
+      await recordClip(cdp, '09_spectra_eln_ai', 4.42, async (ctx) => {
+        await ctx.waitUntilVirtual(120);
+        await glideAndClickSelector(cdp, '[data-dock-slot="right1"] [data-slot-tab="spec"]', { ms: 200, hoverPause: 40 });
+        await ctx.waitUntilVirtual(680);
+        await glideAndClickText(cdp, '四谱总览', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 180, hoverPause: 40 });
+        await ctx.waitUntilVirtual(1280);
+        await glideAndClickSelector(cdp, '[data-dock-slot="bottom1"] [data-slot-tab="stoich"]', { ms: 240, hoverPause: 50 });
+        await ctx.waitUntilVirtual(2050);
+        await glideAndClickText(cdp, '¹H NMR', { scope: `document.querySelector('[data-dock-slot="right1"]')`, ms: 200, hoverPause: 40 });
+        await ctx.waitUntilVirtual(2700);
+        await glideAndClickSelector(cdp, '[data-dock-slot="right2"] [data-slot-tab="copilot"]', { ms: 220, hoverPause: 50 });
+        await ctx.waitUntilVirtual(3550);
+        await glideAndClickSelector(cdp, '[data-dock-slot="right2"] [data-slot-tab="health_check"]', { ms: 180, hoverPause: 50 });
+      });
+    }
 
     // --- 10: Single/Multi Adaptive Zero-Gap Drag + Visible Settings -> Dark Theme ---
-    await closeAllOverlays(cdp);
-    await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('多栏'))?.click()`);
-    await sleep(250);
-    await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="health_check"]')?.click()`);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
-    await sleep(450);
-    await setCursorImmediate(cdp, 1180, 260);
-    await recordClip(cdp, '10_layout_dark', 5.0, async (ctx) => {
-      await glideAndClickTitle(cdp, '单栏', { ms: 140, hoverPause: 30 });
-      await sleep(220);
-      const handle = await cdp.evalVal(`(() => {
-        const h = Array.from(document.querySelectorAll('aside.cb-dock-side-shell > div')).find(d => (d.title || '').includes('左右拖动调整单栏宽度'));
-        if (!h) return null;
-        const r = h.getBoundingClientRect();
-        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-      })()`);
-      if (handle) {
-        await glideCursorTo(cdp, handle.x, handle.y, 120);
-        await cdp.evalVal(`window.__cbCursorPress?.(true)`);
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', clickCount: 1 });
-        for (let i = 1; i <= 6; i++) {
-          const nx = handle.x - Math.round((i / 6) * 190);
-          await sleep(60);
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nx, y: handle.y, button: 'left', buttons: 1 });
-          await setCursorImmediate(cdp, nx, handle.y);
+    if (shouldCapture('10_layout_dark')) {
+      await closeAllOverlays(cdp);
+      await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('多栏'))?.click()`);
+      await sleep(250);
+      await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="health_check"]')?.click()`);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
+      await sleep(450);
+      await setCursorImmediate(cdp, 1180, 260);
+      await recordClip(cdp, '10_layout_dark', 5.0, async (ctx) => {
+        await glideAndClickTitle(cdp, '单栏', { ms: 140, hoverPause: 30 });
+        await sleep(220);
+        const handle = await cdp.evalVal(`(() => {
+          const h = Array.from(document.querySelectorAll('aside.cb-dock-side-shell > div')).find(d => (d.title || '').includes('左右拖动调整单栏宽度'));
+          if (!h) return null;
+          const r = h.getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+        })()`);
+        if (handle) {
+          await glideCursorTo(cdp, handle.x, handle.y, 120);
+          await cdp.evalVal(`window.__cbCursorPress?.(true)`);
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', clickCount: 1 });
+          for (let i = 1; i <= 6; i++) {
+            const nx = handle.x - Math.round((i / 6) * 190);
+            await sleep(60);
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nx, y: handle.y, button: 'left', buttons: 1 });
+            await setCursorImmediate(cdp, nx, handle.y);
+          }
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x - 190, y: handle.y, button: 'left', clickCount: 1 });
+          await cdp.evalVal(`window.__cbCursorPress?.(false)`);
         }
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x - 190, y: handle.y, button: 'left', clickCount: 1 });
-        await cdp.evalVal(`window.__cbCursorPress?.(false)`);
-      }
-      await sleep(160);
-      // Visibly open Settings and click 暗夜
-      await glideAndClickText(cdp, '设置', { exact: true, scope: `document.querySelector('header')`, ms: 140, hoverPause: 30 });
-      await waitForButtonText(cdp, '暗夜', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1200 });
-      await glideAndClickText(cdp, '暗夜', { scope: `document.querySelector('[role="dialog"]')`, ms: 130, hoverPause: 30 });
-      for (let w = 0; w < 12; w++) {
-        const mode = await cdp.evalVal(`document.documentElement.getAttribute('data-theme-mode')`);
-        if (mode === 'dark') break;
-        await sleep(70);
-      }
-      await sleep(120);
-      await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-      const darkModeNow = await cdp.evalVal(`document.documentElement.getAttribute('data-theme-mode')`);
-      console.log('  [10 dark snap mode]', darkModeNow);
-      await ctx.waitUntilVirtual(4850);
-    });
+        await sleep(160);
+        // Visibly open Settings and click 暗夜
+        await glideAndClickText(cdp, '设置', { exact: true, scope: `document.querySelector('header')`, ms: 140, hoverPause: 30 });
+        await waitForButtonText(cdp, '暗夜', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1200 });
+        await glideAndClickText(cdp, '暗夜', { scope: `document.querySelector('[role="dialog"]')`, ms: 130, hoverPause: 30 });
+        for (let w = 0; w < 12; w++) {
+          const mode = await cdp.evalVal(`document.documentElement.getAttribute('data-theme-mode')`);
+          if (mode === 'dark') break;
+          await sleep(70);
+        }
+        await sleep(120);
+        await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        const darkModeNow = await cdp.evalVal(`document.documentElement.getAttribute('data-theme-mode')`);
+        console.log('  [10 dark snap mode]', darkModeNow);
+        await ctx.waitUntilVirtual(4850);
+      });
+    }
   } finally {
     if (cdp) cdp.close();
     edgeProc.kill();
