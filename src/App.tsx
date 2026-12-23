@@ -6,7 +6,7 @@ import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
 import { DockSlotContainer } from './ui/DockSlotContainer';
 import { FloatingWidgetsHost } from './ui/FloatingWidgetsHost';
 import { setWidgetPortalHost } from './ui/widgetPortalHost';
-import { DEFAULT_SLOT_DOCKED_SIZE, type WorkspaceWidgetId } from './store/workspaceLayout';
+import { DEFAULT_SLOT_DOCKED_SIZE, SLOT_SIZE_LIMITS, type WorkspaceWidgetId } from './store/workspaceLayout';
 import {
   clearCrashAutosave,
   forceCloseMainWindow,
@@ -988,7 +988,7 @@ export const App: React.FC = () => {
             const r1Open = ws.slots.right1.open && ws.slots.right1.mode === 'docked';
             const r2Open = ws.slots.right2.open && ws.slots.right2.mode === 'docked';
             if (!r1Open && !r2Open) return null;
-            const stackW = ws.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 368;
+            const stackW = ws.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 351;
             return (
               <aside
                 style={{
@@ -1006,7 +1006,10 @@ export const App: React.FC = () => {
                     const startX = e.clientX;
                     const startW = stackW;
                     const onMove = (ev: PointerEvent) => {
-                      const next = Math.max(368, Math.min(680, Math.round(startW - (ev.clientX - startX))));
+                      const next = Math.max(
+                        SLOT_SIZE_LIMITS.right1.min,
+                        Math.min(SLOT_SIZE_LIMITS.right1.max, Math.round(startW - (ev.clientX - startX)))
+                      );
                       useWorkspaceStore.getState().setSlotDockedSize('right1', next);
                     };
                     const onUp = () => {

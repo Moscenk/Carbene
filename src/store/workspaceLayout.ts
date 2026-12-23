@@ -138,16 +138,21 @@ export const WIDGET_DEFAULT_FLOAT_RECT: Record<WorkspaceWidgetId, WidgetFloatRec
 };
 
 export const DEFAULT_SLOT_DOCKED_SIZE: Record<DockSlotId, number | null> = {
-  right1: 368, // 6 × 50px + 68px 工具区（默认 = 最小 = 单页签 50px，拉宽最大 75px）
-  right2: 268, // 4 × 50px + 68px 工具区（两栏默认页签同宽 50px，拉宽最大 75px）
-  bottom1: null, // 默认自适应内容高度，零死白
+  right1: 351, // 6 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
+  right2: 251, // 4 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
+  bottom1: null, // 默认自适应内容高度，拖动后锁定真实像素高度
 };
 
 export const SLOT_SIZE_LIMITS: Record<DockSlotId, { min: number; max: number }> = {
-  right1: { min: 368, max: 680 }, // 6 × 50px + 68px
-  right2: { min: 268, max: 620 }, // 4 × 50px + 68px
-  bottom1: { min: 112, max: 520 }, // 保证左侧 3 页签 + 底部 [浮窗|×] 在最小高度下 100% 完整可见
+  right1: { min: 351, max: 680 }, // 6 × 50px + 50px + 1px
+  right2: { min: 251, max: 620 }, // 4 × 50px + 50px + 1px
+  bottom1: { min: 102, max: 520 }, // single 最小 4×25+2=102px；multi 运行时按 4×50+2=202px 约束
 };
+
+/** 底栏左侧 3 页签 + 1 合并按钮格（共 4 等高格）对应的最小高度 */
+export function getBottomSlotMinHeight(layoutMode: WorkspaceLayoutMode): number {
+  return layoutMode === 'single' ? 102 : 202;
+}
 
 export const ALL_WIDGET_IDS: WorkspaceWidgetId[] = [
   'reaction',
@@ -231,9 +236,9 @@ export function createDefaultWorkspaceLayout(pref: StartupLayoutPref = 'remember
   return {
     layoutMode: mode,
     startupLayoutPref: pref,
-    canvasMinWidthPx: 420,
+    canvasMinWidthPx: 300,
     autoComputeDeltaG: true,
-    sizeMigration: 3,
+    sizeMigration: 4,
     singleRightSplitRatio: 0.58,
     singleBottomSplitRatio: 0.65,
     slots,

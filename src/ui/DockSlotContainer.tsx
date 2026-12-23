@@ -25,6 +25,7 @@ import {
   SLOT_SIZE_LIMITS,
   WIDGET_HOME_SLOT,
   WIDGET_LABEL_ZH,
+  getBottomSlotMinHeight,
   getInSlotTabs,
   getMissingWidgetsForSlot,
   type DockSlotId,
@@ -260,6 +261,8 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
     slotEntry.activeWidget && tabs.includes(slotEntry.activeWidget) ? slotEntry.activeWidget : tabs[0];
   const isBottom = slot === 'bottom1';
   const limits = SLOT_SIZE_LIMITS[slot];
+  const bottomMinH = getBottomSlotMinHeight(layout.layoutMode);
+  const isMultiBottom = layout.layoutMode !== 'single';
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -267,16 +270,18 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const startRect = rootRef.current?.getBoundingClientRect();
-    const startSize = slotEntry.dockedSize ?? (isBottom ? Math.round(startRect?.height || 180) : Math.round(startRect?.width || 400));
+    const startSize = isBottom
+      ? Math.round(startRect?.height || bottomMinH)
+      : Math.round(startRect?.width || (DEFAULT_SLOT_DOCKED_SIZE[slot] ?? 351));
     const onMove = (ev: PointerEvent) => {
       if (isBottom) {
-        const next = Math.max(limits.min, Math.min(limits.max, Math.round(startSize - (ev.clientY - startY))));
+        const next = Math.max(bottomMinH, Math.min(limits.max, Math.round(startSize - (ev.clientY - startY))));
         setSlotDockedSize(slot, next);
       } else {
         const otherRightSlot: DockSlotId = slot === 'right1' ? 'right2' : 'right1';
         const otherEntry = layout.slots[otherRightSlot];
         const otherOpen = otherEntry.open && otherEntry.mode === 'docked' && getInSlotTabs(layout, otherRightSlot).length > 0;
-        const otherSize = otherOpen ? otherEntry.dockedSize ?? 400 : 0;
+        const otherSize = otherOpen ? otherEntry.dockedSize ?? (DEFAULT_SLOT_DOCKED_SIZE[otherRightSlot] ?? 251) : 0;
         const maxAllowed = Math.max(
           limits.min,
           Math.min(limits.max, window.innerWidth - otherSize - layout.canvasMinWidthPx)
@@ -325,8 +330,16 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
-  // ---- 底部槽位 bottom1：靠左竖排页签 + 自适应内容高度（零空白） ----
+  // ---- 底部槽位 bottom1：靠左均分竖排页签（单栏 25–50px / 多栏 50–75px，3 页签 + 1 等高按钮格） ----
   if (isBottom) {
+    const effectiveBottomH =
+      slotEntry.dockedSize !== null
+        ? Math.max(bottomMinH, Math.min(limits.max, slotEntry.dockedSize))
+        : null;
+    const tabCellHeightCls = isMultiBottom
+      ? 'flex-1 min-h-[50px] max-h-[75px]'
+      : 'flex-1 min-h-[25px] max-h-[50px]';
+
     return (
       <section
         ref={rootRef as React.RefObject<HTMLElement>}
@@ -335,14 +348,14 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
         style={{
-          height: 'auto',
-          minHeight: SLOT_SIZE_LIMITS.bottom1.min,
+          height: effectiveBottomH !== null ? effectiveBottomH : 'auto',
+          minHeight: bottomMinH,
           maxHeight:
-            slotEntry.dockedSize !== null
-              ? slotEntry.dockedSize
-              : layout.layoutMode === 'single'
-                ? '25vh'
-                : '50vh',
+            effectiveBottomH !== null
+              ? limits.max
+              : isMultiBottom
+                ? '50vh'
+                : '25vh',
           width: '100%',
           backgroundColor: 'var(--cb-surface)',
           color: 'var(--cb-ink)',
@@ -357,55 +370,58 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
           className="absolute top-0 left-0 right-0 h-1.5 z-30 cursor-row-resize hover:cb-bg-accent-soft transition-colors"
         />
 
-        {/* 左侧竖排页签栏 */}
+        {/* 左侧竖排均分轨：3 个页签 + 底部合并按钮格（完全等高） */}
         <div
           ref={tabBarRef}
           style={{
             backgroundColor: 'var(--cb-surface-alt)',
             borderColor: 'var(--cb-border)',
           }}
-          className="w-[96px] shrink-0 border-r flex flex-col justify-between min-h-0 select-none"
+          className="w-[100px] shrink-0 border-r flex flex-col min-h-0 select-none"
         >
-          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col py-0.5">
-            {tabs.map((id) => {
-              const isActive = id === activeId;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  data-slot-tab={id}
-                  draggable
-                  onPointerDown={handleTabPointerDown(id)}
-                  onDragStart={(e) => {
-                    setDragTabId(id);
-                    e.dataTransfer.effectAllowed = 'move';
-                  }}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (dragTabId && dragTabId !== id) reorderSlotTabs(slot, dragTabId, id);
-                    setDragTabId(null);
-                  }}
-                  onDragEnd={() => setDragTabId(null)}
-                  onClick={() => openWidget(id)}
-                  onDoubleClick={() => tearOutWidget(id)}
-                  title={`${WIDGET_LABEL_ZH[id]}（拖出页签栏可拆为独立浮窗 · 双击拆为浮窗）`}
-                  className={`group relative w-full flex items-center gap-1.5 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] border-l-2 text-left transition-colors ${
-                    isActive
-                      ? 'bg-[var(--cb-surface)] cb-text-accent font-semibold border-[color:var(--cb-accent)]'
-                      : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] border-transparent'
-                  } ${dragTabId === id ? 'opacity-50' : ''}`}
-                >
-                  {getWidgetIcon(id, 'w-3.5 h-3.5 shrink-0')}
-                  <span className="truncate flex-1">{WIDGET_LABEL_ZH[id]}</span>
-                </button>
-              );
-            })}
-          </div>
+          {tabs.map((id) => {
+            const isActive = id === activeId;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-slot-tab={id}
+                draggable
+                onPointerDown={handleTabPointerDown(id)}
+                onDragStart={(e) => {
+                  setDragTabId(id);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragTabId && dragTabId !== id) reorderSlotTabs(slot, dragTabId, id);
+                  setDragTabId(null);
+                }}
+                onDragEnd={() => setDragTabId(null)}
+                onClick={() => openWidget(id)}
+                onDoubleClick={() => tearOutWidget(id)}
+                title={`${WIDGET_LABEL_ZH[id]}（拖出页签栏可拆为独立浮窗 · 双击拆为浮窗）`}
+                className={`group relative w-full ${tabCellHeightCls} ${
+                  isMultiBottom
+                    ? 'flex flex-col items-center justify-center gap-0.5 px-1 text-center text-[calc(0.625rem*var(--cb-text-scale))]'
+                    : 'flex items-center gap-1.5 px-2 text-left text-[calc(0.6875rem*var(--cb-text-scale))]'
+                } border-l-2 transition-colors ${
+                  isActive
+                    ? 'bg-[var(--cb-surface)] cb-text-accent font-semibold border-[color:var(--cb-accent)]'
+                    : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] border-transparent'
+                } ${dragTabId === id ? 'opacity-50' : ''}`}
+              >
+                {getWidgetIcon(id, 'w-3.5 h-3.5 shrink-0')}
+                <span className={`truncate ${isMultiBottom ? 'leading-tight' : 'flex-1'}`}>{WIDGET_LABEL_ZH[id]}</span>
+              </button>
+            );
+          })}
 
           <div
+            data-slot-actions="bottom1"
             style={{ borderColor: 'var(--cb-border)' }}
-            className="flex items-center justify-around px-1 py-0.5 border-t shrink-0"
+            className={`mt-auto ${tabCellHeightCls} flex items-center justify-around px-1 border-t shrink-0`}
           >
             <MissingWidgetsButton slot="bottom1" popoverSide="right-up" />
             <button
@@ -452,7 +468,10 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
     );
   }
 
-  // ---- 右侧槽位 right1 / right2：顶部 icon+label 页签栏 ----
+  // ---- 右侧槽位 right1 / right2：顶部 icon+label 页签栏（所有页签与合并按钮格严格同为 50×50px 正方形） ----
+  const hasMissing = getMissingWidgetsForSlot(layout, slot).length > 0;
+  const r1HasMissing = getMissingWidgetsForSlot(layout, 'right1').length > 0;
+  const r1ActionCellW = r1HasMissing ? 74 : 50;
   const r1InStack =
     embeddedInStack &&
     slot === 'right2' &&
@@ -465,7 +484,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
         Math.min(
           75,
           Math.floor(
-            ((layout.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 368) - 68) /
+            ((layout.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 351) - 1 - r1ActionCellW) /
               Math.max(1, getInSlotTabs(layout, 'right1').length)
           )
         )
@@ -489,7 +508,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
               ...stackStyle,
             }
           : {
-              width: slotEntry.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE[slot] ?? 368,
+              width: slotEntry.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE[slot] ?? 351,
               height: '100%',
               backgroundColor: 'var(--cb-surface)',
               color: 'var(--cb-ink)',
@@ -517,7 +536,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
           backgroundColor: 'var(--cb-surface-alt)',
           borderColor: 'var(--cb-border)',
         }}
-        className="relative flex items-stretch shrink-0 min-h-[48px] px-0.5 border-b select-none"
+        className="relative flex items-stretch shrink-0 h-[50px] border-b select-none"
       >
         <div className="flex-1 min-w-0 flex items-stretch overflow-x-auto no-scrollbar">
           {tabs.map((id) => {
@@ -558,8 +577,11 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
         </div>
 
         <div
+          data-slot-actions={slot}
           style={{ borderColor: 'var(--cb-border)' }}
-          className="flex items-center gap-0.5 px-1 shrink-0 border-l"
+          className={`flex items-center justify-center gap-0.5 shrink-0 border-l px-0.5 ${
+            hasMissing ? 'w-[74px]' : 'w-[50px]'
+          }`}
         >
           <MissingWidgetsButton slot={slot} popoverSide="down" />
           <button

@@ -2,6 +2,7 @@ import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import {
   ALL_SLOT_IDS,
   ALL_WIDGET_IDS,
+  DEFAULT_SLOT_DOCKED_SIZE,
   SLOT_SIZE_LIMITS,
   SLOT_WIDGET_IDS,
   WIDGET_HOME_SLOT,
@@ -1937,7 +1938,7 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
     const minW =
       typeof parsed.canvasMinWidthPx === 'number' && Number.isFinite(parsed.canvasMinWidthPx)
         ? Math.max(300, Math.min(720, Math.round(parsed.canvasMinWidthPx)))
-        : 420;
+        : 300;
     const autoDg = typeof parsed.autoComputeDeltaG === 'boolean' ? parsed.autoComputeDeltaG : true;
 
     if (!remember || pref !== 'remember') {
@@ -2023,16 +2024,27 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       }
     }
 
-    const needsSizeMig = (parsed.sizeMigration ?? 0) < 3;
+    const needsSizeMig = (parsed.sizeMigration ?? 0) < 4;
     if (needsSizeMig) {
-      if (slots.right1.dockedSize === 518 || slots.right1.dockedSize === 430 || slots.right1.dockedSize === 400) {
+      if (
+        slots.right1.dockedSize === 518 ||
+        slots.right1.dockedSize === 430 ||
+        slots.right1.dockedSize === 400 ||
+        slots.right1.dockedSize === 368
+      ) {
         slots.right1 = { ...slots.right1, dockedSize: def.slots.right1.dockedSize };
       }
-      if (slots.right2.dockedSize === 368 || slots.right2.dockedSize === 410 || slots.right2.dockedSize === 380) {
+      if (
+        slots.right2.dockedSize === 368 ||
+        slots.right2.dockedSize === 410 ||
+        slots.right2.dockedSize === 380 ||
+        slots.right2.dockedSize === 268
+      ) {
         slots.right2 = { ...slots.right2, dockedSize: def.slots.right2.dockedSize };
       }
       slots.bottom1 = { ...slots.bottom1, dockedSize: null };
     }
+    const migratedMinW = needsSizeMig && minW === 420 ? 300 : minW;
 
     const layoutMode: WorkspaceLayoutMode =
       parsed.layoutMode === 'fullscreen' || parsed.layoutMode === 'single' || parsed.layoutMode === 'multi'
@@ -2051,9 +2063,9 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
     return {
       layoutMode,
       startupLayoutPref: pref,
-      canvasMinWidthPx: minW,
+      canvasMinWidthPx: migratedMinW,
       autoComputeDeltaG: autoDg,
-      sizeMigration: 3,
+      sizeMigration: 4,
       singleRightSplitRatio,
       singleBottomSplitRatio,
       slots,
@@ -8288,12 +8300,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
   resetWorkspaceLayout: () => {
     const st = get();
-    const fresh = createDefaultWorkspaceLayout('multi');
-    fresh.startupLayoutPref = st.startupLayoutPref;
-    fresh.canvasMinWidthPx = st.canvasMinWidthPx;
-    fresh.autoComputeDeltaG = st.autoComputeDeltaG;
-    persistWorkspaceLayout(fresh);
-    set({ ...deriveLegacyFlagsFromLayout(fresh), statusMessage: '已重置工作区默认布局与浮窗位置' });
+    const cur = st.workspaceLayout;
+    const widgets = { ...cur.widgets };
+    const slotTouched = new Set<DockSlotId>();
+    for (const id of ALL_WIDGET_IDS) {
+      if (widgets[id].status === 'floating') {
+        widgets[id] = { ...widgets[id], status: 'in_slot' };
+        slotTouched.add(WIDGET_HOME_SLOT[id]);
+      }
+    }
+    const slots = { ...cur.slots };
+    for (const s of ALL_SLOT_IDS) {
+      const wasFloating = slots[s].open && slots[s].mode === 'floating';
+      const nextOpen =
+        cur.layoutMode === 'fullscreen'
+          ? slots[s].open
+          : slots[s].open || wasFloating || slotTouched.has(s);
+      const inSlotTabs = SLOT_WIDGET_IDS[s].filter((id) => widgets[id].status === 'in_slot');
+      const activeWidget =
+        slots[s].activeWidget && inSlotTabs.includes(slots[s].activeWidget)
+          ? slots[s].activeWidget
+          : inSlotTabs[0] ?? null;
+      slots[s] = {
+        ...slots[s],
+        open: nextOpen && inSlotTabs.length > 0,
+        mode: 'docked',
+        dockedSize: DEFAULT_SLOT_DOCKED_SIZE[s],
+        activeWidget,
+      };
+    }
+    const next: WorkspaceLayoutSnapshot = {
+      ...cur,
+      singleRightSplitRatio: 0.58,
+      slots,
+      widgets,
+    };
+    persistWorkspaceLayout(next);
+    set({ ...deriveLegacyFlagsFromLayout(next), statusMessage: '已将所有浮窗固定归位并重置默认宽度' });
     persistWidgetsSnapshotIfEnabled(get());
   },
   setDraggingFloatWidgetId: (id) => set({ draggingFloatWidgetId: id }),

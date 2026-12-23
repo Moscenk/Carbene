@@ -18,6 +18,7 @@ import {
   Grid3X3,
   Layers,
   LayoutGrid,
+  MoveHorizontal,
   PenTool,
   Plus,
   Radiation,
@@ -1233,26 +1234,28 @@ export const TopToolbar: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      resetWorkspaceLayout();
+                      setOpenMenu(null);
+                    }}
+                    className="cb-btn-crisp flex-1 inline-flex items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] font-medium whitespace-nowrap"
+                    title="将所有浮窗固定归位并重置默认宽度，保持当前分栏模式不变"
+                  >
+                    <RotateCcw className="w-3 h-3 shrink-0" />
+                    重置布局
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       setSlotDockedSize('right1', DEFAULT_SLOT_DOCKED_SIZE.right1);
                       setSlotDockedSize('right2', DEFAULT_SLOT_DOCKED_SIZE.right2);
                       setSlotDockedSize('bottom1', null);
                       setOpenMenu(null);
                     }}
-                    className="cb-btn-crisp flex-1 px-1.5 py-1.5 text-[11px] font-medium whitespace-nowrap"
-                    title="将右1/右2恢复 75px 等距默认宽度，底栏恢复自适应高度"
-                  >
-                    恢复默认宽度
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetWorkspaceLayout();
-                      setOpenMenu(null);
-                    }}
                     className="cb-btn-crisp flex-1 inline-flex items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] font-medium whitespace-nowrap"
+                    title="将右侧栏恢复 50px 等距默认宽度，底栏恢复自适应高度"
                   >
-                    <RotateCcw className="w-3 h-3 shrink-0" />
-                    重置布局
+                    <MoveHorizontal className="w-3 h-3 shrink-0" />
+                    重置宽度
                   </button>
                 </div>
               </div>,

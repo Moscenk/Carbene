@@ -9,6 +9,7 @@ import {
   applyTearOutWidget,
   createDefaultWorkspaceLayout,
   DEFAULT_SLOT_DOCKED_SIZE,
+  getBottomSlotMinHeight,
   getMissingWidgetsForSlot,
   SLOT_LABEL_ZH,
   SLOT_SIZE_LIMITS,
@@ -11715,13 +11716,15 @@ async function runAsyncArchitectureTests() {
       throw new Error(`right2 short labels mismatch: ${WIDGET_LABEL_ZH.copilot}/${WIDGET_LABEL_ZH.scratchpad}/${WIDGET_LABEL_ZH.compute_card}/${WIDGET_LABEL_ZH.health_check}`);
     }
     if (
-      DEFAULT_SLOT_DOCKED_SIZE.right1 !== 368 ||
-      DEFAULT_SLOT_DOCKED_SIZE.right2 !== 268 ||
-      SLOT_SIZE_LIMITS.right1.min !== 368 ||
-      SLOT_SIZE_LIMITS.right2.min !== 268 ||
-      SLOT_SIZE_LIMITS.bottom1.min !== 112
+      DEFAULT_SLOT_DOCKED_SIZE.right1 !== 351 ||
+      DEFAULT_SLOT_DOCKED_SIZE.right2 !== 251 ||
+      SLOT_SIZE_LIMITS.right1.min !== 351 ||
+      SLOT_SIZE_LIMITS.right2.min !== 251 ||
+      SLOT_SIZE_LIMITS.bottom1.min !== 102 ||
+      getBottomSlotMinHeight('single') !== 102 ||
+      getBottomSlotMinHeight('multi') !== 202
     ) {
-      throw new Error('Default/min right slot widths must align to 50px default/min (max 75px) and bottom1 min height 112px');
+      throw new Error('Default/min slot geometry must match unified 50px×50px right tabs/actions and 25–50px(single)/50–75px(multi) bottom rail');
     }
     const base = createDefaultWorkspaceLayout('multi');
     if (getMissingWidgetsForSlot(base, 'right1').length !== 0) {
