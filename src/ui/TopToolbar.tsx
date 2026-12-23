@@ -156,6 +156,10 @@ export const TopToolbar: React.FC = () => {
   const compBtnRef = useRef<HTMLButtonElement>(null);
   const toolsBtnRef = useRef<HTMLButtonElement>(null);
   const statusBtnRef = useRef<HTMLButtonElement>(null);
+  const brandGroupRef = useRef<HTMLDivElement>(null);
+  const fileOpsGroupRef = useRef<HTMLDivElement>(null);
+  const toolOpsGroupRef = useRef<HTMLDivElement>(null);
+  const [symmetricStatusWidth, setSymmetricStatusWidth] = useState<number>(108);
 
   const computeMenuPos = (which: 'new' | 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status') => {
     const btn =
@@ -418,6 +422,48 @@ export const TopToolbar: React.FC = () => {
     onnxSuiteStatus,
   });
 
+  // 精确对称顶栏计算：保证左右两栏「Logo/版本徽标 → 新建」与「控制台 → 状态指示器」间距在任意分辨率/横竖屏下严格相等
+  useEffect(() => {
+    const updateWidth = () => {
+      if (editingNodeId) {
+        setSymmetricStatusWidth((prev) => (prev === 108 ? prev : 108));
+        return;
+      }
+      const brandEl = brandGroupRef.current;
+      const fileEl = fileOpsGroupRef.current;
+      const toolEl = toolOpsGroupRef.current;
+      if (!brandEl || !fileEl || !toolEl) return;
+      const wBrand = brandEl.getBoundingClientRect().width;
+      const wFile = fileEl.getBoundingClientRect().width;
+      const wTool = toolEl.getBoundingClientRect().width;
+      if (wBrand <= 0 || wFile <= 0 || wTool <= 0) return;
+      const colW = menuContainerRef.current?.getBoundingClientRect().width ?? 0;
+      const exactW = Math.round(wBrand + wFile - wTool);
+      const maxNoOverflow = colW > 0 ? Math.max(88, Math.floor(colW - wTool - 8)) : 200;
+      const next = Math.max(88, Math.min(200, maxNoOverflow, exactW));
+      setSymmetricStatusWidth((prev) => (prev === next ? prev : next));
+    };
+
+    updateWidth();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateWidth) : null;
+    if (ro) {
+      if (brandGroupRef.current) ro.observe(brandGroupRef.current);
+      if (fileOpsGroupRef.current) ro.observe(fileOpsGroupRef.current);
+      if (toolOpsGroupRef.current) ro.observe(toolOpsGroupRef.current);
+      if (menuContainerRef.current) ro.observe(menuContainerRef.current);
+    }
+    window.addEventListener('resize', updateWidth);
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) updateWidth();
+    });
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      window.removeEventListener('resize', updateWidth);
+    };
+  }, [editingNodeId, favoriteSubstances.length, edition.id, workspaceLayout.layoutMode]);
+
   const editionPlatform = edition.id.startsWith('desktop')
     ? 'Desktop'
     : edition.id.startsWith('mobile')
@@ -443,7 +489,7 @@ export const TopToolbar: React.FC = () => {
     <header className="cb-header-bar cb-topbar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] items-center select-none min-w-0 overflow-x-auto">
       {/* 左侧（1fr，justify-between）：品牌贴最左，文件操作贴搜索框左侧，与右侧到搜索框间距恒等 */}
       <div className="cb-topbar-left w-full flex items-center justify-between gap-2 min-w-0">
-        <div className="cb-poster-brand flex items-center gap-2 px-1.5 h-8 shrink-0">
+        <div ref={brandGroupRef} className="cb-poster-brand flex items-center gap-2 pl-1.5 pr-0 h-8 shrink-0">
           <CarbeneLogo size={22} className="shrink-0" />
           <div className="leading-none hidden sm:flex flex-col justify-center gap-0.5">
             <div className="cb-poster-title text-xs font-bold tracking-wider uppercase">Carbene</div>
@@ -465,7 +511,7 @@ export const TopToolbar: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div ref={fileOpsGroupRef} className="flex items-center gap-1 shrink-0">
 
         {editingNodeId ? (
           <button
@@ -1018,14 +1064,14 @@ export const TopToolbar: React.FC = () => {
 
       {/* 右侧（1fr，justify-between）：操作区紧邻搜索框右侧（与左侧等距），指示灯贴最右并可向左弹性延展 */}
       <div className="cb-topbar-right w-full flex items-center justify-between gap-2 min-w-0" ref={menuContainerRef}>
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div ref={toolOpsGroupRef} className="flex items-center gap-0.5 shrink-0">
         {/* 收藏夹 */}
         <div className="relative">
           <button
             ref={favBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('favorites')}
-            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-1.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'favorites' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
             title="常用物质收藏夹（随配置文件保存）"
@@ -1129,7 +1175,7 @@ export const TopToolbar: React.FC = () => {
             setOpenMenu(null);
             setShowThemeModal(true);
           }}
-          className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
+          className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-1.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
           title="外观、画布、导出、计算、网络与系统设置"
         >
           <Settings className="w-3.5 h-3.5 shrink-0" />
@@ -1142,7 +1188,7 @@ export const TopToolbar: React.FC = () => {
             ref={compBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('components')}
-            className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-1.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'components' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
             title="整栏与子组件开关"
@@ -1269,7 +1315,7 @@ export const TopToolbar: React.FC = () => {
             ref={toolsBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('tools')}
-            className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-1.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'tools' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
             title="化学工具箱（周期表 · 百科 · 逆合成 · 实验模拟 · 量子计算 · 识图）"
@@ -1345,7 +1391,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium"
+          className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-1.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium"
           title="打开控制台 (Ctrl/Cmd + K)"
         >
           <Terminal className="w-3.5 h-3.5 shrink-0" />
@@ -1475,20 +1521,21 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 onClick={() => toggleHeaderMenu('status')}
                 title={tooltip}
-                className={`cb-topbar-hide-mobile relative w-[100px] shrink-0 h-7 px-2.5 inline-flex flex-col items-center justify-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden cb-status-plate${
+                style={{ width: `${symmetricStatusWidth}px` }}
+                className={`cb-topbar-hide-mobile relative shrink-0 h-7 px-2.5 inline-flex flex-col items-stretch justify-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden cb-status-plate${
                   openMenu === 'status' ? ' cb-status-plate-open' : ''
                 }`}
               >
-                <span className="w-full inline-flex items-center justify-center gap-1.5 min-w-0 leading-none">
+                <span className="w-full inline-flex items-center justify-between gap-2 min-w-0 leading-none">
                   <span
                     className={`cb-status-led shrink-0${isWorking ? ' cb-status-led-working' : ''}`}
                     style={{ ['--cb-led-color' as string]: ledColor }}
                   />
-                  <span className="truncate tabular-nums">{label}</span>
+                  <span className="text-right truncate tabular-nums translate-y-px">{label}</span>
                 </span>
                 {isWorking && (
                   <span
-                    style={{ backgroundColor: 'rgba(255, 255, 255, 0.22)' }}
+                    style={{ backgroundColor: 'color-mix(in srgb, var(--cb-ink) 14%, var(--cb-surface-alt))' }}
                     className="pointer-events-none block w-full h-[2.5px] overflow-hidden shrink-0"
                   >
                     <span

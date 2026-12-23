@@ -1,5 +1,5 @@
 {
-  "title": "Carbene v1.0.0 — 开源本地化学工作台实机宣传片",
+  "title": "Carbene v1.0.0 — 开源本地化学工作台实机宣传片（60s）",
   "resolution": { "width": 1920, "height": 1080 },
   "viewport": { "width": 1760, "height": 920 },
   "frameRect": { "x": 80, "y": 118, "w": 1760, "h": 920 },
@@ -7,131 +7,132 @@
   "audio": {
     "file": "bgm.mp3",
     "bpm": 122,
-    "durationSec": 58.91,
-    "dropTimesSec": [8.0, 23.74, 39.48, 54.7]
+    "delaySec": 1.09,
+    "durationSec": 60.0,
+    "dropTimesSec": [9.09, 24.83, 40.57, 55.79]
   },
   "brand": {
     "name": "Carbene",
     "version": "v1.0.0",
     "tagline": "把整座化学实验室，装进一个本地窗口",
-    "subtitle": "2D 绘图 · 弯箭头机理 · 3D 轨迹 · 宏观实验 · 核化学 · 56.7 万离线库",
+    "subtitle": "2D/3D · 弯箭头机理 · 宏观实验 · 四谱与 ELN · 核化学 · 56.7 万离线库",
     "url": "github.com/Moscenk/Carbene",
     "webUrl": "carbene.pages.dev",
     "platforms": "Windows (Lite / Standard / Extended)  ·  macOS  ·  Linux  ·  Android  ·  Web Demo"
   },
-  "metrics": [
-    {
-      "value": "567,468",
-      "unit": "种离线物质",
-      "sub": "1 万精选 + 55.7 万 PubChemLite SQLite · 12 张参考表 · < 1 ms 检索",
-      "accent": "#1446A0",
-      "dark": false
-    },
-    {
-      "value": "32",
-      "unit": "本地模型 + xTB",
-      "sub": "纯 Rust ort 原生推理 · DirectML GPU 加速 · 彻底零 Python 依赖",
-      "accent": "#C8231B",
-      "dark": true
-    },
-    {
-      "value": "50 + 189",
-      "unit": "图谱与机理库",
-      "sub": "统一「百科图谱」· 教材级弯箭头自动避碰 · 真实底物分步投影",
-      "accent": "#0D9488",
-      "dark": false
-    },
-    {
-      "value": "AGPL-3.0",
-      "unit": "全平台开源",
-      "sub": "Windows 三档便携包 · macOS · Linux · Android · Web Demo 即开即用",
-      "accent": "#F59E0B",
-      "dark": true
-    }
-  ],
   "scenes": [
     {
       "id": "00_prologue",
       "kind": "kinetic_intro",
-      "durationSec": 8.0,
-      "actLabel": "PROLOGUE",
+      "durationSec": 2.5,
+      "actLabel": "INTRO",
       "accentToken": "#C8231B"
     },
     {
-      "id": "01a_editor_2d",
+      "id": "01_canvas_kb",
       "kind": "live_clip",
-      "durationSec": 4.2,
-      "actLabel": "ACT 01 · 绘制即计算",
-      "titleZh": "2D 节点编辑器 · 一键全部补齐氢与规范化",
-      "subtitleZh": "统一三区布局 · 八象限漫游 · 无缝返回无限画布",
-      "accentToken": "#0D9488"
-    },
-    {
-      "id": "01b_mechanism_steps",
-      "kind": "live_clip",
-      "durationSec": 5.6,
-      "actLabel": "ACT 01 · 机理推演",
-      "titleZh": "真实底物弯箭头分步演绎",
-      "subtitleZh": "确定性规则漏斗 · 实时投影第 1 / 2 / 3 步与 ΔG / ΔG‡ 热力学",
-      "accentToken": "#C8231B"
-    },
-    {
-      "id": "01c_3d_trajectory",
-      "kind": "live_clip",
-      "durationSec": 5.94,
-      "actLabel": "ACT 01 · 3D 轨迹",
-      "titleZh": "60 帧 3D 反应路径动画与几何数据联动",
-      "subtitleZh": "「单分子 | 反应动画」一键切换 · 实时成键断键与视角旋转",
-      "accentToken": "#0891B2"
-    },
-    {
-      "id": "02a_macro_lab_live",
-      "kind": "live_clip",
-      "durationSec": 7.87,
-      "actLabel": "ACT 02 · 宏观实验",
-      "titleZh": "宏观实验过程仿真 Macro Lab",
-      "subtitleZh": "7 种交互玻璃仪器 · 深色光学视窗 · Eyring 动力学与温升产气曲线",
-      "accentToken": "#C25E00"
-    },
-    {
-      "id": "02b_isomer_c6h5br",
-      "kind": "live_clip",
-      "durationSec": 3.93,
-      "actLabel": "ACT 02 · 异构枚举",
-      "titleZh": "通用分批构造异构枚举（C₆H₅Br）",
-      "subtitleZh": "毫秒级实算输出溴苯等 50 种唯一结构 · 支持 50 / 100 / 200 续算",
+      "durationSec": 6.59,
+      "actLabel": "ACT 01 · 工作台",
+      "statBadge": "567,468 离线库 · < 1 ms",
+      "titleZh": "多标签合成画布 · 56.7 万离线物质库秒搜",
+      "subtitleZh": "1 万精选 + 55.7 万 PubChemLite SQLite · 即输即筛 · 旗舰卡宾教学关零异常",
       "accentToken": "#1446A0"
     },
     {
-      "id": "02c_nuclear_lab_live",
+      "id": "02_editor_2d_3d",
       "kind": "live_clip",
-      "durationSec": 3.94,
-      "actLabel": "ACT 02 · 核化学",
-      "titleZh": "核化学与核素实验室",
-      "subtitleZh": "AME2020 / SEMF 衰变链 · 解析 Bateman 方程 · 核素图与结合能曲线",
-      "accentToken": "#DB2777"
+      "durationSec": 5.2,
+      "actLabel": "ACT 01 · 编辑",
+      "statBadge": "2D / 3D 统一三区",
+      "titleZh": "2D 节点编辑与 3D 立体构建器无缝切换",
+      "subtitleZh": "一键全部补齐氢与规范化 · 严格所见即所得 · 八象限漫游操作坞",
+      "accentToken": "#0D9488"
     },
     {
-      "id": "03a_workspace_dark_snap",
+      "id": "03_mechanism_atlas",
       "kind": "live_clip",
-      "durationSec": 5.92,
-      "actLabel": "ACT 03 · 工作台",
-      "titleZh": "单栏 / 多栏自适应零空隙 · 暗夜主题瞬切",
-      "subtitleZh": "13 组件二层整栏页签 · 手动拉宽实时均匀铺满 · 健康检查零异常",
-      "accentToken": "#F59E0B",
-      "darkAfterSec": 3.25
-    },
-    {
-      "id": "03b_metrics_cards",
-      "kind": "kinetic_metrics",
-      "durationSec": 5.88,
-      "actLabel": "ACT 03 · 硬核指标",
+      "durationSec": 5.54,
+      "actLabel": "ACT 01 · 机理",
+      "statBadge": "50 套图谱 + 189 机理",
+      "titleZh": "真实底物弯箭头推演与统一百科图谱",
+      "subtitleZh": "确定性规则漏斗分步投影 · 50 套动态弯箭头动画 + 189+ 反应机理库联动",
       "accentToken": "#C8231B"
     },
     {
-      "id": "04_closing",
+      "id": "04_3d_traj_surface",
+      "kind": "live_clip",
+      "durationSec": 5.0,
+      "actLabel": "ACT 01 · 3D",
+      "statBadge": "IDPP / xTB 60 帧路径",
+      "titleZh": "3D 反应路径动画与 ESP 静电势表面",
+      "subtitleZh": "「单分子 | 反应动画」一键切换 · 实时轨道/表面渲染与自由旋转观察",
+      "accentToken": "#0891B2"
+    },
+    {
+      "id": "05_macro_lab",
+      "kind": "live_clip",
+      "durationSec": 7.4,
+      "actLabel": "ACT 02 · 宏观实验",
+      "statBadge": "7 种玻璃仪器 · Eyring ODE",
+      "titleZh": "宏观实验过程仿真 Macro Lab",
+      "subtitleZh": "深色光学视窗 · 实时转化率 / 绝热温升 / 产气曲线与后处理 SOP",
+      "accentToken": "#C25E00"
+    },
+    {
+      "id": "06_isomer_c6h5br",
+      "kind": "live_clip",
+      "durationSec": 4.14,
+      "actLabel": "ACT 02 · 异构枚举",
+      "statBadge": "50 / 100 / 200 分批枚举",
+      "titleZh": "通用分批构造异构枚举（溴苯 C₆H₅Br）",
+      "subtitleZh": "毫秒级图论枚举首批 50 种唯一结构 · 支持按需续算与直接上画布",
+      "accentToken": "#1446A0"
+    },
+    {
+      "id": "07_spectra_eln",
+      "kind": "live_clip",
+      "durationSec": 4.2,
+      "actLabel": "ACT 02 · 波谱与实验",
+      "statBadge": "NMR / IR 四谱 + ELN",
+      "titleZh": "四谱波谱联动与 ELN 投料/绿色化学计算",
+      "subtitleZh": "¹H / ¹³C NMR & IR 四谱总览 · 限量配比、收率、AE / RME / PMI 自动核算",
+      "accentToken": "#15803D"
+    },
+    {
+      "id": "08_nuclear_periodic",
+      "kind": "live_clip",
+      "durationSec": 5.22,
+      "actLabel": "ACT 03 · 核与周期律",
+      "statBadge": "AME2020 核素 · 118 元素",
+      "titleZh": "核化学衰变链与大学级交互元素周期表",
+      "subtitleZh": "解析 Bateman 方程 + Segrè 核素图 · 8 种周期律热图与 4 种电负性标度",
+      "accentToken": "#DB2777"
+    },
+    {
+      "id": "09_ai_task_health",
+      "kind": "live_clip",
+      "durationSec": 4.8,
+      "actLabel": "ACT 03 · 演算",
+      "statBadge": "32 本地模型 · 零 Python",
+      "titleZh": "量化输入生成 · AI 副驾驶 · 画布健康检查",
+      "subtitleZh": "ORCA / Gaussian / xTB 脚本 · ChemMarkdown 知识库联动 · 4 类硬问题体检",
+      "accentToken": "#6D28D9"
+    },
+    {
+      "id": "10_layout_dark",
+      "kind": "live_clip",
+      "durationSec": 5.2,
+      "actLabel": "ACT 03 · 主题",
+      "statBadge": "13 组件零空隙 · 6 套主题",
+      "titleZh": "单栏 / 多栏自适应零空隙 · 暗夜主题瞬切",
+      "subtitleZh": "统一 135deg 光向按钮/边框/图标 · 手动拉宽实时铺满 · 六套主题 WCAG 达标",
+      "accentToken": "#F59E0B",
+      "darkAfterSec": 2.9
+    },
+    {
+      "id": "11_closing",
       "kind": "closing_card",
-      "durationSec": 7.63,
+      "durationSec": 4.21,
       "actLabel": "OUTRO",
       "subtitleZh": "开源 · 本地优先 · 零 Python 运行时 · AGPL-3.0",
       "accentToken": "#C8231B"

@@ -1519,33 +1519,36 @@ html {
 }
 
 .cb-status-plate {
-  background-color: var(--cb-primary-btn-bg) !important;
+  background-color: var(--cb-surface-alt) !important;
   background-image: linear-gradient(
     var(--cb-grad-angle),
-    color-mix(in srgb, var(--cb-primary-btn-bg) 86%, #ffffff) 0%,
-    var(--cb-primary-btn-bg) 54%,
-    color-mix(in srgb, var(--cb-primary-btn-bg) 84%, #000000) 100%
+    color-mix(in srgb, var(--cb-surface-alt) 94%, #ffffff) 0%,
+    var(--cb-surface-alt) 58%,
+    color-mix(in srgb, var(--cb-surface-alt) 93%, var(--cb-ink)) 100%
   ) !important;
-  color: var(--cb-primary-btn-fg) !important;
-  border: 1px solid color-mix(in srgb, var(--cb-primary-btn-fg) 22%, var(--cb-primary-btn-bg)) !important;
+  color: var(--cb-ink) !important;
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 20%, var(--cb-border)) !important;
   border-image: linear-gradient(
     var(--cb-grad-angle),
-    color-mix(in srgb, var(--cb-primary-btn-fg) 30%, var(--cb-primary-btn-bg)) 0%,
-    color-mix(in srgb, var(--cb-primary-btn-fg) 20%, var(--cb-primary-btn-bg)) 55%,
-    color-mix(in srgb, var(--cb-primary-btn-fg) 10%, var(--cb-primary-btn-bg)) 100%
+    color-mix(in srgb, var(--cb-ink) 14%, var(--cb-border)) 0%,
+    color-mix(in srgb, var(--cb-ink) 24%, var(--cb-border)) 55%,
+    color-mix(in srgb, var(--cb-ink) 34%, var(--cb-border)) 100%
   ) 1 !important;
   transition: filter 120ms ease, box-shadow 120ms ease;
 }
 :root[data-theme-mode='dark'] .cb-status-plate {
-  border-color: var(--cb-primary-btn-border) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
   border-image: linear-gradient(
     var(--cb-grad-angle),
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(255, 255, 255, 0.24) 55%,
-    rgba(255, 255, 255, 0.14) 100%
+    rgba(226, 232, 240, 0.28) 0%,
+    rgba(148, 163, 184, 0.20) 55%,
+    rgba(100, 116, 139, 0.14) 100%
   ) 1 !important;
 }
 .cb-status-plate:hover {
+  filter: brightness(0.97);
+}
+:root[data-theme-mode='dark'] .cb-status-plate:hover {
   filter: brightness(1.12);
 }
 .cb-status-plate-open {
@@ -1555,35 +1558,35 @@ html {
 .cb-status-led {
   --cb-led-color: var(--cb-accent);
   display: inline-block;
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   flex-shrink: 0;
   border-radius: 9999px !important;
   border: none !important;
   background: radial-gradient(
     circle at 50% 50%,
-    color-mix(in srgb, var(--cb-led-color) 28%, #ffffff) 0%,
-    color-mix(in srgb, var(--cb-led-color) 74%, #ffffff) 52%,
-    var(--cb-led-color) 100%
+    color-mix(in srgb, var(--cb-led-color) 76%, #ffffff) 0%,
+    var(--cb-led-color) 64%,
+    color-mix(in srgb, var(--cb-led-color) 82%, #000000) 100%
   ) !important;
-  box-shadow: 0 0 6px color-mix(in srgb, var(--cb-led-color) 60%, #ffffff) !important;
-  transition: background 180ms ease, box-shadow 180ms ease, filter 180ms ease;
+  box-shadow: none !important;
+  transition: background 180ms ease, filter 180ms ease;
 }
 
 .cb-status-plate .cb-status-led {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   border: none !important;
   background: radial-gradient(
     circle at 50% 50%,
-    color-mix(in srgb, var(--cb-led-color) 28%, #ffffff) 0%,
-    color-mix(in srgb, var(--cb-led-color) 74%, #ffffff) 52%,
-    var(--cb-led-color) 100%
+    color-mix(in srgb, var(--cb-led-color) 76%, #ffffff) 0%,
+    var(--cb-led-color) 64%,
+    color-mix(in srgb, var(--cb-led-color) 82%, #000000) 100%
   ) !important;
-  box-shadow: 0 0 6px color-mix(in srgb, var(--cb-led-color) 60%, #ffffff) !important;
+  box-shadow: none !important;
 }
 :root[data-theme-id='mono-high-contrast'] .cb-status-plate .cb-status-led {
-  --cb-led-color: #e5e5e5 !important;
+  --cb-led-color: var(--cb-ink) !important;
 }
 
 .cb-status-led-working {
@@ -1996,7 +1999,6 @@ svg.lucide.cb-text-kinetics,
 .cb-block-accent svg.lucide,
 .cb-btn-ghost-active svg.lucide,
 .cb-seg-active svg.lucide,
-.cb-status-plate svg.lucide,
 .cb-btn-success-solid svg.lucide,
 .cb-btn-kinetics-solid svg.lucide {
   stroke: url(#cb-ig-white) !important;

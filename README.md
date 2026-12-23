@@ -89,7 +89,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 反应详情合并 `计算与产物` + `机理与弯箭头` 为连贯单轴视图，`[简洁 | 完整]` 移至最左侧并附画布全部步骤速切列表；`物化` 补齐实时 **相态与温度尺**，`立体` 取消限高并加对称拓扑概览，`波谱` 新增 **`四谱总览`**。
   - 左下角按钮升级为 **`百科图谱`**（与工具箱及 `添加物质` 双向联动，内置 `物质百科 | 机理图谱 (50 + 189)` 切换），修复画布 `showScratchpad` 锁定与两处重复图标（`SlidersHorizontal` / `Sparkles`）。
 - **右上角深色状态指示器、全站 `135deg` 统一光向与 OpenBabel 一键安装修复**：
-  - 右上角状态区升级为紧凑深色底框（`.cb-status-plate`，`100×28px`）+ 中心同心径向渐变指示灯，并修复进度条色阶 CSS 变量（红→橙→绿渐变实时生效）；下拉面板含 L3 高对比筛选条、左侧状态色条、相对时间与一键 **`复制日志`**。
+  - 右上角状态区升级为浅石底槽（`var(--cb-surface-alt)` + `1px` `135deg` 细框）+ **`10px` 锐利中心同心渐变圆灯**（圆点与文字分贴左右两端并精确垂直居中对齐，动态计算宽度使 **`Logo/徽标 → 新建`** 与 **`控制台 → 状态框`** 在任意分辨率与横竖屏下严格对称 `Δ ≤ 0.2px`）；修复进度条红→橙→绿渐变 CSS 变量，下拉面板含 L3 高对比筛选条、左侧状态色条、相对时间与一键 **`复制日志`**。
   - 全站按钮、四边描边与 Lucide 图标统一采用 **`--cb-grad-angle: 135deg`**（左上→右下）微渐变体系（含 `.cb-seg-active`、`.cb-btn-crisp`、`.cb-btn-*-soft`、`.cb-btn-*-solid`、`.cb-btn-topbar-add` 等全量补齐，SVG 图标通过全局 `userSpaceOnUse` 渐变动态跟随 6 套主题与自定义配色）。
   - 修复 Windows 端 **OpenBabel 一键安装**：移除失效 `winget` 包名，改为直下官方 `OpenBabel-3.1.1-x64.exe`（自动过滤 HuggingFace 镜像）、NSIS `/S /D=` 静默安装（错误码 `740` 自动 PowerShell `RunAs` 提权）与便携版 `BABEL_LIBDIR`/`BABEL_DATADIR` 注入；新增 `pnpm docs:arch` 永久固化架构图 Sarasa Gothic 字体渲染校验。
   - 移动端竖屏（`390×844`）采用统一上拉抽屉（`42%/68%/90%`）；横屏（`844×390`）压缩顶栏且底栏/侧栏**零重叠**。
@@ -523,7 +523,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Merges `计算与产物` + `机理与弯箭头` into one continuous scroll view with `[简洁 | 完整]` on the far left and a clickable route step list; enriches `物化` (phase/temperature ruler), `立体` (symmetry overview, uncapped VSEPR table), and `波谱` (`四谱总览`).
   - Unifies `百科图谱` (567k Encyclopedia + 50 visual atlases + 189+ KB) bidirectionally with `添加物质` and keeps its Toolbox entry; fixes the `showScratchpad` canvas lock and duplicate dock icons (`SlidersHorizontal` / `Sparkles`).
 - **Dark Status Plate, Unified `135deg` Lighting System & Windows OpenBabel Installer Fix**:
-  - Upgrades the top-right status control into a compact dark plate (`.cb-status-plate`, `100×28px`) with a centered radial gradient LED and fixed red→amber→green progress-bar CSS variables; dropdown includes `.cb-seg-group` filters, left status stripes, relative timestamps, and `复制日志`.
+  - Upgrades the top-right status control into a shallow-stone slot (`var(--cb-surface-alt)` + `1px` `135deg` border) with a **`10px` sharp centered-radial LED** (dot left, text right, optically centered) whose dynamic width locks **`Logo/Edition → 新建`** and **`控制台 → 状态框`** to exact symmetry (`Δ ≤ 0.2px` across desktop viewports), alongside fixed red→amber→green progress-bar CSS variables; dropdown includes `.cb-seg-group` filters, left status stripes, relative timestamps, and `复制日志`.
   - Unifies `--cb-grad-angle: 135deg` across all button fills, 4-sided borders (`border-image`), and Lucide SVG icons (global `userSpaceOnUse` gradients dynamically tracking all 6 themes and Custom Palette).
   - Fixes Windows **OpenBabel one-click install** by replacing the missing `winget` package with the official `OpenBabel-3.1.1-x64.exe` silent NSIS install (`/S /D=`, automatic PowerShell `RunAs` elevation on error `740`, portable `BABEL_LIBDIR`/`BABEL_DATADIR` injection, and GitHub mirror input); adds `pnpm docs:arch` to lock Sarasa Gothic fonts when regenerating architecture PNGs.
   - Mobile portrait (`390×844`) unified sheet (`42%/68%/90%`) and non-overlapping landscape (`844×390`) overlay drawers.

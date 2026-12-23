@@ -424,67 +424,115 @@ async function captureAllClips(edgeBin) {
     await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
     await sleep(600);
 
-    // --- 01a: 2D Node Editor (全部补齐氢 -> 规范化 -> 完成并返回画布) ---
+    // --- 01: Infinite Canvas + 567k Instant Search (阿司匹林 -> 溴苯) ---
+    await closeAllOverlays(cdp);
+    await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
+    await sleep(450);
+    await recordClip(cdp, '01_canvas_kb', 6.59, async (ctx) => {
+      await ctx.waitUntilVirtual(1800);
+      await cdp.evalVal(`(() => {
+        const inp = document.querySelector('header input[type="text"], header input:not([type])');
+        if (!inp) return;
+        inp.focus();
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(inp, '阿司匹林');
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await ctx.waitUntilVirtual(4000);
+      await cdp.evalVal(`(() => {
+        const inp = document.querySelector('header input[type="text"], header input:not([type])');
+        if (!inp) return;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(inp, '溴苯');
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await ctx.waitUntilVirtual(5800);
+      await cdp.evalVal(`(() => {
+        const inp = document.querySelector('header input[type="text"], header input:not([type])');
+        if (inp) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+          setter?.call(inp, '');
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          inp.blur();
+        }
+        document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      })()`);
+    });
+
+    // --- 02: 2D Node Editor (全部补齐氢 -> 规范化) -> 3D 立体 seamless switch ---
     await cdp.evalVal(`(() => {
       const nodes = Array.from(document.querySelectorAll('main div.cursor-grab'));
       const pick = nodes.find(n => (n.textContent || '').includes('丁烯')) || nodes[0];
       pick?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     })()`);
     await sleep(900);
-    await recordClip(cdp, '01a_editor_2d', 4.2, async (ctx) => {
+    await recordClip(cdp, '02_editor_2d_3d', 5.2, async (ctx) => {
       await ctx.waitUntilVirtual(650);
       await pulseAndClickText(cdp, '全部补齐氢');
-      await ctx.waitUntilVirtual(1850);
+      await ctx.waitUntilVirtual(1750);
       await pulseAndClickText(cdp, '规范化');
-      await ctx.waitUntilVirtual(3100);
+      await ctx.waitUntilVirtual(2750);
+      const sw3d = await pulseAndClickText(cdp, '3D 立体');
+      console.log('  [editor 3d switch]', sw3d);
+      await ctx.waitUntilVirtual(4450);
       await pulseAndClickText(cdp, '完成并返回画布');
     });
 
-    // --- 01b: Real-Substrate Mechanism Steps (第1步 -> 第2步 -> 第3步) ---
+    // --- 03: Real-Substrate Mechanism Steps + Unified Encyclopedia Atlas ---
     await exitEditorIfNeeded(cdp);
     await closeAllOverlays(cdp);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
-    await sleep(450);
+    await sleep(400);
     await clickText(cdp, '详情', { exact: true, scope: `document.querySelector('main')` });
-    await sleep(600);
+    await sleep(550);
     await cdp.evalVal(`(() => {
       const pane = document.querySelector('[data-dock-slot="right1"]');
       const mech = Array.from(pane?.querySelectorAll('*') || []).find(el => (el.textContent || '').trim().startsWith('实时机理'));
       mech?.scrollIntoView({ block: 'start' });
     })()`);
-    await sleep(350);
-    await recordClip(cdp, '01b_mechanism_steps', 5.6, async (ctx) => {
+    await sleep(300);
+    await recordClip(cdp, '03_mechanism_atlas', 5.54, async (ctx) => {
       await pulseAndClickText(cdp, '第1步', { scope: `document.querySelector('[data-dock-slot="right1"]')` });
-      await ctx.waitUntilVirtual(1800);
+      await ctx.waitUntilVirtual(1300);
       await pulseAndClickText(cdp, '第 2 步', { scope: `document.querySelector('[data-dock-slot="right1"]')` });
-      await ctx.waitUntilVirtual(3600);
-      await pulseAndClickText(cdp, '第 3 步', { scope: `document.querySelector('[data-dock-slot="right1"]')` });
+      await ctx.waitUntilVirtual(2500);
+      await pulseAndClickText(cdp, '百科图谱', { scope: 'document' });
+      await ctx.waitUntilVirtual(3400);
+      const atlasOk = await pulseAndClickText(cdp, '机理图谱', { scope: `document.querySelector('[role="dialog"]')` });
+      console.log('  [atlas switch]', atlasOk);
     });
 
-    // --- 01c: 3D Reaction Trajectory Playing + Smooth Orbit ---
+    // --- 04: 3D Reaction Trajectory Playing + ESP Polarity Surface ---
+    await closeAllOverlays(cdp);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
     await sleep(350);
     await clickText(cdp, '反应动画', { scope: `document.querySelector('[aria-label="3D 视图模式"]')` });
-    await sleep(1600);
+    await sleep(1400);
     const box3d = await cdp.evalVal(`(() => {
       const cv = document.querySelector('[data-dock-slot="right1"] canvas');
       if (!cv) return null;
       const r = cv.getBoundingClientRect();
       return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) };
     })()`);
-    await recordClip(cdp, '01c_3d_trajectory', 5.94, async (ctx) => {
+    await recordClip(cdp, '04_3d_traj_surface', 5.0, async (ctx) => {
       if (box3d) {
-        // Gentle real 3D camera yaw drag while trajectory animates
         await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box3d.cx, y: box3d.cy, button: 'left', clickCount: 1 });
-        for (let i = 1; i <= 18; i++) {
-          await ctx.waitUntilVirtual(i * 290);
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box3d.cx + i * 6, y: box3d.cy + Math.round(Math.sin(i / 4) * 8), button: 'left', buttons: 1 });
+        for (let i = 1; i <= 10; i++) {
+          await ctx.waitUntilVirtual(i * 250);
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box3d.cx + i * 8, y: box3d.cy + Math.round(Math.sin(i / 3) * 8), button: 'left', buttons: 1 });
         }
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box3d.cx + 108, y: box3d.cy, button: 'left', clickCount: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box3d.cx + 80, y: box3d.cy, button: 'left', clickCount: 1 });
       }
+      await ctx.waitUntilVirtual(2950);
+      await pulseAndClickText(cdp, '单分子', { exact: true, scope: `document.querySelector('[aria-label="3D 视图模式"]')` });
+      await ctx.waitUntilVirtual(3550);
+      const espOk = await pulseAndClickText(cdp, '极性', { exact: true, scope: `document.querySelector('[data-dock-slot="right1"]')` });
+      console.log('  [esp surface]', espOk);
     });
+    // Reset 3D surface to '无面' after clip 04 so later scenes stay buttery fast in headless software WebGL
+    await clickText(cdp, '无面', { exact: true, scope: `document.querySelector('[data-dock-slot="right1"]')` });
 
-    // --- 02a: Macro Lab Live Play (t=0 -> 5s + thermo tab) ---
+    // --- 05: Macro Lab Live Play (t=0 -> 4.5s + thermo tab) ---
     await closeAllOverlays(cdp);
     await clickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')` });
     await sleep(250);
@@ -492,10 +540,10 @@ async function captureAllClips(edgeBin) {
     await sleep(200);
     await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
     await sleep(950);
-    await recordClip(cdp, '02a_macro_lab_live', 7.87, async (ctx) => {
+    await recordClip(cdp, '05_macro_lab', 7.4, async (ctx) => {
       await ctx.waitUntilVirtual(350);
       const played = await pulseAndClickText(cdp, '播放', { exact: true, scope: 'document' });
-      await ctx.waitUntilVirtual(3800);
+      await ctx.waitUntilVirtual(3600);
       const macroState = await cdp.evalVal(`(() => {
         const txt = (document.body.innerText || '').replace(/\\s+/g, ' ');
         const mConv = txt.match(/转化率\\s*\\/\\s*理论收率[^%]{0,20}%/);
@@ -504,12 +552,12 @@ async function captureAllClips(edgeBin) {
         return { pauseBtn, time: mTime?.[0] || null, conv: mConv?.[0] || null };
       })()`);
       console.log('  [macro check]', JSON.stringify({ played, ...macroState }));
-      await ctx.waitUntilVirtual(5000);
+      await ctx.waitUntilVirtual(4650);
       const switched = await pulseAndClickText(cdp, '温度 T(t)', { exact: false, scope: 'document' });
       console.log('  [macro thermo tab]', switched);
     });
 
-    // --- 02b: Bromobenzene (C6H5Br) 50-Isomer Enumerator + Smooth Scroll ---
+    // --- 06: Bromobenzene (C6H5Br) 50-Isomer Enumerator + Smooth Scroll ---
     await closeAllOverlays(cdp);
     await cdp.evalVal(`(() => {
       const inp = document.querySelector('header input[type="text"], header input:not([type])');
@@ -532,16 +580,12 @@ async function captureAllClips(edgeBin) {
         if (r.height < 20 || r.height > 88 || r.width < 120) return false;
         return (el.textContent || '').trim().startsWith('溴苯');
       });
-      if (!row) return { ok: false, sample: rows.slice(0, 6).map(x => (x.textContent || '').trim().slice(0, 40)) };
+      if (!row) return { ok: false };
       row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
       return { ok: true, text: (row.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 80) };
     })()`);
     await sleep(850);
-    const activeInfo = await cdp.evalVal(`(() => {
-      const ftr = (document.querySelector('footer')?.textContent || '').replace(/\\s+/g, ' ').slice(0, 120);
-      return ftr;
-    })()`);
-    console.log('  [bromobenzene select]', JSON.stringify(picked), '| footer:', activeInfo);
+    console.log('  [bromobenzene select]', JSON.stringify(picked));
     // Do NOT send Escape here: Escape deselects the newly imported Bromobenzene node!
     await cdp.evalVal(`(() => {
       const inp = document.querySelector('header input[type="text"], header input:not([type])');
@@ -564,11 +608,10 @@ async function captureAllClips(edgeBin) {
     await sleep(1300);
     const isoCount = await cdp.evalVal(`(document.querySelector('[role="dialog"]')?.textContent || '').slice(0, 280)`);
     console.log('  [isomer check]', isoCount.replace(/\s+/g, ' '));
-    await recordClip(cdp, '02b_isomer_c6h5br', 3.93, async (ctx) => {
-      // Smoothly scroll the isomer modal container down to show dozens of unique structures
+    await recordClip(cdp, '06_isomer_c6h5br', 4.14, async (ctx) => {
       for (let i = 1; i <= 24; i++) {
-        await ctx.waitUntilVirtual(350 + i * 130);
-        const y = Math.round((i / 24) * 580);
+        await ctx.waitUntilVirtual(320 + i * 140);
+        const y = Math.round((i / 24) * 620);
         await cdp.evalVal(`(() => {
           const dlg = document.querySelector('[role="dialog"]');
           if (!dlg) return;
@@ -578,22 +621,65 @@ async function captureAllClips(edgeBin) {
       }
     });
 
-    // --- 02c: Nuclear Chemistry Lab (238U -> 226Ra -> Segrè & B/A curve) ---
+    // --- 07: Spectra (四谱总览 -> ¹H NMR) + Stoichiometry ELN ---
+    await closeAllOverlays(cdp);
+    await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
+    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="spec"]')?.click()`);
+    await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="stoich"]')?.click()`);
+    await sleep(600);
+    await recordClip(cdp, '07_spectra_eln', 4.2, async (ctx) => {
+      await ctx.waitUntilVirtual(550);
+      await pulseAndClickText(cdp, '四谱总览', { scope: `document.querySelector('[data-dock-slot="right1"]')` });
+      await ctx.waitUntilVirtual(2300);
+      await pulseAndClickText(cdp, '¹H NMR', { scope: `document.querySelector('[data-dock-slot="right1"]')` });
+    });
+
+    // --- 08: Nuclear Chemistry Lab + Periodic Table Heatmap ---
     await closeAllOverlays(cdp);
     await clickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')` });
     await sleep(250);
     await clickText(cdp, '核化学');
     await sleep(200);
     await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
-    await sleep(750);
-    await recordClip(cdp, '02c_nuclear_lab_live', 3.94, async (ctx) => {
-      await ctx.waitUntilVirtual(1050);
+    await sleep(700);
+    await recordClip(cdp, '08_nuclear_periodic', 5.22, async (ctx) => {
+      await ctx.waitUntilVirtual(850);
       await pulseAndClickText(cdp, '226Ra', { scope: `document.querySelector('[role="dialog"]')` });
-      await ctx.waitUntilVirtual(2250);
+      await ctx.waitUntilVirtual(1750);
       await pulseAndClickText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')` });
+      await ctx.waitUntilVirtual(2950);
+      await closeAllOverlays(cdp);
+      await sleep(200);
+      const tbOk = await clickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')` });
+      await sleep(400);
+      const ptOk = await cdp.evalVal(`(() => {
+        const hit = Array.from(document.querySelectorAll('.cb-bauhaus-card button, body button')).find(b => b.offsetParent !== null && (b.textContent || '').includes('元素周期表'));
+        if (!hit) return false;
+        hit.click();
+        return true;
+      })()`);
+      await sleep(350);
+      await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
+      await sleep(600);
+      const enOk = await pulseAndClickText(cdp, '电负性', { scope: `document.querySelector('[role="dialog"]')` });
+      console.log('  [periodic]', JSON.stringify({ tbOk, ptOk, enOk }));
     });
 
-    // --- 03a: Single/Multi Adaptive Zero-Gap Drag + Instant Dark Theme Snap ---
+    // --- 09: Right2 Tour (任务 -> AI -> 健康 0 异常) ---
+    await closeAllOverlays(cdp);
+    await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
+    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
+    await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="compute_card"]')?.click()`);
+    await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
+    await sleep(500);
+    await recordClip(cdp, '09_ai_task_health', 4.8, async (ctx) => {
+      await ctx.waitUntilVirtual(1500);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="copilot"]')?.click()`);
+      await ctx.waitUntilVirtual(3200);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="health_check"]')?.click()`);
+    });
+
+    // --- 10: Single/Multi Adaptive Zero-Gap Drag + Instant Dark Theme Snap ---
     await closeAllOverlays(cdp);
     await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('多栏'))?.click()`);
     await sleep(250);
@@ -601,9 +687,9 @@ async function captureAllClips(edgeBin) {
     await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="health_check"]')?.click()`);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
-    await sleep(500);
-    await recordClip(cdp, '03a_workspace_dark_snap', 5.92, async (ctx) => {
-      await ctx.waitUntilVirtual(450);
+    await sleep(450);
+    await recordClip(cdp, '10_layout_dark', 5.2, async (ctx) => {
+      await ctx.waitUntilVirtual(380);
       await cdp.evalVal(`(() => {
         const btn = Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('单栏'));
         if (!btn) return;
@@ -611,7 +697,7 @@ async function captureAllClips(edgeBin) {
         window.__cbPulseAt?.(r.left + r.width / 2, r.top + r.height / 2);
         btn.click();
       })()`);
-      await ctx.waitUntilVirtual(1100);
+      await ctx.waitUntilVirtual(950);
       const handle = await cdp.evalVal(`(() => {
         const h = Array.from(document.querySelectorAll('aside.cb-dock-side-shell > div')).find(d => (d.title || '').includes('左右拖动调整单栏宽度'));
         if (!h) return null;
@@ -620,17 +706,23 @@ async function captureAllClips(edgeBin) {
       })()`);
       if (handle) {
         await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', clickCount: 1 });
-        for (let i = 1; i <= 14; i++) {
-          await ctx.waitUntilVirtual(1150 + i * 95);
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x - Math.round((i / 14) * 200), y: handle.y, button: 'left', buttons: 1 });
+        for (let i = 1; i <= 12; i++) {
+          await ctx.waitUntilVirtual(1000 + i * 100);
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x - Math.round((i / 12) * 190), y: handle.y, button: 'left', buttons: 1 });
         }
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x - 200, y: handle.y, button: 'left', clickCount: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x - 190, y: handle.y, button: 'left', clickCount: 1 });
       }
-      await ctx.waitUntilVirtual(3200);
-      // Pause recorder briefly so the warm-white -> obsidian dark theme switch is an instant crisp studio snap!
+      await ctx.waitUntilVirtual(2850);
       ctx.pauseCapture();
       await setThemeQuick(cdp, '暗夜');
-      await sleep(300);
+      for (let w = 0; w < 12; w++) {
+        const mode = await cdp.evalVal(`document.documentElement.getAttribute('data-theme-mode')`);
+        if (mode === 'dark') break;
+        await sleep(150);
+      }
+      await sleep(250);
+      const darkModeNow = await cdp.evalVal(`document.documentElement.getAttribute('data-theme-mode')`);
+      console.log('  [dark snap mode]', darkModeNow);
       ctx.resumeCapture();
     });
   } finally {
@@ -764,9 +856,9 @@ function drawCarbeneLogo(cx, cy, size, dark, progress = 1) {
   ctx.lineJoin = 'miter';
   ctx.beginPath();
   if (bondP > 0) {
-    ctx.moveTo(50, 52.5);
-    ctx.lineTo(50 - 33.5 * bondP, 52.5 + 14.5 * bondP);
-    ctx.moveTo(50, 52.5);
+    // Single continuous polyline so miter join forms a razor-clean 133.7° apex with zero protrusion
+    ctx.moveTo(50 - 33.5 * bondP, 52.5 + 14.5 * bondP);
+    ctx.lineTo(50, 52.5);
     ctx.lineTo(50 + 33.5 * bondP, 52.5 + 14.5 * bondP);
   }
   ctx.stroke();
@@ -782,55 +874,41 @@ function drawCarbeneLogo(cx, cy, size, dark, progress = 1) {
 }
 
 function drawPrologue(localT) {
-  const holdSilence = localT >= 7.45;
-  ctx.fillStyle = holdSilence ? '#141413' : '#FAF9F6';
+  ctx.fillStyle = '#FAF9F6';
   ctx.fillRect(0, 0, W, H);
-  drawGrid(holdSilence);
+  drawGrid(false);
 
-  // Subtle side bars expanding
-  const barE = easeOutQuint(Math.min(1, localT / 0.9));
+  const barE = easeOutQuint(Math.min(1, localT / 0.45));
   ctx.fillStyle = '#C8231B';
   ctx.fillRect(0, 0, 18 * barE, H);
   ctx.fillStyle = '#1446A0';
   ctx.fillRect(W - 18 * barE, 0, 18 * barE, H);
 
-  const logoP = Math.min(1, Math.max(0, (localT - 0.35) / 1.4));
-  drawCarbeneLogo(W / 2, H / 2 - 140, 176, holdSilence, logoP);
+  const logoP = Math.min(1, Math.max(0, localT / 0.85));
+  drawCarbeneLogo(W / 2, H / 2 - 126, 172, false, logoP);
 
-  // Title reveal
-  const t1 = easeOutCubic(Math.min(1, Math.max(0, (localT - 1.5) / 0.7)));
+  const t1 = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.45) / 0.5)));
   ctx.save();
   ctx.globalAlpha = t1;
   ctx.textAlign = 'center';
-  ctx.fillStyle = holdSilence ? '#FFFFFF' : '#181715';
+  ctx.fillStyle = '#181715';
   ctx.font = '800 84px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText('Carbene', W / 2 - 58, H / 2 + 46 + (1 - t1) * 18);
+  ctx.fillText('Carbene', W / 2 - 58, H / 2 + 54 + (1 - t1) * 14);
 
-  // v1.0.0 chip
-  ctx.fillStyle = holdSilence ? '#C8231B' : '#181715';
-  ctx.fillRect(W / 2 + 126, H / 2 - 12 + (1 - t1) * 18, 128, 46);
+  ctx.fillStyle = '#181715';
+  ctx.fillRect(W / 2 + 126, H / 2 - 4 + (1 - t1) * 14, 128, 46);
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 26px "Sarasa UI SC", monospace';
-  ctx.fillText('v1.0.0', W / 2 + 190, H / 2 + 20 + (1 - t1) * 18);
+  ctx.fillText('v1.0.0', W / 2 + 190, H / 2 + 28 + (1 - t1) * 14);
   ctx.restore();
 
-  // Tagline reveal
-  const t2 = easeOutCubic(Math.min(1, Math.max(0, (localT - 2.6) / 0.75)));
+  const t2 = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.9) / 0.5)));
   ctx.save();
   ctx.globalAlpha = t2;
   ctx.textAlign = 'center';
-  ctx.fillStyle = holdSilence ? '#DEDAD0' : '#403E38';
-  ctx.font = '600 36px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText(CFG.brand.tagline, W / 2, H / 2 + 122 + (1 - t2) * 14);
-  ctx.restore();
-
-  const t3 = easeOutCubic(Math.min(1, Math.max(0, (localT - 4.1) / 0.75)));
-  ctx.save();
-  ctx.globalAlpha = t3;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = holdSilence ? '#9B968B' : '#6E685C';
-  ctx.font = '500 22px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText(CFG.brand.subtitle, W / 2, H / 2 + 174);
+  ctx.fillStyle = '#403E38';
+  ctx.font = '600 34px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(CFG.brand.tagline, W / 2, H / 2 + 126 + (1 - t2) * 10);
   ctx.restore();
 }
 
@@ -965,18 +1043,31 @@ async function renderAt(tSec) {
     ctx.font = '500 19px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
     ctx.fillText(scene.subtitleZh || '', FR.x + 26, 89);
 
-    // Right outlined act pill
+    // Right outlined act pill + optional compact metric stat badge
     const pillText = scene.actLabel || '';
     ctx.font = '700 17px "Sarasa UI SC", monospace';
     const pw = Math.ceil(ctx.measureText(pillText).width) + 34;
+    const pillX = FR.x + FR.w - pw;
     ctx.fillStyle = isDark ? '#171B24' : '#FFFFFF';
-    ctx.fillRect(FR.x + FR.w - pw, 40, pw, 38);
+    ctx.fillRect(pillX, 40, pw, 38);
     ctx.strokeStyle = scene.accentToken || '#181715';
     ctx.lineWidth = 2;
-    ctx.strokeRect(FR.x + FR.w - pw, 40, pw, 38);
+    ctx.strokeRect(pillX, 40, pw, 38);
     ctx.textAlign = 'center';
     ctx.fillStyle = isDark ? '#FFFFFF' : '#181715';
-    ctx.fillText(pillText, FR.x + FR.w - pw / 2, 65);
+    ctx.fillText(pillText, pillX + pw / 2, 65);
+
+    if (scene.statBadge) {
+      const statText = scene.statBadge;
+      ctx.font = '700 16px "Sarasa UI SC", monospace';
+      const sw = Math.ceil(ctx.measureText(statText).width) + 28;
+      const sx = pillX - sw - 12;
+      ctx.fillStyle = scene.accentToken || '#181715';
+      ctx.fillRect(sx, 40, sw, 38);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(statText, sx + sw / 2, 65);
+    }
     ctx.restore();
 
     // 1:1 pixel-sharp live app window
@@ -1033,14 +1124,31 @@ document.fonts.ready.then(async () => {
 let playing = false;
 let curTime = 0;
 let lastTs = performance.now();
+const audioDelay = (CFG.audio && Number(CFG.audio.delaySec)) || 0;
+const syncBgm = (t, allowPlay) => {
+  if (!bgm) return;
+  if (t < audioDelay) {
+    bgm.pause();
+    if (bgm.currentTime > 0.05) bgm.currentTime = 0;
+    return;
+  }
+  const target = Math.max(0, t - audioDelay);
+  if (allowPlay && bgm.paused) {
+    bgm.currentTime = target;
+    bgm.play().catch(() => {});
+  } else if (!allowPlay && Math.abs(bgm.currentTime - target) > 0.25) {
+    bgm.currentTime = target;
+  }
+};
 const loop = async (now) => {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
   if (playing) {
-    curTime = bgm && !bgm.paused ? bgm.currentTime : curTime + dt;
+    curTime += dt;
+    syncBgm(curTime, true);
     if (curTime >= totalSec) {
       curTime = 0;
-      if (bgm) { bgm.currentTime = 0; bgm.play().catch(() => {}); }
+      syncBgm(0, false);
     }
     await renderAt(curTime);
   }
@@ -1052,18 +1160,18 @@ playBtn.onclick = () => {
   playing = !playing;
   playBtn.textContent = playing ? '暂停' : '播放';
   if (bgm) {
-    if (playing) { bgm.currentTime = curTime; bgm.play().catch(() => {}); }
+    if (playing) syncBgm(curTime, true);
     else bgm.pause();
   }
 };
 restartBtn.onclick = () => {
   curTime = 0; playing = true; playBtn.textContent = '暂停';
-  if (bgm) { bgm.currentTime = 0; bgm.play().catch(() => {}); }
+  syncBgm(0, false);
   void renderAt(0);
 };
 scrub.oninput = () => {
   curTime = (Number(scrub.value) / 1000) * totalSec;
-  if (bgm) bgm.currentTime = curTime;
+  syncBgm(curTime, playing);
   void renderAt(curTime);
 };
 </script>
@@ -1096,6 +1204,7 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
     `http://127.0.0.1:${port}/promo_player.html`,
   ], { stdio: 'ignore' });
 
+  const audioDelayMs = Math.round(((config.audio && Number(config.audio.delaySec)) || 0) * 1000);
   const ffArgs = ['-y', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-framerate', String(FPS), '-i', '-'];
   if (hasBgm) ffArgs.push('-i', bgmFile);
   ffArgs.push(
@@ -1103,7 +1212,12 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
     '-pix_fmt', 'yuv420p',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
   );
-  if (hasBgm) ffArgs.push('-c:a', 'aac', '-b:a', '192k', '-shortest');
+  if (hasBgm) {
+    if (audioDelayMs > 0) {
+      ffArgs.push('-af', `adelay=${audioDelayMs}|${audioDelayMs},apad=whole_dur=${totalSec.toFixed(2)}`);
+    }
+    ffArgs.push('-c:a', 'aac', '-b:a', '192k', '-t', totalSec.toFixed(2));
+  }
   ffArgs.push('-movflags', '+faststart', mp4Path);
 
   const ffProc = spawn(ffmpegBin, ffArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
