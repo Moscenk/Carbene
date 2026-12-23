@@ -7,6 +7,7 @@
 
 import { generateOfflineIupacName } from './iupacEngine';
 import { computeSummary, elementByNum } from './localKernel';
+import { getNuclideMassU } from './nuclearChemEngine';
 import { formatDisplayFormula, formatDisplayFormulaSubscript, formatFormulaSubscript } from './physicalStateEngine';
 import type { ChemGraph } from './types';
 
@@ -55,7 +56,10 @@ export interface MolecularAnnotation {
 export function computeExactMass(graph: ChemGraph): number {
   let mass = 0;
   for (const a of graph.atoms) {
-    const iso = MONOISOTOPIC_MASS[a.atomic_num] ?? elementByNum(a.atomic_num).exact_mass ?? elementByNum(a.atomic_num).atomic_weight;
+    const hasIso = a.isotope != null && a.isotope > 0;
+    const iso = hasIso
+      ? getNuclideMassU(a.atomic_num, a.isotope!)
+      : (MONOISOTOPIC_MASS[a.atomic_num] ?? elementByNum(a.atomic_num).exact_mass ?? elementByNum(a.atomic_num).atomic_weight);
     mass += iso + (a.implicit_h || 0) * MONOISOTOPIC_MASS[1];
   }
   return Number(mass.toFixed(4));

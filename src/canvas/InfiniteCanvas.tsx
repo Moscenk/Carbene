@@ -2801,6 +2801,20 @@ export const InfiniteCanvas: React.FC = () => {
                     <line x1={leftJuncX} y1={effectiveRyMid + 3.5} x2={rightJuncX - 6} y2={pyMid + 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
                     <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
                   </g>
+                ) : arrowKind === 'nuclear' ? (
+                  <g
+                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenEdgeId(edge.id);
+                    }}
+                  >
+                    <line x1={leftJuncX} y1={effectiveRyMid} x2={rightJuncX} y2={pyMid} stroke="transparent" strokeWidth={20} />
+                    <line x1={leftJuncX} y1={effectiveRyMid - 2.6} x2={rightJuncX - 6} y2={pyMid - 2.6} stroke="#7c3aed" strokeWidth={2.2} />
+                    <line x1={leftJuncX} y1={effectiveRyMid + 2.6} x2={rightJuncX - 6} y2={pyMid + 2.6} stroke="#d97706" strokeWidth={2.2} />
+                    <path d={`M ${rightJuncX - 10} ${pyMid - 8} L ${rightJuncX + 3} ${pyMid} L ${rightJuncX - 10} ${pyMid + 8} Z`} fill="#7c3aed" />
+                  </g>
                 ) : (
                   <g
                     style={{ pointerEvents: 'stroke', cursor: 'pointer' }}

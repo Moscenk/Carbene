@@ -152,7 +152,7 @@ export function buildForceShowCarbonSet(graph: ChemGraph): Set<number> {
 
   for (const a of graph.atoms) {
     if (a.atomic_num !== 6) continue;
-    if (a.formal_charge !== 0 || a.radical_electrons !== 0) {
+    if (a.formal_charge !== 0 || a.radical_electrons !== 0 || (a.isotope != null && a.isotope > 0)) {
       result.add(a.id);
       continue;
     }
@@ -227,6 +227,7 @@ export function computeAtomLabelLayout(
     deg > 0 &&
     atom.formal_charge === 0 &&
     atom.radical_electrons === 0 &&
+    !(atom.isotope != null && atom.isotope > 0) &&
     !isAlleneCenter
   ) {
     return {

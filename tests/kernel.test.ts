@@ -78,6 +78,22 @@ import {
   evalIndicatorColor,
 } from '../src/kernel/physChemEngine';
 import { predictSpectroscopy } from '../src/kernel/spectroscopyEngine';
+import {
+  computeBindingEnergyMev,
+  evaluateNuclearReaction,
+  getNuclideMassU,
+  simulateMolecularDecayGraph,
+  solveBatemanChain,
+  traceDecayChain,
+} from '../src/kernel/nuclearChemEngine';
+import {
+  buildCftComplexNode,
+  buildCrystalUnitNode,
+  buildElementCanvasNode,
+  buildTitrationCanvasNetwork,
+  offsetNetworkWithoutOverlap,
+} from '../src/kernel/canvasToolBridge';
+import { ALL_TOOLBOX_TOOLS, TOOLBOX_GROUPS } from '../src/ui/toolboxRegistry';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Molecule, ConformerGenerator, ForceFieldMMFF94, Resources } from 'openchemlib';
@@ -11293,6 +11309,103 @@ async function runAsyncArchitectureTests() {
     clearPhyschemGnnCache();
     results.push({
       name: '回归测试 #147（v1.0.0-rc.1 第三轮：Stein–Brown + Yalkowsky UPPER + Eyring 热分解 + Kapustinskii + Physchem-GNN L2）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #148（v1.0.0-rc.1 第四轮：核化学 SEMF/AME2020/Bateman/Q值/阈值 + 画布同位素标记与嬗变 + 工具箱声明式注册与双向桥接）
+  try {
+    // 1. 结合能峰值 56Fe > 4He & 238U (B/A ≈ 8.79 MeV/nucleon)
+    const baFe56 = computeBindingEnergyMev(26, 56) / 56;
+    const baHe4 = computeBindingEnergyMev(2, 4) / 4;
+    const baU238 = computeBindingEnergyMev(92, 238) / 238;
+    if (!(baFe56 > 8.7 && baFe56 < 8.9 && baFe56 > baHe4 && baFe56 > baU238)) {
+      throw new Error(`Binding energy per nucleon peak check failed: Fe56=${baFe56}, He4=${baHe4}, U238=${baU238}`);
+    }
+
+    // 2. D + T -> 4He + n (Q ≈ +17.59 MeV)
+    const dtRxn = evaluateNuclearReaction(
+      [{ z: 1, a: 2, coeff: 1 }, { z: 1, a: 3, coeff: 1 }],
+      [{ z: 2, a: 4, coeff: 1 }, { z: 0, a: 1, coeff: 1 }]
+    );
+    if (!dtRxn.conservedA || !dtRxn.conservedZ || Math.abs(dtRxn.qValueMev - 17.59) > 0.25) {
+      throw new Error(`D-T fusion Q check failed: A=${dtRxn.conservedA}, Z=${dtRxn.conservedZ}, Q=${dtRxn.qValueMev}`);
+    }
+
+    // 3. 235U + n -> 141Ba + 92Kr + 3n (Q ≈ +173 MeV)
+    const uFiss = evaluateNuclearReaction(
+      [{ z: 92, a: 235, coeff: 1 }, { z: 0, a: 1, coeff: 1 }],
+      [{ z: 56, a: 141, coeff: 1 }, { z: 36, a: 92, coeff: 1 }, { z: 0, a: 1, coeff: 3 }]
+    );
+    if (!uFiss.conservedA || !uFiss.conservedZ || uFiss.qValueMev < 165 || uFiss.qValueMev > 185) {
+      throw new Error(`U-235 fission Q check failed: Q=${uFiss.qValueMev}`);
+    }
+
+    // 4. 吸热反应阈值 14N + 4He -> 17O + 1H (Q ≈ -1.19 MeV, Eth > |Q|)
+    const nAlpha = evaluateNuclearReaction(
+      [{ z: 7, a: 14, coeff: 1 }, { z: 2, a: 4, coeff: 1 }],
+      [{ z: 8, a: 17, coeff: 1 }, { z: 1, a: 1, coeff: 1 }]
+    );
+    if (!nAlpha.conservedA || !nAlpha.conservedZ || nAlpha.qValueMev >= 0 || (nAlpha.thresholdMev ?? 0) <= Math.abs(nAlpha.qValueMev)) {
+      throw new Error(`Endothermic 14N(α,p)17O threshold check failed: Q=${nAlpha.qValueMev}, Eth=${nAlpha.thresholdMev}`);
+    }
+
+    // 5. Bateman 衰变链严格总核数守恒 Σ N_i(t) = 1.0
+    const uChain = traceDecayChain(92, 238, 5);
+    const bat = solveBatemanChain(uChain.chain, 24);
+    for (let ti = 0; ti < bat.timesSec.length; ti++) {
+      const sum = bat.fractions.reduce((acc, row) => acc + (row[ti] ?? 0), 0);
+      if (!Number.isFinite(sum) || Math.abs(sum - 1.0) > 1e-3) {
+        throw new Error(`Bateman conservation failed at t=${bat.timesSec[ti]}: sum=${sum}`);
+      }
+    }
+
+    // 6. 画布同位素标记质量 + 强制显示碳标签 + 分子内 β⁻ 嬗变 (14C -> 14N)
+    const c14Node = {
+      id: 'n-c14',
+      title: '14C-甲醇',
+      x: 0,
+      y: 0,
+      graph: parseSmilesV08('CO'),
+      kind: 'molecule' as const,
+    };
+    const cAtom = c14Node.graph.atoms.find((a) => a.atomic_num === 6)!;
+    cAtom.isotope = 14;
+    if (!shouldForceShowCarbonLabel(c14Node.graph, cAtom)) {
+      throw new Error('Isotope-labeled carbon should force-show label');
+    }
+    const c14Sum = computeSummary(c14Node.graph);
+    if (c14Sum.exact_mass < 33.5 || Math.abs(getNuclideMassU(6, 14) - 14.003242) > 1e-4) {
+      throw new Error(`14C exact mass mismatch: ${c14Sum.exact_mass}`);
+    }
+    const decayNet = simulateMolecularDecayGraph(c14Node, cAtom.id);
+    if (!decayNet || decayNet.edge.arrow_kind !== 'nuclear' || !decayNet.daughterNode.graph.atoms.some((a) => a.atomic_num === 7 && a.isotope === 14)) {
+      throw new Error('Molecular 14C -> 14N beta-minus transmutation failed');
+    }
+
+    // 7. 工具箱声明式注册（4 组 11 项无重复）与画布桥接构造器
+    const ids = ALL_TOOLBOX_TOOLS.map((t) => t.id);
+    if (TOOLBOX_GROUPS.length !== 4 || ALL_TOOLBOX_TOOLS.length !== 11 || new Set(ids).size !== 11) {
+      throw new Error(`Toolbox registry check failed: groups=${TOOLBOX_GROUPS.length}, total=${ALL_TOOLBOX_TOOLS.length}`);
+    }
+    const elNode = buildElementCanvasNode(26);
+    const cftNode = buildCftComplexNode(26, 2, 'H₂O', 'octahedral');
+    const xtalNode = buildCrystalUnitNode('NaCl', 'NaCl', 'Fm-3m', 2.16);
+    const titNet = buildTitrationCanvasNetwork('h3po4', '磷酸', 'H₃PO₄', 0.1, 25, 0.1, 12.5, 2.15);
+    const shifted = offsetNetworkWithoutOverlap([elNode], [cftNode, xtalNode], 120);
+    if (cftNode.graph.atoms.length !== 7 || titNet.edges.length !== 1 || shifted[0].x <= elNode.x) {
+      throw new Error('Canvas tool bridge constructor or non-overlap offset failed');
+    }
+
+    results.push({
+      name: '回归测试 #148（v1.0.0-rc.1 第四轮：核化学 SEMF/AME2020/Bateman/Q值/阈值 + 14C 分子嬗变 + 工具箱注册与桥接）',
+      ok: true,
+      detail: `Fe56 B/A=${baFe56.toFixed(2)} | D+T Q=${dtRxn.qValueMev.toFixed(2)} MeV | U235 Q=${uFiss.qValueMev.toFixed(1)} MeV | 14C mass=${c14Sum.exact_mass.toFixed(3)} | tools=4/11`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #148（v1.0.0-rc.1 第四轮：核化学 SEMF/AME2020/Bateman/Q值/阈值 + 14C 分子嬗变 + 工具箱注册与桥接）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

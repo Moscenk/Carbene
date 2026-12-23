@@ -21,6 +21,7 @@ pub enum ReactionArrowKind {
     Equilibrium,
     Resonance,
     Retrosynthesis,
+    Nuclear,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -570,5 +571,31 @@ mod tests {
         recompute_stoich_dag(&mut doc);
         assert_eq!(doc.edges[0].catalysts.len(), 1);
         assert_eq!(doc.edges[0].catalysts[0].node_id, "cat1");
+    }
+
+    #[test]
+    fn test_nuclear_arrow_kind_serde_roundtrip() {
+        let json = r#"{
+            "id": "nuc-doc",
+            "title": "Nuclear Arrow Test",
+            "nodes": [
+                {"id": "u1", "title": "235U", "x": 0, "y": 0, "graph": {"id": "u1", "revision": 1, "atoms": [{"id": 1, "atomic_num": 92, "formal_charge": 0, "lone_pairs": 0, "radical_electrons": 0, "implicit_h": 0, "pos_2d": [0.0, 0.0], "pos_3d": null, "isotope": 235}], "bonds": []}},
+                {"id": "p1", "title": "141Ba", "x": 200, "y": 0, "graph": {"id": "p1", "revision": 1, "atoms": [{"id": 1, "atomic_num": 56, "formal_charge": 0, "lone_pairs": 0, "radical_electrons": 0, "implicit_h": 0, "pos_2d": [0.0, 0.0], "pos_3d": null, "isotope": 141}], "bonds": []}}
+            ],
+            "edges": [
+                {
+                    "id": "e-nuc",
+                    "reactants": [{"node_id": "u1", "coeff": 1, "equiv": 1, "mass_g": null, "moles_mmol": 1, "is_limiting": true}],
+                    "products": [{"node_id": "p1", "coeff": 1, "equiv": 1, "mass_g": null, "moles_mmol": 1, "is_limiting": false}],
+                    "yield_percent": 100.0,
+                    "arrow_kind": "nuclear"
+                }
+            ]
+        }"#;
+        let doc: CanvasDocument = serde_json::from_str(json).expect("parse nuclear arrow doc");
+        assert_eq!(doc.edges[0].arrow_kind, Some(ReactionArrowKind::Nuclear));
+        assert_eq!(doc.nodes[0].graph.atoms[0].isotope, Some(235));
+        let out = serde_json::to_string(&doc).expect("serialize nuclear arrow doc");
+        assert!(out.contains("\"nuclear\""), "expected nuclear arrow kind in {}", out);
     }
 }

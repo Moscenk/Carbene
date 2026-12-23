@@ -37,7 +37,9 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.0.0-rc.1 瑞士包豪斯架构：第一性原理物态/热力学引擎、31+1 ONNX 矩阵（含双头 Physchem-GNN-v2）、56.7 万物质库与全平台分级](docs/assets/editions-architecture-v100.png)
+![Carbene v1.0.0-rc.1 瑞士包豪斯架构：第一性原理物态/热力学引擎、核化学实验室、11 工具箱双向联动、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+
+![Carbene v1.0.0-rc.1 核化学与核素实验室：AME2020/SEMF 衰变链、解析 Bateman 动力学曲线、Q 值/阈值配平与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
 ![Carbene v1.0.0-rc.1 瑞士包豪斯暖白工作台：统一极简顶栏、实时相态/来源徽标与卡宾旗舰对照反应路线](docs/assets/screenshot-carbene-route.png)
 
@@ -94,6 +96,11 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 修复 **Stein–Brown (1994)** 沸点分段公式倒置导致大分子出现 `-30000 °C` 估算异常的根因，升级熔点为 **Yalkowsky UPPER** 热力学方程（图拓扑柔性度 `Φ` + WL 旋转对称数 `σ`），并接入 **Eyring/Arrhenius 单分子热分解门控 `Td`**（沸腾前热分解自动标定 `bpC = null`）；
   - 全量移除硬编码估算兜底：纯单质直查元素周期表实测 `mpK/bpK`，离子盐改用 **Kapustinskii–Jenkins–Glasser** 晶格能与 Pauling 电负性离子度判据（区分共价 `TiCl₄` 与真实离子盐），修复知识库温度解析误抓 `分解放 N2` / `2M` 的缺陷，并合并 `macroLabEngine` 重复溶剂沸点表至 `SOLVENT_DESCRIPTORS`；
   - 将 `Physchem-GNN` ONNX 升级为 **7 输出双头（新增 `mpC`，融合 50 条精编 + 172 条离线库实测数据联合掩码训练，Bp MAE 13.5 °C / Mp MAE 20.4 °C）**，并在 Rust、Web ONNX 与主画布接入适用域（AD）门控 L2 异步缓存融合。
+- **核化学与核素实验室（画布深度联动 · `nuclearChemEngine.ts` · `NuclearChemModal.tsx`）**：
+  - 严格保持化学反应元素守恒门控不变，独立引入 `AtomNode.isotope`（Rust `chem-core` SMILES `[14C]`/`[235U]`/`[D]`/`[T]` 往返序列化）、`ReactionArrowKind::Nuclear` 双线紫/琥珀色核反应箭头与精确同位素质量计算；
+  - 内置 ~110 种 **IAEA AME2020 / NUBASE2020** 关键核素 + **Bethe–Weizsäcker SEMF** 连续外推，覆盖衰变链追踪、解析 **Bateman** 方程（严格总核数守恒）、核反应 `A/Z` 配平与 `Q` 值/吸热阈值 `Eth`、Segrè 核素图与 $B/A$ 结合能曲线，并支持画布分子同位素上标标记（强制显式碳标签）与一键分子内 `β⁻/α` 嬗变写回画布。
+- **工具箱高内聚重构与 11 工具 ↔ 画布双向联动（`toolboxRegistry.ts` · `canvasToolBridge.ts`）**：
+  - 收敛重复量子入口为声明式 **4 大领域组 × 11 项工具** 注册表；通过统一纯函数桥接层为 **元素周期表**（放入画布 / 直跳核素）、**晶体与 XRD**（晶胞化学式写入画布）、**晶体场 CFT**（配位拓扑写入画布）、**滴定与烧杯**（酸碱体系写入画布）与 **物质百科**（一键定位当前画布物质）补齐双向联动。
 
 <details>
 <summary><strong>历史版本更新日志（v1.0.0-beta.6 – v0.6.2）</strong></summary>
@@ -490,7 +497,12 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Fixes the inverted **Stein–Brown (1994)** boiling-point branches that produced `-30000 °C` on macromolecules, upgrades melting-point estimation to **Yalkowsky UPPER** ($T_m = 1000\Delta H_m / \max(25, 56.5 - R\ln\sigma + 9.2\Phi)$ with WL orbit symmetry `σ` and topological flexibility `Φ`), and adds **Eyring/Arrhenius unimolecular thermal decomposition `Td`** (`bpC = null` when decomposing before boiling).
   - Eliminates hardcoded fallbacks: pure elements read `PERIODIC_ELEMENTS` `mpK/bpK` directly; salts use Pauling ionic character + **Kapustinskii–Jenkins–Glasser** lattice energy (separating covalent `TiCl₄` from ionic salts); KB temperature parsing rejects `"分解放 N2"` / `"2M"`; deduplicates `macroLabEngine` solvent boiling points into `SOLVENT_DESCRIPTORS`.
   - Upgrades **`Physchem-GNN-v2`** to **7 outputs** (adding `mpC`, trained offline on 50 curated 7-head samples + 172 real KB experimental `mpC/bpC` entries with masked Smooth-L1 loss: **Bp MAE 13.5 °C / Mp MAE 20.4 °C**), wired across Rust, Web ONNX, and an AD-gated async L2 cache on canvas cards.
-- **Macro Lab, 45-Reaction Audit & Full Verification Gates (`147/147 TS + 39/39 Rust + Fuzzer 27/27 & 16/16`)**:
+- **Nuclear Chemistry Lab & Canvas-Linked Isotopes (`nuclearChemEngine.ts`, `NuclearChemModal.tsx`, `chem-core`)**:
+  - Keeps chemical reaction element conservation untouched while introducing `AtomNode.isotope` (with Rust `chem-core` SMILES round-trip for `[14C]`, `[235U]`, `[18O]`, `[D]`, `[T]`), `ReactionArrowKind::Nuclear` double-stroke arrows, left-superscript isotope rendering, and exact nuclide masses in molecule summaries.
+  - Bundles ~110 **AME2020/NUBASE2020** nuclides with **Bethe–Weizsäcker SEMF** fallback: decay chain tracing, exact analytical **Bateman** solver, strict `A/Z`-conserved `Q`-value / threshold (`Eth`) balancing, Segrè chart, $B/A$ curve, and one-click in-molecule isotope tagging / transmutation directly back to the canvas.
+- **High-Cohesion Toolbox Registry & 11-Tool Canvas Bridges (`toolboxRegistry.ts`, `canvasToolBridge.ts`)**:
+  - Consolidates the duplicate Quantum entry into a declarative **4-group, 11-tool registry** backed by a pure bridge layer adding bidirectional canvas actions to **Periodic Table**, **Crystal/XRD**, **CFT Complex Builder**, **Titration Lab**, and **Substance Encyclopedia**.
+- **Macro Lab, 45-Reaction Audit & Full Verification Gates (`148/148 TS + 41/41 Rust + Fuzzer 27/27 & 16/16`)**:
   - Prevents `Math.exp` `NaN` overflow on strongly exergonic reactions, keeps a fixed dark optical glass viewport in light themes, fixes `AgCl` ionic representation, organic azide perception, functional-group-scored acidic H deprotonation, `SN2` BEP barriers, and encyclopedia dual-card rendering.
 
 <details>

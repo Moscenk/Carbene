@@ -5,10 +5,12 @@ import {
   Download,
   FileUp,
   Layers,
+  Plus,
   RotateCcw,
   Sparkles,
   X,
 } from 'lucide-react';
+import { buildCrystalUnitNode } from '../kernel/canvasToolBridge';
 import {
   CRYSTAL_PRESETS,
   XRD_SOURCES,
@@ -27,6 +29,7 @@ export const CrystalLabModal: React.FC = () => {
   const setShowCrystalModal = useWorkspaceStore((s) => s.setShowCrystalModal);
   const pendingCifImport = useWorkspaceStore((s) => s.pendingCifImport);
   const setPendingCifImport = useWorkspaceStore((s) => s.setPendingCifImport);
+  const appendReactionNetworkToCanvas = useWorkspaceStore((s) => s.appendReactionNetworkToCanvas);
 
   const [presetId, setPresetId] = useState<string>(CRYSTAL_PRESETS[0].id);
   const [customCif, setCustomCif] = useState<{ name: string; text: string } | null>(null);
@@ -255,6 +258,28 @@ export const CrystalLabModal: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const node = buildCrystalUnitNode(
+                  crystal.name,
+                  crystal.formula,
+                  crystal.spaceGroup,
+                  crystal.densityGcm3
+                );
+                appendReactionNetworkToCanvas(
+                  [node],
+                  [],
+                  `已将晶体 ${crystal.name} (${crystal.formula}) 写入画布`
+                );
+                setShowCrystalModal(false);
+              }}
+              className="cb-btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5"
+              title="将当前晶胞化学式与空间群元数据作为卡片放入画布"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              写入画布
+            </button>
             <button
               type="button"
               onClick={() => cifInputRef.current?.click()}

@@ -25,6 +25,7 @@ struct ParsedAtom {
     explicit_h: Option<u8>,
     is_aromatic: bool,
     chiral: Option<TetrahedralParity>,
+    isotope: Option<u16>,
     /// 记录按 SMILES 出现顺序连接的邻居占位符（用于精确四面体手性奇偶性判定）
     /// `u32::MAX` 代表该位置是方括号内联氢（如 `[C@@H]`）
     order_slots: Vec<u32>,
@@ -243,6 +244,7 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
                     explicit_h: Some(0),
                     is_aromatic: false,
                     chiral: None,
+                    isotope: None,
                     order_slots: Vec::new(),
                 };
                 let new_idx = parsed_atoms.len();
@@ -275,6 +277,7 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
                     explicit_h: None,
                     is_aromatic: is_arom,
                     chiral: None,
+                    isotope: None,
                     order_slots: Vec::new(),
                 };
                 let new_idx = parsed_atoms.len();
@@ -321,6 +324,7 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
     for (idx, pa) in parsed_atoms.iter().enumerate() {
         let mut node = AtomNode::new((idx + 1) as u32, pa.atomic_num, idx as f64 * 1.4, 0.0);
         node.formal_charge = pa.formal_charge;
+        node.isotope = pa.isotope;
         if let Some(eh) = pa.explicit_h {
             node.implicit_h = eh;
         }
@@ -501,10 +505,16 @@ fn parse_bracket_atom(inner: &str) -> Result<ParsedAtom, String> {
     let bytes = inner.as_bytes();
     let mut pos = 0usize;
 
-    // 1. 可选同位素（跳过数字）
+    // 1. 可选同位素质量数（如 [14C]、[235U]、[2H]）
+    let iso_start = pos;
     while pos < bytes.len() && bytes[pos].is_ascii_digit() {
         pos += 1;
     }
+    let mut isotope: Option<u16> = if pos > iso_start {
+        inner[iso_start..pos].parse::<u16>().ok().filter(|&v| v > 0)
+    } else {
+        None
+    };
 
     if pos >= bytes.len() {
         return Err(format!("方括号原子缺少元素符号: [{inner}]"));
@@ -523,6 +533,13 @@ fn parse_bracket_atom(inner: &str) -> Result<ParsedAtom, String> {
         }
     }
     let sym = &inner[sym_start..pos];
+    if isotope.is_none() {
+        if sym == "D" {
+            isotope = Some(2);
+        } else if sym == "T" {
+            isotope = Some(3);
+        }
+    }
     let atomic_num = symbol_to_atomic_num(sym)
         .ok_or_else(|| format!("未知元素符号: '{sym}' in [{inner}]"))?;
 
@@ -593,6 +610,7 @@ fn parse_bracket_atom(inner: &str) -> Result<ParsedAtom, String> {
         explicit_h: Some(explicit_h),
         is_aromatic,
         chiral,
+        isotope,
         order_slots: Vec::new(),
     })
 }
@@ -994,6 +1012,7 @@ fn emit_atom_token(atom: &AtomNode, is_arom: bool, buf: &mut String) {
     let needs_bracket = !is_organic_subset
         || atom.formal_charge != 0
         || atom.radical_electrons != 0
+        || atom.isotope.is_some()
         || (is_arom && atom.atomic_num == 7 && atom.implicit_h > 0);
 
     if !needs_bracket {
@@ -1006,6 +1025,11 @@ fn emit_atom_token(atom: &AtomNode, is_arom: bool, buf: &mut String) {
     }
 
     buf.push('[');
+    if let Some(iso) = atom.isotope {
+        if iso > 0 {
+            buf.push_str(&iso.to_string());
+        }
+    }
     if is_arom && matches!(atom.atomic_num, 5 | 6 | 7 | 8 | 15 | 16 | 33 | 34) {
         buf.push_str(&elem.symbol.to_ascii_lowercase());
     } else {
@@ -1037,4 +1061,31 @@ fn splitmix64(mut x: u64) -> u64 {
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
     x ^ (x >> 31)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_isotope_smiles_roundtrip() {
+        let g = parse_smiles("[14C]O[2H]", "iso-test").expect("parse isotope smiles");
+        let c = g.atoms.iter().find(|a| a.atomic_num == 6).expect("carbon");
+        assert_eq!(c.isotope, Some(14));
+        let h = g.atoms.iter().find(|a| a.atomic_num == 1).expect("deuterium");
+        assert_eq!(h.isotope, Some(2));
+        let emitted = to_canonical_smiles(&g);
+        assert!(emitted.contains("[14C"), "expected [14C] in {}", emitted);
+
+        let u = parse_smiles("[235U]", "u235").expect("parse u235");
+        assert_eq!(u.atoms[0].atomic_num, 92);
+        assert_eq!(u.atoms[0].isotope, Some(235));
+
+        let o18 = parse_smiles("[18O]=C=O", "o18").expect("parse o18");
+        assert!(o18.atoms.iter().any(|a| a.atomic_num == 8 && a.isotope == Some(18)));
+
+        let dt = parse_smiles("[D][T]", "dt").expect("parse D/T");
+        assert_eq!(dt.atoms[0].isotope, Some(2));
+        assert_eq!(dt.atoms[1].isotope, Some(3));
+    }
 }

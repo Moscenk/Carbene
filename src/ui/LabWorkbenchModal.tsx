@@ -6,9 +6,11 @@ import {
   Download,
   FileSpreadsheet,
   FlaskConical,
+  Plus,
   Scale,
   X,
 } from 'lucide-react';
+import { buildTitrationCanvasNetwork } from '../kernel/canvasToolBridge';
 import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';
 import {
   ACID_PRESETS,
@@ -32,6 +34,7 @@ export const LabWorkbenchModal: React.FC = () => {
   const workbenchInitialTab = useWorkspaceStore((s) => s.workbenchInitialTab);
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const appendReactionNetworkToCanvas = useWorkspaceStore((s) => s.appendReactionNetworkToCanvas);
 
   const [tab, setTab] = useState<'stoich' | 'titration'>(workbenchInitialTab);
 
@@ -644,6 +647,32 @@ export const LabWorkbenchModal: React.FC = () => {
                           {ep.label} ({ep.volumeMl.toFixed(1)} mL)
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const net = buildTitrationCanvasNetwork(
+                            activeAcidPreset.id,
+                            activeAcidPreset.name,
+                            activeAcidPreset.formula,
+                            acidConcM,
+                            acidVolMl,
+                            baseConcM,
+                            clampedVBase,
+                            snapshot.pH
+                          );
+                          appendReactionNetworkToCanvas(
+                            net.nodes,
+                            net.edges,
+                            `已将 ${activeAcidPreset.name} 滴定体系写入画布`
+                          );
+                          setShowWorkbenchModal(false);
+                        }}
+                        className="cb-btn-secondary px-2 py-0.5 rounded inline-flex items-center gap-1"
+                        title="将当前酸碱滴定体系（酸 + NaOH ⇌ 水）写入无限画布"
+                      >
+                        <Plus className="w-3 h-3" />
+                        写入滴定体系
+                      </button>
                     </div>
                   </div>
                 </div>

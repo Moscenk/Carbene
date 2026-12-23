@@ -1,5 +1,9 @@
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import {
+  buildElementCanvasNode,
+  offsetNetworkWithoutOverlap,
+} from '../kernel/canvasToolBridge';
+import {
   buildMechanismPlan,
   buildReactionIntermediates,
   type MechanismStageSummary,
@@ -1282,6 +1286,8 @@ export interface WorkspaceState {
   showCrystalModal: boolean;
   showIsomerModal: boolean;
   showWorkbenchModal: boolean;
+  showNuclearModal: boolean;
+  nuclearModalContext: { atomicNum?: number; isotope?: number; nodeId?: string } | null;
   workbenchInitialTab: 'stoich' | 'titration';
   quantumLabInitialTab: 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft' | 'physchem';
   macroLabNodeIds: string[] | null;
@@ -1588,6 +1594,11 @@ export interface WorkspaceState {
   setShowIsomerModal: (open: boolean) => void;
   setShowWorkbenchModal: (open: boolean) => void;
   openWorkbenchModal: (tab?: 'stoich' | 'titration') => void;
+  setShowNuclearModal: (open: boolean) => void;
+  openNuclearModal: (ctx?: { atomicNum?: number; isotope?: number; nodeId?: string } | null) => void;
+  appendReactionNetworkToCanvas: (nodes: CanvasNode[], edges: ReactionEdge[], statusMsg?: string) => void;
+  tagAtomIsotopeOnNode: (nodeId: string, atomId: number | 'all_matching', atomicNum: number, massNumber: number | null) => void;
+  insertElementNodeToCanvas: (atomicNum: number, isotope?: number | null) => void;
   setPendingCifImport: (payload: { name: string; content: string } | null) => void;
   setPendingExpSpecImport: (payload: { name: string; content: string } | null) => void;
   replaceNodeGraph: (nodeId: string, graph: ChemGraph, newTitle?: string) => void;
@@ -2318,6 +2329,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showCrystalModal: false,
   showIsomerModal: false,
   showWorkbenchModal: false,
+  showNuclearModal: false,
+  nuclearModalContext: null,
   workbenchInitialTab: 'stoich',
   quantumLabInitialTab: 'mo',
   macroLabNodeIds: null,
@@ -5623,7 +5636,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   autoBalanceAllReactions: async () => {
     const { doc, undoStack } = get();
     const reactionEdges = doc.edges.filter(
-      (e) => e.reactants.length > 0 && e.products.length > 0
+      (e) => e.reactants.length > 0 && e.products.length > 0 && e.arrow_kind !== 'nuclear'
     );
     if (reactionEdges.length === 0) {
       set({ statusMessage: '当前画布中没有已绘制的反应，未作改动' });
@@ -5639,7 +5652,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const nodeCoeffUpdates = new Map<string, number>();
 
     const nextEdges = mergedDoc.edges.map((e) => {
-      if (e.reactants.length === 0 || e.products.length === 0) return e;
+      if (e.reactants.length === 0 || e.products.length === 0 || e.arrow_kind === 'nuclear') return e;
       const rGraphs = e.reactants
         .map((r) => nodeMap.get(r.node_id)?.graph)
         .filter((g): g is ChemGraph => Boolean(g));
@@ -6348,6 +6361,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
     if (!edge) return { balanced: false, message: '未找到反应边' };
+    if (edge.arrow_kind === 'nuclear') {
+      return { balanced: false, message: '核反应边按核子数与电荷守恒，不走化学配平' };
+    }
     const mergedDoc = mergeDuplicateEdgeProducts(doc, new Set([edgeId]));
     const mergedEdge = mergedDoc.edges.find((e) => e.id === edgeId);
     if (!mergedEdge) return { balanced: false, message: '未找到反应边' };
@@ -8187,6 +8203,62 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       showWorkbenchModal: true,
       workbenchInitialTab: tab ?? 'stoich',
     }),
+  setShowNuclearModal: (open) =>
+    set((st) => ({
+      showNuclearModal: open,
+      nuclearModalContext: open ? st.nuclearModalContext : null,
+    })),
+  openNuclearModal: (ctx) =>
+    set({
+      showNuclearModal: true,
+      nuclearModalContext: ctx ?? null,
+    }),
+  appendReactionNetworkToCanvas: (rawNodes, rawEdges, statusMsg) => {
+    if (rawNodes.length === 0) return;
+    const { doc, undoStack } = get();
+    const placedNodes = offsetNetworkWithoutOverlap(doc.nodes, rawNodes);
+    const nextNodes = [...doc.nodes, ...placedNodes];
+    const nextEdges = [...doc.edges, ...rawEdges];
+    const firstId = placedNodes[0]?.id ?? null;
+    set({
+      doc: { ...doc, nodes: nextNodes, edges: nextEdges },
+      activeNodeId: firstId,
+      selectedNodeIds: placedNodes.map((n) => n.id),
+      undoStack: [...undoStack.slice(-29), doc],
+      redoStack: [],
+      statusMessage: statusMsg ?? `已写入 ${placedNodes.length} 个节点与 ${rawEdges.length} 条连线到画布`,
+    });
+  },
+  tagAtomIsotopeOnNode: (nodeId, atomId, atomicNum, massNumber) => {
+    const { doc, undoStack } = get();
+    const target = doc.nodes.find((n) => n.id === nodeId);
+    if (!target) return;
+    const nextIso = massNumber != null && massNumber > 0 ? Math.round(massNumber) : null;
+    const nextAtoms = target.graph.atoms.map((a) => {
+      if (atomId === 'all_matching') {
+        return a.atomic_num === atomicNum ? { ...a, isotope: nextIso } : a;
+      }
+      return a.id === atomId ? { ...a, isotope: nextIso } : a;
+    });
+    const nextGraph: ChemGraph = {
+      ...target.graph,
+      revision: (target.graph.revision || 0) + 1,
+      atoms: nextAtoms,
+    };
+    const nextNodes = doc.nodes.map((n) => (n.id === nodeId ? { ...n, graph: nextGraph } : n));
+    set({
+      doc: { ...doc, nodes: nextNodes },
+      undoStack: [...undoStack.slice(-29), doc],
+      redoStack: [],
+      statusMessage: nextIso
+        ? `已将「${target.title}」指定原子标记为质量数 ${nextIso}`
+        : `已清除「${target.title}」指定原子同位素标记`,
+    });
+  },
+  insertElementNodeToCanvas: (atomicNum, isotope) => {
+    const node = buildElementCanvasNode(atomicNum, isotope);
+    get().appendReactionNetworkToCanvas([node], [], `已将 ${node.title} 加入画布`);
+  },
   setPendingCifImport: (payload) => set({ pendingCifImport: payload }),
   setPendingExpSpecImport: (payload) => set({ pendingExpSpecImport: payload }),
   replaceNodeGraph: (nodeId, graph, newTitle) => {

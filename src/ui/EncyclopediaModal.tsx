@@ -21,6 +21,7 @@ import {
 import { SubstanceFilterBar } from './SubstanceFilterBar';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
+import { stripFormulaSuffixFromTitle } from '../kernel/physicalStateEngine';
 import { getSubstanceCardProfiles } from '../kernel/substanceCards';
 import type { ChemGraph } from '../kernel/types';
 import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
@@ -32,8 +33,14 @@ export const EncyclopediaModal: React.FC = () => {
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
   const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
+  const doc = useWorkspaceStore((s) => s.doc);
+  const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const activeCanvasNode = useMemo(
+    () => (activeNodeId ? doc.nodes.find((n) => n.id === activeNodeId) ?? null : null),
+    [doc.nodes, activeNodeId]
+  );
 
-  const { query, inputProps: searchInputProps } = useImeSearchQuery('');
+  const { query, setQuery, inputProps: searchInputProps } = useImeSearchQuery('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [filter, setFilter] = useState<SubstanceFilterState>({
     domains: [],
@@ -314,6 +321,17 @@ export const EncyclopediaModal: React.FC = () => {
                 className="cb-search-input w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
               />
             </div>
+            {activeCanvasNode && (
+              <button
+                type="button"
+                onClick={() => setQuery(stripFormulaSuffixFromTitle(activeCanvasNode.title))}
+                className="cb-btn-secondary px-2.5 py-1.5 inline-flex items-center gap-1 shrink-0 max-w-[160px]"
+                title={`检索当前画布选中物质：${activeCanvasNode.title}`}
+              >
+                <Atom className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">定位：{stripFormulaSuffixFromTitle(activeCanvasNode.title)}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setFavoritesOnly((v) => !v)}

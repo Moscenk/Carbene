@@ -1581,6 +1581,22 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </text>
             )}
 
+            {/* 核素质量数左上标（如 ¹⁴C、²³⁵U、¹⁸O、²H） */}
+            {label.visible && atom.isotope != null && atom.isotope > 0 && (
+              <text
+                x={x - symHalfW - 0.8}
+                y={y - 3.5}
+                textAnchor="end"
+                fill={atomColor}
+                fontSize={9}
+                fontWeight={700}
+                fontFamily="var(--cb-font-mono, monospace)"
+                className="pointer-events-none"
+              >
+                {atom.isotope}
+              </text>
+            )}
+
             {/* 过渡/内过渡金属与零价金属单质在开启孤对电子显示时的紧致小 × 提示（与 computeLonePairDots 严格一一对应，无例外） */}
             {showLonePairs &&
               label.visible &&

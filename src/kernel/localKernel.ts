@@ -1,4 +1,5 @@
 import { materializeSuperatomsForCompute } from '../editor2d/superatoms';
+import { getNuclideMassU } from './nuclearChemEngine';
 import type {
   AnalyzeGraphResponse,
   AtomNode,
@@ -515,8 +516,10 @@ export function computeSummary(graph: ChemGraph): GraphSummary {
   for (const atom of materialized.atoms) {
     const info = elementByNum(atom.atomic_num);
     counts.set(info.symbol, (counts.get(info.symbol) ?? 0) + 1);
-    exactMass += info.exact_mass;
-    molWeight += info.atomic_weight;
+    const hasIso = atom.isotope != null && atom.isotope > 0;
+    const isoMass = hasIso ? getNuclideMassU(atom.atomic_num, atom.isotope!) : null;
+    exactMass += isoMass ?? info.exact_mass;
+    molWeight += isoMass ?? info.atomic_weight;
     if (atom.atomic_num !== 1) heavyAtoms++;
     netCharge += atom.formal_charge;
 

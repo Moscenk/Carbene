@@ -45,6 +45,7 @@ export const CommandPalette: React.FC = () => {
   const setShowCrystalModal = useWorkspaceStore((s) => s.setShowCrystalModal);
   const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
+  const openNuclearModal = useWorkspaceStore((s) => s.openNuclearModal);
   const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
@@ -187,6 +188,13 @@ export const CommandPalette: React.FC = () => {
         label: '打开宏观实验过程模拟器（装置 · 液液分层/析晶/产气 · 动力学演进 · 萃取后处理）',
         keywords: 'macro lab experiment flask reflux phase separation workup kinetics sop 宏观 实验 装置 分层 后处理 萃取 动力学',
         run: () => setShowMacroLabModal(true),
+      },
+      {
+        id: 'open-nuclear-lab',
+        category: '化学实验室',
+        label: '打开核化学与核素实验室（衰变链/Bateman · Q 值 · 核素图 · 画布同位素标记）',
+        keywords: 'nuclear decay bateman fission fusion isotope q-value segre 核化学 核反应 衰变 同位素 裂变 聚变',
+        run: () => openNuclearModal(null),
       },
       {
         id: 'open-phase-diagram',

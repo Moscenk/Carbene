@@ -166,6 +166,8 @@ export const PeriodicTableModal: React.FC = () => {
   const setActiveElement = useWorkspaceStore((s) => s.setActiveElement);
   const activeTool = useWorkspaceStore((s) => s.activeTool);
   const setActiveTool = useWorkspaceStore((s) => s.setActiveTool);
+  const insertElementNodeToCanvas = useWorkspaceStore((s) => s.insertElementNodeToCanvas);
+  const openNuclearModal = useWorkspaceStore((s) => s.openNuclearModal);
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
   const isDark = resolveTheme(themeId, customColors).isDark;
@@ -390,6 +392,28 @@ export const PeriodicTableModal: React.FC = () => {
                       展开大学化学详情
                     </>
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    insertElementNodeToCanvas(selected.z);
+                    setShowPeriodicModal(false);
+                  }}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                  title="作为单质原子卡片直接加入画布"
+                >
+                  放入画布
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPeriodicModal(false);
+                    openNuclearModal({ atomicNum: selected.z });
+                  }}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                  title="在核化学实验室查看该元素的核素、衰变链与 Q 值"
+                >
+                  核素/核化学
                 </button>
                 <button
                   type="button"

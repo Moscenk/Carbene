@@ -59,6 +59,8 @@ pub struct AtomNode {
     pub implicit_h: u8,
     pub pos_2d: [f64; 2],
     pub pos_3d: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isotope: Option<u16>,
 }
 
 impl AtomNode {
@@ -72,6 +74,7 @@ impl AtomNode {
             implicit_h: 0,
             pos_2d: [x, y],
             pos_3d: None,
+            isotope: None,
         }
     }
 }

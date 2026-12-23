@@ -21,6 +21,7 @@ import {
   LayoutGrid,
   PenTool,
   Plus,
+  Radiation,
   Save,
   Scale,
   Search,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react';
 import { isTauriRuntime, saveTextFile } from '../kernel/kernelBridge';
 import { useImeSearchQuery } from './useImeSearchQuery';
+import { TOOLBOX_GROUPS, type ToolboxIconName, type ToolboxToolId } from './toolboxRegistry';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
 import {
   generateElnMarkdown,
@@ -123,6 +125,7 @@ export const TopToolbar: React.FC = () => {
   const setShowCrystalModal = useWorkspaceStore((s) => s.setShowCrystalModal);
   const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
+  const openNuclearModal = useWorkspaceStore((s) => s.openNuclearModal);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
 
@@ -1241,147 +1244,59 @@ export const TopToolbar: React.FC = () => {
               <div
                 ref={portalMenuRef}
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
-                className="cb-bauhaus-card w-64 max-h-[80vh] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
+                className="cb-bauhaus-card w-72 max-h-[82vh] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
               >
-                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                  基础参考
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
+                {(() => {
+                  const iconMap: Record<ToolboxIconName, React.ComponentType<{ className?: string }>> = {
+                    Grid3X3, BookOpen, Camera, GitBranch, FlaskConical, Scale, Radiation, TrendingUp, Box, GitFork, Atom,
+                  };
+                  const launchTool = (id: ToolboxToolId) => {
                     setOpenMenu(null);
-                    setShowPeriodicModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Grid3X3 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>元素周期表</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowEncyclopediaModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>物质百科</span>
-                </button>
-
-                <div className="my-1 border-t border-slate-800" />
-                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                  合成与实验
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowRetroModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <GitBranch className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                  <span>逆合成规划器</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowMacroLabModal(true, null);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <FlaskConical className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>宏观实验模拟器</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openWorkbenchModal('stoich');
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Scale className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>称量与滴定</span>
-                </button>
-
-                <div className="my-1 border-t border-slate-800" />
-                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                  结构与理论计算
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowIsomerModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <GitFork className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>异构与共振</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowCrystalModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Box className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>晶体与 XRD</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowPhaseModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>热力学相图</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openQuantumModal('cft');
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Atom className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>晶体场 CFT 计算器</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openQuantumModal('mo');
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Atom className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>量子 / 波谱 / 氢轨道实验室</span>
-                </button>
-
-                <div className="my-1 border-t border-slate-800" />
-                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                  智能识别
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowOcsrModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Camera className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                  <span>图片识图 (OCSR)</span>
-                </button>
+                    switch (id) {
+                      case 'periodic': setShowPeriodicModal(true); break;
+                      case 'encyclopedia': setShowEncyclopediaModal(true); break;
+                      case 'ocsr': setShowOcsrModal(true); break;
+                      case 'retro': setShowRetroModal(true); break;
+                      case 'macro_lab': setShowMacroLabModal(true, null); break;
+                      case 'workbench': openWorkbenchModal('stoich'); break;
+                      case 'nuclear': openNuclearModal(activeNodeId ? { nodeId: activeNodeId } : null); break;
+                      case 'phase': setShowPhaseModal(true); break;
+                      case 'crystal': setShowCrystalModal(true); break;
+                      case 'isomer': setShowIsomerModal(true); break;
+                      case 'quantum': openQuantumModal('mo'); break;
+                    }
+                  };
+                  return TOOLBOX_GROUPS.map((grp, gi) => (
+                    <React.Fragment key={grp.id}>
+                      {gi > 0 && <div className="my-1 border-t border-slate-800" />}
+                      <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                        {grp.label}
+                      </div>
+                      {grp.tools.map((tool) => {
+                        const Icon = iconMap[tool.icon];
+                        return (
+                          <button
+                            key={tool.id}
+                            type="button"
+                            onClick={() => launchTool(tool.id)}
+                            title={tool.shortDesc}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                          >
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <Icon className={`w-3.5 h-3.5 shrink-0 ${tool.accentClass}`} />
+                              <span className="truncate">{tool.label}</span>
+                            </span>
+                            {tool.canvasLinked && activeNodeId && tool.linkBadge && (
+                              <span className="text-[10px] font-mono px-1 py-0.25 border border-slate-700 text-slate-400 shrink-0">
+                                {tool.linkBadge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </React.Fragment>
+                  ));
+                })()}
               </div>,
               document.body
             )}

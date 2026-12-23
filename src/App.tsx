@@ -82,6 +82,9 @@ const IsomerExplorerModal = lazy(() =>
 const LabWorkbenchModal = lazy(() =>
   import('./ui/LabWorkbenchModal').then((m) => ({ default: m.LabWorkbenchModal }))
 );
+const NuclearChemModal = lazy(() =>
+  import('./ui/NuclearChemModal').then((m) => ({ default: m.NuclearChemModal }))
+);
 
 export const App: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
@@ -105,6 +108,7 @@ export const App: React.FC = () => {
   const showCrystalModal = useWorkspaceStore((s) => s.showCrystalModal);
   const showIsomerModal = useWorkspaceStore((s) => s.showIsomerModal);
   const showWorkbenchModal = useWorkspaceStore((s) => s.showWorkbenchModal);
+  const showNuclearModal = useWorkspaceStore((s) => s.showNuclearModal);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
@@ -448,6 +452,7 @@ export const App: React.FC = () => {
         if (st.showCrystalModal) { st.setShowCrystalModal(false); return; }
         if (st.showIsomerModal) { st.setShowIsomerModal(false); return; }
         if (st.showWorkbenchModal) { st.setShowWorkbenchModal(false); return; }
+        if (st.showNuclearModal) { st.setShowNuclearModal(false); return; }
         if (st.showBatchDrawer) { st.toggleBatchDrawer(); return; }
         return;
       }
@@ -1095,6 +1100,7 @@ export const App: React.FC = () => {
         {showCrystalModal && <CrystalLabModal />}
         {showIsomerModal && <IsomerExplorerModal />}
         {showWorkbenchModal && <LabWorkbenchModal />}
+        {showNuclearModal && <NuclearChemModal />}
       </Suspense>
       <CommandPalette />
     </div>

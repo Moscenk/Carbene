@@ -66,6 +66,8 @@ export interface AtomNode {
   implicit_h: number;
   pos_2d: [number, number];
   pos_3d: [number, number, number] | null;
+  /** 核素质量数 A（如 14 表示 ¹⁴C、235 表示 ²³⁵U、2 表示 ²H；undefined/null 表示天然丰度） */
+  isotope?: number | null;
   /** 反应原子-原子映射编号 (:1, :2, ...) */
   atom_map_num?: number;
   /** 马库什 R-group 标签 (如 R1, R2) */
@@ -238,7 +240,15 @@ export interface MechanismResult {
 // ===== 里程碑 2：可计算无限合成画布 & 响应式当量 DAG =====
 
 export type CanvasNodeKind = 'molecule' | 'intermediate' | 'transition_state' | 'reagent';
-export type ReactionArrowKind = 'forward' | 'equilibrium' | 'resonance' | 'retrosynthesis';
+export type ReactionArrowKind = 'forward' | 'equilibrium' | 'resonance' | 'retrosynthesis' | 'nuclear';
+
+export interface NuclearReactionMeta {
+  category: 'decay' | 'fission' | 'fusion' | 'transmutation' | 'capture';
+  qValueMev: number;
+  halfLifeText?: string;
+  modeLabel?: string;
+  massDefectU?: number;
+}
 
 export interface CanvasNode {
   id: string;
@@ -318,6 +328,8 @@ export interface ReactionEdge {
   reagents_text: string;
   mechanism_arrows: CurvedArrowOp[];
   arrow_kind?: ReactionArrowKind;
+  /** 核化学反应元数据（仅 arrow_kind === 'nuclear' 时使用，与化学反应引擎完全解耦） */
+  nuclear_meta?: NuclearReactionMeta;
   mechanism_atlas_id?: string;
   step_label?: string;
   /** 反应生成后若用户修改了关联物质卡片的用量/比例，箭头变虚线提示需重新推演或配平 */
