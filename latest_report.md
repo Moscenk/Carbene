@@ -1,35 +1,37 @@
-# Carbene 自动化题海巡检报告 (`run_20261223_172734`)
+# Carbene 自动化题海巡检报告 (`run_20261223_230740`)
 
-- **模式**：`full-stack` | **Seed**：`919689` | **Rust GEM CLI**：`已连接`
-- **总题数**：`200` | **已裁决**：`166` | **待定期精审 (UNCOVERED)**：`34`
+- **模式**：`full-stack` | **Seed**：`301508` | **Rust GEM CLI**：`已连接`
+- **总题数**：`200` | **已裁决**：`164` | **待定期精审 (UNCOVERED)**：`36`
 
 ## 1. 核心记分卡（对比上轮）
 
 | 指标 | 本轮表现 | 趋势 |
 | :--- | ---: | :--- |
-| 已裁决通过率 | **100.0%** (166/166) |  (+0.6% ↑) |
-| L0 零硬不变量违背率 | **100.0%** (200/200) |  (持平) |
-| 顺序对称率 (A+B = B+A) | **100.0%** |  (持平) |
-| TIER1/2 失败数 | **0** |  (-1.00 ↓) |
+| 已裁决通过率 | **99.4%** (163/164) |  (-0.6% ↓) |
+| L0 零硬不变量违背率 | **99.5%** (199/200) |  (-0.5% ↓) |
+| 顺序对称率 (A+B = B+A) | **99.5%** |  (-0.5% ↓) |
+| TIER1/2 失败数 | **1** |  (+1.00 ↑) |
 | 黄金集 (Golden) 召回 / 阴性拦截 | **100.0%** / **100.0%** | 总计 43 题 |
 
 ## 2. 六大分桶表现
 
 | 分桶 | 题数 | PASS | FAIL / L0_BUG | UNCOVERED | 通过率（已裁决） |
 | :--- | ---: | ---: | ---: | ---: | ---: |
+| `rare_polyfunc` | 30 | 1 | 1 | 28 | 50.0% |
 | `catalytic` | 40 | 40 | 0 | 0 | 100.0% |
 | `explicit_negative` | 40 | 40 | 0 | 0 | 100.0% |
 | `positive_perturb` | 40 | 40 | 0 | 0 | 100.0% |
-| `rare_polyfunc` | 30 | 1 | 0 | 29 | 100.0% |
-| `inorganic_redox` | 20 | 15 | 0 | 5 | 100.0% |
+| `inorganic_redox` | 20 | 12 | 0 | 8 | 100.0% |
 | `metamorphic` | 30 | 30 | 0 | 0 | 100.0% |
 
 ## 3. 模块故障归因排行（Pareto Top-5）
 
 | 疑似模块 | 根因标签 | 命中题数 |
 | :--- | :--- | ---: |
-| - | 无故障 | 0 |
+| `Stage1_Gate` | `reactant_order_asymmetry` | 1 |
 
 ## 4. 典型错题样本（最多 15 题）
 
-本轮零失败。
+| Case ID | 分桶 | 判定 | 反应物 & 条件 | Carbene 输出 | 期望 / 原因 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `rare_0147` | `rare_polyfunc` | **ENGINEERING_BUG** | 十四烷 + (1R,2R)-cyclohexane-1,2-diol + N,N-dimethyl-4-phenyldiazenylaniline + 2-methoxy-4-methyl-1-propan-2-ylbenzene + imidazolidine-2-thione + (2S)-2-amino-3-(4-hydroxy-3-iodophenyl)propanoic acid (toluene, 333.26K) | 不反应 / - /  | fwd=(none, reacted=false) vs rev=(none, reacted=true) |
