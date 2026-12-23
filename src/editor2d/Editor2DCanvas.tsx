@@ -1907,7 +1907,7 @@ export const Editor2DCanvas: React.FC = () => {
       </div>
 
       <div className="relative flex-1 min-h-0 overflow-hidden">
-        {/* 左侧元素栏（2 列紧凑包豪斯网格，一次展示 18 种常用元素 + 118 周期表 + 模板，与 3D 编辑器完全一致） */}
+        {/* 左侧元素栏（2 列紧凑网格，一次展示 18 种常用元素 + 118 周期表 + 模板，与 3D 编辑器完全一致） */}
         <div
           data-layer="toolbar"
           onPointerDown={(e) => e.stopPropagation()}

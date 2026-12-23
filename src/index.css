@@ -52,7 +52,7 @@
   --cb-dot: #ccc7bb;
   --cb-3d-bg: #f9f8f5;
   --cb-mol-bg: #ffffff;
-  /* 构成主义（Constructivism）大色块视觉骨架变量（全主题统一派生） */
+  /* 平面大色块视觉骨架变量（全主题统一派生） */
   --cb-bauhaus-red: #c8231b;
   --cb-primary-btn-bg: #181715;
   --cb-primary-btn-fg: #ffffff;
@@ -468,7 +468,7 @@ pre {
 
 /* 4 级语义组件标准（严格区分黑 / 红 / 蓝 / 白）：
  * 1) 黑色（--cb-primary-btn-bg / --cb-primary-btn-fg）：全站统一用于【主操作 CTA】（.cb-btn-primary / .cb-block-accent / .cb-btn-ink：+添加物质、导出实验单、执行计算、确认提交）与【平台徽标】(.cb-edition-platform)
- * 2) 红色（--cb-bauhaus-red，包豪斯主题主色）：全站统一用于【大类选择按钮 / 线 / 图标 / 字体】（.cb-major-active / .cb-tab-active / .cb-inspector-tab-active / 聚焦线 / 模块主图标）与【危险操作】（.cb-btn-danger）
+ * 2) 红色（--cb-bauhaus-red，主题强调红）：全站统一用于【大类选择按钮 / 线 / 图标 / 字体】（.cb-major-active / .cb-tab-active / .cb-inspector-tab-active / 聚焦线 / 模块主图标）与【危险操作】（.cb-btn-danger）
  * 3) 蓝色（--cb-active-bg / --cb-active-fg）：全站统一用于【细分选择 / 二级激活态】（.cb-block-active / .cb-btn-ghost-active：细分分类筛选、缩放档位、视图开关、单个元素选中）
  * 4) 白色/纸面（--cb-surface + 1px 边框）：【顶栏「加入画布」(.cb-btn-topbar-add) & 常规/次级按钮 (.cb-btn-secondary / .cb-btn-ghost)】 */
 .cb-btn-primary {
@@ -581,7 +581,7 @@ pre {
   color: var(--cb-ink) !important;
 }
 
-/* 瑞士/包豪斯无框排版按钮：纯净融于白底平面，悬停轻落暖石灰块，杜绝“灰砖墙” */
+/* 无框排版按钮：纯净融于白底平面，悬停轻落暖石灰块，杜绝“灰砖墙” */
 .cb-btn-ghost {
   background-color: transparent !important;
   color: var(--cb-ink) !important;
@@ -630,7 +630,7 @@ pre {
   margin: 0 4px;
 }
 
-/* 右侧检查器大类标签页：白底 + 2px 构成主义红底线与红字，清晰区分大类激活态 */
+/* 右侧检查器大类标签页：白底 + 2px 强调红底线与红字，清晰区分大类激活态 */
 .cb-inspector-tab {
   background-color: transparent !important;
   color: var(--cb-ink-muted) !important;
@@ -651,9 +651,9 @@ pre {
 }
 
 /* ============================================================================
- * 全主题构成主义海报风格（Constructivist Poster · 大色块 · 统一 1px 建筑细线 · 0px 直角）
- * 纯粹平面几何、高反差实色块、克制统一的 1px 外廓线与 3px 构成主义红锚条、零投影
- * 适用于全部主题（包豪斯纯白 / 电纸书暖纸 / 纯黑白灰 / 暗夜 / 冷白 / 松绿 / 自定义）
+ * 全主题现代平面风格（大色块 · 统一 1px 细线 · 0px 直角）
+ * 纯粹平面几何、高反差实色块、克制统一的 1px 外廓线与 3px 强调红锚条、零投影
+ * 适用于全部主题（暖白 / 电纸书暖纸 / 纯黑白灰 / 暗夜 / 冷白 / 松绿 / 自定义）
  * 同时覆盖 #root 与 createPortal 挂载到 body 的浮动菜单（.cb-bauhaus-card）
  * ============================================================================ */
 /* 全站 0px 直角：覆盖所有 Tailwind rounded-* 修饰（含 createPortal 挂载到 body 的弹窗与菜单） */
@@ -662,7 +662,7 @@ pre {
   border-radius: 0px !important;
 }
 
-/* 彻底消除所有伪 3D / 新粗野投影、毛玻璃模糊与发光外环，回归构成主义纯粹平面 */
+/* 彻底消除所有伪 3D / 新粗野投影、毛玻璃模糊与发光外环，回归纯粹平面 */
 [class*='shadow-'],
 .shadow {
   box-shadow: none !important;
@@ -692,7 +692,7 @@ pre {
   border-width: 0 !important;
 }
 
-/* 全站弹窗统一构成主义框架：1px 墨线外廓、无彩色锚条、零投影
+/* 全站弹窗统一框架：1px 墨线外廓、无彩色锚条、零投影
  * 仅命中 z-50 的模态遮罩直系 dialog，避免误伤 z-40 的拖放提示浮层。 */
 .fixed.inset-0.z-50 > div {
   border: 1px solid color-mix(in srgb, var(--cb-ink) 22%, transparent) !important;
@@ -713,7 +713,7 @@ pre {
   border-top-color: rgba(148, 163, 184, 0.22) !important;
 }
 
-/* 右侧抽屉统一 1px 结构分隔线；输入框用纯平色块底 + 1px 底线，聚焦转为 2px 构成主义红 */
+/* 右侧抽屉统一 1px 结构分隔线；输入框用纯平色块底 + 1px 底线，聚焦转为 2px 强调红 */
 #root aside {
   border-color: var(--cb-border) !important;
   border-left-width: 1px !important;
@@ -748,7 +748,7 @@ pre {
   border-bottom: 0 !important;
 }
 
-/* 构成主义浮动面板/下拉菜单/悬浮栏：统一 1px 墨线外廓 + 零阴影，去掉红色装饰锚条 */
+/* 浮动面板/下拉菜单/悬浮栏：统一 1px 墨线外廓 + 零阴影，去掉红色装饰锚条 */
 .cb-bauhaus-card {
   border: 1px solid color-mix(in srgb, var(--cb-ink) 22%, transparent) !important;
   outline: none !important;
@@ -790,7 +790,7 @@ pre {
   color: var(--cb-ink-muted) !important;
 }
 
-/* 活动画布主标签：干净底面 + 3px 构成主义红顶线 + 红色标题字 */
+/* 活动画布主标签：干净底面 + 3px 强调红顶线 + 红色标题字 */
 .cb-tab-active {
   background-color: var(--cb-surface) !important;
   color: var(--cb-bauhaus-red) !important;
@@ -800,7 +800,7 @@ pre {
   color: var(--cb-bauhaus-red) !important;
 }
 
-/* 构成主义画布悬浮操作坞（大色块、统一 1px 外廓、零投影） */
+/* 画布悬浮操作坞（大色块、统一 1px 外廓、零投影） */
 .cb-canvas-dock {
   background-color: var(--cb-surface) !important;
   border: 1px solid color-mix(in srgb, var(--cb-ink) 26%, transparent) !important;
@@ -817,7 +817,7 @@ pre {
   color: var(--cb-ink) !important;
 }
 
-/* 大类选择激活态：实心构成主义红底 + 135deg 微渐变 + 纯白字 */
+/* 大类选择激活态：实心强调红底 + 135deg 微渐变 + 纯白字 */
 .cb-major-active,
 :root[data-theme-mode='light'] .cb-major-active,
 :root[data-theme-mode='dark'] .cb-major-active {
@@ -1334,7 +1334,7 @@ html[data-cb-layout="portrait"] .cb-dock-right {
   max-width: none !important;
   overflow-x: auto;
 }
-/* 移动端竖屏：桌面停靠栏全部隐藏，由统一包豪斯底部抽屉接管（完整保留全部 3 栏 10 组件） */
+/* 移动端竖屏：桌面停靠栏全部隐藏，由统一底部抽屉接管（完整保留全部 3 栏 10 组件） */
 html[data-cb-layout="portrait"] .cb-dock-side-shell,
 html[data-cb-layout="portrait"] .cb-dock-bottom-shell {
   display: none !important;
@@ -1432,6 +1432,22 @@ html {
   }
 }
 
+.cb-status-plate {
+  background-color: var(--cb-primary-btn-bg) !important;
+  color: var(--cb-primary-btn-fg) !important;
+  border: 1px solid color-mix(in srgb, var(--cb-primary-btn-fg) 22%, var(--cb-primary-btn-bg)) !important;
+  transition: filter 120ms ease, box-shadow 120ms ease;
+}
+:root[data-theme-mode='dark'] .cb-status-plate {
+  border-color: var(--cb-primary-btn-border) !important;
+}
+.cb-status-plate:hover {
+  filter: brightness(1.12);
+}
+.cb-status-plate-open {
+  box-shadow: inset 0 -2px 0 var(--cb-bauhaus-red) !important;
+}
+
 .cb-status-led {
   --cb-led-color: var(--cb-accent);
   display: inline-block;
@@ -1451,6 +1467,25 @@ html {
     inset 0 1px 1px rgba(255, 255, 255, 0.55),
     inset 0 -1px 1.5px rgba(0, 0, 0, 0.24) !important;
   transition: background 180ms ease, border-color 180ms ease, filter 180ms ease;
+}
+
+.cb-status-plate .cb-status-led {
+  width: 9px;
+  height: 9px;
+  border: 1px solid color-mix(in srgb, var(--cb-led-color) 45%, #ffffff) !important;
+  background: radial-gradient(
+    circle at 35% 30%,
+    #ffffff 0%,
+    color-mix(in srgb, var(--cb-led-color) 32%, #ffffff) 30%,
+    color-mix(in srgb, var(--cb-led-color) 62%, #ffffff) 68%,
+    var(--cb-led-color) 100%
+  ) !important;
+  box-shadow:
+    0 0 6px color-mix(in srgb, var(--cb-led-color) 65%, #ffffff),
+    inset 0 1px 1px rgba(255, 255, 255, 0.85) !important;
+}
+:root[data-theme-id='mono-high-contrast'] .cb-status-plate .cb-status-led {
+  --cb-led-color: #e5e5e5 !important;
 }
 
 .cb-status-led-working {
@@ -1643,7 +1678,7 @@ html {
 .cb-btn-kinetics-solid:hover:not(:disabled) { filter: brightness(0.92); }
 :root[data-theme-mode='dark'] .cb-btn-kinetics-solid { color: #1e1b4b; }
 
-/* ---- 4 档包豪斯高对比度按钮规范（L3 局部紧凑分段开关 + L4 清晰次级操作钮） ---- */
+/* ---- 4 档高对比度按钮规范（L3 局部紧凑分段开关 + L4 清晰次级操作钮） ---- */
 .cb-seg-group {
   display: inline-flex;
   align-items: center;

@@ -160,7 +160,7 @@
   <text x="776" y="626" class="card-tag-r">ANDROID ARM64</text>
   <text x="762" y="650" class="h2">Android ARM64 APK</text>
   <text x="762" y="669" class="muted">原生 libonnxruntime · 移动端离线推演</text>
-  <text x="762" y="686" class="muted">横竖屏包豪斯抽屉 · 100% 功能对齐</text>
+  <text x="762" y="686" class="muted">横竖屏自适应抽屉 · 100% 功能对齐</text>
 
   <!-- Footer -->
   <line x1="32" y1="712" x2="1088" y2="712" stroke="#DDD6C7" />

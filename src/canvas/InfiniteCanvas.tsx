@@ -4183,7 +4183,7 @@ export const InfiniteCanvas: React.FC = () => {
             const singleFan = singleRShared ? fanOffsetFor(sortedR[0].id) : { offsetY: 0, badgeText: null };
             const effectiveRyMid = singleRShared ? ryMid + singleFan.offsetY : ryMid;
 
-            // 包豪斯正交直线中点三角箭头：在每个有效线段中点放置 crisp 几何三角 ▸
+            // 正交直线中点三角箭头：在每个有效线段中点放置 crisp 几何三角 ▸
             const renderSegMidArrow = (
               x0: number,
               y0: number,
@@ -4516,7 +4516,7 @@ export const InfiniteCanvas: React.FC = () => {
                       </g>
                     );
                   })}
-                {/* 催化剂循环通道：包豪斯正交直线（左侧向下活化 ▼，右侧向上再生 ▲，箭头严格居中于线段中点） */}
+                {/* 催化剂循环通道：正交直线（左侧向下活化 ▼，右侧向上再生 ▲，箭头严格居中于线段中点） */}
                 {(edge.catalysts ?? []).map((cat) => {
                   const cn = nodeMap.get(cat.node_id);
                   if (!cn) return null;
@@ -6703,7 +6703,7 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
       )}
 
-      {/* 构成主义双区画布操作坞 — 左下角：宽画布图标+文字，窄画布自动折叠为纯图标（防止与右下操控坞重叠） */}
+      {/* 双区画布操作坞 — 左下角：宽画布图标+文字，窄画布自动折叠为纯图标（防止与右下操控坞重叠） */}
       {(() => {
         const compactDockLeft = canvasWidthPx < 1080;
         return (
@@ -6982,7 +6982,7 @@ export const InfiniteCanvas: React.FC = () => {
         );
       })()}
 
-      {/* 构成主义双区画布操作坞 — 右下角：模式切换 + 撤销/重做/刷新/恢复足量 + 缩放与网格 */}
+      {/* 双区画布操作坞 — 右下角：模式切换 + 撤销/重做/刷新/恢复足量 + 缩放与网格 */}
       <div
         data-layer="overlay"
         style={{

@@ -10,22 +10,14 @@
 <!-- Row 1: Action links -->
 **[🚀 免下载在线试玩（Web Demo · 56.7 万库 + 31 模型）](https://carbene.pages.dev/)** · **[📦 下载最新版（Win / macOS / Linux / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
-<!-- Row 2: Status, Community & Quality -->
+<!-- Row 1: Status, Community & License -->
 [![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=C8231B&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=0F766E&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
 [![Stars](https://flat.badgen.net/github/stars/Moscenk/Carbene?color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
-[![Fuzzer](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/fuzzer-campaign.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=Fuzzer)](https://github.com/Moscenk/Carbene/actions/workflows/fuzzer-campaign.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-000000?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
-<!-- Row 3: Distribution & Offline Capabilities -->
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
-[![Web](https://img.shields.io/badge/Web-Cloudflare_Pages-F38020?style=flat-square&logo=cloudflarepages&logoColor=white)](https://carbene.pages.dev/)
-[![Offline KB](https://img.shields.io/badge/Offline_KB-567k_SQLite-1446A0?style=flat-square&logo=sqlite&logoColor=white)](https://github.com/Moscenk/Carbene/releases)
-[![Local AI](https://img.shields.io/badge/Local_AI-32_ONNX-6D28D9?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
-[![Runtime](https://img.shields.io/badge/Runtime-Zero_Python-15803D?style=flat-square)](crates/chem-core)
-
-<!-- Row 4: Tech Stack -->
+<!-- Row 2: Tech Stack -->
 [![Rust](https://img.shields.io/badge/Rust-2024_Edition-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
@@ -33,6 +25,10 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](src/index.css)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
+
+<!-- Row 3: Platform & Web -->
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
+[![Web](https://img.shields.io/badge/Web-Cloudflare_Pages-F38020?style=flat-square&logo=cloudflarepages&logoColor=white)](https://carbene.pages.dev/)
 
 </div>
 
@@ -44,24 +40,24 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.0.0 瑞士包豪斯架构：二层整栏页签工作区、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.0.0 现代简洁架构：二层整栏页签工作区、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
 ![Carbene v1.0.0 核化学与核素实验室：AME2020/SEMF 衰变链、解析 Bateman 动力学曲线、Q 值/阈值配平与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
-![Carbene v1.0.0 瑞士包豪斯暖白工作台：对称极简顶栏、三图标布局切换、二层整栏+页签工作区与左侧竖排底栏（自适应零死白）](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.0.0 暖白工作台：对称极简顶栏、三图标布局切换、二层整栏+页签工作区与左侧竖排底栏（自适应零死白）](docs/assets/screenshot-carbene-route.png)
 
 ![Carbene v1.0.0 2D 高配位正交/45° × 外展排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
 
-![Carbene v1.0.0 统一三区包豪斯 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
+![Carbene v1.0.0 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
 
-![Carbene v1.0.0 统一三区包豪斯 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
+![Carbene v1.0.0 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
 
-![Carbene v1.0.0 6 分类二字标题包豪斯设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统](docs/assets/screenshot-settings.png)
+![Carbene v1.0.0 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统](docs/assets/screenshot-settings.png)
 
-![Carbene 5 标签页浅色包豪斯图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
+![Carbene 5 标签页浅色图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0 移动端竖屏模式（390×844）：统一包豪斯上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
 </p>
 
 ![Carbene v1.0.0 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
@@ -88,13 +84,13 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 新增通用可续算分批构造异构枚举器（支持 `C/H/N/O/S/P/F/Cl/Br/I` 任意中性闭壳层有机分子式，如 `C₆H₅Br` 毫秒级输出「溴苯」等首批 `50` 种唯一异构体并支持 `继续枚举下一批`；`设置 → 计算` 可配 **`50 / 100 / 200`** 批大小）。
   - 全面升级语义配色：默认卡片边框统一为高辨识蓝色，`arrowActive` 升级为统一 **`选中状态色`**（鲜艳橙黄 `#F59E0B` / `#FBBF24`，作用于选中卡片与选中/待重算箭头），并对催化剂、中间体（虚线橙框）、过渡态、光波、核反应等建立清晰色差。
   - 旗舰卡宾教学关全步严格原子守恒（显式补齐 `H₂O`/`Cl⁻`、整数计量比、`:CCl₂`/`:CH₂` 中间体虚线标记），开箱即 **`全部 0 · 错误 0 · 警告 0`**。
-- **4 档包豪斯高对比度按钮规范、反应详情合并与统一 `百科图谱`**：
+- **4 档高对比度按钮规范、反应详情合并与统一 `百科图谱`**：
   - 新增 `.cb-seg-group` / `.cb-seg-active`（浅石凹槽 + 深炭墨白字高对比选中态）与 `.cb-btn-crisp`（纯净白底清晰深框），零硬编码 Tailwind 彩色类名（`tw_color_classes: 0`）。
   - 反应详情合并 `计算与产物` + `机理与弯箭头` 为连贯单轴视图，`[简洁 | 完整]` 移至最左侧并附画布全部步骤速切列表；`物化` 补齐实时 **相态与温度尺**，`立体` 取消限高并加对称拓扑概览，`波谱` 新增 **`四谱总览`**。
   - 左下角按钮升级为 **`百科图谱`**（与工具箱及 `添加物质` 双向联动，内置 `物质百科 | 机理图谱 (50 + 189)` 切换），修复画布 `showScratchpad` 锁定与两处重复图标（`SlidersHorizontal` / `Sparkles`）。
 - **右上角状态进度指示灯、移动端横竖屏抽屉与 Macro Lab 真实相态重绘**：
   - 右上角指示灯固定紧凑宽度并内置 `2px` 细进度条，下拉升级为 L3 高对比筛选条、任务细进度条、左侧状态色条、相对时间与一键 **`复制日志`**。
-  - 移动端竖屏（`390×844`）采用统一包豪斯上拉抽屉（`42%/68%/90%`）；横屏（`844×390`）压缩顶栏且底栏/侧栏**零重叠**。
+  - 移动端竖屏（`390×844`）采用统一上拉抽屉（`42%/68%/90%`）；横屏（`844×390`）压缩顶栏且底栏/侧栏**零重叠**。
   - Macro Lab 移除硬编码分子式白名单，改用 `resolvePhysicalState` 实时判定（`异丁烯 + HBr` 不再误判 `固相干烧`），并将 `test_tube_dry` 重绘为居中 `440×220` 教材级倾斜试管排水集气装置。
 - **AI 副驾驶升级、无机金属卤化物相态与 CI 稳健性（`156/156 TS PASS` + `28/28 chem-core Rust PASS`）**：
   - 机理库多词分词 + 同义词联合检索 **189+ 机理库 + 50 套弯箭头图谱**；新增 `get_reaction_report` 与零依赖 XSS 安全 **`ChemMarkdown`** 渲染器；补齐 `FeBr₃`/`CrBr₃` `(s)` vs `TiCl₄` `(l)` 晶格能路由；`pages.yml` 支持 `CFAPI`/`CFID` 回退。
@@ -119,7 +115,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 修复物质百科双卡颜色误判（溴苯不再标红棕）与 `—` 占位符泄露，并将百科弹窗升级为移动端自适应上下分栏。
 - **物质分类与混合物库纠偏、中文相态标签与 6 分类设置中心（`substanceTaxonomy.ts` · `substanceEncyclopedia.ts` · `ThemeModal.tsx`）**：
   - 修复别名串类（`过氧化氢`/`甲醛`/`氨`/`碳酸` 移出混合物）、43 种无机盐误归无机酸、大小写正则缺陷（恢复 `1,152` 条醛酮醌归类）、`氯仿` 误标强质子酸与泛词误标催化剂（`432 → 14`），补齐 `97` 项常用混合物/溶液并实现 `0` 缺失常温相态；相态筛选标签统一为中文 **`气态 / 液态 / 固态 / 水溶液`**；
-  - 将原本 19 段扁平堆叠的设置面板重构为包豪斯 6 分类标签页（外观与排版 / 画布与显示 / 单位与导出 / 计算与加速 / 网络与镜像 / 数据与关于），统一置顶提示栏、合并重复组、动态版本号与完整默认重置；补齐 `layerFocus.ts` 与关闭弹窗 Esc/无障碍属性。
+  - 将原本 19 段扁平堆叠的设置面板重构为 6 分类标签页（外观与排版 / 画布与显示 / 单位与导出 / 计算与加速 / 网络与镜像 / 数据与关于），统一置顶提示栏、合并重复组、动态版本号与完整默认重置；补齐 `layerFocus.ts` 与关闭弹窗 Esc/无障碍属性。
 - **编辑器氢控制重构与岩沙海葵毒素等大分子 2D 规范化（`EditorHydrogenBar.tsx` · `cageLayoutTemplates.ts` · `geometry.ts`）**：
   - 移除易混淆的 `3D 自动补齐隐式氢` 开关（3D 严格所见即所得），在 2D/3D 编辑器「规范化」右侧新增可撤销的 **`全部补齐氢`** 手动按钮，并将 `H智能` 重命名为 **`外观显示`**；
   - 新增 `bicyclo[3.2.1]` / `bicyclo[3.3.1]` 桥环模板、`refineEmbeddedBridgedRings`（无 64 原子上限）与 `compactLongChain2DLayout` 蛇形折返紧凑化，在 186 重原子岩沙海葵毒素（Palytoxin）上消除 `1.364×` 桥环拉伸并实现 **64 个 `(R)/(S)` 与 7 个 `(E)/(Z)` 构型 100% 零漂移**。
@@ -145,11 +141,11 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **测试严谨度、版本同步与 Android CI 容错（`144/144 TS PASS` + `13/13 Rust PASS` · `0 warnings`）**：
   - 修复 `#140` / `#143` 误读 `.x/.y` 导致的 `NaN` 假通过并新增 `#144` 全覆盖断言；同步根 `Cargo.toml` 版本号并为 `bump-version.mjs` 支持 SemVer 预发布版；`android.yml` 增加 `~/.gradle/caches` / `wrapper` 持久化缓存与多镜像回退缓解 Maven Central `429`。
 
-### v1.0.0-beta.5 新特性亮点（2D/3D 节点编辑器统一包豪斯三区重构 · 自定义等角/立体投影 · SemVer 2.0 更新与 DirectML 缓存修复 · Cloudflare 自动部署）
+### v1.0.0-beta.5 新特性亮点（2D/3D 节点编辑器统一三区重构 · 自定义等角/立体投影 · SemVer 2.0 更新与 DirectML 缓存修复 · Cloudflare 自动部署）
 - **2D 与 3D 节点编辑器彻底重写与视觉统一（`Editor2DCanvas.tsx` · `Editor3DBuilder.tsx`）**：
   - **修复 2D 节点编辑器严重交互缺陷**：框选命中、`selectionBox` 选区框、磁吸吸附与键/箭头起点全部严格对齐展示层坐标（彻底消除展开氢/等角排布后的偏移错位）；新增完整画布平移（Space / 中键 / 右键拖拽）、光标锚定滚轮缩放、打开自动居中与网格开关，拖动原子自动清除过期 3D 坐标；
   - **修复 2D↔3D 切换拉键错位**：`Editor3DBuilder` 新增混合 2D/3D 坐标一致性重建（`buildConsistentPos3Map`），2D 编辑后再切入 3D 不再出现异常拉长键；
-  - **包豪斯三区统一布局**：2D 与 3D 编辑器采用完全一致的三区统筹设计——**左侧**双列 18 常用元素栏 + `118▾` 周期表 + 环/模板入口、**左下角**成键/构建横排坞、**右下角**完整复刻无限画布底部操作坞（选择/拖动/移动、刷新、撤销/重做、复制、全选、**红色橡皮擦**、聚焦/适应/网格、缩放），并剔除节点编辑器用不到的配平/计量按钮。
+  - **三区统一布局**：2D 与 3D 编辑器采用完全一致的三区统筹设计——**左侧**双列 18 常用元素栏 + `118▾` 周期表 + 环/模板入口、**左下角**成键/构建横排坞、**右下角**完整复刻无限画布底部操作坞（选择/拖动/移动、刷新、撤销/重做、复制、全选、**红色橡皮擦**、聚焦/适应/网格、缩放），并剔除节点编辑器用不到的配平/计量按钮。
 - **自定义显示模式补齐与高配位排布生效（`geometry.ts` · `InfiniteCanvas.tsx`）**：
   - 修复「自定义」显示模式下未正确应用非环高配位均匀排布的问题，并在自定义多选区新增 **「等角排布」** 与 **「立体投影」** 复选框（均持久化至工作区配置）。
 - **核心健壮性修复、CI/CD 与全量测试通过**：
@@ -206,7 +202,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **桌面端统一网络代理设置（无 / 系统代理 / 手动填写）**：
   - 「设置」新增网络代理栏目，支持**无代理直连**、**系统代理**（自动读取 Windows 系统代理及环境变量，默认）与**手动填写**（支持 `http://` / `https://` / `socks5://`），统一生效于 OpenBabel / xTB / ONNX 模型 / Tier 1 离线库下载、版本更新检查与外部 AI 接口（本地 `localhost` / `127.0.0.1` 模型服务自动直连），并随配置文件导出/导入持久化。
 - **浅色系 5 目录图文说明书**：
-  - 全面扩充应用内说明书至 5 大目录覆盖 v0.9.9 全部功能，并将全部内置 SVG 示意图升级为暖白纸面浅色包豪斯风格。
+  - 全面扩充应用内说明书至 5 大目录覆盖 v0.9.9 全部功能，并将全部内置 SVG 示意图升级为暖白纸面浅色极简风格。
 
 ### v0.9.6 新特性亮点
 - **二阶 3D 物理反应路径与防跳变刚体对齐**：
@@ -350,8 +346,8 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 ![Carbene 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（选中 Cr(24) 展示电负性热图、3d⁵4s¹ 半满异常构型、洪特规则轨道盒、6 个未成对电子顺磁性、四量子数与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
 
-- **瑞士包豪斯四阶语义配色与全站 UI 精修（6 套主题全量 WCAG 通过）**：
-  - 确立清晰一致的**黑 / 红 / 蓝 / 白四阶视觉规范**：**纯黑底白字**用于全部主行动按钮（如 `+ 添加物质`、`导出实验单`、确认/运行主 CTA）与 `DESKTOP / WEB / MOBILE` 平台徽标；**包豪斯红**用于全部**大类选择**按钮/线/图标/字体（顶栏面板与菜单激活态、画布主标签顶线、检查器大类标签底线、画布选择/拖动模式、周期表 8 种热图大类切换、外观风格切换与焦点线，以及危险操作）；**实心深蓝白字**保留给**细分选择**（细分类筛选、缩放档位、视图开关、单个元素选中等，同步适配全部 6 套主题，WCAG 对比度 `6.39:1 – 15.41:1`）；**纯白底色**用于顶部「加入画布」与次级按钮；
+- **四阶语义配色与全站 UI 精修（6 套主题全量 WCAG 通过）**：
+  - 确立清晰一致的**黑 / 红 / 蓝 / 白四阶视觉规范**：**纯黑底白字**用于全部主行动按钮（如 `+ 添加物质`、`导出实验单`、确认/运行主 CTA）与 `DESKTOP / WEB / MOBILE` 平台徽标；**强调红**用于全部**大类选择**按钮/线/图标/字体（顶栏面板与菜单激活态、画布主标签顶线、检查器大类标签底线、画布选择/拖动模式、周期表 8 种热图大类切换、外观风格切换与焦点线，以及危险操作）；**实心深蓝白字**保留给**细分选择**（细分类筛选、缩放档位、视图开关、单个元素选中等，同步适配全部 6 套主题，WCAG 对比度 `6.39:1 – 15.41:1`）；**纯白底色**用于顶部「加入画布」与次级按钮；
   - 修复「外观与配色」中**自定义配色**色块显示与实际应用不一致的问题（实时同步当前主题全部 7 项色值，新增「大类强调色」与「细分强调色」独立可调，并补全暗色自定义面板/边框映射）；
   - 全站搜索框去除下划线，顶部「加入画布」搜索框新增实时候选下拉建议；将**「鲜明 / 朴素」**风格切换统一收口至「外观与配色」弹窗内，并去除桌面端「工具箱」与顶栏「引擎」的重复入口。
 - **GraphEdit-BE 预装检测与本地引擎弹窗修复**：
@@ -361,12 +357,12 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **强路易斯酸上下文归类与离子对相态（以 `H₂SO₄ + DMSO + 无水 AlCl₃` 为代表）**：统一画布与二阶段写入至上下文催化剂判定（`AlCl₃` 遇强质子酸/DMSO 时自动归类为化学计量竞争活性组分，不再错置箭头上方催化位或标为“旁观组分”，同时保留 Friedel-Crafts 催化阴性对照），新增 `AlCl₃ + H₂SO₄ → HCl↑` 与 `AlCl₃·nDMSO` 危险级竞争路径并降级确定度，统一无溶剂净电荷离子对相态与 `[Me₂S⁺–OH]` 价键记号。
 
 ### v0.7.0 新特性亮点
-- **瑞士/包豪斯视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
-  - 全站升级为克制通透的瑞士/构成主义视觉体系：默认**暖白**基底（`#FAF9F6` 画布 + `#FFFFFF` 面板 + `1px` 墨线）、**全站 0px 方角**、无框排版按钮配竖向分隔线；品牌 Logo 固定为**纯白方底 + 纯黑折线 + 纯红双电子点**（深色模式仅黑白互换、红色不动）；全站内置 **Sarasa UI SC（更纱黑体）**，「外观与配色」归入「视图」菜单；
-  - 新增**「鲜明 / 朴素」**双基调分类，6 套内置配色分为**鲜明**（`暖白` / `冷白` / `暗夜`）与**朴素**（`温馨` / `护眼` / `灰阶`），全量通过 WCAG 对比度审计（主按钮与激活态视觉规范已于 v0.7.1 收敛为纯黑主行动 + 包豪斯红大类选择 + 实心深蓝白字细分选择）。
+- **现代简洁视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
+  - 全站升级为克制通透的现代平面视觉体系：默认**暖白**基底（`#FAF9F6` 画布 + `#FFFFFF` 面板 + `1px` 墨线）、**全站 0px 方角**、无框排版按钮配竖向分隔线；品牌 Logo 固定为**纯白方底 + 纯黑折线 + 纯红双电子点**（深色模式仅黑白互换、红色不动）；全站内置 **Sarasa UI SC（更纱黑体）**，「外观与配色」归入「视图」菜单；
+  - 新增**「鲜明 / 朴素」**双基调分类，6 套内置配色分为**鲜明**（`暖白` / `冷白` / `暗夜`）与**朴素**（`温馨` / `护眼` / `灰阶`），全量通过 WCAG 对比度审计（主按钮与激活态视觉规范已于 v0.7.1 收敛为纯黑主行动 + 强调红大类选择 + 实心深蓝白字细分选择）。
 - **2D 四档氢显示（统一有机/无机智能规则 + 全图避碰）、对称画布交互与 3D 表面渲染修复**：
   - 顶栏「视图」新增 **2D 氢原子四档显示（智能 / 全展开 / 杂原子 / 全合并）**：**「智能」**模式统一有机与无机含氧酸规则（`HSO₄⁻`、`H₂SO₄`、`HNO₃`、`H₃PO₄`、`HCO₃⁻` 与醇/酚/羧酸/胺均默认合并 `OH / NH₂ / SH`，同时保留单核小分子几何与 `B–H / Al–H / Si–H / P–H / 金属 M–H` 显式键），并内置端基 120°/90° 排布与全图净空避碰算法；
-  - 画布底部重构为构成主义双区操作坞，支持「选择/拖动」对称右键交互（选择模式右键平移、拖动模式右键矩形框选）；修复 3Dmol.js `VdW` 范德华表面与 `极性 (ESP)` 全原子 Gasteiger–Marsili 部分电荷静电势表面同步渲染；产物卡片写入严格幂等防重复。
+  - 画布底部重构为平面双区操作坞，支持「选择/拖动」对称右键交互（选择模式右键平移、拖动模式右键矩形框选）；修复 3Dmol.js `VdW` 范德华表面与 `极性 (ESP)` 全原子 Gasteiger–Marsili 部分电荷静电势表面同步渲染；产物卡片写入严格幂等防重复。
 - **架构升级：统一反应执行管线与零告警工程底座**：
   - 新增 `src/kernel/reactionPipeline.ts` 统一反应执行管线（`executeUnifiedReactionPipeline` 与 `buildEngineRuntimeRegistry`），将一阶段规则/热力学漏斗、二阶段异步 AI/量子校验（支持 `AbortSignal` 与耗时遥测）及宏观实验快照收口至单一强类型契约；
   - 彻底消除 Vite 打包时的 `chem-engines <-> chem-knowledge-data` 循环分包警告，并清零 Rust 侧全部 7 条编译告警；修复 Android CI 流水线自动将 `Carbene-0.7.0-android-arm64.apk` 挂载至 GitHub Release。
@@ -398,7 +394,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 #### 1. 专业级 2D / 3D 统一编辑器与弯箭头反应推演
 - **教材级 2D 排版与大分子桥环折返**：自动处理环系正多边形、**IUPAC 4–10 配位相位与 45° × 对称外展**、`sp` 线性配体共线、端基杂原子翻转（`HO–` / `–OH`）、链内杂原子垂直堆叠氢、`sp²` 羰基 `=O` 反角平分线校准 + 居中斜接双键，以及最宽角隙动态避让孤对电子；内置 **`bicyclo[3.2.1]` / `[3.3.1]` 桥环模板**与无 64 原子上限蛇形折返紧凑化（186 重原子岩沙海葵毒素 `(R)/(S)` 与 `(E)/(Z)` **100% 零漂移**）。
-- **统一包豪斯三区 2D/3D 编辑器与氢控制**：2D 与 3D 共享完全一致的三区布局与主画布「**选择 / 拖动 / 移动（八象限巡航 + 右键瞬移/鸟瞰）**」语义；3D 严格所见即所得，顶栏提供 **`外观显示`** 切换与可撤销的手动 **`全部补齐氢`** 按钮；支持 `r`=`Br`、`Shift+R`=`R1`、`k`=锯齿碳链、3× 高清 PNG 复制与双向 SMILES / V2000 MOL / CDXML 交换。
+- **统一三区 2D/3D 编辑器与氢控制**：2D 与 3D 共享完全一致的三区布局与主画布「**选择 / 拖动 / 移动（八象限巡航 + 右键瞬移/鸟瞰）**」语义；3D 严格所见即所得，顶栏提供 **`外观显示`** 切换与可撤销的手动 **`全部补齐氢`** 按钮；支持 `r`=`Br`、`Shift+R`=`R1`、`k`=锯齿碳链、3× 高清 PNG 复制与双向 SMILES / V2000 MOL / CDXML 交换。
 - **三维笼状与桥环等轴测投影**：金刚烷、金刚烷胺、立方烷、降冰片烷、双环[2.2.2]辛烷、棱柱烷、`P₄S₃` 等自动按教材 3D 立体视角排布，交叉化学键自动带白色纵深断口。
 - **标签自动避碰、手性检查与四级结构命名**：电荷、`(R)/(S)`、`(E)/(Z)`、HBD/HBA 标注自动避开化学键；产物卡片、副标题与分子检查器自动接入 **L1 核心 1 万库 → L2 55.7 万 SQLite → L3 PubChem InChIKey → L4 离线确定性 IUPAC + 《有机化合物命名原则（2017）》中文规则** 四级命名链（例如自动生成 `(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸`）。
 - **弯箭头推演与 304+ 模板库**：在同一张图上画双电子弯箭头（`2e`）或单电子自由基鱼钩（`1e`），按 `Enter` 自动结算断键、成键、形式电荷并生成含系统命名的产物节点（支持完整 118 种元素）；内置 **304+ 结构模板**（芳环、杂环、桥环、保护基、配体、常见药物），支持点击原子挂载或点击化学键并环融合。
@@ -448,9 +444,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - 回答前自动调用本地只读工具查 Tier 0/Tier 1 百科、189+ 机理与试剂安全；写入画布支持多反应物 `+` 超边、虚线中间体、自旋标注与绑定 50 套精绘机理图谱，默认须经你**人工确认**。
 
 #### 7. 宏观实验模拟（Macro Lab）、ELN 实验单导出与绿色便携
-- **宏观实验过程模拟器（Macro Lab）**：内置 **7 种可交互玻璃仪器装置**（圆底烧瓶、回流冷凝、Schlenk 线、干态倾斜试管、导气集气、高压釜、光反应器）与 3 种投料顺序，固定深色光学视窗以适配浅色包豪斯主题；结合 Eyring 能垒 $\Delta G^\ddagger$ 曲线推演实时转化率、绝热温升 $\Delta T$、密度分层/析晶/产气现象以及基于 $\text{p}K_a$/$\text{Log}D$ 的萃取分液预测，并一键导出标准操作规程（SOP）。
+- **宏观实验过程模拟器（Macro Lab）**：内置 **7 种可交互玻璃仪器装置**（圆底烧瓶、回流冷凝、Schlenk 线、干态倾斜试管、导气集气、高压釜、光反应器）与 3 种投料顺序，固定深色光学视窗以适配浅色主题；结合 Eyring 能垒 $\Delta G^\ddagger$ 曲线推演实时转化率、绝热温升 $\Delta T$、密度分层/析晶/产气现象以及基于 $\text{p}K_a$/$\text{Log}D$ 的萃取分液预测，并一键导出标准操作规程（SOP）。
 - **一键 ELN 实验单导出**：底部投料收率栏（`StoichBar`）与导出中心可按百科密度自动将液体投料质量换算为精确体积（`mL` / `μL`），汇集绿色化学评级、同锅安全警告与反应路线 ACS 矢量图，支持导出 **Markdown (`.md`)**、**打印版实验单 (`.html`/PDF)** 与 **Excel 投料表 (`.csv`)**。
-- **科研导出、6 分类设置中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.r2c` / `.chemdoc` 工程文件；设置面板重构为包豪斯 6 分类标签页（外观与排版 / 画布与显示 / 单位与导出 / 计算与加速 / 网络与镜像 / 数据与关于）；内置 6 套配色分为**鲜明**（`暖白` 默认、`冷白`、`暗夜`）与**朴素**（`温馨`、`护眼`、`灰阶`），全量通过 WCAG 对比度门禁。
+- **科研导出、6 分类设置中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.r2c` / `.chemdoc` 工程文件；设置面板重构为 6 分类标签页（外观与排版 / 画布与显示 / 单位与导出 / 计算与加速 / 网络与镜像 / 数据与关于）；内置 6 套配色分为**鲜明**（`暖白` 默认、`冷白`、`暗夜`）与**朴素**（`温馨`、`护眼`、`灰阶`），全量通过 WCAG 对比度门禁。
 - **三档发行版与 Windows NSIS 组件安装器（模型全部外置 `sidecar/models/`，主程序体积零增长）**：
   - **Lite 轻量核心版（16 模型）**（`portable-lite.zip`，`< 50 MB`）：核心程序 + `onnxruntime.dll` + 16 个轻量本地 ONNX 模型（含双头 `Physchem-GNN-v2`，同步 Web Demo 能力），不含 56.7 万离线 SQLite 库 / xTB / T5 权重；
   - **Standard 标准版（24 模型，默认推荐）**（`portable-standard.zip`）：Lite 16 + 8 个进阶化学 ONNX 模型 + 完整 `data/kb/carbene_core.sqlite`（56.7 万物质 + 12 张参考表）；
@@ -543,7 +539,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Adds `bicyclo[3.2.1]` / `bicyclo[3.3.1]` templates, uncapped `refineEmbeddedBridgedRings`, and chirality-preserving `compactLongChain2DLayout` — removing bridged-ring distortion on 186-heavy-atom Palytoxin with **zero drift across 64 `(R)/(S)` and 7 `(E)/(Z)` stereocenters**.
 - **Hydrogen Controls, 6-Tab Settings & Substance Taxonomy Overhaul**:
   - Removes the confusing `3D auto-fill implicit H` toggle (3D is strictly WYSIWYG), adds an undoable manual **`全部补齐氢`** button beside `规范化` in both 2D & 3D editors, and renames `H智能` to **`外观显示`**.
-  - Refactors Settings into **6 Bauhaus tabs** (`Appearance & Layout / Canvas & Display / Units & Export / Compute & Acceleration / Network & Mirrors / Data & About`) with full default reset and Escape/accessibility polish.
+  - Refactors Settings into **6 categorized tabs** (`Appearance & Layout / Canvas & Display / Units & Export / Compute & Acceleration / Network & Mirrors / Data & About`) with full default reset and Escape/accessibility polish.
   - Fixes misclassified substances (`H₂O₂`, `CH₂O`, `NH₃`, `H₂CO₃`, 43 inorganic salts, case-sensitive SMILES regex, chloroform acidity, catalysts `432 → 14`), adds **33 curated mixtures (`97` total, `0` undefined room-temp phases)**, and unifies phase filters in Chinese (`气态 / 液态 / 固态 / 水溶液`).
 - **First-Principles Physical State Engine & Dual-Head `Physchem-GNN-v2` ONNX**:
   - Fixes the inverted **Stein–Brown (1994)** boiling-point branches that produced `-30000 °C` on macromolecules, upgrades melting-point estimation to **Yalkowsky UPPER** ($T_m = 1000\Delta H_m / \max(25, 56.5 - R\ln\sigma + 9.2\Phi)$ with WL orbit symmetry `σ` and topological flexibility `Φ`), and adds **Eyring/Arrhenius unimolecular thermal decomposition `Td`** (`bpC = null` when decomposing before boiling).
@@ -591,7 +587,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 - **Desktop Unified Network Proxy Settings (`None` / `System Proxy` / `Manual`)**:
   - Adds a Network Proxy section in Settings supporting **None (Direct)**, **System Proxy** (auto-detecting Windows system proxy & env vars by default), and **Manual** (`http://`, `https://`, `socks5://`) across OpenBabel, xTB, ONNX model, Tier 1 SQLite downloads, update checks, and external AI APIs (while automatically bypassing proxy for local `localhost` / `127.0.0.1` AI servers), persisted in config export/import.
 - **Substance Encyclopedia Cleanup & Light-Theme 5-Chapter Manual**:
-  - Decouples conventional display formulas (`H₂SO₄`, `SO₂`, `COCl₂`, `H₂CO₃`, `K₂CO₃`) from Hill-order search aliases, deduplicates identical-CAS entries (while preserving dilute/concentrated acid variants), fixes conditional/mismapped GHS hazard labels (e.g., pure n-Butane & Ethane), separates auto-imported stubs from curated entries, and upgrades the in-app manual to 5 chapters with crisp light-theme Bauhaus SVG diagrams.
+  - Decouples conventional display formulas (`H₂SO₄`, `SO₂`, `COCl₂`, `H₂CO₃`, `K₂CO₃`) from Hill-order search aliases, deduplicates identical-CAS entries (while preserving dilute/concentrated acid variants), fixes conditional/mismapped GHS hazard labels (e.g., pure n-Butane & Ethane), separates auto-imported stubs from curated entries, and upgrades the in-app manual to 5 chapters with crisp light-theme SVG diagrams.
 
 ### What's New in v0.9.3
 
@@ -701,8 +697,8 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 - **University-Chemistry Interactive Periodic Table (All 118 Elements + 8 Trend Heatmaps)**:
   - Click any element to expand a 3-column university-chemistry detail panel covering full/condensed electron configuration, K–Q shells, **Hund's-rule orbital boxes with unpaired electron count & paramagnetism/diamagnetism**, last-electron quantum numbers $(n, l, m_l, m_s)$, 20 Aufbau exception notes (`Cr`, `Cu`, `Au`, etc.), Pauling electronegativity, 1st ionization energy, 1st electron affinity, covalent/vdW radii, melting/boiling points, density, crystal structure, oxidation states, and chemistry notes;
   - Includes **8 periodic-trend color modes** (`Category`, `s/p/d/f Block`, `Electronegativity`, `1st IE`, `1st Electron Affinity`, `Atomic Radius`, `Melting Point`, `Boiling Point`).
-- **4-Tier Bauhaus Color Semantics & Workbench UI Polish (WCAG-Audited Across All 6 Themes)**:
-  - Establishes a clear **Black / Red / Blue / White 4-tier convention**: **pure black with white text** for all primary action CTAs (`+ Add Substance`, `Export ELN`, confirm/run actions) and `DESKTOP / WEB / MOBILE` platform badges; **Bauhaus Red** for all **major category selections**, indicator lines, icons, and labels (top-level panel/menu states, active canvas tab top rule, inspector major tab bottom rule, canvas select/pan mode, 8 periodic-table trend modes, style tone switcher, focus rings, and danger semantics); **solid dark-blue with white text** reserved for **fine-grained sub-selections** (sub-category filters, scale presets, view toggles, individual element cells, passing `6.39:1` – `15.41:1` WCAG contrast across all 6 palettes); and **pure white** for topbar "Add to Canvas" and secondary controls;
+- **4-Tier Color Semantics & Workbench UI Polish (WCAG-Audited Across All 6 Themes)**:
+  - Establishes a clear **Black / Red / Blue / White 4-tier convention**: **pure black with white text** for all primary action CTAs (`+ Add Substance`, `Export ELN`, confirm/run actions) and `DESKTOP / WEB / MOBILE` platform badges; **accent red** for all **major category selections**, indicator lines, icons, and labels (top-level panel/menu states, active canvas tab top rule, inspector major tab bottom rule, canvas select/pan mode, 8 periodic-table trend modes, style tone switcher, focus rings, and danger semantics); **solid dark-blue with white text** reserved for **fine-grained sub-selections** (sub-category filters, scale presets, view toggles, individual element cells, passing `6.39:1` – `15.41:1` WCAG contrast across all 6 palettes); and **pure white** for topbar "Add to Canvas" and secondary controls;
   - Fixes **Custom Palette** color-sync discrepancies in **Appearance & Palette** (always reflecting the live resolved theme across all 7 fields including separate Major Accent & Sub Accent controls, with full dark-mode surface/border mapping);
   - Removes underlines from all search inputs, adds a live autocomplete dropdown to the topbar "Add to Canvas" bar, keeps the **Vivid / Plain** (`鲜明 / 朴素`) style switcher exclusively inside **Appearance & Palette**, and removes the duplicate engine entry between the desktop **Toolbox** dropdown and the topbar **Engines** button.
 - **GraphEdit-BE Preinstalled ONNX Detection & Local Import**:
@@ -713,12 +709,12 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 
 ### What's New in v0.7.0
 
-- **Swiss Bauhaus Warm-White UI & Vivid / Plain Dual-Tone 6-Theme System**:
-  - Redesigns the workbench in a crisp, restrained **Swiss Bauhaus / Constructivist** language (`Warm White` `#FAF9F6` canvas + `#FFFFFF` panels + `1px` ink rules, **0px square corners everywhere**, borderless typographic ghost controls with `1px` vertical dividers, bundled **Sarasa UI SC** font everywhere, and **Appearance & Palette** moved into the **View** menu). The logo is fixed to a **pure white tile + pure black 133.7° skeleton + pure red electron dots** (`#FFFFFF / #000000 / #FF0000`), with black and white swapped in dark mode and red unchanged.
-  - Groups the 6 built-in themes into **Vivid** (`Warm White`, `Cool White`, `Dark`) and **Plain** (`Warm Paper`, `Eye Care`, `Monochrome`); all six palettes are contrast-audited, the Monochrome theme desaturates semantic badge/status colors, and the Dark theme ships themed native controls and square scrollbars (4-tier primary/category/sub-selection hierarchy was further refined in v0.7.1 to pure black CTAs + Bauhaus Red major categories + solid dark-blue fine sub-selections).
+- **Clean Warm-White UI & Vivid / Plain Dual-Tone 6-Theme System**:
+  - Redesigns the workbench in a crisp, restrained **flat geometric** language (`Warm White` `#FAF9F6` canvas + `#FFFFFF` panels + `1px` ink rules, **0px square corners everywhere**, borderless typographic ghost controls with `1px` vertical dividers, bundled **Sarasa UI SC** font everywhere, and **Appearance & Palette** moved into the **View** menu). The logo is fixed to a **pure white tile + pure black 133.7° skeleton + pure red electron dots** (`#FFFFFF / #000000 / #FF0000`), with black and white swapped in dark mode and red unchanged.
+  - Groups the 6 built-in themes into **Vivid** (`Warm White`, `Cool White`, `Dark`) and **Plain** (`Warm Paper`, `Eye Care`, `Monochrome`); all six palettes are contrast-audited, the Monochrome theme desaturates semantic badge/status colors, and the Dark theme ships themed native controls and square scrollbars (4-tier primary/category/sub-selection hierarchy was further refined in v0.7.1 to pure black CTAs + accent red major categories + solid dark-blue fine sub-selections).
 - **Unified 4-Mode 2D Hydrogen Display, Symmetric Canvas Controls & 3D Surface Fixes**:
   - Adds 4-mode 2D hydrogen display (`Smart / All / Heteroatom / Merged`) with a unified organic/inorganic `Smart` rule (merging `-OH / -NH₂ / -SH / -CHₓ` on both organic molecules and inorganic oxyacids such as `HSO₄⁻`, `H₂SO₄`, `HNO₃`, and `H₃PO₄`, while preserving single-heavy-atom geometries and explicit `B–H / Al–H / Si–H / P–H / Metal–H` hydrides) plus full-graph collision avoidance.
-  - Rebuilds the bottom canvas dock into a two-zone Constructivist bar with symmetric right-click drag-pan (`Select` mode) and right-click marquee box-select (`Pan` mode), fixes synchronous 3D `VdW` and `ESP` polarity surface rendering (all-atom Gasteiger–Marsili charges), and enforces idempotent product card writes.
+  - Rebuilds the bottom canvas dock into a clean two-zone bar with symmetric right-click drag-pan (`Select` mode) and right-click marquee box-select (`Pan` mode), fixes synchronous 3D `VdW` and `ESP` polarity surface rendering (all-atom Gasteiger–Marsili charges), and enforces idempotent product card writes.
 - **Architecture Upgrade & Zero-Warning Build Pipeline**:
   - Introduces a unified reaction execution pipeline and runtime registry (`src/kernel/reactionPipeline.ts`) consolidating Stage 1 deterministic chemistry, Stage 2 async AI/quantum verification (`AbortSignal` + telemetry), and macroscopic process snapshots under one strongly typed contract.
   - Eliminates the `chem-engines <-> chem-knowledge-data` circular Vite chunk warning, clears all 7 Rust compiler warnings, and wires `android.yml` to automatically attach `Carbene-0.7.0-android-arm64.apk` to GitHub Releases.
@@ -747,7 +743,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 
 ### Key Features
 
-- **Unified 2D/3D Editors & Curved-Arrow Reasoning**: Textbook skeletal layout (proper heteroatom anchoring, vertical H stacking for in-chain `–NH–`, exact bond clipping, IUPAC 4–10 coordination phases & `45° ×` symmetric arms, collinear `sp` ligands, `sp²` exterior anti-bisector carbonyl calibration, mitered centered double bonds, widest-gap dynamic lone pairs, `bicyclo[3.2.1]`/`[3.3.1]` templates + stereo-preserving Palytoxin compaction, collision-free atom badges), unified 3-zone 2D/3D Bauhaus editors sharing Select/Pan/Move (`M`) 8-quadrant navigation, manual undoable `全部补齐氢` button & `外观显示` rename, drag-to-extend zigzag **Carbon Chain (`K`)**, ChemDraw-aligned hotkeys (`r`=`Br`, `Shift+R`=`R1`, `k`=chain, `b`=bond), **3× high-DPI PNG copy**, `Ctrl+C`/`Ctrl+V` clipboard SMILES/V2000 MOL/CDXML exchange, isometric 2D projections for 3D cages, `2e` curved arrows & `1e` radical fish-hooks powered by the Rust BE-matrix engine, and **304+ templates**.
+- **Unified 2D/3D Editors & Curved-Arrow Reasoning**: Textbook skeletal layout (proper heteroatom anchoring, vertical H stacking for in-chain `–NH–`, exact bond clipping, IUPAC 4–10 coordination phases & `45° ×` symmetric arms, collinear `sp` ligands, `sp²` exterior anti-bisector carbonyl calibration, mitered centered double bonds, widest-gap dynamic lone pairs, `bicyclo[3.2.1]`/`[3.3.1]` templates + stereo-preserving Palytoxin compaction, collision-free atom badges), unified 3-zone 2D/3D editors sharing Select/Pan/Move (`M`) 8-quadrant navigation, manual undoable `全部补齐氢` button & `外观显示` rename, drag-to-extend zigzag **Carbon Chain (`K`)**, ChemDraw-aligned hotkeys (`r`=`Br`, `Shift+R`=`R1`, `k`=chain, `b`=bond), **3× high-DPI PNG copy**, `Ctrl+C`/`Ctrl+V` clipboard SMILES/V2000 MOL/CDXML exchange, isometric 2D projections for 3D cages, `2e` curved arrows & `1e` radical fish-hooks powered by the Rust BE-matrix engine, and **304+ templates**.
 - **Full-Domain Sandbox, Inorganic Thermodynamic GEM Solver & Multi-Track Consensus**:
   - **IUPAC Red Book Inorganic Display Formulas & 4-Tier First-Principles Physical States `(s)/(l)/(g)/(aq)`**: Preserves pure Hill keys for DB indexing while displaying inorganic species in textbook IUPAC order (`NaN₃`, `H₂SO₄`, `KMnO₄`, `NH₄Cl`), resolving real-time phase via `L1 Measured/Periodic Table → L2 Dual-Head Physchem-GNN-v2 ONNX (AD-gated) → L3 Stein–Brown (1994) + Yalkowsky UPPER + Eyring Td + Kapustinskii Lattice Energy` with zero hardcoded temperature ceilings.
   - **Reaction-Class × Solubility × Safety-Veto Solvent Engine**: Adds `DMF` support, differentiates pure aqueous inorganic systems from organic `SN2` reactions with ionic nucleophiles (`NaN₃` / `NaCN` + `R–Br` → `DMF`/`DMSO`/`MeCN`), and enforces hard safety vetoes (e.g., azide × `DCM`/`CCl₄` to prevent explosive diazidomethane `CH₂(N₃)₂`, strong oxidants × ethers/alcohols/DMSO/DMF, strong hydrides × protic solvents).
@@ -756,12 +752,12 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - **Interactive Curved-Arrow Mechanism Challenges & Isomer Explorer**: 8 hands-on electron-pushing challenges (SN2, carbene cyclopropanation & C–H insertion, E2, SEAr, Markovnikov addition) with live BE-matrix conservation grading, plus one-click enumeration of `(R)/(S)` & `(E)/(Z)` stereoisomers, keto–enol/amide tautomers, and resonance contributors.
   - **Built-in BE-Matrix Graph-Edit Core + Pluggable `GraphEdit-BE` ONNX Extension & Multi-Track Consensus UI**: Combines a zero-dependency deterministic BE-matrix editor, an optional ~1 MB dense `GraphEdit-BE` ONNX model in the Engine Center, `ReactionT5v2`, and `GFN2-xTB` through Reciprocal Rank Fusion (RRF) with strict atom-conservation hallucination rejection (`多轨共识` / `xTB 仲裁` badges).
   - **Multi-Step DAG Dirty Cascade & SE(3) 3D Trajectories**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedges, Hückel `4n+2`/`4n` classification, rigid-body SE(3) quaternion SLERP animations with optional `GFN2-xTB --path` multi-frame XYZ trajectories, `50` anchored curved-arrow visual atlases linked with `189+` mechanisms, and dynamic `2e` mechanism projection onto user substrates.
-- **Decoupled Export vs. Local Engine Center & 6 Dual-Tone Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 6 built-in themes organized into **Vivid Constructivist** (`bauhaus-studio` default, `lab-blueprint`, `dark-slate`) and **Plain Paper & Ink** (`epaper-warm`, `sage-paper`, `mono-high-contrast`) with a 1-click **Vivid / Plain** toggle.
+- **Decoupled Export vs. Local Engine Center & 6 Dual-Tone Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 6 built-in themes organized into **Vivid** (`bauhaus-studio` default, `lab-blueprint`, `dark-slate`) and **Plain Paper & Ink** (`epaper-warm`, `sage-paper`, `mono-high-contrast`) with a 1-click **Vivid / Plain** toggle.
 - **3D Conformers & Local Quantum Chemistry**: MMFF94s-minimized 3D conformers, HOMO/LUMO volumetric `.cube` orbitals, and direct integration with **GFN2-xTB** (`--alpb` implicit solvation, Fukui `f⁻`/`f⁺` heatmaps, real Hessian vibrational modes), plus ORCA `.inp` / Gaussian `.gjf` export and `.cube`/`.out` drag-and-drop visualization.
 - **Experimental Spectra Overlay, HRMS Fine Isotopes, Weighing Prep Sheet & Titration Beaker**: Drag-and-drop `.jdx`/`.dx`/`.csv` spectra for mirror overlay comparison with automated `CDCl₃/H₂O/EtOAc` solvent-residue flagging; exact polynomial-convolved HRMS isotope clusters (`Cl 3:1`, `Br 1:1`, transition metals) + ppm reverse-formula solver; multi-step reaction stoichiometry weighing sheets (`g`/`mg`/`mL` with printable HTML/CSV export); and an interactive indicator-colored titration beaker synchronized with `dpH/dV` derivative peaks and $\alpha_0\text{–}\alpha_n$ microspecies bars.
 - **Spectroscopy, Descriptors, 4-Tier Systematic Naming & Biopolymers**: ¹H/¹³C NMR (HOSE codes, solvent switching, interactive peak-to-atom highlighting), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, CFT complexes, Hammett pKa microspecies, multi-step retrosynthesis trees, **4-tier Structure → Name resolution (`L1 Core 10k+ idCode` → `L2 557k SQLite` → `L3 PubChem InChIKey/IUPAC` → `L4 Deterministic IUPAC + CCS 2017 Chinese Translator`)**, peptide/DNA/RNA/HELM v2 builders (`pep:AGFV`, `dna:ATGC`, `rna:AUGC`), and OCSR image-to-structure recognition.
 - **Tier 0 Instant 10k+ + Tier 1 Core 567k SQLite + PubChem**: Built-in **10,035 Tier 0** curated compounds (incl. **97 curated lab mixtures**, `< 2 ms` in-memory fast path in both **Add Substance** and **Encyclopedia**, GHS hazard labels, safety notes & typical uses) organized by **3-dimension taxonomy (`4 Domains: Element / Inorganic / Organic / Mixture` + `7 Use Roles` + Chinese phase filters `气态 / 液态 / 固态 / 水溶液`, `0` undefined room-temp phases)**, seamlessly backed by **Tier 1 Core v2.0.0 (`carbene_core.sqlite`)** containing **567,468 deduplicated compounds** (`ghs_codes`, `XLogP`) plus **12 chemistry reference tables** (`< 1 ms` warm FTS5/indexed lookups), and online PubChem + Wikidata fallback.
-- **ELN Export, 7-Apparatus Macro Lab, 6-Tab Settings & Publication Formats**: One-click **ELN Lab Sheet Export** (`.md`, print HTML/PDF, `.csv`), **7 interactive Macro Lab apparatus** with dark optical glass viewport, **6-tab Bauhaus Settings** (`Appearance / Canvas / Units / Compute / Network / Data`), reversible **Smart-PNG**, ACS/RSC/Nature/Angewandte SVG, LaTeX `\chemfig`, V2000 `.mol`/`.sdf`/`.cdxml`, and `.r2c`/`.chemdoc` project files.
+- **ELN Export, 7-Apparatus Macro Lab, 6-Tab Settings & Publication Formats**: One-click **ELN Lab Sheet Export** (`.md`, print HTML/PDF, `.csv`), **7 interactive Macro Lab apparatus** with dark optical glass viewport, **6-tab Settings** (`Appearance / Canvas / Units / Compute / Network / Data`), reversible **Smart-PNG**, ACS/RSC/Nature/Angewandte SVG, LaTeX `\chemfig`, V2000 `.mol`/`.sdf`/`.cdxml`, and `.r2c`/`.chemdoc` project files.
 - **AI Chemistry Copilot**: Zero hardcoded keys (stored locally in `data/config.json`); connects to Gemini, DeepSeek, local Qwen/Ollama/vLLM, or any OpenAI-compatible API with reasoning trace display, read-only KB tool calls, and human-approved multi-reactant canvas writes.
 
 ### Quick Start & Optional Engines

@@ -1,16 +1,19 @@
 /**
- * Carbene 可复用声明式 1080p 宣传片渲染引擎（v1.0.0 帧精确管线）
+ * Carbene v2 可复用声明式「真交互录屏 + 现代演播室合成」1080p 宣传片引擎
  *
  * 特点：
  *  - 零 npm 第三方依赖（Node 22 原生 fetch + WebSocket 驱动 Headless Edge CDP）
- *  - 读取 dist/ 与 scripts/promo_video/scenes.json，自动抓帧并生成独立 Canvas 播放器
- *  - 自动探测 ffmpeg（支持 PATH 与 FormatFactory 内置 ffmpeg 7.1），直接将带完整
- *    Ken Burns 运镜、包豪斯转场、节拍脉冲、Sarasa 中英字幕与 :CH2 矢量片尾卡的帧流
- *    管道编码进 H.264/AAC MP4（含背景音乐混流与 faststart）
+ *  - Phase 1: 在 1760×920 视口下真交互操作 dist/ 并实时抓取 JPEG 序列（含轻量点击波纹提示）
+ *  - Phase 2: 在 1920×1080 简洁留白画框中以 1:1 像素锐利呈现（无莫名放大、无遮挡黑条），
+ *             叠加动态矢量序幕、4 拍硬核数据卡、:CH2 收尾卡与 Glass_Corridor.mp3 精确卡点混流
+ *  - 输出：
+ *      1) docs/promo/clips/<clip_id>/manifest.json + f_XXXX.jpg（本地临时素材，gitignored）
+ *      2) docs/promo/promo_player.html（可交互浏览器预览页）
+ *      3) docs/promo/carbene_promo_1080p.mp4（H.264 BT.709 + AAC 192kbps faststart）
  *
  * 用法：
  *   node scripts/promo_video/render_promo.mjs
- *   node scripts/promo_video/render_promo.mjs --skip-capture   # 仅重渲播放器与 MP4
+ *   node scripts/promo_video/render_promo.mjs --skip-capture   # 仅重新合成 MP4
  */
 
 import http from 'node:http';
@@ -26,16 +29,19 @@ const repoRoot = path.resolve(scriptDir, '..', '..');
 const distDir = path.join(repoRoot, 'dist');
 const fontsDir = path.join(repoRoot, 'public', 'fonts');
 const outDir = path.join(repoRoot, 'docs', 'promo');
-const framesDir = path.join(outDir, 'frames');
-const scenesConfig = JSON.parse(fs.readFileSync(path.join(scriptDir, 'scenes.json'), 'utf8'));
+const clipsDir = path.join(outDir, 'clips');
+const config = JSON.parse(fs.readFileSync(path.join(scriptDir, 'scenes.json'), 'utf8'));
 const skipCapture = process.argv.includes('--skip-capture');
+
+const VW = config.viewport?.width || 1760;
+const VH = config.viewport?.height || 920;
+const FPS = config.fps || 30;
 
 if (!fs.existsSync(path.join(distDir, 'index.html'))) {
   console.error('ERROR: dist/index.html not found. Please run `pnpm build` first.');
   process.exit(1);
 }
-
-fs.mkdirSync(framesDir, { recursive: true });
+fs.mkdirSync(clipsDir, { recursive: true });
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -86,43 +92,30 @@ function startStaticServer(rootDir, extraMounts = {}) {
       res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
       fs.createReadStream(filePath).pipe(res);
     });
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({ server, port: addr.port });
-    });
+    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port }));
   });
 }
 
 function findEdgeBinary() {
-  const candidates = [
+  const list = [
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     '/usr/bin/chromium',
     '/usr/bin/google-chrome',
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
-  }
-  return null;
+  return list.find((p) => fs.existsSync(p)) || null;
 }
 
 function findFfmpegBinary() {
-  const envPath = process.env.FFMPEG_PATH;
-  if (envPath && fs.existsSync(envPath)) return envPath;
-  const pathCheck = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
-  if (pathCheck.status === 0) return 'ffmpeg';
-  const candidates = [
+  if (process.env.FFMPEG_PATH && fs.existsSync(process.env.FFMPEG_PATH)) return process.env.FFMPEG_PATH;
+  if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0) return 'ffmpeg';
+  const list = [
     'C:\\Program Files (x86)\\FormatFactory\\ffmpeg.exe',
     'C:\\Program Files\\FormatFactory\\ffmpeg.exe',
     'C:\\ffmpeg\\bin\\ffmpeg.exe',
   ];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
-  }
-  return null;
+  return list.find((p) => fs.existsSync(p)) || null;
 }
 
 class CdpClient {
@@ -132,24 +125,24 @@ class CdpClient {
     this.pending = new Map();
   }
   async open() {
-    await new Promise((resolve, reject) => {
-      this.ws.addEventListener('open', resolve, { once: true });
-      this.ws.addEventListener('error', reject, { once: true });
+    await new Promise((res, rej) => {
+      this.ws.addEventListener('open', res, { once: true });
+      this.ws.addEventListener('error', rej, { once: true });
     });
     this.ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(String(ev.data));
-      if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message));
-        else resolve(msg.result);
+      const m = JSON.parse(String(ev.data));
+      if (m.id && this.pending.has(m.id)) {
+        const { res, rej } = this.pending.get(m.id);
+        this.pending.delete(m.id);
+        if (m.error) rej(new Error(m.error.message));
+        else res(m.result);
       }
     });
   }
   send(method, params = {}) {
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+    return new Promise((res, rej) => {
+      this.pending.set(id, { res, rej });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -178,229 +171,485 @@ async function waitForDebugEndpoint(port, timeoutMs = 15000) {
         if (page) return page;
       }
     } catch {}
-    await sleep(250);
+    await sleep(200);
   }
-  throw new Error('Timed out waiting for Headless Edge CDP endpoint');
+  throw new Error('Timed out waiting for Headless Edge CDP');
 }
 
-async function runSceneAction(cdp, action) {
-  const clickText = async (needle, exact = false, scope = 'document') => {
+async function injectClickRippleHelper(cdp) {
+  await cdp.evalVal(`(() => {
+    if (window.__cbRippleReady) return;
+    window.__cbRippleReady = true;
+    const style = document.createElement('style');
+    style.textContent = \`
+      @keyframes cbPromoRipple {
+        0% { transform: translate(-50%, -50%) scale(0.45); opacity: 0.95; }
+        100% { transform: translate(-50%, -50%) scale(2.1); opacity: 0; }
+      }
+      .__cb_promo_ripple {
+        position: fixed; width: 34px; height: 34px; border-radius: 999px;
+        border: 3px solid #C8231B; background: rgba(200,35,27,0.16);
+        pointer-events: none; z-index: 99999;
+        animation: cbPromoRipple 0.48s cubic-bezier(.16,1,.3,1) forwards;
+      }
+    \`;
+    document.head.appendChild(style);
+    window.__cbPulseAt = (x, y) => {
+      const el = document.createElement('div');
+      el.className = '__cb_promo_ripple';
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 520);
+    };
+  })()`);
+}
+
+async function pulseAndClickText(cdp, needle, { exact = false, scope = 'document' } = {}) {
+  return cdp.evalVal(`(() => {
+    const root = ${scope};
+    if (!root) return false;
+    const hit = Array.from(root.querySelectorAll('button, [role="button"]')).find(b => {
+      if (b.offsetParent === null) return false;
+      const t = (b.textContent || '').trim();
+      return ${exact ? `t === ${JSON.stringify(needle)}` : `t.includes(${JSON.stringify(needle)})`};
+    });
+    if (!hit) return false;
+    const r = hit.getBoundingClientRect();
+    window.__cbPulseAt?.(r.left + r.width / 2, r.top + r.height / 2);
+    hit.click();
+    return true;
+  })()`);
+}
+
+async function clickText(cdp, needle, opts = {}) {
+  const { exact = false, scope = 'document' } = opts;
+  return cdp.evalVal(`(() => {
+    const root = ${scope};
+    if (!root) return false;
+    const hit = Array.from(root.querySelectorAll('button, [role="button"]')).find(b => {
+      if (b.offsetParent === null) return false;
+      const t = (b.textContent || '').trim();
+      return ${exact ? `t === ${JSON.stringify(needle)}` : `t.includes(${JSON.stringify(needle)})`};
+    });
+    if (hit) { hit.click(); return true; }
+    return false;
+  })()`);
+}
+
+async function closeAllOverlays(cdp) {
+  for (let i = 0; i < 3; i++) {
     await cdp.evalVal(`(() => {
-      const root = ${scope};
-      if (!root) return false;
-      const els = Array.from(root.querySelectorAll('button, [role="button"]'));
-      const hit = els.find(b => {
-        if (b.offsetParent === null) return false;
-        const txt = (b.textContent || '').trim();
-        return ${exact ? `txt === ${JSON.stringify(needle)}` : `txt.includes(${JSON.stringify(needle)})`};
-      });
-      if (hit) { hit.click(); return true; }
-      return false;
-    })()`);
-  };
-
-  const closeOverlays = async () => {
-    for (let i = 0; i < 3; i++) {
-      await cdp.evalVal(`(() => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        const inp = document.querySelector('header input[type="text"], header input:not([type])');
-        if (inp) {
-          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-          setter?.call(inp, '');
-          inp.dispatchEvent(new Event('input', { bubbles: true }));
-          inp.blur();
-        }
-      })()`);
-      await sleep(160);
-    }
-    // Dismiss any open fixed toolbox popover by clicking canvas corner
-    await cdp.evalVal(`document.querySelector('header')?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
-    await sleep(120);
-  };
-
-  const ensureFlagship = async () => {
-    const hasNodes = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length >= 3`);
-    if (!hasNodes) {
-      await clickText('旗舰教学关');
-      await sleep(1400);
-    }
-  };
-
-  const ensureSlotOpen = async (labels) => {
-    await clickText('组件', true, `document.querySelector('header')`);
-    await sleep(220);
-    await cdp.evalVal(`(() => {
-      const menu = Array.from(document.querySelectorAll('div[style*="fixed"]')).find(d => d.textContent.includes('重置宽度'));
-      if (!menu) return;
-      for (const label of ${JSON.stringify(labels)}) {
-        const row = Array.from(menu.querySelectorAll('button')).find(b => b.textContent.includes(label) && b.textContent.trim().endsWith('关'));
-        row?.click();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const inp = document.querySelector('header input[type="text"], header input:not([type])');
+      if (inp) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(inp, '');
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.blur();
       }
     })()`);
-    await sleep(280);
-    await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await sleep(200);
+    await sleep(140);
+  }
+  await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
+  await sleep(120);
+}
+
+async function exitEditorIfNeeded(cdp) {
+  await cdp.evalVal(`(() => {
+    const btn = Array.from(document.querySelectorAll('button')).find(b => {
+      const t = (b.textContent || '').trim();
+      return (t.includes('完成并返回画布') || t.includes('返回画布')) && b.offsetParent !== null;
+    });
+    btn?.click();
+  })()`);
+  await sleep(300);
+}
+
+async function ensureFlagship(cdp) {
+  const ok = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length >= 5`);
+  if (!ok) {
+    await clickText(cdp, '旗舰教学关');
+    await sleep(1600);
+  }
+}
+
+async function ensureSlots(cdp, labels) {
+  await clickText(cdp, '组件', { exact: true, scope: `document.querySelector('header')` });
+  await sleep(220);
+  await cdp.evalVal(`(() => {
+    const menu = Array.from(document.querySelectorAll('div[style*="fixed"]')).find(d => d.textContent.includes('重置宽度'));
+    if (!menu) return;
+    for (const label of ${JSON.stringify(labels)}) {
+      const row = Array.from(menu.querySelectorAll('button')).find(b => b.textContent.includes(label) && b.textContent.trim().endsWith('关'));
+      row?.click();
+    }
+  })()`);
+  await sleep(260);
+  await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(220);
+}
+
+async function setThemeQuick(cdp, label) {
+  await clickText(cdp, '设置', { exact: true, scope: `document.querySelector('header')` });
+  await sleep(280);
+  await cdp.evalVal(`(() => {
+    const dlg = document.querySelector('[role="dialog"]');
+    const btn = Array.from(dlg?.querySelectorAll('button') || []).find(b => (b.textContent || '').trim().includes(${JSON.stringify(label)}));
+    btn?.click();
+  })()`);
+  await sleep(160);
+  await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(220);
+}
+
+/**
+ * 实时录制一段真交互片段（按真实耗时抓取并重采样成 30fps manifest.json）
+ */
+async function recordClip(cdp, clipId, durationSec, scriptFn) {
+  const clipDir = path.join(clipsDir, clipId);
+  fs.rmSync(clipDir, { recursive: true, force: true });
+  fs.mkdirSync(clipDir, { recursive: true });
+
+  const durationMs = Math.round(durationSec * 1000);
+  const samples = [];
+  let running = true;
+  let paused = false;
+  let pausedOffsetMs = 0;
+  let pauseStartMs = 0;
+
+  const t0 = Date.now();
+  const virtualNow = () => (paused ? pauseStartMs : Date.now()) - t0 - pausedOffsetMs;
+
+  const captureLoop = (async () => {
+    let idx = 0;
+    while (running) {
+      if (paused) {
+        await sleep(30);
+        continue;
+      }
+      const nowMs = virtualNow();
+      if (nowMs >= durationMs + 60) break;
+      const shotStart = Date.now();
+      try {
+        const res = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
+        const fn = `f_${String(idx++).padStart(4, '0')}.jpg`;
+        fs.writeFileSync(path.join(clipDir, fn), Buffer.from(res.data, 'base64'));
+        samples.push({ tMs: Math.max(0, Math.round(nowMs)), file: fn });
+      } catch {
+        // ignore transient frame error
+      }
+      const spent = Date.now() - shotStart;
+      if (spent < 33) await sleep(33 - spent);
+    }
+  })();
+
+  const ctx = {
+    sleep,
+    waitUntilVirtual: async (targetMs) => {
+      while (virtualNow() < targetMs) await sleep(20);
+    },
+    pauseCapture: () => {
+      if (!paused) { paused = true; pauseStartMs = Date.now(); }
+    },
+    resumeCapture: () => {
+      if (paused) { pausedOffsetMs += Date.now() - pauseStartMs; paused = false; }
+    },
   };
 
-  const setTheme = async (themeLabel) => {
-    await closeOverlays();
-    await clickText('设置', true, `document.querySelector('header')`);
-    await sleep(400);
-    await cdp.evalVal(`(() => {
-      const dlg = document.querySelector('[role="dialog"]');
-      if (!dlg) return;
-      const btn = Array.from(dlg.querySelectorAll('button')).find(b => (b.textContent || '').trim().includes(${JSON.stringify(themeLabel)}));
-      btn?.click();
-    })()`);
-    await sleep(350);
-  };
+  try {
+    await scriptFn(ctx);
+  } finally {
+    await ctx.waitUntilVirtual(durationMs);
+    running = false;
+    await captureLoop;
+  }
 
-  const exitEditorIfNeeded = async () => {
-    await cdp.evalVal(`(() => {
-      const back = Array.from(document.querySelectorAll('button')).find(b => {
-        const t = (b.textContent || '').trim();
-        return (t.includes('返回画布') || t.includes('完成并返回')) && b.offsetParent !== null;
-      });
-      back?.click();
-    })()`);
-    await sleep(300);
-  };
+  // 重采样至精确 FPS 索引表
+  const targetCount = Math.round(durationSec * FPS);
+  const frameFiles = [];
+  let si = 0;
+  for (let i = 0; i < targetCount; i++) {
+    const tMs = (i / FPS) * 1000;
+    while (si + 1 < samples.length && Math.abs(samples[si + 1].tMs - tMs) <= Math.abs(samples[si].tMs - tMs)) {
+      si++;
+    }
+    frameFiles.push(samples[si]?.file || samples[0]?.file || '');
+  }
 
-  const type = action?.type || 'default';
+  fs.writeFileSync(
+    path.join(clipDir, 'manifest.json'),
+    JSON.stringify({ clipId, durationSec, fps: FPS, rawCount: samples.length, frameFiles }),
+    'utf8'
+  );
+  console.log(`  [clip] ${clipId} — ${samples.length} raw frames captured -> ${targetCount} @ ${FPS}fps`);
+}
 
-  if (type === 'workbench_light') {
-    await exitEditorIfNeeded();
-    await closeOverlays();
-    await ensureFlagship();
-    await setTheme('暖白');
-    await closeOverlays();
+async function captureAllClips(edgeBin) {
+  const { server, port } = await startStaticServer(distDir);
+  const debugPort = 9280 + Math.floor(Math.random() * 400);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbene-v2-cap-'));
+  console.log(`Launching Edge CDP (${VW}×${VH}) for live action capture...`);
+
+  const edgeProc = spawn(edgeBin, [
+    '--headless=new',
+    '--disable-gpu-sandbox',
+    '--no-first-run',
+    '--no-default-browser-check',
+    `--user-data-dir=${userDataDir}`,
+    `--remote-debugging-port=${debugPort}`,
+    `--window-size=${VW},${VH}`,
+    `http://127.0.0.1:${port}/`,
+  ], { stdio: 'ignore' });
+
+  let cdp;
+  try {
+    const page = await waitForDebugEndpoint(debugPort);
+    cdp = new CdpClient(page.webSocketDebuggerUrl);
+    await cdp.open();
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
+    await sleep(3400);
+    await injectClickRippleHelper(cdp);
+
+    // Prepare clean flagship workspace in multi-col warm-white mode
+    await ensureFlagship(cdp);
+    await setThemeQuick(cdp, '暖白');
     await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('多栏'))?.click()`);
-    await sleep(250);
-    await ensureSlotOpen(['多功能查看器', '演算与草稿', '实验与筛选']);
+    await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="health_check"]')?.click()`);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
-    await sleep(900);
-  } else if (type === 'workbench_dark') {
-    await exitEditorIfNeeded();
-    await ensureFlagship();
-    await setTheme('暗夜');
-    await closeOverlays();
-    await sleep(700);
-  } else if (type === 'rxn_anim_3d') {
-    await exitEditorIfNeeded();
-    await setTheme('暖白');
-    await closeOverlays();
-    await ensureFlagship();
-    await ensureSlotOpen(['多功能查看器']);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
-    await sleep(350);
-    await cdp.evalVal(`Array.from(document.querySelectorAll('[aria-label="3D 视图模式"] button')).find(b => b.textContent.includes('反应动画'))?.click()`);
-    await sleep(1600);
-  } else if (type === 'reaction_detail') {
-    await exitEditorIfNeeded();
-    await closeOverlays();
-    await ensureFlagship();
-    await ensureSlotOpen(['多功能查看器']);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
-    await sleep(750);
-    await cdp.evalVal(`(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '详情' && b.offsetParent !== null);
-      btn?.click();
-    })()`);
-    await sleep(800);
-  } else if (type === 'encyclopedia_atlas') {
-    await exitEditorIfNeeded();
-    await closeOverlays();
-    await clickText('百科图谱');
-    for (let i = 0; i < 12; i++) {
-      await sleep(220);
-      const ok = await cdp.evalVal(`Boolean(document.querySelector('svg[aria-label*="2D 结构式"]'))`);
-      if (ok) break;
-    }
-    await sleep(350);
-  } else if (type === 'editor_2d') {
-    await closeOverlays();
-    await ensureFlagship();
+    await sleep(600);
+
+    // --- 01a: 2D Node Editor (全部补齐氢 -> 规范化 -> 完成并返回画布) ---
     await cdp.evalVal(`(() => {
       const nodes = Array.from(document.querySelectorAll('main div.cursor-grab'));
-      const pick = nodes.find(n => (n.textContent || '').includes('丁烯')) || nodes.find(n => (n.textContent || '').includes('氯仿')) || nodes[0];
+      const pick = nodes.find(n => (n.textContent || '').includes('丁烯')) || nodes[0];
       pick?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     })()`);
-    await sleep(1000);
-  } else if (type === 'isomer_enum') {
-    await exitEditorIfNeeded();
-    await closeOverlays();
-    await clickText('工具箱', true, `document.querySelector('header')`);
-    await sleep(250);
-    await clickText('异构与共振');
+    await sleep(900);
+    await recordClip(cdp, '01a_editor_2d', 4.2, async (ctx) => {
+      await ctx.waitUntilVirtual(650);
+      await pulseAndClickText(cdp, '全部补齐氢');
+      await ctx.waitUntilVirtual(1850);
+      await pulseAndClickText(cdp, '规范化');
+      await ctx.waitUntilVirtual(3100);
+      await pulseAndClickText(cdp, '完成并返回画布');
+    });
+
+    // --- 01b: Real-Substrate Mechanism Steps (第1步 -> 第2步 -> 第3步) ---
+    await exitEditorIfNeeded(cdp);
+    await closeAllOverlays(cdp);
+    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
+    await sleep(450);
+    await clickText(cdp, '详情', { exact: true, scope: `document.querySelector('main')` });
     await sleep(600);
     await cdp.evalVal(`(() => {
-      const dlg = document.querySelector('[role="dialog"]');
-      const tab = Array.from(dlg?.querySelectorAll('button') || []).find(b => (b.textContent || '').includes('构造异构'));
-      tab?.click();
+      const pane = document.querySelector('[data-dock-slot="right1"]');
+      const mech = Array.from(pane?.querySelectorAll('*') || []).find(el => (el.textContent || '').trim().startsWith('实时机理'));
+      mech?.scrollIntoView({ block: 'start' });
     })()`);
-    await sleep(1200);
-  } else if (type === 'macro_lab') {
-    await exitEditorIfNeeded();
-    await closeOverlays();
-    await ensureFlagship();
-    await clickText('工具箱', true, `document.querySelector('header')`);
+    await sleep(350);
+    await recordClip(cdp, '01b_mechanism_steps', 5.6, async (ctx) => {
+      await pulseAndClickText(cdp, '第1步', { scope: `document.querySelector('[data-dock-slot="right1"]')` });
+      await ctx.waitUntilVirtual(1800);
+      await pulseAndClickText(cdp, '第 2 步', { scope: `document.querySelector('[data-dock-slot="right1"]')` });
+      await ctx.waitUntilVirtual(3600);
+      await pulseAndClickText(cdp, '第 3 步', { scope: `document.querySelector('[data-dock-slot="right1"]')` });
+    });
+
+    // --- 01c: 3D Reaction Trajectory Playing + Smooth Orbit ---
+    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
+    await sleep(350);
+    await clickText(cdp, '反应动画', { scope: `document.querySelector('[aria-label="3D 视图模式"]')` });
+    await sleep(1600);
+    const box3d = await cdp.evalVal(`(() => {
+      const cv = document.querySelector('[data-dock-slot="right1"] canvas');
+      if (!cv) return null;
+      const r = cv.getBoundingClientRect();
+      return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) };
+    })()`);
+    await recordClip(cdp, '01c_3d_trajectory', 5.94, async (ctx) => {
+      if (box3d) {
+        // Gentle real 3D camera yaw drag while trajectory animates
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box3d.cx, y: box3d.cy, button: 'left', clickCount: 1 });
+        for (let i = 1; i <= 18; i++) {
+          await ctx.waitUntilVirtual(i * 290);
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box3d.cx + i * 6, y: box3d.cy + Math.round(Math.sin(i / 4) * 8), button: 'left', buttons: 1 });
+        }
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box3d.cx + 108, y: box3d.cy, button: 'left', clickCount: 1 });
+      }
+    });
+
+    // --- 02a: Macro Lab Live Play (t=0 -> 5s + thermo tab) ---
+    await closeAllOverlays(cdp);
+    await clickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')` });
     await sleep(250);
-    await clickText('宏观实验');
+    await clickText(cdp, '宏观实验');
     await sleep(200);
     await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
     await sleep(950);
-  } else if (type === 'nuclear_lab') {
-    await exitEditorIfNeeded();
-    await closeOverlays();
-    await clickText('工具箱', true, `document.querySelector('header')`);
+    await recordClip(cdp, '02a_macro_lab_live', 7.87, async (ctx) => {
+      await ctx.waitUntilVirtual(350);
+      const played = await pulseAndClickText(cdp, '播放', { exact: true, scope: 'document' });
+      await ctx.waitUntilVirtual(3800);
+      const macroState = await cdp.evalVal(`(() => {
+        const txt = (document.body.innerText || '').replace(/\\s+/g, ' ');
+        const mConv = txt.match(/转化率\\s*\\/\\s*理论收率[^%]{0,20}%/);
+        const mTime = txt.match(/t\\s*=\\s*[0-9.]+\\s*(?:ms|s|min|h)/i);
+        const pauseBtn = Array.from(document.querySelectorAll('button')).some(b => b.offsetParent !== null && (b.textContent || '').trim() === '暂停');
+        return { pauseBtn, time: mTime?.[0] || null, conv: mConv?.[0] || null };
+      })()`);
+      console.log('  [macro check]', JSON.stringify({ played, ...macroState }));
+      await ctx.waitUntilVirtual(5000);
+      const switched = await pulseAndClickText(cdp, '温度 T(t)', { exact: false, scope: 'document' });
+      console.log('  [macro thermo tab]', switched);
+    });
+
+    // --- 02b: Bromobenzene (C6H5Br) 50-Isomer Enumerator + Smooth Scroll ---
+    await closeAllOverlays(cdp);
+    await cdp.evalVal(`(() => {
+      const inp = document.querySelector('header input[type="text"], header input:not([type])');
+      if (!inp) return;
+      inp.focus();
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(inp, '溴苯');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await sleep(750);
+    const picked = await cdp.evalVal(`(() => {
+      const rows = Array.from(document.querySelectorAll('.cb-bauhaus-card div.cursor-pointer, [role="listbox"] [role="option"], body div.cursor-pointer'));
+      const row = rows.find(el => {
+        const r = el.getBoundingClientRect();
+        if (r.height < 20 || r.height > 88 || r.width < 120) return false;
+        const t = el.textContent || '';
+        return t.includes('溴苯') && (t.includes('Bromobenzene') || t.includes('108-86-1') || t.includes('C6H5Br') || t.includes('C₆H₅Br'));
+      }) || rows.find(el => {
+        const r = el.getBoundingClientRect();
+        if (r.height < 20 || r.height > 88 || r.width < 120) return false;
+        return (el.textContent || '').trim().startsWith('溴苯');
+      });
+      if (!row) return { ok: false, sample: rows.slice(0, 6).map(x => (x.textContent || '').trim().slice(0, 40)) };
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      return { ok: true, text: (row.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 80) };
+    })()`);
+    await sleep(850);
+    const activeInfo = await cdp.evalVal(`(() => {
+      const ftr = (document.querySelector('footer')?.textContent || '').replace(/\\s+/g, ' ').slice(0, 120);
+      return ftr;
+    })()`);
+    console.log('  [bromobenzene select]', JSON.stringify(picked), '| footer:', activeInfo);
+    // Do NOT send Escape here: Escape deselects the newly imported Bromobenzene node!
+    await cdp.evalVal(`(() => {
+      const inp = document.querySelector('header input[type="text"], header input:not([type])');
+      if (inp) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(inp, '');
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.blur();
+      }
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    })()`);
+    await sleep(220);
+    await clickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')` });
     await sleep(250);
-    await clickText('核化学');
+    await clickText(cdp, '异构与共振');
     await sleep(200);
     await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
-    await sleep(900);
-  } else if (type === 'ai_and_task') {
-    await exitEditorIfNeeded();
-    await closeOverlays();
-    await ensureFlagship();
-    await ensureSlotOpen(['多功能查看器', '演算与草稿']);
+    await sleep(550);
+    await clickText(cdp, '构造异构', { scope: `document.querySelector('[role="dialog"]')` });
+    await sleep(1300);
+    const isoCount = await cdp.evalVal(`(document.querySelector('[role="dialog"]')?.textContent || '').slice(0, 280)`);
+    console.log('  [isomer check]', isoCount.replace(/\s+/g, ' '));
+    await recordClip(cdp, '02b_isomer_c6h5br', 3.93, async (ctx) => {
+      // Smoothly scroll the isomer modal container down to show dozens of unique structures
+      for (let i = 1; i <= 24; i++) {
+        await ctx.waitUntilVirtual(350 + i * 130);
+        const y = Math.round((i / 24) * 580);
+        await cdp.evalVal(`(() => {
+          const dlg = document.querySelector('[role="dialog"]');
+          if (!dlg) return;
+          const sc = [dlg, ...Array.from(dlg.querySelectorAll('*'))].find(el => el.scrollHeight > el.clientHeight + 80);
+          if (sc) sc.scrollTop = ${y};
+        })()`);
+      }
+    });
+
+    // --- 02c: Nuclear Chemistry Lab (238U -> 226Ra -> Segrè & B/A curve) ---
+    await closeAllOverlays(cdp);
+    await clickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')` });
+    await sleep(250);
+    await clickText(cdp, '核化学');
+    await sleep(200);
+    await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
+    await sleep(750);
+    await recordClip(cdp, '02c_nuclear_lab_live', 3.94, async (ctx) => {
+      await ctx.waitUntilVirtual(1050);
+      await pulseAndClickText(cdp, '226Ra', { scope: `document.querySelector('[role="dialog"]')` });
+      await ctx.waitUntilVirtual(2250);
+      await pulseAndClickText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')` });
+    });
+
+    // --- 03a: Single/Multi Adaptive Zero-Gap Drag + Instant Dark Theme Snap ---
+    await closeAllOverlays(cdp);
+    await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('多栏'))?.click()`);
+    await sleep(250);
+    await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="compute_card"]')?.click()`);
-    await sleep(800);
-  } else if (type === 'open_theme') {
-    await exitEditorIfNeeded();
-    await setTheme('暖白');
-    await sleep(450);
-    await cdp.evalVal(`(() => {
-      const dlg = document.querySelector('[role="dialog"]');
-      const el = Array.from(dlg?.querySelectorAll('*') || []).find(e => e.textContent?.trim() === '自定义配色');
-      el?.scrollIntoView({ block: 'start' });
-    })()`);
-    await sleep(350);
-  } else if (type === 'single_col_layout') {
-    await exitEditorIfNeeded();
-    await closeOverlays();
-    await ensureFlagship();
-    await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('单栏'))?.click()`);
-    await sleep(450);
-    await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="right2"] [data-slot-tab="health_check"]')?.click()`);
     await cdp.evalVal(`document.querySelector('[data-dock-slot="bottom1"] [data-slot-tab="geom_data"]')?.click()`);
-    await sleep(750);
+    await sleep(500);
+    await recordClip(cdp, '03a_workspace_dark_snap', 5.92, async (ctx) => {
+      await ctx.waitUntilVirtual(450);
+      await cdp.evalVal(`(() => {
+        const btn = Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('单栏'));
+        if (!btn) return;
+        const r = btn.getBoundingClientRect();
+        window.__cbPulseAt?.(r.left + r.width / 2, r.top + r.height / 2);
+        btn.click();
+      })()`);
+      await ctx.waitUntilVirtual(1100);
+      const handle = await cdp.evalVal(`(() => {
+        const h = Array.from(document.querySelectorAll('aside.cb-dock-side-shell > div')).find(d => (d.title || '').includes('左右拖动调整单栏宽度'));
+        if (!h) return null;
+        const r = h.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      if (handle) {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', clickCount: 1 });
+        for (let i = 1; i <= 14; i++) {
+          await ctx.waitUntilVirtual(1150 + i * 95);
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x - Math.round((i / 14) * 200), y: handle.y, button: 'left', buttons: 1 });
+        }
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x - 200, y: handle.y, button: 'left', clickCount: 1 });
+      }
+      await ctx.waitUntilVirtual(3200);
+      // Pause recorder briefly so the warm-white -> obsidian dark theme switch is an instant crisp studio snap!
+      ctx.pauseCapture();
+      await setThemeQuick(cdp, '暗夜');
+      await sleep(300);
+      ctx.resumeCapture();
+    });
+  } finally {
+    if (cdp) cdp.close();
+    edgeProc.kill();
+    server.close();
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
   }
 }
 
-function buildPromoPlayerHtml(config) {
-  const embeddedConfig = JSON.stringify(config, null, 2);
-  const audioFile = config.audio?.file ? `./${config.audio.file}` : '';
+function buildPromoPlayerHtml(cfg, clipManifests) {
+  const embedded = JSON.stringify({ config: cfg, manifests: clipManifests });
+  const audioFile = cfg.audio?.file ? `./${cfg.audio.file}` : '';
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>${config.title}</title>
+<title>${cfg.title}</title>
 <style>
   @font-face {
     font-family: 'Sarasa UI SC';
@@ -414,272 +663,360 @@ function buildPromoPlayerHtml(config) {
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    background: #111111;
-    color: #F5F5F0;
+    background: #0F0F0E; color: #F5F5F0;
     font-family: 'Sarasa UI SC', 'Microsoft YaHei', sans-serif;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    gap: 14px;
+    min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 20px; gap: 14px;
   }
   .stage-wrap {
-    width: min(1280px, 96vw);
-    aspect-ratio: 16 / 9;
-    border: 2px solid #2A2A28;
-    background: #0A0A0A;
+    width: min(1280px, 96vw); aspect-ratio: 16 / 9;
+    border: 1px solid #2A2A28; background: #0A0A0A;
     box-shadow: 0 24px 60px rgba(0,0,0,0.55);
   }
   canvas { width: 100%; height: 100%; display: block; }
   .controls {
-    width: min(1280px, 96vw);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    background: #181715;
-    border: 1px solid #302E2A;
-    padding: 10px 14px;
-    font-size: 13px;
+    width: min(1280px, 96vw); display: flex; align-items: center; gap: 10px;
+    background: #181715; border: 1px solid #302E2A; padding: 10px 14px; font-size: 13px;
   }
-  button {
-    background: #FFFFFF;
-    color: #181715;
-    border: none;
-    padding: 6px 14px;
-    font-weight: 700;
-    font-family: inherit;
-    cursor: pointer;
-  }
-  button.primary { background: #C8231B; color: #FFFFFF; }
+  button { background: #FFFFFF; color: #181715; border: none; padding: 6px 14px; font-weight: 700; font-family: inherit; cursor: pointer; }
   input[type=range] { flex: 1; accent-color: #C8231B; }
   .meta { font-variant-numeric: tabular-nums; color: #B5B0A6; min-width: 112px; text-align: right; }
 </style>
 </head>
 <body>
-  <div class="stage-wrap">
-    <canvas id="stage" width="1920" height="1080"></canvas>
-  </div>
+  <div class="stage-wrap"><canvas id="stage" width="1920" height="1080"></canvas></div>
   <div class="controls">
     <button id="playBtn">播放</button>
     <button id="restartBtn">重播</button>
     <input id="scrub" type="range" min="0" max="1000" value="0" />
     <span class="meta" id="timeLabel">0.0 / 0.0 s</span>
-    <button id="exportBtn" class="primary">导出 WebM</button>
   </div>
   ${audioFile ? `<audio id="bgm" src="${audioFile}" preload="auto"></audio>` : ''}
 <script>
-const CONFIG = ${embeddedConfig};
+const DATA = ${embedded};
+const CFG = DATA.config;
+const MANIFESTS = DATA.manifests;
 const W = 1920, H = 1080;
+const FR = CFG.frameRect || { x: 80, y: 118, w: 1760, h: 920 };
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 const playBtn = document.getElementById('playBtn');
 const restartBtn = document.getElementById('restartBtn');
 const scrub = document.getElementById('scrub');
 const timeLabel = document.getElementById('timeLabel');
-const exportBtn = document.getElementById('exportBtn');
 const bgm = document.getElementById('bgm');
 
 const timeline = [];
 let totalSec = 0;
-for (const s of CONFIG.scenes) {
+for (const s of CFG.scenes) {
   timeline.push({ ...s, start: totalSec, end: totalSec + s.durationSec });
   totalSec += s.durationSec;
 }
-const drops = (CONFIG.audio && CONFIG.audio.dropTimesSec) || [];
+const drops = (CFG.audio && CFG.audio.dropTimesSec) || [];
 
-const images = {};
-window.__promoReady = false;
-window.__promoTotalSec = totalSec;
+// Small LRU cache for live clip frames
+const imgCache = new Map();
+async function loadClipImage(clipId, file) {
+  if (!file) return null;
+  const key = clipId + '/' + file;
+  if (imgCache.has(key)) {
+    const im = imgCache.get(key);
+    imgCache.delete(key);
+    imgCache.set(key, im);
+    return im;
+  }
+  const im = new Image();
+  im.src = './clips/' + key;
+  try { await im.decode(); } catch { return null; }
+  imgCache.set(key, im);
+  if (imgCache.size > 48) {
+    const oldest = imgCache.keys().next().value;
+    imgCache.delete(oldest);
+  }
+  return im;
+}
 
-function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
-function easeInOut(t) { return t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2; }
+const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+const easeOutQuint = (t) => 1 - Math.pow(1 - t, 5);
 
-function drawCarbeneLogo(cx, cy, size, dark = false) {
+function drawGrid(dark) {
+  ctx.strokeStyle = dark ? 'rgba(255,255,255,0.045)' : 'rgba(24,23,21,0.055)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+}
+
+function drawCarbeneLogo(cx, cy, size, dark, progress = 1) {
   const s = size / 100;
   ctx.save();
   ctx.translate(cx - size / 2, cy - size / 2);
   ctx.scale(s, s);
   ctx.fillStyle = dark ? '#000000' : '#FFFFFF';
   ctx.fillRect(0, 0, 100, 100);
-  ctx.strokeStyle = dark ? '#2A2A28' : '#181715';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(1.25, 1.25, 97.5, 97.5);
-  ctx.fillStyle = '#FF0000';
-  ctx.beginPath(); ctx.arc(37.5, 32, 7.2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(62.5, 32, 7.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = dark ? '#383834' : '#181715';
+  ctx.lineWidth = 2.6;
+  ctx.strokeRect(1.3, 1.3, 97.4, 97.4);
+
+  const bondP = Math.min(1, progress / 0.65);
   ctx.strokeStyle = dark ? '#FFFFFF' : '#000000';
   ctx.lineWidth = 9;
   ctx.lineCap = 'square';
   ctx.lineJoin = 'miter';
   ctx.beginPath();
-  ctx.moveTo(16.5, 67);
-  ctx.lineTo(50, 52.5);
-  ctx.lineTo(83.5, 67);
+  if (bondP > 0) {
+    ctx.moveTo(50, 52.5);
+    ctx.lineTo(50 - 33.5 * bondP, 52.5 + 14.5 * bondP);
+    ctx.moveTo(50, 52.5);
+    ctx.lineTo(50 + 33.5 * bondP, 52.5 + 14.5 * bondP);
+  }
   ctx.stroke();
+
+  const dotP = Math.max(0, Math.min(1, (progress - 0.5) / 0.4));
+  if (dotP > 0) {
+    const r = 7.2 * easeOutCubic(dotP);
+    ctx.fillStyle = '#FF0000';
+    ctx.beginPath(); ctx.arc(37.5, 32, r, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(62.5, 32, r, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
 }
 
-function drawScene(scene, localT, alpha, globalT) {
-  const p = Math.max(0, Math.min(1, localT / scene.durationSec));
-  const e = easeInOut(p);
-  ctx.save();
-  ctx.globalAlpha = alpha;
-
-  if (scene.captureAction?.type === 'closing_card') {
-    const hitTime = drops.length >= 4 ? drops[3] : scene.start + 3.4;
-    const hitDelta = globalT - hitTime;
-    const pulse = hitDelta >= 0 && hitDelta < 0.7 ? Math.exp(-hitDelta * 6) * 0.045 : 0;
-
-    ctx.fillStyle = '#FAF9F6';
-    ctx.fillRect(0, 0, W, H);
-    // Subtle Bauhaus grid
-    ctx.strokeStyle = '#EAE6DC';
-    ctx.lineWidth = 1;
-    for (let x = 0; x < W; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-    for (let y = 0; y < H; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-
-    // Side Bauhaus pillars
-    ctx.fillStyle = '#C8231B';
-    ctx.fillRect(0, 0, 28, H);
-    ctx.fillStyle = '#1446A0';
-    ctx.fillRect(W - 28, 0, 28, H);
-
-    const enter = easeOutCubic(Math.min(1, localT / 0.7));
-    const scale = 0.96 + 0.04 * enter + pulse;
-    ctx.save();
-    ctx.translate(W / 2, H / 2);
-    ctx.scale(scale, scale);
-
-    drawCarbeneLogo(0, -185, 168, false);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#181715';
-    ctx.font = '800 92px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(CONFIG.brand.name, 0, -20);
-
-    // v1.0.0 badge
-    ctx.fillStyle = '#181715';
-    ctx.fillRect(198, -86, 134, 46);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 28px "Sarasa UI SC", monospace';
-    ctx.fillText(CONFIG.brand.version || 'v1.0.0', 265, -53);
-
-    ctx.fillStyle = '#5A564E';
-    ctx.font = '600 34px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(scene.subtitleZh, 0, 44);
-
-    // Platform strip
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(-520, 88, 1040, 56);
-    ctx.strokeStyle = '#181715';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(-520, 88, 1040, 56);
-    ctx.fillStyle = '#181715';
-    ctx.font = '600 24px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(CONFIG.brand.platforms || 'Windows · macOS · Linux · Android · Web Demo', 0, 125);
-
-    ctx.fillStyle = '#1446A0';
-    ctx.font = '700 32px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText((CONFIG.brand.webUrl || 'carbene.pages.dev') + '   ·   ' + CONFIG.brand.url, 0, 208);
-
-    ctx.restore();
-    ctx.restore();
-    return;
-  }
-
-  ctx.fillStyle = scene.id === '02_dark_theme_drop' ? '#0E1117' : '#FAF9F6';
+function drawPrologue(localT) {
+  const holdSilence = localT >= 7.45;
+  ctx.fillStyle = holdSilence ? '#141413' : '#FAF9F6';
   ctx.fillRect(0, 0, W, H);
-  const img = images[scene.id];
-  if (img) {
-    const kb = scene.kenBurns || { startScale: 1, endScale: 1.05, startX: 0, endX: 0, startY: 0, endY: 0 };
-    const sc = kb.startScale + (kb.endScale - kb.startScale) * e;
-    const ox = kb.startX + (kb.endX - kb.startX) * e;
-    const oy = kb.startY + (kb.endY - kb.startY) * e;
-    const dw = W * sc, dh = H * sc;
-    ctx.drawImage(img, (W - dw) / 2 + ox, (H - dh) / 2 + oy, dw, dh);
-  }
+  drawGrid(holdSilence);
 
-  // Opening title chip on first 3.5s
-  if (scene.id === '01_workbench_light' && localT < 6.8) {
-    const chipA = localT < 0.5 ? easeOutCubic(localT / 0.5) : localT > 6.1 ? Math.max(0, (6.8 - localT) / 0.7) : 1;
-    ctx.save();
-    ctx.globalAlpha = alpha * chipA;
-    drawCarbeneLogo(116, 134, 84, false);
-    ctx.fillStyle = 'rgba(24, 23, 21, 0.92)';
-    ctx.fillRect(172, 92, 412, 84);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'left';
-    ctx.font = '800 38px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('Carbene v1.0.0', 194, 136);
-    ctx.fillStyle = '#DEDAD0';
-    ctx.font = '500 18px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('开源 · 本地优先 · 化学工作台', 194, 162);
-    ctx.restore();
-  }
+  // Subtle side bars expanding
+  const barE = easeOutQuint(Math.min(1, localT / 0.9));
+  ctx.fillStyle = '#C8231B';
+  ctx.fillRect(0, 0, 18 * barE, H);
+  ctx.fillStyle = '#1446A0';
+  ctx.fillRect(W - 18 * barE, 0, 18 * barE, H);
 
-  // Bauhaus lower-third bar
-  const slideIn = easeOutCubic(Math.min(1, localT / 0.42));
-  const slideOut = scene.durationSec - localT < 0.25 ? Math.max(0, (scene.durationSec - localT) / 0.25) : 1;
-  const vis = Math.min(slideIn, slideOut);
-  const barY = H - 180 + (1 - vis) * 185;
-  ctx.fillStyle = 'rgba(24, 23, 21, 0.93)';
-  ctx.fillRect(60, barY, 1140, 132);
-  ctx.fillStyle = scene.accentToken || '#C8231B';
-  ctx.fillRect(60, barY, 14, 132);
+  const logoP = Math.min(1, Math.max(0, (localT - 0.35) / 1.4));
+  drawCarbeneLogo(W / 2, H / 2 - 140, 176, holdSilence, logoP);
 
-  ctx.textAlign = 'left';
+  // Title reveal
+  const t1 = easeOutCubic(Math.min(1, Math.max(0, (localT - 1.5) / 0.7)));
+  ctx.save();
+  ctx.globalAlpha = t1;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = holdSilence ? '#FFFFFF' : '#181715';
+  ctx.font = '800 84px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText('Carbene', W / 2 - 58, H / 2 + 46 + (1 - t1) * 18);
+
+  // v1.0.0 chip
+  ctx.fillStyle = holdSilence ? '#C8231B' : '#181715';
+  ctx.fillRect(W / 2 + 126, H / 2 - 12 + (1 - t1) * 18, 128, 46);
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 42px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText(scene.titleZh, 98, barY + 56);
+  ctx.font = '700 26px "Sarasa UI SC", monospace';
+  ctx.fillText('v1.0.0', W / 2 + 190, H / 2 + 20 + (1 - t1) * 18);
+  ctx.restore();
 
-  ctx.fillStyle = '#DEDAD0';
-  ctx.font = '500 24px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText(scene.subtitleZh, 98, barY + 100);
+  // Tagline reveal
+  const t2 = easeOutCubic(Math.min(1, Math.max(0, (localT - 2.6) / 0.75)));
+  ctx.save();
+  ctx.globalAlpha = t2;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = holdSilence ? '#DEDAD0' : '#403E38';
+  ctx.font = '600 36px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(CFG.brand.tagline, W / 2, H / 2 + 122 + (1 - t2) * 14);
+  ctx.restore();
 
-  // Subtle scene tag top-right
-  ctx.fillStyle = scene.accentToken || '#C8231B';
-  ctx.fillRect(0, 0, W * Math.min(1, globalT / totalSec), 7);
+  const t3 = easeOutCubic(Math.min(1, Math.max(0, (localT - 4.1) / 0.75)));
+  ctx.save();
+  ctx.globalAlpha = t3;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = holdSilence ? '#9B968B' : '#6E685C';
+  ctx.font = '500 22px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(CFG.brand.subtitle, W / 2, H / 2 + 174);
   ctx.restore();
 }
 
-function renderAt(tSec) {
+function drawMetrics(scene, localT) {
+  const cards = CFG.metrics || [];
+  const seg = scene.durationSec / Math.max(1, cards.length);
+  const idx = Math.min(cards.length - 1, Math.floor(localT / seg));
+  const subT = localT - idx * seg;
+  const c = cards[idx];
+  const dark = Boolean(c.dark);
+
+  ctx.fillStyle = dark ? '#0F1115' : '#FAF9F6';
+  ctx.fillRect(0, 0, W, H);
+  drawGrid(dark);
+
+  ctx.fillStyle = c.accent;
+  ctx.fillRect(0, 0, 22, H);
+  ctx.fillRect(0, 0, W * Math.min(1, localT / scene.durationSec), 6);
+
+  const e = easeOutQuint(Math.min(1, subT / 0.34));
+  ctx.save();
+  ctx.translate(0, (1 - e) * 24);
+  ctx.globalAlpha = e;
+  ctx.textAlign = 'center';
+
+  ctx.fillStyle = c.accent;
+  ctx.font = '700 20px "Sarasa UI SC", monospace';
+  ctx.fillText('CARBENE v1.0.0  ·  0' + (idx + 1) + ' / 0' + cards.length, W / 2, H / 2 - 148);
+
+  ctx.fillStyle = dark ? '#FFFFFF' : '#181715';
+  ctx.font = '800 132px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(c.value, W / 2, H / 2 + 6);
+
+  ctx.fillStyle = c.accent;
+  ctx.font = '700 38px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(c.unit, W / 2, H / 2 + 78);
+
+  ctx.fillStyle = dark ? '#C8C3B8' : '#57534B';
+  ctx.font = '500 26px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(c.sub, W / 2, H / 2 + 138);
+  ctx.restore();
+}
+
+function drawClosing(scene, localT, globalT) {
+  const hitTime = drops.length >= 4 ? drops[3] : scene.start + 3.4;
+  const hitDelta = globalT - hitTime;
+  const pulse = hitDelta >= 0 && hitDelta < 0.7 ? Math.exp(-hitDelta * 6) * 0.04 : 0;
+
+  ctx.fillStyle = '#FAF9F6';
+  ctx.fillRect(0, 0, W, H);
+  drawGrid(false);
+
+  ctx.fillStyle = '#C8231B';
+  ctx.fillRect(0, 0, 26, H);
+  ctx.fillStyle = '#1446A0';
+  ctx.fillRect(W - 26, 0, 26, H);
+
+  const enter = easeOutCubic(Math.min(1, localT / 0.65));
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(0.96 + 0.04 * enter + pulse, 0.96 + 0.04 * enter + pulse);
+
+  drawCarbeneLogo(0, -182, 168, false, 1);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#181715';
+  ctx.font = '800 92px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(CFG.brand.name, 0, -16);
+
+  ctx.fillStyle = '#181715';
+  ctx.fillRect(198, -82, 134, 46);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 28px "Sarasa UI SC", monospace';
+  ctx.fillText(CFG.brand.version, 265, -49);
+
+  ctx.fillStyle = '#57534B';
+  ctx.font = '600 32px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(scene.subtitleZh, 0, 48);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(-530, 92, 1060, 56);
+  ctx.strokeStyle = '#181715';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-530, 92, 1060, 56);
+  ctx.fillStyle = '#181715';
+  ctx.font = '600 24px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(CFG.brand.platforms, 0, 129);
+
+  ctx.fillStyle = '#1446A0';
+  ctx.font = '700 32px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(CFG.brand.webUrl + '   ·   ' + CFG.brand.url, 0, 212);
+  ctx.restore();
+}
+
+async function renderAt(tSec) {
   const globalT = Math.max(0, Math.min(totalSec, tSec));
-  ctx.clearRect(0, 0, W, H);
-  const tr = CONFIG.transitionSec || 0.45;
   let idx = timeline.findIndex((s) => globalT >= s.start && globalT < s.end);
   if (idx === -1) idx = timeline.length - 1;
   const scene = timeline[idx];
   const localT = globalT - scene.start;
 
-  if (idx > 0 && localT < tr) {
-    const prev = timeline[idx - 1];
-    drawScene(prev, prev.durationSec, 1, globalT);
-    drawScene(scene, localT, easeInOut(localT / tr), globalT);
+  if (scene.kind === 'kinetic_intro') {
+    drawPrologue(localT);
+  } else if (scene.kind === 'kinetic_metrics') {
+    drawMetrics(scene, localT);
+  } else if (scene.kind === 'closing_card') {
+    drawClosing(scene, localT, globalT);
   } else {
-    drawScene(scene, localT, 1, globalT);
+    // Live action 1:1 studio presentation — ZERO crop-zoom, ZERO overlapping black bar!
+    const isDark = typeof scene.darkAfterSec === 'number' && localT >= scene.darkAfterSec;
+    ctx.fillStyle = isDark ? '#0D1016' : '#F3F1EC';
+    ctx.fillRect(0, 0, W, H);
+    drawGrid(isDark);
+
+    // Top breathing header (y = 0..112) strictly ABOVE the live UI window
+    ctx.fillStyle = scene.accentToken || '#C8231B';
+    ctx.fillRect(0, 0, W * Math.min(1, globalT / totalSec), 5);
+
+    const enter = easeOutQuint(Math.min(1, localT / 0.28));
+    const headAlpha = enter;
+    ctx.save();
+    ctx.globalAlpha = headAlpha;
+    ctx.fillStyle = scene.accentToken || '#C8231B';
+    ctx.fillRect(FR.x, 30, 10, 58);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = isDark ? '#FFFFFF' : '#181715';
+    ctx.font = '700 34px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(scene.titleZh || '', FR.x + 26, 60);
+
+    ctx.fillStyle = isDark ? '#A6A29A' : '#5E5A52';
+    ctx.font = '500 19px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(scene.subtitleZh || '', FR.x + 26, 89);
+
+    // Right outlined act pill
+    const pillText = scene.actLabel || '';
+    ctx.font = '700 17px "Sarasa UI SC", monospace';
+    const pw = Math.ceil(ctx.measureText(pillText).width) + 34;
+    ctx.fillStyle = isDark ? '#171B24' : '#FFFFFF';
+    ctx.fillRect(FR.x + FR.w - pw, 40, pw, 38);
+    ctx.strokeStyle = scene.accentToken || '#181715';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(FR.x + FR.w - pw, 40, pw, 38);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = isDark ? '#FFFFFF' : '#181715';
+    ctx.fillText(pillText, FR.x + FR.w - pw / 2, 65);
+    ctx.restore();
+
+    // 1:1 pixel-sharp live app window
+    const manifest = MANIFESTS[scene.id];
+    const frameIdx = manifest
+      ? Math.min(manifest.frameFiles.length - 1, Math.max(0, Math.floor(localT * (manifest.fps || 30))))
+      : 0;
+    const img = manifest ? await loadClipImage(scene.id, manifest.frameFiles[frameIdx]) : null;
+    const slideX = (1 - enter) * 26;
+
+    ctx.save();
+    ctx.shadowColor = isDark ? 'rgba(0,0,0,0.62)' : 'rgba(24,23,21,0.16)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 10;
+    ctx.fillStyle = isDark ? '#11151D' : '#FFFFFF';
+    ctx.fillRect(FR.x + slideX, FR.y, FR.w, FR.h);
+    ctx.restore();
+
+    if (img) {
+      ctx.drawImage(img, FR.x + slideX, FR.y, FR.w, FR.h);
+    }
+    ctx.strokeStyle = isDark ? '#2D3442' : '#CFCBC0';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(FR.x + slideX, FR.y, FR.w, FR.h);
   }
 
-  // Subtle Bauhaus accent flash on major drops
+  // Subtle clean accent flash on major musical drops
   for (const dt of drops.slice(0, 3)) {
     const d = globalT - dt;
-    if (d >= 0 && d < 0.28) {
-      const f = (1 - d / 0.28) * 0.22;
-      ctx.save();
-      ctx.fillStyle = 'rgba(255, 255, 255, ' + f.toFixed(3) + ')';
+    if (d >= 0 && d < 0.22) {
+      ctx.fillStyle = 'rgba(255,255,255,' + ((1 - d / 0.22) * 0.26).toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
-      ctx.restore();
     }
   }
 
   // Clean fade-out on final 1.2s
   if (totalSec - globalT < 1.2) {
     const a = 1 - Math.max(0, (totalSec - globalT) / 1.2);
-    ctx.save();
-    ctx.fillStyle = 'rgba(17, 17, 17, ' + a.toFixed(3) + ')';
+    ctx.fillStyle = 'rgba(15,15,14,' + a.toFixed(3) + ')';
     ctx.fillRect(0, 0, W, H);
-    ctx.restore();
   }
 
   scrub.value = String(Math.round((globalT / totalSec) * 1000));
@@ -687,38 +1024,29 @@ function renderAt(tSec) {
 }
 
 window.__promoRenderAt = renderAt;
-
-let curTime = 0;
-let playing = false;
-let lastTs = performance.now();
-
-Promise.all([
-  document.fonts.ready,
-  ...CONFIG.scenes.map((s) => new Promise((res) => {
-    if (s.captureAction?.type === 'closing_card') { res(); return; }
-    const img = new Image();
-    img.onload = () => { images[s.id] = img; res(); };
-    img.onerror = () => { res(); };
-    img.src = './frames/' + s.id + '.png';
-  })),
-]).then(() => {
-  renderAt(0);
+window.__promoReady = false;
+document.fonts.ready.then(async () => {
+  await renderAt(0);
   window.__promoReady = true;
-  const tick = (now) => {
-    const dt = Math.min(0.05, (now - lastTs) / 1000);
-    lastTs = now;
-    if (playing) {
-      curTime = bgm && !bgm.paused ? bgm.currentTime : curTime + dt;
-      if (curTime >= totalSec) {
-        curTime = 0;
-        if (bgm) { bgm.currentTime = 0; bgm.play().catch(() => {}); }
-      }
-      renderAt(curTime);
-    }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
 });
+
+let playing = false;
+let curTime = 0;
+let lastTs = performance.now();
+const loop = async (now) => {
+  const dt = Math.min(0.05, (now - lastTs) / 1000);
+  lastTs = now;
+  if (playing) {
+    curTime = bgm && !bgm.paused ? bgm.currentTime : curTime + dt;
+    if (curTime >= totalSec) {
+      curTime = 0;
+      if (bgm) { bgm.currentTime = 0; bgm.play().catch(() => {}); }
+    }
+    await renderAt(curTime);
+  }
+  requestAnimationFrame(loop);
+};
+requestAnimationFrame(loop);
 
 playBtn.onclick = () => {
   playing = !playing;
@@ -729,19 +1057,14 @@ playBtn.onclick = () => {
   }
 };
 restartBtn.onclick = () => {
-  curTime = 0;
-  playing = true;
-  playBtn.textContent = '暂停';
+  curTime = 0; playing = true; playBtn.textContent = '暂停';
   if (bgm) { bgm.currentTime = 0; bgm.play().catch(() => {}); }
-  renderAt(0);
+  void renderAt(0);
 };
 scrub.oninput = () => {
   curTime = (Number(scrub.value) / 1000) * totalSec;
   if (bgm) bgm.currentTime = curTime;
-  renderAt(curTime);
-};
-exportBtn.onclick = () => {
-  alert('请运行 node scripts/promo_video/render_promo.mjs 以导出带音轨的 1080p H.264 MP4。');
+  void renderAt(curTime);
 };
 </script>
 </body>
@@ -749,71 +1072,18 @@ exportBtn.onclick = () => {
 `;
 }
 
-async function captureScenes(edgeBin) {
-  const { server, port } = await startStaticServer(distDir);
-  const debugPort = 9260 + Math.floor(Math.random() * 400);
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbene-promo-cap-'));
-  console.log(`Capturing ${scenesConfig.scenes.length} scenes from dist/ (http://127.0.0.1:${port})...`);
-
-  const edgeProc = spawn(edgeBin, [
-    '--headless=new',
-    '--disable-gpu-sandbox',
-    '--no-first-run',
-    '--no-default-browser-check',
-    `--user-data-dir=${userDataDir}`,
-    `--remote-debugging-port=${debugPort}`,
-    '--window-size=1920,1080',
-    `http://127.0.0.1:${port}/`,
-  ], { stdio: 'ignore' });
-
-  let cdp;
-  try {
-    const page = await waitForDebugEndpoint(debugPort);
-    cdp = new CdpClient(page.webSocketDebuggerUrl);
-    await cdp.open();
-    await cdp.send('Page.enable');
-    await cdp.send('Runtime.enable');
-    await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1920,
-      height: 1080,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
-    await sleep(3400);
-
-    for (const scene of scenesConfig.scenes) {
-      if (scene.captureAction?.type === 'closing_card') {
-        console.log(`  [skip screenshot] ${scene.id} (vector canvas closing card)`);
-        continue;
-      }
-      await runSceneAction(cdp, scene.captureAction || { type: 'workbench_light' });
-      const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-      const buf = Buffer.from(shot.data, 'base64');
-      const outPath = path.join(framesDir, `${scene.id}.png`);
-      fs.writeFileSync(outPath, buf);
-      console.log(`  [captured] ${path.relative(repoRoot, outPath)} (${Math.round(buf.length / 1024)} KB)`);
-    }
-  } finally {
-    if (cdp) cdp.close();
-    edgeProc.kill();
-    server.close();
-    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
-  }
-}
-
 async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
-  const fps = scenesConfig.fps || 30;
-  const totalSec = scenesConfig.scenes.reduce((acc, s) => acc + s.durationSec, 0);
-  const totalFrames = Math.round(totalSec * fps);
-  const bgmFile = scenesConfig.audio?.file ? path.join(outDir, scenesConfig.audio.file) : null;
+  const totalSec = config.scenes.reduce((acc, s) => acc + s.durationSec, 0);
+  const totalFrames = Math.round(totalSec * FPS);
+  const bgmFile = config.audio?.file ? path.join(outDir, config.audio.file) : null;
   const hasBgm = bgmFile && fs.existsSync(bgmFile);
   const mp4Path = path.join(outDir, 'carbene_promo_1080p.mp4');
 
   const { server, port } = await startStaticServer(outDir, { '/fonts/': fontsDir });
-  const debugPort = 9360 + Math.floor(Math.random() * 400);
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbene-promo-enc-'));
+  const debugPort = 9390 + Math.floor(Math.random() * 400);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbene-v2-enc-'));
 
-  console.log(`Rendering ${totalFrames} frames (${totalSec.toFixed(2)}s @ ${fps}fps) via ${ffmpegBin}...`);
+  console.log(`Encoding ${totalFrames} studio frames (${totalSec.toFixed(2)}s @ ${FPS}fps) via ${ffmpegBin}...`);
 
   const edgeProc = spawn(edgeBin, [
     '--headless=new',
@@ -826,32 +1096,19 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
     `http://127.0.0.1:${port}/promo_player.html`,
   ], { stdio: 'ignore' });
 
-  const ffArgs = [
-    '-y',
-    '-f', 'image2pipe',
-    '-vcodec', 'mjpeg',
-    '-framerate', String(fps),
-    '-i', '-',
-  ];
-  if (hasBgm) {
-    ffArgs.push('-i', bgmFile);
-  }
+  const ffArgs = ['-y', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-framerate', String(FPS), '-i', '-'];
+  if (hasBgm) ffArgs.push('-i', bgmFile);
   ffArgs.push(
-    '-c:v', 'libx264',
-    '-preset', 'medium',
-    '-crf', '18',
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '17',
     '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
   );
-  if (hasBgm) {
-    ffArgs.push('-c:a', 'aac', '-b:a', '192k', '-shortest');
-  }
+  if (hasBgm) ffArgs.push('-c:a', 'aac', '-b:a', '192k', '-shortest');
   ffArgs.push('-movflags', '+faststart', mp4Path);
 
   const ffProc = spawn(ffmpegBin, ffArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
   let ffStderr = '';
-  ffProc.stderr.on('data', (chunk) => {
-    ffStderr = (ffStderr + chunk.toString()).slice(-3000);
-  });
+  ffProc.stderr.on('data', (c) => { ffStderr = (ffStderr + c.toString()).slice(-3000); });
 
   let cdp;
   try {
@@ -859,35 +1116,25 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
     cdp = new CdpClient(page.webSocketDebuggerUrl);
     await cdp.open();
     await cdp.send('Runtime.enable');
-
     for (let i = 0; i < 80; i++) {
-      const ready = await cdp.evalVal(`Boolean(window.__promoReady)`);
-      if (ready) break;
+      if (await cdp.evalVal(`Boolean(window.__promoReady)`)) break;
       await sleep(150);
     }
-
     const startTs = Date.now();
     for (let f = 0; f < totalFrames; f++) {
-      const t = f / fps;
+      const t = f / FPS;
       const dataUrl = await cdp.evalVal(
-        `(() => { window.__promoRenderAt(${t.toFixed(4)}); return document.getElementById('stage').toDataURL('image/jpeg', 0.94); })()`
+        `(async () => { await window.__promoRenderAt(${t.toFixed(4)}); return document.getElementById('stage').toDataURL('image/jpeg', 0.95); })()`
       );
-      const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-      const buf = Buffer.from(b64, 'base64');
-      if (!ffProc.stdin.write(buf)) {
-        await once(ffProc.stdin, 'drain');
-      }
+      const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+      if (!ffProc.stdin.write(buf)) await once(ffProc.stdin, 'drain');
       if ((f + 1) % 300 === 0 || f + 1 === totalFrames) {
-        const pct = (((f + 1) / totalFrames) * 100).toFixed(0);
-        const elapsed = ((Date.now() - startTs) / 1000).toFixed(1);
-        console.log(`  [frame ${f + 1}/${totalFrames}] ${pct}% (${elapsed}s)`);
+        console.log(`  [frame ${f + 1}/${totalFrames}] ${Math.round(((f + 1) / totalFrames) * 100)}% (${((Date.now() - startTs) / 1000).toFixed(1)}s)`);
       }
     }
     ffProc.stdin.end();
     const [code] = await once(ffProc, 'close');
-    if (code !== 0) {
-      throw new Error(`ffmpeg exited with code ${code}: ${ffStderr}`);
-    }
+    if (code !== 0) throw new Error(`ffmpeg exit ${code}: ${ffStderr}`);
   } finally {
     if (cdp) cdp.close();
     edgeProc.kill();
@@ -895,32 +1142,29 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
     try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
   }
 
-  const stat = fs.statSync(mp4Path);
-  console.log(`Encoded MP4: ${path.relative(repoRoot, mp4Path)} (${(stat.size / (1024 * 1024)).toFixed(2)} MB)`);
+  console.log(`Encoded MP4: ${path.relative(repoRoot, mp4Path)} (${(fs.statSync(mp4Path).size / (1024 * 1024)).toFixed(2)} MB)`);
 }
 
 async function main() {
   const edgeBin = findEdgeBinary();
-  if (!edgeBin) {
-    console.error('ERROR: Microsoft Edge / Chrome binary not found.');
-    process.exit(1);
-  }
+  if (!edgeBin) throw new Error('Edge/Chrome not found');
   if (!skipCapture) {
-    await captureScenes(edgeBin);
+    await captureAllClips(edgeBin);
   }
-  const playerPath = path.join(outDir, 'promo_player.html');
-  fs.writeFileSync(playerPath, buildPromoPlayerHtml(scenesConfig), 'utf8');
-  console.log(`Generated standalone player: ${path.relative(repoRoot, playerPath)}`);
-
+  const manifests = {};
+  for (const s of config.scenes) {
+    if (s.kind !== 'live_clip') continue;
+    const mf = path.join(clipsDir, s.id, 'manifest.json');
+    if (fs.existsSync(mf)) manifests[s.id] = JSON.parse(fs.readFileSync(mf, 'utf8'));
+  }
+  fs.writeFileSync(path.join(outDir, 'promo_player.html'), buildPromoPlayerHtml(config, manifests), 'utf8');
+  console.log(`Generated v2 studio player: docs/promo/promo_player.html`);
   const ffmpegBin = findFfmpegBinary();
-  if (ffmpegBin) {
-    await encodeMp4FromCanvas(edgeBin, ffmpegBin);
-  } else {
-    console.log('INFO: ffmpeg not found. Open docs/promo/promo_player.html in Edge/Chrome.');
-  }
+  if (ffmpegBin) await encodeMp4FromCanvas(edgeBin, ffmpegBin);
+  else console.log('INFO: ffmpeg not found.');
 }
 
 main().catch((err) => {
-  console.error('PROMO RENDER FAILED:', err);
+  console.error('PROMO V2 FAILED:', err);
   process.exit(1);
 });

@@ -12,5 +12,5 @@
 
 输出产物：
 - `docs/promo/frames/*.png`：各分镜 1920×1080 实时截图
-- `docs/promo/promo_player.html`：独立 60fps Canvas 播放器（Ken Burns 运镜 + 包豪斯转场 + 更纱黑体字幕 + 一键导出 `1080p WebM`）
+- `docs/promo/promo_player.html`：独立 60fps Canvas 播放器（实机录屏回放 + 干净转场 + 更纱黑体字幕 + 一键导出 `1080p WebM`）
 - `docs/promo/carbene_promo_1080p.mp4`：若本机 `PATH` 中有 `ffmpeg` 则自动编码输出

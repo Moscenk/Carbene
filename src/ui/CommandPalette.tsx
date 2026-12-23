@@ -253,7 +253,7 @@ export const CommandPalette: React.FC = () => {
         id: 'theme-warm-white',
         category: '外观与配色',
         label: '切换主题：暖白',
-        keywords: 'warm white bauhaus 暖白 默认',
+        keywords: 'warm white 暖白 默认',
         run: () => setThemePreset('bauhaus-studio'),
       },
       {

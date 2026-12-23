@@ -245,7 +245,7 @@ interface FloatingWidgetsHostProps {
   renderWidget: (widgetId: WorkspaceWidgetId) => React.ReactNode;
 }
 
-/** 移动端竖屏统一包豪斯底部抽屉（3 栏一键切换 + 可拖拽高度 + 完整保留全部 10 个子组件） */
+/** 移动端竖屏统一底部抽屉（3 栏一键切换 + 可拖拽高度 + 完整保留全部 10 个子组件） */
 const PortraitMobileDrawer: React.FC<{ renderWidget: (id: WorkspaceWidgetId) => React.ReactNode }> = ({
   renderWidget,
 }) => {

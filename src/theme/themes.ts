@@ -366,7 +366,7 @@ export function loadPersistedTheme(): PersistedThemeState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      // 从 v1 迁移：保留用户的缩放设置，但主题升级为全新默认「包豪斯纯白」（随时可切回电纸书暖纸）
+      // 从 v1 迁移：保留用户的缩放设置，但主题升级为全新默认「暖白」（随时可切回电纸书暖纸）
       const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
       if (legacyRaw) {
         const legacy = JSON.parse(legacyRaw) as Partial<PersistedThemeState>;

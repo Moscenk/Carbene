@@ -1,8 +1,9 @@
 {
-  "title": "Carbene v1.0.0 — 开源本地化学工作台宣传片",
+  "title": "Carbene v1.0.0 — 开源本地化学工作台实机宣传片",
   "resolution": { "width": 1920, "height": 1080 },
+  "viewport": { "width": 1760, "height": 920 },
+  "frameRect": { "x": 80, "y": 118, "w": 1760, "h": 920 },
   "fps": 30,
-  "transitionSec": 0.45,
   "audio": {
     "file": "bgm.mp3",
     "bpm": 122,
@@ -12,141 +13,128 @@
   "brand": {
     "name": "Carbene",
     "version": "v1.0.0",
-    "tagline": "本地优先 · 开源化学画图与反应推演工作台",
+    "tagline": "把整座化学实验室，装进一个本地窗口",
+    "subtitle": "2D 绘图 · 弯箭头机理 · 3D 轨迹 · 宏观实验 · 核化学 · 56.7 万离线库",
     "url": "github.com/Moscenk/Carbene",
     "webUrl": "carbene.pages.dev",
     "platforms": "Windows (Lite / Standard / Extended)  ·  macOS  ·  Linux  ·  Android  ·  Web Demo"
   },
+  "metrics": [
+    {
+      "value": "567,468",
+      "unit": "种离线物质",
+      "sub": "1 万精选 + 55.7 万 PubChemLite SQLite · 12 张参考表 · < 1 ms 检索",
+      "accent": "#1446A0",
+      "dark": false
+    },
+    {
+      "value": "32",
+      "unit": "本地模型 + xTB",
+      "sub": "纯 Rust ort 原生推理 · DirectML GPU 加速 · 彻底零 Python 依赖",
+      "accent": "#C8231B",
+      "dark": true
+    },
+    {
+      "value": "50 + 189",
+      "unit": "图谱与机理库",
+      "sub": "统一「百科图谱」· 教材级弯箭头自动避碰 · 真实底物分步投影",
+      "accent": "#0D9488",
+      "dark": false
+    },
+    {
+      "value": "AGPL-3.0",
+      "unit": "全平台开源",
+      "sub": "Windows 三档便携包 · macOS · Linux · Android · Web Demo 即开即用",
+      "accent": "#F59E0B",
+      "dark": true
+    }
+  ],
   "scenes": [
     {
-      "id": "01_workbench_light",
+      "id": "00_prologue",
+      "kind": "kinetic_intro",
       "durationSec": 8.0,
-      "titleZh": "瑞士包豪斯化学工作台",
-      "titleEn": "Swiss Bauhaus Chemistry Workbench",
-      "subtitleZh": "25px 模数网格 · 旗舰卡宾路线全步守恒 · 健康检查零异常",
-      "accentToken": "#1446A0",
-      "kenBurns": { "startScale": 1.0, "endScale": 1.06, "startX": 0, "endX": -18, "startY": 0, "endY": -8 },
-      "captureAction": { "type": "workbench_light" }
+      "actLabel": "PROLOGUE",
+      "accentToken": "#C8231B"
     },
     {
-      "id": "02_dark_theme_drop",
+      "id": "01a_editor_2d",
+      "kind": "live_clip",
+      "durationSec": 4.2,
+      "actLabel": "ACT 01 · 绘制即计算",
+      "titleZh": "2D 节点编辑器 · 一键全部补齐氢与规范化",
+      "subtitleZh": "统一三区布局 · 八象限漫游 · 无缝返回无限画布",
+      "accentToken": "#0D9488"
+    },
+    {
+      "id": "01b_mechanism_steps",
+      "kind": "live_clip",
+      "durationSec": 5.6,
+      "actLabel": "ACT 01 · 机理推演",
+      "titleZh": "真实底物弯箭头分步演绎",
+      "subtitleZh": "确定性规则漏斗 · 实时投影第 1 / 2 / 3 步与 ΔG / ΔG‡ 热力学",
+      "accentToken": "#C8231B"
+    },
+    {
+      "id": "01c_3d_trajectory",
+      "kind": "live_clip",
+      "durationSec": 5.94,
+      "actLabel": "ACT 01 · 3D 轨迹",
+      "titleZh": "60 帧 3D 反应路径动画与几何数据联动",
+      "subtitleZh": "「单分子 | 反应动画」一键切换 · 实时成键断键与视角旋转",
+      "accentToken": "#0891B2"
+    },
+    {
+      "id": "02a_macro_lab_live",
+      "kind": "live_clip",
+      "durationSec": 7.87,
+      "actLabel": "ACT 02 · 宏观实验",
+      "titleZh": "宏观实验过程仿真 Macro Lab",
+      "subtitleZh": "7 种交互玻璃仪器 · 深色光学视窗 · Eyring 动力学与温升产气曲线",
+      "accentToken": "#C25E00"
+    },
+    {
+      "id": "02b_isomer_c6h5br",
+      "kind": "live_clip",
       "durationSec": 3.93,
-      "titleZh": "暗夜主题 · 高区分度语义配色",
-      "titleEn": "Dark Theme & Semantic Palette",
-      "subtitleZh": "统一蓝框卡片 · 鲜艳橙黄选中态 · 6 套明暗主题无损瞬切",
-      "accentToken": "#F59E0B",
-      "kenBurns": { "startScale": 1.04, "endScale": 1.0, "startX": -12, "endX": 10, "startY": 0, "endY": 0 },
-      "captureAction": { "type": "workbench_dark" }
+      "actLabel": "ACT 02 · 异构枚举",
+      "titleZh": "通用分批构造异构枚举（C₆H₅Br）",
+      "subtitleZh": "毫秒级实算输出溴苯等 50 种唯一结构 · 支持 50 / 100 / 200 续算",
+      "accentToken": "#1446A0"
     },
     {
-      "id": "03_3d_rxn_anim",
+      "id": "02c_nuclear_lab_live",
+      "kind": "live_clip",
       "durationSec": 3.94,
-      "titleZh": "3D 视图置顶 · 60 帧反应路径动画",
-      "titleEn": "3D View & 60-Frame Reaction Trajectory",
-      "subtitleZh": "「单分子 | 反应动画」一键切换 · 多选分页与实时力场优化",
-      "accentToken": "#0891B2",
-      "kenBurns": { "startScale": 1.02, "endScale": 1.08, "startX": -26, "endX": -10, "startY": 6, "endY": -6 },
-      "captureAction": { "type": "rxn_anim_3d" }
-    },
-    {
-      "id": "04_reaction_engine",
-      "durationSec": 3.93,
-      "titleZh": "多轨反应推演与热力学交叉校验",
-      "titleEn": "Multi-Track Reaction & Thermo Engine",
-      "subtitleZh": "确定性规则漏斗 · 32 个本地 ONNX · GFN2-xTB · 无机 GEM",
-      "accentToken": "#C8231B",
-      "kenBurns": { "startScale": 1.01, "endScale": 1.06, "startX": -16, "endX": 4, "startY": -4, "endY": 4 },
-      "captureAction": { "type": "reaction_detail" }
-    },
-    {
-      "id": "05_encyclopedia_atlas",
-      "durationSec": 3.94,
-      "titleZh": "统一「百科图谱」",
-      "titleEn": "Unified Encyclopedia & Mechanism Atlas",
-      "subtitleZh": "56.7 万离线物质库 · 50 套精绘弯箭头图谱 · 189+ 机理库联动",
-      "accentToken": "#9333EA",
-      "kenBurns": { "startScale": 1.0, "endScale": 1.06, "startX": 0, "endX": 0, "startY": 8, "endY": -8 },
-      "captureAction": { "type": "encyclopedia_atlas" }
-    },
-    {
-      "id": "06_editor_2d",
-      "durationSec": 3.93,
-      "titleZh": "统一三区 2D / 3D 节点编辑器",
-      "titleEn": "Unified 2D & 3D Node Editors",
-      "subtitleZh": "完整复刻八象限漫游 · 「规范化 + 全部补齐氢 + 外观显示」",
-      "accentToken": "#0D9488",
-      "kenBurns": { "startScale": 1.02, "endScale": 1.07, "startX": 10, "endX": -10, "startY": 0, "endY": -4 },
-      "captureAction": { "type": "editor_2d" }
-    },
-    {
-      "id": "07_isomer_enum",
-      "durationSec": 3.94,
-      "titleZh": "通用分批构造异构枚举",
-      "titleEn": "Resumable Batched Isomer Enumerator",
-      "subtitleZh": "支持任意闭壳层分子式实时计算 · 50/100/200 分批续算",
-      "accentToken": "#1446A0",
-      "kenBurns": { "startScale": 1.0, "endScale": 1.06, "startX": -8, "endX": 8, "startY": 4, "endY": -4 },
-      "captureAction": { "type": "isomer_enum" }
-    },
-    {
-      "id": "08_macro_lab",
-      "durationSec": 3.93,
-      "titleZh": "宏观实验过程模拟 Macro Lab",
-      "titleEn": "Macro Lab Process Simulator",
-      "subtitleZh": "7 种交互玻璃仪器 · 深色光学视窗 · Eyring 动力学曲线与 SOP",
-      "accentToken": "#C25E00",
-      "kenBurns": { "startScale": 1.02, "endScale": 1.07, "startX": 10, "endX": -10, "startY": 0, "endY": 0 },
-      "captureAction": { "type": "macro_lab" }
-    },
-    {
-      "id": "09_nuclear_lab",
-      "durationSec": 3.94,
+      "actLabel": "ACT 02 · 核化学",
       "titleZh": "核化学与核素实验室",
-      "titleEn": "Nuclear Chemistry & Nuclide Lab",
-      "subtitleZh": "AME2020 / SEMF 衰变链 · 解析 Bateman 动力学 · 画布同位素联动",
-      "accentToken": "#DB2777",
-      "kenBurns": { "startScale": 1.0, "endScale": 1.06, "startX": -10, "endX": 10, "startY": -4, "endY": 4 },
-      "captureAction": { "type": "nuclear_lab" }
+      "subtitleZh": "AME2020 / SEMF 衰变链 · 解析 Bateman 方程 · 核素图与结合能曲线",
+      "accentToken": "#DB2777"
     },
     {
-      "id": "10_ai_task",
-      "durationSec": 3.93,
-      "titleZh": "AI 化学副驾驶 & 量化任务生成器",
-      "titleEn": "AI Copilot & Quantum Input Builder",
-      "subtitleZh": "零依赖 ChemMarkdown · 本地工具调用 · ORCA / Gaussian / xTB 脚本",
-      "accentToken": "#4F46E5",
-      "kenBurns": { "startScale": 1.03, "endScale": 1.07, "startX": -22, "endX": -6, "startY": 0, "endY": -4 },
-      "captureAction": { "type": "ai_and_task" }
+      "id": "03a_workspace_dark_snap",
+      "kind": "live_clip",
+      "durationSec": 5.92,
+      "actLabel": "ACT 03 · 工作台",
+      "titleZh": "单栏 / 多栏自适应零空隙 · 暗夜主题瞬切",
+      "subtitleZh": "13 组件二层整栏页签 · 手动拉宽实时均匀铺满 · 健康检查零异常",
+      "accentToken": "#F59E0B",
+      "darkAfterSec": 3.25
     },
     {
-      "id": "11_settings_palette",
-      "durationSec": 3.93,
-      "titleZh": "6 分类设置中心与 20 项语义色板",
-      "titleEn": "6-Tab Settings & 20-Token Palette",
-      "subtitleZh": "外观 · 画布 · 导出 · 计算 · 网络 · 系统 · WCAG 对比度全达标",
-      "accentToken": "#C8231B",
-      "kenBurns": { "startScale": 1.0, "endScale": 1.05, "startX": 8, "endX": -8, "startY": 0, "endY": 0 },
-      "captureAction": { "type": "open_theme" }
+      "id": "03b_metrics_cards",
+      "kind": "kinetic_metrics",
+      "durationSec": 5.88,
+      "actLabel": "ACT 03 · 硬核指标",
+      "accentToken": "#C8231B"
     },
     {
-      "id": "12_single_col_layout",
-      "durationSec": 3.94,
-      "titleZh": "13 组件整栏页签 · 全模式零空隙",
-      "titleEn": "13-Widget Adaptive Dock Layout",
-      "subtitleZh": "单栏 / 多栏 / 自由浮窗无缝切换 · 手动拉宽实时均匀自适应",
-      "accentToken": "#15803D",
-      "kenBurns": { "startScale": 1.01, "endScale": 1.06, "startX": -14, "endX": 0, "startY": 4, "endY": -6 },
-      "captureAction": { "type": "single_col_layout" }
-    },
-    {
-      "id": "13_closing",
+      "id": "04_closing",
+      "kind": "closing_card",
       "durationSec": 7.63,
-      "titleZh": "Carbene v1.0.0",
-      "titleEn": "Open Source · Local-First · Cross-Platform",
+      "actLabel": "OUTRO",
       "subtitleZh": "开源 · 本地优先 · 零 Python 运行时 · AGPL-3.0",
-      "accentToken": "#C8231B",
-      "kenBurns": { "startScale": 1.0, "endScale": 1.03, "startX": 0, "endX": 0, "startY": 0, "endY": 0 },
-      "captureAction": { "type": "closing_card" }
+      "accentToken": "#C8231B"
     }
   ]
 }

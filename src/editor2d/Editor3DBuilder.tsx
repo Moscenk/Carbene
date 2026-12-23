@@ -1909,7 +1909,7 @@ export const Editor3DBuilder: React.FC = () => {
           />
         )}
 
-        {/* 左侧元素栏（2 列紧凑包豪斯网格，与 2D 编辑器像素级统一） */}
+        {/* 左侧元素栏（2 列紧凑网格，与 2D 编辑器像素级统一） */}
         <div
           data-layer="toolbar"
           onPointerDown={(e) => e.stopPropagation()}

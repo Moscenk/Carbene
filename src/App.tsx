@@ -1130,7 +1130,7 @@ export const App: React.FC = () => {
       {/* 所有被撕出或处于浮窗态的独立小组件 */}
       <FloatingWidgetsHost renderWidget={renderWorkspaceWidget} />
 
-      {/* 底部精简状态栏（构成主义平面色块 + 统一 1px 顶线） */}
+      {/* 底部精简状态栏（平面色块 + 统一 1px 顶线） */}
       <footer data-layer="toolbar" className="min-h-7 shrink-0 bg-slate-950 border-t border-slate-800 px-3 py-1 flex items-center justify-between gap-3 whitespace-nowrap text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden whitespace-nowrap">
           <span className="text-slate-200 font-medium truncate min-w-0 max-w-[220px] shrink">

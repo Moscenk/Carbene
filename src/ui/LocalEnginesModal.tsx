@@ -86,6 +86,7 @@ export const LocalEnginesModal: React.FC = () => {
   const [geLocalPath, setGeLocalPath] = useState('');
   const [notice, setNotice] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
   const [xtbMirror, setXtbMirror] = useState('');
+  const [obabelMirror, setObabelMirror] = useState('');
   const [hfMirror, setHfMirror] = useState('');
   const [onnxSuite, setOnnxSuite] = useState<OnnxSuiteStatus | null>(storeOnnxSuite);
   const [suiteTierTab, setSuiteTierTab] = useState<'all' | 'lite' | 'standard' | 'extended'>('all');
@@ -794,27 +795,37 @@ export const LocalEnginesModal: React.FC = () => {
             <p className="text-slate-400">{capabilities?.obabel.message}</p>
             {isDesktop && !capabilities?.obabel.available && (
               <div className="space-y-2 pt-1">
-                <button
-                  type="button"
-                  disabled={isInstallingObabel}
-                  onClick={() => {
-                    setNotice(null);
-                    setIsInstallingObabel(true);
-                    void installObabelEngine({
-                      mirrorPrefix: hfMirror.trim() || undefined,
-                    })
-                      .then(() => refreshCapabilities())
-                      .then(() => flash('OpenBabel 已安装并就绪'))
-                      .catch((err: unknown) =>
-                        flashError(err instanceof Error ? err.message : String(err))
-                      )
-                      .finally(() => setIsInstallingObabel(false));
-                  }}
-                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {isInstallingObabel ? '正在安装 OpenBabel…' : '一键安装 OpenBabel'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={obabelMirror}
+                    onChange={(e) => setObabelMirror(e.target.value)}
+                    placeholder="可选 GitHub 加速前缀（如 https://ghfast.top，留空直连）"
+                    className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                  <button
+                    type="button"
+                    disabled={isInstallingObabel}
+                    onClick={() => {
+                      setNotice(null);
+                      setIsInstallingObabel(true);
+                      void installObabelEngine({
+                        mirrorPrefix:
+                          obabelMirror.trim() || xtbMirror.trim() || hfMirror.trim() || undefined,
+                      })
+                        .then(() => refreshCapabilities())
+                        .then(() => flash('OpenBabel 已安装并就绪'))
+                        .catch((err: unknown) =>
+                          flashError(err instanceof Error ? err.message : String(err))
+                        )
+                        .finally(() => setIsInstallingObabel(false));
+                    }}
+                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {isInstallingObabel ? '正在安装 OpenBabel…' : '一键安装 OpenBabel'}
+                  </button>
+                </div>
                 {isInstallingObabel && (
                   <DownloadProgressBar progress={downloadProgress['obabel']} />
                 )}

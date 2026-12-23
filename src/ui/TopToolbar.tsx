@@ -1398,13 +1398,13 @@ export const TopToolbar: React.FC = () => {
           } else if (statusLightFlash) {
             label = statusLightFlash.text;
             if (statusLightFlash.tone === 'success') {
-              ledColor = '#10b981';
+              ledColor = 'var(--cb-sem-thermo)';
               tooltip = `成功：${statusLightFlash.text}（点击查看最近 100 条任务记录）`;
             } else if (statusLightFlash.tone === 'warning') {
-              ledColor = '#f59e0b';
+              ledColor = 'var(--cb-sem-macro)';
               tooltip = `警告：${statusLightFlash.text}（点击查看最近 100 条任务记录）`;
             } else {
-              ledColor = '#ef4444';
+              ledColor = 'var(--cb-sem-danger)';
               tooltip = `失败：${statusLightFlash.text}（点击查看最近 100 条任务记录）`;
             }
           }
@@ -1475,8 +1475,8 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 onClick={() => toggleHeaderMenu('status')}
                 title={tooltip}
-                className={`cb-topbar-hide-mobile relative w-[108px] shrink-0 h-8 px-2 inline-flex flex-col items-center justify-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden transition-colors ${
-                  openMenu === 'status' ? 'cb-btn-ghost-active' : 'cb-btn-ghost'
+                className={`cb-topbar-hide-mobile relative w-[100px] shrink-0 h-7 px-2.5 inline-flex flex-col items-center justify-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden cb-status-plate${
+                  openMenu === 'status' ? ' cb-status-plate-open' : ''
                 }`}
               >
                 <span className="w-full inline-flex items-center justify-center gap-1.5 min-w-0 leading-none">
@@ -1488,14 +1488,14 @@ export const TopToolbar: React.FC = () => {
                 </span>
                 {isWorking && (
                   <span
-                    style={{ backgroundColor: 'var(--cb-surface-alt)' }}
+                    style={{ backgroundColor: 'rgba(255, 255, 255, 0.22)' }}
                     className="pointer-events-none block w-full h-[2.5px] overflow-hidden shrink-0"
                   >
                     <span
                       style={{
                         width: `${Math.max(8, primaryProgressPct)}%`,
                         backgroundImage:
-                          'linear-gradient(90deg, var(--cb-danger) 0%, var(--cb-warn) 50%, var(--cb-success) 100%)',
+                          'linear-gradient(90deg, var(--cb-sem-danger) 0%, var(--cb-sem-macro) 50%, var(--cb-sem-thermo) 100%)',
                         backgroundSize: `${Math.round(10000 / Math.max(8, primaryProgressPct))}% 100%`,
                         backgroundPosition: 'left center',
                       }}
@@ -1626,7 +1626,7 @@ export const TopToolbar: React.FC = () => {
                                   style={{
                                     width: `${pct !== null ? Math.max(8, pct) : 45}%`,
                                     backgroundImage:
-                                      'linear-gradient(90deg, var(--cb-danger) 0%, var(--cb-warn) 50%, var(--cb-success) 100%)',
+                                      'linear-gradient(90deg, var(--cb-sem-danger) 0%, var(--cb-sem-macro) 50%, var(--cb-sem-thermo) 100%)',
                                     backgroundSize: `${Math.round(10000 / (pct !== null ? Math.max(8, pct) : 45))}% 100%`,
                                     backgroundPosition: 'left center',
                                   }}
