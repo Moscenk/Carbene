@@ -1213,7 +1213,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
       {/* 样式、表面与键长控制条 */}
       <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-900 shrink-0">
-        <div className="inline-flex bg-slate-950 p-0.5 gap-0.5">
+        <div className="cb-seg-group">
           {(
             [
               { id: 'ball-stick', label: '球棍' },
@@ -1225,8 +1225,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               key={s.id}
               type="button"
               onClick={() => setRenderStyle(s.id)}
-              className={`px-2 py-0.5 font-medium transition-colors ${
-                renderStyle === s.id ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+              className={`px-2 py-0.5 font-medium ${
+                renderStyle === s.id ? 'cb-seg-active' : 'cb-seg-item'
               }`}
             >
               {s.label}
@@ -1234,7 +1234,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           ))}
         </div>
 
-        <div className="inline-flex bg-slate-950 p-0.5 gap-0.5">
+        <div className="cb-seg-group">
           {(
             [
               { id: 'none', label: '无面' },
@@ -1246,8 +1246,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               key={m.id}
               type="button"
               onClick={() => setSurfaceMode(m.id)}
-              className={`px-2 py-0.5 font-medium transition-colors ${
-                surfaceMode === m.id ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+              className={`px-2 py-0.5 font-medium ${
+                surfaceMode === m.id ? 'cb-seg-active' : 'cb-seg-item'
               }`}
             >
               {m.label}

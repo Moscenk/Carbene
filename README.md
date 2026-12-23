@@ -10,16 +10,22 @@
 <!-- Row 1: Action links -->
 **[🚀 免下载在线试玩（Web Demo · 56.7 万库 + 31 模型）](https://carbene.pages.dev/)** · **[📦 下载最新版（Win / macOS / Linux / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
-<!-- Row 2: Release, Community, CI, License & Distribution -->
+<!-- Row 2: Status, Community & Quality -->
 [![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=C8231B&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=0F766E&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
-[![Stars](https://badgen.net/github/stars/Moscenk/Carbene?color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
+[![Stars](https://flat.badgen.net/github/stars/Moscenk/Carbene?color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
+[![Fuzzer](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/fuzzer-campaign.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=Fuzzer)](https://github.com/Moscenk/Carbene/actions/workflows/fuzzer-campaign.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-000000?style=flat-square&logo=gnu&logoColor=white)](COPYING)
+
+<!-- Row 3: Distribution & Offline Capabilities -->
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
 [![Web](https://img.shields.io/badge/Web-Cloudflare_Pages-F38020?style=flat-square&logo=cloudflarepages&logoColor=white)](https://carbene.pages.dev/)
+[![Offline KB](https://img.shields.io/badge/Offline_KB-567k_SQLite-1446A0?style=flat-square&logo=sqlite&logoColor=white)](https://github.com/Moscenk/Carbene/releases)
+[![Local AI](https://img.shields.io/badge/Local_AI-32_ONNX-6D28D9?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
+[![Runtime](https://img.shields.io/badge/Runtime-Zero_Python-15803D?style=flat-square)](crates/chem-core)
 
-<!-- Row 3: Tech Stack & Runtime -->
+<!-- Row 4: Tech Stack -->
 [![Rust](https://img.shields.io/badge/Rust-2024_Edition-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
@@ -55,7 +61,7 @@
 ![Carbene 5 标签页浅色包豪斯图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0-rc.2 移动端竖屏模式（390×844）：统一包豪斯上拉抽屉（42%/68%/90%）、三栏一键切换与完整 10 组件对齐" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0-rc.2 移动端竖屏模式（390×844）：统一包豪斯上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
 </p>
 
 ![Carbene v1.0.0-rc.2 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
@@ -72,20 +78,22 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
-### v1.0.0-rc.2 新特性亮点（二层「整栏 + 页签」工作区 · 横竖屏包豪斯抽屉 · AI ChemMarkdown 与 50 图谱联检 · 金属卤化物晶格相态修复）
-- **二层「整栏 + 页签」工作区重构（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
-  - 移除旧版复杂停靠策略，收敛为清晰的 **3 栏 × 10 组件** 结构（`right1` 多功能查看器：`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`；`right2` AI 与草稿：`AI助手 / 草稿纸`；`bottom1` 实验与筛选：`实验计算 / 批量筛选表`）；
-  - 支持**整栏一键开关与整栏浮窗**、单页签拖拽或双击拆为独立浮窗、**归位永不踢出原栏其他页签**、栏尾 **`+` 不完整组件提示按钮**（含全部归位）；`bottom1` 采用**靠左竖排页签栏 + 自适应内容高度（零空白，双击手柄恢复自适应）**；
-  - 对称极简顶栏移除独立 `草稿纸`/`AI助手` 按钮，将 `设置` 移至 `组件` 左侧（无多余箭头/括号）；标签栏最右侧新增 **3 枚纯图标布局按钮**（全屏 / 单栏 / 多栏）；浮窗 `z-index` 严格封顶于 `30–48`，永不遮挡 `z-50` 模态框。
-- **移动端横竖屏包豪斯抽屉（100% 功能对齐）**：
-  - 竖屏模式（`390×844`）由统一上拉抽屉（`42% / 68% / 90%` 三档高度 + 三栏一键切换 + 横向页签）接管全部 10 组件；横屏模式（`844×390`）压缩单行顶栏（`h-9`）、下拉菜单自适应视口高度防裁切，并确保底栏与右侧抽屉**零重叠**。
-- **反应详情自动选边、二字标题设置中心与交互打磨**：
-  - 打开反应详情时自动选中 `doc.edges[0]` 并提供 **`< 1 / N >`** 步进器与自动 `ΔG` 计算，消除空状态跳转；设置中心全部 6 个分类重构为**二字标题（外观 / 画布 / 导出 / 计算 / 网络 / 系统）**，并将卡片状态灯、工作区默认布局与启动记忆集中至 **`画布`**；修复切换分子节点未清除旧 3D 轨迹动画的问题。
-- **AI 副驾驶全面升级（`ChemMarkdown.tsx` · `aiReadOnlyTools.ts` · `reactionKnowledgeBase.ts`）**：
-  - 重写反应机理库多词分词 + 化学同义词扩展加权检索，联合搜索 **189+ 机理库 + 50 套可视化弯箭头图谱**；新增 `get_reaction_report` 只读工具并扩展物化/酸碱/波谱核验；
-  - 上线零依赖 XSS 安全 **`ChemMarkdown`** 渲染器（禁用 `dangerouslySetInnerHTML`，支持化学式排版、可复制代码块与安全 SMILES 载入卡），配合单行精简顶栏、画布上下文条、3 枚快捷提问芯片与多行输入框。
-- **无机金属卤化物相态修复与 CI 稳健性（`153/153 TS PASS` + `28/28 chem-core Rust PASS`）**：
-  - 补充 `FeBr₃` / `CrBr₃` / `TiCl₄` 等精选路易斯酸卤化物与 L3 无机晶格能估算路由（`FeBr₃`/`CrBr₃` → `(s)` vs `TiCl₄` → `(l)`）；`.github/workflows/pages.yml` 支持 `CFAPI`/`CFID` 回退以稳定触发 Cloudflare Pages 自动部署。
+### v1.0.0-rc.2 新特性亮点（13 组件「整栏 + 页签」工作区 · `75px` 等距页签 · 统一 `百科图谱` · 4 档高对比按钮 · Macro Lab 重绘 · AI `ChemMarkdown`）
+- **13 组件二层「整栏 + 页签」工作区与 `75px` 等距统一宽度（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
+  - 清晰收敛为 **3 栏 × 13 组件**：`right1` 多功能查看器（`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`，默认 `518px` / 最小 `368px`）；`right2` 演算与草稿（`AI / 草稿 / 任务 / 健康`，默认 `368px` / 最小 `268px`）；`bottom1` 实验与筛选（**`几何数据` 置顶** · `实验计算 / 批量筛选表`，靠左竖排页签 + **单栏 `25vh` / 多栏 `50vh`** 自适应高度）。
+  - 右侧两栏页签统一锁定 **`min 50px / default 75px`**，间距 100% 一致；双击侧栏分隔线或点 `组件 → 恢复默认宽度` 一键复位；单栏模式改为右侧 `right1` + `right2` 上下堆叠（`75px` 左对齐）。
+  - 新增 3 个专业面板：**`任务`**（ORCA / Gaussian / xTB / Psi4 量化输入生成器 + 实时脚本预览）、**`健康`**（聚焦价态 / 2D 原子重叠 / 反应未配平 / 同锅高危冲突 4 类可解释硬问题 + 一键定位居中与自动配平）、**`几何数据`**（`原子与坐标` 双向高亮 + XYZ、`键长与键角`、`构象能量`、`画布对比` 含 `Fsp³ / QED / SA / Lipinski` 与单行横滚 CSV 导出）。
+  - 对称极简顶栏移除独立 `草稿`/`AI` 按钮，将 `设置` 移至 `组件` 左侧；标签栏最右侧为 **3 枚纯图标布局按钮**；浮窗 `z-index` 严格封顶于 `30–48`。
+- **4 档包豪斯高对比度按钮规范、反应详情合并与统一 `百科图谱`**：
+  - 新增 `.cb-seg-group` / `.cb-seg-active`（浅石凹槽 + 深炭墨白字高对比选中态）与 `.cb-btn-crisp`（纯净白底清晰深框），零硬编码 Tailwind 彩色类名（`tw_color_classes: 0`）。
+  - 反应详情合并 `计算与产物` + `机理与弯箭头` 为连贯单轴视图，`[简洁 | 完整]` 移至最左侧并附画布全部步骤速切列表；`物化` 补齐实时 **相态与温度尺**，`立体` 取消限高并加对称拓扑概览，`波谱` 新增 **`四谱总览`**。
+  - 左下角按钮升级为 **`百科图谱`**（与工具箱及 `添加物质` 双向联动，内置 `物质百科 | 机理图谱 (50 + 189)` 切换），修复画布 `showScratchpad` 锁定与两处重复图标（`SlidersHorizontal` / `Sparkles`）。
+- **右上角状态进度指示灯、移动端横竖屏抽屉与 Macro Lab 真实相态重绘**：
+  - 右上角指示灯固定紧凑宽度并内置 `2px` 细进度条，下拉升级为 L3 高对比筛选条、任务细进度条、左侧状态色条、相对时间与一键 **`复制日志`**。
+  - 移动端竖屏（`390×844`）采用统一包豪斯上拉抽屉（`42%/68%/90%`）；横屏（`844×390`）压缩顶栏且底栏/侧栏**零重叠**。
+  - Macro Lab 移除硬编码分子式白名单，改用 `resolvePhysicalState` 实时判定（`异丁烯 + HBr` 不再误判 `固相干烧`），并将 `test_tube_dry` 重绘为居中 `440×220` 教材级倾斜试管排水集气装置。
+- **AI 副驾驶升级、无机金属卤化物相态与 CI 稳健性（`154/154 TS PASS` + `28/28 chem-core Rust PASS`）**：
+  - 机理库多词分词 + 同义词联合检索 **189+ 机理库 + 50 套弯箭头图谱**；新增 `get_reaction_report` 与零依赖 XSS 安全 **`ChemMarkdown`** 渲染器；补齐 `FeBr₃`/`CrBr₃` `(s)` vs `TiCl₄` `(l)` 晶格能路由；`pages.yml` 支持 `CFAPI`/`CFID` 回退。
 
 <details>
 <summary><strong>历史版本更新日志（v1.0.0-rc.1 – v0.6.2）</strong></summary>
@@ -426,9 +434,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **Tier 1 离线核心数据库（v2.0.0，`carbene_core.sqlite`）**：桌面端支持读取 `<data_dir>/kb/carbene_core.sqlite`（内置在 Release 全量便携包/安装包中，或可在百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip` 安装），收录 **567,468 条去重物质**（Tier 0 + 557,468 PubChemLite `2026-05-29` Tier 1，含结构化 `GHS 码` 与 `XLogP`）及 **12 张开源化学参考表**（NASA Glenn CEA 无机热力学 2,030 条、标准电极电势 E° 98 条、K<sub>sp</sub>、pK<sub>a</sub>、溶剂 NMR 残留峰、IR/NMR 参考等）。经 256 MB mmap 与严格索引改造，预热检索仅 **`0.46–0.99 ms`**。
 - **PubChem 在线兜底**：离线未收录的极冷门物质自动联网检索 PubChem（覆盖 1.19 亿化合物 + GHS 安全摘要，中文名经 Wikidata 自动映射）。
 
-![Carbene v1.0.0-rc.1「添加物质到画布」：5×20 网格展示三维分类（单质/无机物/有机物/混合物 · 用途角色 · 气态/液态/固态/水溶液）、97 项常用溶液与 GHS 标签](docs/assets/screenshot-quick-add.png)
+![Carbene v1.0.0-rc.2「添加物质到画布」：5×20 网格展示三维分类（单质/无机物/有机物/混合物 · 用途角色 · 气态/液态/固态/水溶液）、97 项常用溶液与 GHS 标签](docs/assets/screenshot-quick-add.png)
 
-![Carbene v1.0.0-rc.1 化学物质百科：三维分类检索、双卡宏观/微观对比视图、常规分子式与清洗后 GHS 标签](docs/assets/screenshot-encyclopedia.png)
+![Carbene v1.0.0-rc.2 统一「百科图谱」（物质百科 + 50 套精绘机理 + 189 条反应机理库），并与「添加物质」双向联动](docs/assets/screenshot-encyclopedia.png)
 
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
 - 不内置任何私有 Key；所有密钥仅保存于本机 `data/config.json`。
@@ -500,18 +508,20 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 
 ### What's New in v1.0.0-rc.2
 
-- **2-Layer "Slot + Tab" Workspace (`workspaceLayout.ts`, `DockSlotContainer.tsx`, `FloatingWidgetsHost.tsx`)**:
-  - Replaces legacy docking policies with a clean **3-slot × 10-widget** model (`right1`: `反应 / 视图 / 物化 / 立体 / 波谱 / 模板`; `right2`: `AI助手 / 草稿纸`; `bottom1`: `实验计算 / 批量筛选表`).
-  - Supports whole-slot 1-click toggle & whole-slot floating, single-tab tear-out (drag or double-click), **non-evicting restore-back** (never swaps out active tabs), far-right **`+` missing-widget indicator** with recall-all, and a **left vertical tab rail + auto-fit height** on `bottom1` (zero dead whitespace; double-click top handle resets height).
-  - Symmetrical topbar removes standalone `草稿纸`/`AI助手` buttons and moves `设置` directly beside `组件` (no chevron or parens); tab bar adds **3 icon-only layout toggles** (`fullscreen / single / multi`); floating windows cap `z-index` at `30–48` strictly below `z-50` modals.
-- **Unified Mobile Portrait & Landscape Bauhaus Drawers (100% Feature Parity)**:
-  - Portrait (`390×844`) uses a unified bottom sheet (`42%/68%/90%` height chips, 3-slot switcher, horizontal tabs); landscape (`844×390`) uses a compact `h-9` header, viewport-clamped scrollable dropdowns (`max-h-[calc(100dvh-56px)]`), and non-overlapping overlay side/bottom drawers.
-- **Reaction Detail Auto-Select, 2-Char Settings Tabs & Bug Fixes**:
-  - Auto-selects `doc.edges[0]` with `< 1 / N >` edge stepper and automatic `ΔG` computation; renames all 6 Settings sidebar tabs to concise 2-character titles (`外观 / 画布 / 导出 / 计算 / 网络 / 系统`) consolidating card indicators, workspace layout, and startup memory under **`画布`**; clears stale 3D trajectories when switching selected nodes.
-- **AI Copilot Overhaul (`ChemMarkdown.tsx`, `aiReadOnlyTools.ts`, `reactionKnowledgeBase.ts`)**:
-  - Upgrades KB search with multi-token + chemical synonym weighted scoring jointly querying **189+ reactions and 50 visual curved-arrow atlases**, adds `get_reaction_report`, and introduces a zero-dependency XSS-safe **`ChemMarkdown`** renderer (no `dangerouslySetInnerHTML`) with a clean single-row bar, quick prompt chips, and multiline input.
-- **Inorganic Metal Halide Phase Fix & CI Robustness (`153/153 TS PASS` + `28/28 chem-core Rust PASS`)**:
-  - Routes inorganic metal halides (`FeBr₃`/`CrBr₃` → `(s)` vs `TiCl₄` → `(l)`) through curated entries and lattice-energy rules instead of organic Joback; adds `CFAPI`/`CFID` secret fallbacks to `.github/workflows/pages.yml`.
+- **13-Widget "Slot + Tab" Workspace & Unified `75px` Tab Geometry (`workspaceLayout.ts`, `DockSlotContainer.tsx`, `FloatingWidgetsHost.tsx`)**:
+  - **3 slots × 13 widgets**: `right1` (`反应 / 视图 / 物化 / 立体 / 波谱 / 模板`, default `518px` / min `368px`), `right2` (`AI / 草稿 / 任务 / 健康`, default `368px` / min `268px`), and `bottom1` (**`几何数据` first**, `实验计算 / 批量筛选表`, left vertical rail with **`25vh` single / `50vh` multi** auto-fit height).
+  - Right-side tab buttons share an identical **`50px min / 75px default`** width across both columns and in stacked single-column mode; double-click resize handles or click `组件 → 恢复默认宽度` to reset.
+  - Adds **`任务`** (Avogadro 2–style ORCA / Gaussian / xTB / Psi4 input generator with live editable scripts), **`健康`** (plain-language checks for valence, 2D overlap, reaction balance, and incompatible mixtures with auto-center focus), and **`几何数据`** (4 engineering tables: `原子与坐标` + XYZ, `键长与键角`, `构象能量`, `画布对比` with `Fsp³ / QED / SA / Lipinski` & CSV export).
+- **4-Level High-Contrast Button Grammar, Merged Reaction Detail & Unified `百科图谱`**:
+  - Introduces `.cb-seg-group` / `.cb-seg-active` (high-contrast charcoal active pills) and `.cb-btn-crisp` (clean white secondary buttons, `tw_color_classes: 0`).
+  - Merges `计算与产物` + `机理与弯箭头` into one continuous scroll view with `[简洁 | 完整]` on the far left and a clickable route step list; enriches `物化` (phase/temperature ruler), `立体` (symmetry overview, uncapped VSEPR table), and `波谱` (`四谱总览`).
+  - Unifies `百科图谱` (567k Encyclopedia + 50 visual atlases + 189+ KB) bidirectionally with `添加物质` and keeps its Toolbox entry; fixes the `showScratchpad` canvas lock and duplicate dock icons (`SlidersHorizontal` / `Sparkles`).
+- **Top-Right Progress Indicator, Mobile Drawers & Macro Lab Real-Phase SVG Overhaul**:
+  - Compact fixed-width status button with a subtle `2px` progress bar; upgraded dropdown with `.cb-seg-group` filters, running-task progress bars, left status stripes, relative timestamps, and `复制日志`.
+  - Mobile portrait (`390×844`) unified sheet (`42%/68%/90%`) and non-overlapping landscape (`844×390`) overlay drawers.
+  - Macro Lab replaces the hardcoded neat-liquid whitelist with `resolvePhysicalState` (`isobutene + HBr` no longer triggers `固相干烧`) and redraws `test_tube_dry` as a balanced `440×220` textbook setup.
+- **AI Copilot Overhaul, Metal Halide Phase Fix & CI Robustness (`154/154 TS PASS` + `28/28 chem-core Rust PASS`)**:
+  - Multi-token/synonym KB + 50-atlas joint search, `get_reaction_report`, XSS-safe `ChemMarkdown`, `FeBr₃`/`CrBr₃` `(s)` vs `TiCl₄` `(l)` routing, and Cloudflare Pages `CFAPI`/`CFID` fallbacks.
 
 <details>
 <summary><strong>Previous Release Notes (v1.0.0-rc.1 – v0.6.2)</strong></summary>

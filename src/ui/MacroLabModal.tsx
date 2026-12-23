@@ -372,72 +372,94 @@ export const MacroLabModal: React.FC = () => {
                   }
                 `}</style>
                 {snapshot.activeApparatus === 'test_tube_dry' ? (
-                  <svg viewBox="0 0 320 220" className="w-full max-w-[320px] h-[220px]">
-                    {/* 铁架台立柱与夹具 */}
-                    <line x1="42" y1="20" x2="42" y2="205" stroke="#64748b" strokeWidth="4" strokeLinecap="round" />
-                    <rect x="20" y="200" width="70" height="8" rx="2" fill="#475569" />
-                    <line x1="42" y1="78" x2="115" y2="85" stroke="#94a3b8" strokeWidth="3" />
-                    {/* 略微向下倾斜的硬质玻璃试管 */}
-                    <g transform="rotate(8 120 92)">
+                  <svg viewBox="0 0 440 220" className="w-full max-w-[440px] h-[220px] mx-auto">
+                    {/* 铁架台底座与立柱（规范左侧支撑，距试管口 ~1/3 外壁夹持） */}
+                    <rect x="34" y="198" width="96" height="8" rx="2" fill="#475569" stroke="#64748b" strokeWidth="1" />
+                    <line x1="62" y1="22" x2="62" y2="198" stroke="#64748b" strokeWidth="4" strokeLinecap="round" />
+                    {/* 铁夹十字头与水平夹臂（外夹试管外壁，绝不穿透玻璃管内） */}
+                    <rect x="57" y="54" width="10" height="10" rx="1" fill="#334155" stroke="#94a3b8" strokeWidth="1" />
+                    <line x1="67" y1="59" x2="180" y2="75" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
+                    {/* 略向下倾斜的硬质玻璃试管（口略低防冷凝水倒流） */}
+                    <g transform="rotate(7 156 90)">
                       <path
-                        d="M 55 72 L 188 72 L 188 104 L 55 104 A 16 16 0 0 1 55 72 Z"
+                        d="M 88 74 L 228 74 L 228 106 L 88 106 A 16 16 0 0 1 88 74 Z"
                         fill="rgba(226,232,240,0.08)"
                         stroke="#cbd5e1"
-                        strokeWidth="2.5"
+                        strokeWidth="2.4"
                       />
-                      {/* 固体药品粉末层（随转化率变色） */}
+                      {/* 固体药品粉末层（位于试管闭端底部） */}
                       <path
-                        d="M 56 88 Q 85 84 126 90 L 126 102 L 56 102 A 14 14 0 0 1 56 88 Z"
+                        d="M 89 92 Q 118 88 156 94 L 156 104 L 89 104 A 14 14 0 0 1 89 92 Z"
                         fill={point.solutionHex}
                         fillOpacity={0.94}
                       />
+                      {/* 外壁弧形铁夹卡爪（距管口约 1/3 处） */}
+                      <path d="M 176 70 Q 184 70 184 74 L 184 106 Q 184 110 176 110" fill="none" stroke="#cbd5e1" strokeWidth="3" strokeLinecap="round" />
                       {/* 橡皮塞 */}
-                      <rect x="184" y="70" width="12" height="36" rx="2" fill="#334155" stroke="#64748b" />
+                      <rect x="224" y="72" width="13" height="36" rx="2" fill="#334155" stroke="#64748b" strokeWidth="1.2" />
                     </g>
-                    {/* 加热火焰（当浴温 > 80 °C 时点亮） */}
+                    {/* 酒精灯（梯形玻璃灯壶 + 液面 + 金属灯芯座 + 正对药品下方加热火焰） */}
                     {snapshot.targetTempC >= 80 && (
-                      <g style={{ transformOrigin: '88px 168px', animation: 'cbFlameFlicker 0.6s ease-in-out infinite' }}>
-                        <path d="M 88 124 C 98 142 100 156 88 168 C 76 156 78 142 88 124 Z" fill="#f97316" />
-                        <path d="M 88 136 C 93 148 94 157 88 165 C 82 157 83 148 88 136 Z" fill="#fde047" />
+                      <g style={{ transformOrigin: '122px 150px', animation: 'cbFlameFlicker 0.6s ease-in-out infinite' }}>
+                        <path d="M 122 108 C 132 126 134 139 122 150 C 110 139 112 126 122 108 Z" fill="#f97316" />
+                        <path d="M 122 122 C 127 132 128 140 122 148 C 116 140 117 132 122 122 Z" fill="#fde047" />
                       </g>
                     )}
-                    {/* 酒精灯底座 */}
-                    <rect x="70" y="168" width="36" height="32" rx="6" fill="#475569" stroke="#94a3b8" strokeWidth="1.5" />
-                    {/* 导气管 → 排水集气水槽 */}
-                    <path d="M 196 98 L 222 102 L 222 184 L 252 184" fill="none" stroke="#94a3b8" strokeWidth="3" strokeLinejoin="round" />
-                    {/* 水槽 + 集气瓶 */}
-                    <rect x="226" y="150" width="84" height="54" rx="4" fill="rgba(56,189,248,0.18)" stroke="#38bdf8" strokeWidth="1.5" />
-                    <rect x="242" y="88" width="44" height="94" rx="4" fill="rgba(226,232,240,0.06)" stroke="#cbd5e1" strokeWidth="2" />
-                    {/* 集气瓶内液面（随气体体积下降） */}
+                    <rect x="115" y="148" width="14" height="7" rx="1" fill="#d97706" stroke="#fde68a" strokeWidth="0.8" />
+                    <path d="M 106 155 L 138 155 L 146 196 Q 146 202 140 202 L 104 202 Q 98 202 98 196 Z" fill="rgba(226,232,240,0.08)" stroke="#94a3b8" strokeWidth="1.8" />
+                    <path d="M 102 174 L 142 174 L 145 196 Q 145 200 140 200 L 104 200 Q 99 200 99 196 Z" fill="rgba(56,189,248,0.28)" />
+                    {/* 玻璃导气管（经水面翻过水槽上沿再弯入倒置集气瓶口下） */}
+                    <path
+                      d="M 237 100 L 266 103 L 266 136 Q 266 142 272 142 L 296 142 L 296 190 Q 296 194 302 194 L 326 194 L 326 184"
+                      fill="none"
+                      stroke="#cbd5e1"
+                      strokeWidth="2.8"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                    {/* 水槽 */}
+                    <rect x="282" y="148" width="116" height="56" rx="4" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" strokeWidth="1.8" />
+                    <line x1="284" y1="160" x2="396" y2="160" stroke="#38bdf8" strokeWidth="1" strokeDasharray="3 2" opacity="0.65" />
+                    {/* 倒置集气瓶（居中水槽内） */}
+                    <path
+                      d="M 316 188 L 316 86 Q 316 78 324 78 L 358 78 Q 366 78 366 86 L 366 188"
+                      fill="rgba(226,232,240,0.06)"
+                      stroke="#cbd5e1"
+                      strokeWidth="2.2"
+                    />
+                    {/* 集气瓶内液面（随产气体积下降） */}
                     {(() => {
-                      const gasFill = Math.min(0.88, point.gasVolumeMl / maxGasMl);
-                      const waterTop = 94 + gasFill * 78;
+                      const gasFill = Math.min(0.86, point.gasVolumeMl / maxGasMl);
+                      const waterTop = 86 + gasFill * 86;
                       return (
                         <rect
-                          x="244"
+                          x="318"
                           y={waterTop}
-                          width="40"
-                          height={Math.max(4, 180 - waterTop)}
-                          fill="rgba(56,189,248,0.38)"
+                          width="46"
+                          height={Math.max(6, 186 - waterTop)}
+                          fill="rgba(56,189,248,0.34)"
                         />
                       );
                     })()}
-                    {/* 动态气泡 */}
+                    {/* 动态气泡自管口升起 */}
                     {isBubbling &&
                       [0, 1, 2, 3].map((b) => (
                         <circle
                           key={b}
-                          cx={254 + b * 6}
-                          cy={176 - (b % 2) * 6}
-                          r={2.5 + (b % 2)}
-                          fill={snapshot.gasEvolution?.colorHex ?? '#38bdf8'}
+                          cx={326 + (b % 3) * 7}
+                          cy={182 - (b % 2) * 6}
+                          r={2.4 + (b % 2) * 0.8}
+                          fill={snapshot.gasEvolution?.colorHex ?? '#7dd3fc'}
                           style={{
                             animation: `cbBubbleRise ${Math.max(0.5, 1.4 - bubbleIntensity * 0.7)}s linear ${b * 0.25}s infinite`,
                           }}
                         />
                       ))}
-                    <text x="264" y="78" textAnchor="middle" fill="#7dd3fc" fontSize="10" fontFamily="monospace">
-                      {snapshot.gasEvolution ? `${snapshot.gasEvolution.formula} ${point.gasVolumeMl} mL` : '固相干烧'}
+                    <text x="341" y="66" textAnchor="middle" fill="#7dd3fc" fontSize="10.5" fontFamily="monospace">
+                      {snapshot.gasEvolution ? `${snapshot.gasEvolution.formula} ${point.gasVolumeMl} mL` : '排水集气'}
+                    </text>
+                    <text x="20" y="214" fill="#94a3b8" fontSize="10" fontFamily="sans-serif">
+                      {snapshot.gasEvolution ? '倾斜干烧 · 排水集气' : '固相干烧'}
                     </text>
                   </svg>
                 ) : (

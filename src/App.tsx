@@ -6,7 +6,7 @@ import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
 import { DockSlotContainer } from './ui/DockSlotContainer';
 import { FloatingWidgetsHost } from './ui/FloatingWidgetsHost';
 import { setWidgetPortalHost } from './ui/widgetPortalHost';
-import type { WorkspaceWidgetId } from './store/workspaceLayout';
+import { DEFAULT_SLOT_DOCKED_SIZE, type WorkspaceWidgetId } from './store/workspaceLayout';
 import {
   clearCrashAutosave,
   forceCloseMainWindow,
@@ -40,6 +40,15 @@ const BatchSdfContent = lazy(() =>
 );
 const CopilotDrawer = lazy(() =>
   import('./ui/CopilotDrawer').then((m) => ({ default: m.CopilotDrawer }))
+);
+const TaskInteractionPanel = lazy(() =>
+  import('./ui/TaskInteractionPanel').then((m) => ({ default: m.TaskInteractionPanel }))
+);
+const HealthCheckPanel = lazy(() =>
+  import('./ui/HealthCheckPanel').then((m) => ({ default: m.HealthCheckPanel }))
+);
+const GeometryDataPanel = lazy(() =>
+  import('./ui/GeometryDataPanel').then((m) => ({ default: m.GeometryDataPanel }))
 );
 const ExportEnginesModal = lazy(() =>
   import('./ui/ExportEnginesModal').then((m) => ({ default: m.ExportEnginesModal }))
@@ -95,6 +104,7 @@ export const App: React.FC = () => {
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
   const layoutMode = useWorkspaceStore((s) => s.layoutMode);
+  const workspaceLayout = useWorkspaceStore((s) => s.workspaceLayout);
   const setLayoutMode = useWorkspaceStore((s) => s.setLayoutMode);
   const showExportModal = useWorkspaceStore((s) => s.showExportModal);
   const showEnginesModal = useWorkspaceStore((s) => s.showEnginesModal);
@@ -207,6 +217,24 @@ export const App: React.FC = () => {
           );
         case 'scratchpad':
           return <ScratchpadModal embedded />;
+        case 'compute_card':
+          return (
+            <Suspense fallback={null}>
+              <TaskInteractionPanel />
+            </Suspense>
+          );
+        case 'health_check':
+          return (
+            <Suspense fallback={null}>
+              <HealthCheckPanel />
+            </Suspense>
+          );
+        case 'geom_data':
+          return (
+            <Suspense fallback={null}>
+              <GeometryDataPanel />
+            </Suspense>
+          );
         case 'stoich':
           return <StoichBar embedded />;
         case 'batch':
@@ -482,10 +510,6 @@ export const App: React.FC = () => {
         const st = useWorkspaceStore.getState();
         if (st.showQuickAddModal) {
           st.setShowQuickAddModal(false);
-          return;
-        }
-        if (st.showScratchpad) {
-          st.setShowScratchpad(false);
           return;
         }
         if (st.commandPaletteOpen) {
@@ -958,8 +982,99 @@ export const App: React.FC = () => {
           <DockSlotContainer slot="bottom1" renderWidget={renderWorkspaceWidget} />
         </main>
 
-        <DockSlotContainer slot="right1" renderWidget={renderWorkspaceWidget} />
-        <DockSlotContainer slot="right2" renderWidget={renderWorkspaceWidget} />
+        {layoutMode === 'single' ? (
+          (() => {
+            const ws = workspaceLayout;
+            const r1Open = ws.slots.right1.open && ws.slots.right1.mode === 'docked';
+            const r2Open = ws.slots.right2.open && ws.slots.right2.mode === 'docked';
+            if (!r1Open && !r2Open) return null;
+            const stackW = ws.slots.right1.dockedSize ?? DEFAULT_SLOT_DOCKED_SIZE.right1 ?? 518;
+            return (
+              <aside
+                style={{
+                  width: stackW,
+                  height: '100%',
+                  backgroundColor: 'var(--cb-surface)',
+                  borderColor: 'var(--cb-border)',
+                }}
+                className="cb-dock-side-shell relative shrink-0 flex flex-col border-l overflow-hidden"
+              >
+                <div
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const startX = e.clientX;
+                    const startW = stackW;
+                    const onMove = (ev: PointerEvent) => {
+                      const next = Math.max(368, Math.min(680, Math.round(startW - (ev.clientX - startX))));
+                      useWorkspaceStore.getState().setSlotDockedSize('right1', next);
+                    };
+                    const onUp = () => {
+                      window.removeEventListener('pointermove', onMove);
+                      window.removeEventListener('pointerup', onUp);
+                    };
+                    window.addEventListener('pointermove', onMove);
+                    window.addEventListener('pointerup', onUp);
+                  }}
+                  onDoubleClick={() =>
+                    useWorkspaceStore.getState().setSlotDockedSize('right1', DEFAULT_SLOT_DOCKED_SIZE.right1)
+                  }
+                  title="左右拖动调整单栏宽度 · 双击恢复默认宽度"
+                  className="absolute top-0 left-0 bottom-0 w-1.5 z-30 cursor-col-resize hover:cb-bg-accent-soft transition-colors"
+                />
+                {r1Open && (
+                  <DockSlotContainer
+                    slot="right1"
+                    renderWidget={renderWorkspaceWidget}
+                    embeddedInStack
+                    stackStyle={
+                      r2Open
+                        ? { height: `${Math.round((ws.singleRightSplitRatio ?? 0.58) * 100)}%`, flexShrink: 0 }
+                        : { flex: 1 }
+                    }
+                  />
+                )}
+                {r1Open && r2Open && (
+                  <div
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const parent = e.currentTarget.parentElement;
+                      if (!parent) return;
+                      const rect = parent.getBoundingClientRect();
+                      const onMove = (ev: PointerEvent) => {
+                        const ratio = (ev.clientY - rect.top) / Math.max(1, rect.height);
+                        useWorkspaceStore.getState().setSingleRightSplitRatio(ratio);
+                      };
+                      const onUp = () => {
+                        window.removeEventListener('pointermove', onMove);
+                        window.removeEventListener('pointerup', onUp);
+                      };
+                      window.addEventListener('pointermove', onMove);
+                      window.addEventListener('pointerup', onUp);
+                    }}
+                    title="上下拖动调整多功能查看器与演算草稿比例"
+                    style={{ backgroundColor: 'var(--cb-border)' }}
+                    className="h-1.5 shrink-0 cursor-row-resize hover:cb-bg-accent-solid transition-colors"
+                  />
+                )}
+                {r2Open && (
+                  <DockSlotContainer
+                    slot="right2"
+                    renderWidget={renderWorkspaceWidget}
+                    embeddedInStack
+                    stackStyle={{ flex: 1 }}
+                  />
+                )}
+              </aside>
+            );
+          })()
+        ) : (
+          <>
+            <DockSlotContainer slot="right1" renderWidget={renderWorkspaceWidget} />
+            <DockSlotContainer slot="right2" renderWidget={renderWorkspaceWidget} />
+          </>
+        )}
       </div>
 
       {/* 所有被撕出或处于浮窗态的独立小组件 */}

@@ -80,6 +80,8 @@ interface MechanismVisualViewerProps {
   onClose?: () => void;
   /** 嵌入式精简视图（如内嵌在反应边弹层中） */
   compact?: boolean;
+  /** 嵌入在百科图谱合并弹窗内时隐藏外层遮罩与独立标题栏 */
+  embedded?: boolean;
 }
 
 /** 依据标签文字长度估算半宽/半高，供键线裁剪、孤对电子外接圆、电荷角标与箭头端点精确定位 */
@@ -867,6 +869,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
   dynamicEntry = null,
   onClose,
   compact = false,
+  embedded = false,
 }) => {
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
@@ -1192,41 +1195,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
 
   const showKbList = domain === 'kb';
 
-  return (
-    <div
-      data-modal-overlay="true"
-      data-layer="modal"
-      role="dialog"
-      aria-modal="true"
-      onWheel={(e) => e.stopPropagation()}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        if (e.target === e.currentTarget) onClose?.();
-      }}
-      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
-    >
-      <div className="w-full max-w-5xl h-[85vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-4 h-4 cb-text-accent shrink-0" />
-            <span className="font-semibold text-sm text-slate-100 truncate">
-              教材级分步机理图谱（卡宾 / 自由基 / 有机 / 无机）
-            </span>
-            <span className="px-2 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
-              {MECHANISM_VISUAL_ATLAS.length} 套精绘弯箭头 · {kbEntries.length} 条反应机理库
-            </span>
-          </div>
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
+  const bodyGrid = (
         <div className="flex-1 min-h-0 grid grid-cols-12 overflow-hidden">
           {/* 左侧图谱与 189+ 机理库索引 */}
           <div className="col-span-4 border-r border-slate-800 flex flex-col overflow-hidden bg-slate-950/40">
@@ -1395,6 +1364,45 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
             {renderStageBody()}
           </div>
         </div>
+  );
+
+  if (embedded) return bodyGrid;
+
+  return (
+    <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div className="w-full max-w-5xl h-[85vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 cb-text-accent shrink-0" />
+            <span className="font-semibold text-sm text-slate-100 truncate">
+              教材级分步机理图谱（卡宾 / 自由基 / 有机 / 无机）
+            </span>
+            <span className="px-2 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
+              {MECHANISM_VISUAL_ATLAS.length} 套精绘弯箭头 · {kbEntries.length} 条反应机理库
+            </span>
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        {bodyGrid}
       </div>
     </div>
   );

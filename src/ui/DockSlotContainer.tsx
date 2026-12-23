@@ -4,6 +4,7 @@ import {
   Bot,
   Box,
   Calculator,
+  Cpu,
   Dna,
   FileSpreadsheet,
   FileText,
@@ -12,11 +13,14 @@ import {
   PictureInPicture2,
   Plus,
   RotateCcw,
+  ShieldCheck,
+  Table2,
   Waves,
   X,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
+  DEFAULT_SLOT_DOCKED_SIZE,
   SLOT_LABEL_ZH,
   SLOT_SIZE_LIMITS,
   WIDGET_HOME_SLOT,
@@ -45,6 +49,12 @@ export function getWidgetIcon(id: WorkspaceWidgetId, className = 'w-3.5 h-3.5'):
       return <Bot className={className} />;
     case 'scratchpad':
       return <FileText className={className} />;
+    case 'compute_card':
+      return <Cpu className={className} />;
+    case 'health_check':
+      return <ShieldCheck className={className} />;
+    case 'geom_data':
+      return <Table2 className={className} />;
     case 'stoich':
       return <Calculator className={className} />;
     case 'batch':
@@ -182,9 +192,17 @@ export const MissingWidgetsButton: React.FC<MissingWidgetsButtonProps> = ({ slot
 interface DockSlotContainerProps {
   slot: DockSlotId;
   renderWidget: (widgetId: WorkspaceWidgetId) => React.ReactNode;
+  /** 单栏模式右侧上下堆叠容器内部挂载时使用 */
+  embeddedInStack?: boolean;
+  stackStyle?: React.CSSProperties;
 }
 
-export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({ slot, renderWidget }) => {
+export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
+  slot,
+  renderWidget,
+  embeddedInStack = false,
+  stackStyle,
+}) => {
   const layout = useWorkspaceStore((s) => s.workspaceLayout);
   const draggingFloatWidgetId = useWorkspaceStore((s) => s.draggingFloatWidgetId);
   const openWidget = useWorkspaceStore((s) => s.openWidget);
@@ -318,7 +336,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({ slot, rend
         onWheel={(e) => e.stopPropagation()}
         style={{
           height: slotEntry.dockedSize !== null ? slotEntry.dockedSize : 'auto',
-          maxHeight: '45vh',
+          maxHeight: layout.layoutMode === 'single' ? '25vh' : '50vh',
           width: '100%',
           backgroundColor: 'var(--cb-surface)',
           color: 'var(--cb-ink)',
@@ -366,7 +384,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({ slot, rend
                   onClick={() => openWidget(id)}
                   onDoubleClick={() => tearOutWidget(id)}
                   title={`${WIDGET_LABEL_ZH[id]}（拖出页签栏可拆为独立浮窗 · 双击拆为浮窗）`}
-                  className={`group relative w-full flex items-center gap-1.5 px-2 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] border-l-2 text-left transition-colors ${
+                  className={`group relative w-full flex items-center gap-1.5 px-2 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] border-l-2 text-left transition-colors ${
                     isActive
                       ? 'bg-[var(--cb-surface)] cb-text-accent font-semibold border-[color:var(--cb-accent)]'
                       : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] border-transparent'
@@ -381,7 +399,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({ slot, rend
 
           <div
             style={{ borderColor: 'var(--cb-border)' }}
-            className="flex items-center justify-around px-1 py-1 border-t shrink-0"
+            className="flex items-center justify-around px-1 py-0.5 border-t shrink-0"
           >
             <MissingWidgetsButton slot="bottom1" popoverSide="right-up" />
             <button
@@ -403,7 +421,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({ slot, rend
           </div>
         </div>
 
-        {/* 右侧主内容区 */}
+        {/* 右侧主内容区：单栏/多栏均保持清晰单页签显示，按单栏 25vh / 多栏 50vh 自适应高度 */}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
           {renderWidget(activeId)}
         </div>
@@ -436,20 +454,37 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({ slot, rend
       data-layer="drawer"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
-      style={{
-        width: slotEntry.dockedSize ?? 400,
-        height: '100%',
-        backgroundColor: 'var(--cb-surface)',
-        color: 'var(--cb-ink)',
-        borderColor: 'var(--cb-border)',
-      }}
-      className="cb-dock-side-shell relative shrink-0 flex flex-col border-l overflow-hidden select-text"
+      style={
+        embeddedInStack
+          ? {
+              width: '100%',
+              backgroundColor: 'var(--cb-surface)',
+              color: 'var(--cb-ink)',
+              borderColor: 'var(--cb-border)',
+              ...stackStyle,
+            }
+          : {
+              width: slotEntry.dockedSize ?? 400,
+              height: '100%',
+              backgroundColor: 'var(--cb-surface)',
+              color: 'var(--cb-ink)',
+              borderColor: 'var(--cb-border)',
+            }
+      }
+      className={
+        embeddedInStack
+          ? 'relative min-h-0 flex flex-col overflow-hidden select-text'
+          : 'cb-dock-side-shell relative shrink-0 flex flex-col border-l overflow-hidden select-text'
+      }
     >
-      <div
-        onPointerDown={startResize}
-        title="左右拖动调整侧栏宽度"
-        className="absolute top-0 left-0 bottom-0 w-1.5 z-30 cursor-col-resize hover:cb-bg-accent-soft transition-colors"
-      />
+      {!embeddedInStack && (
+        <div
+          onPointerDown={startResize}
+          onDoubleClick={() => setSlotDockedSize(slot, DEFAULT_SLOT_DOCKED_SIZE[slot])}
+          title="左右拖动调整侧栏宽度 · 双击恢复默认宽度"
+          className="absolute top-0 left-0 bottom-0 w-1.5 z-30 cursor-col-resize hover:cb-bg-accent-soft transition-colors"
+        />
+      )}
 
       <div
         ref={tabBarRef}
@@ -483,7 +518,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({ slot, rend
                 onClick={() => openWidget(id)}
                 onDoubleClick={() => tearOutWidget(id)}
                 title={`${WIDGET_LABEL_ZH[id]}（拖拽排序 · 拖出页签栏拆为独立浮窗 · 双击拆为浮窗）`}
-                className={`group relative flex-1 min-w-[46px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] border-b-2 transition-colors ${
+                className={`group relative flex-1 min-w-[50px] max-w-[75px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] border-b-2 transition-colors ${
                   isActive
                     ? 'bg-[var(--cb-surface)] cb-text-accent font-semibold border-[color:var(--cb-accent)]'
                     : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] border-transparent'

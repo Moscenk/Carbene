@@ -1158,6 +1158,7 @@ function buildTeachingRouteDoc(): CanvasDocument {
 export interface WorkspaceState {
   doc: CanvasDocument;
   activeNodeId: string;
+  canvasFocusRequest: { nodeId: string; seq: number } | null;
   selectedNodeIds: string[];
   editingNodeId: string | null; // null = 无限画布总览；非 null = 共享 2D 分子编辑态
   undoStack: CanvasDocument[];
@@ -1259,6 +1260,9 @@ export interface WorkspaceState {
   showQuickAddModal: boolean;
   favoriteSubstances: FavoriteSubstanceItem[];
   showEncyclopediaModal: boolean;
+  encyclopediaModalTab: 'encyclopedia' | 'atlas';
+  encyclopediaInitialQuery: string;
+  encyclopediaAtlasId: string | null;
   showOcsrModal: boolean;
   /** 当前处于 2D 贴附/并环模式的模板（null 表示未激活） */
   activeTemplate: { id: string; nameZh: string; smiles: string } | null;
@@ -1366,6 +1370,7 @@ export interface WorkspaceState {
   cancelComputeQueue: () => void;
   setAiConfig: (cfg: PersistedAiConfig) => void;
   selectNode: (nodeId: string) => void;
+  requestCanvasFocusNode: (nodeId: string) => void;
   inspectIntermediate: (
     inter: { id: string; title: string; iupacEn?: string; graph: ChemGraph } | null
   ) => void;
@@ -1610,6 +1615,8 @@ export interface WorkspaceState {
   focusFloatWidget: (id: WorkspaceWidgetId) => void;
   updateWidgetFloatRect: (id: WorkspaceWidgetId, rect: WidgetFloatRect) => void;
   setSlotDockedSize: (slot: DockSlotId, size: number | null) => void;
+  setSingleRightSplitRatio: (ratio: number) => void;
+  setSingleBottomSplitRatio: (ratio: number) => void;
   reorderSlotTabs: (slot: DockSlotId, fromId: WorkspaceWidgetId, toId: WorkspaceWidgetId) => void;
   recallAllSlotWidgets: (slot: DockSlotId) => void;
   setLayoutMode: (mode: WorkspaceLayoutMode) => void;
@@ -1632,6 +1639,11 @@ export interface WorkspaceState {
   exportUserConfigJson: () => string;
   importUserConfigJson: (rawJson: string) => { ok: boolean; message: string };
   setShowEncyclopediaModal: (open: boolean) => void;
+  openEncyclopediaAtlasModal: (opts?: {
+    tab?: 'encyclopedia' | 'atlas';
+    query?: string;
+    atlasId?: string | null;
+  }) => void;
   setShowOcsrModal: (open: boolean) => void;
   setActiveTemplate: (tpl: { id: string; nameZh: string; smiles: string } | null) => void;
   setShowPredictModal: (open: boolean) => void;
@@ -1971,7 +1983,14 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
           ? ps.tabOrder.filter((id): id is WorkspaceWidgetId => SLOT_WIDGET_IDS[s].includes(id))
           : [...SLOT_WIDGET_IDS[s]];
         for (const id of SLOT_WIDGET_IDS[s]) {
-          if (!tabOrder.includes(id)) tabOrder.push(id);
+          if (!tabOrder.includes(id)) {
+            // 几何数据默认置于底栏最前面（最上方）
+            if (s === 'bottom1' && id === 'geom_data') {
+              tabOrder.unshift(id);
+            } else {
+              tabOrder.push(id);
+            }
+          }
         }
         const dockedSize =
           ps.dockedSize === null
@@ -2009,11 +2028,22 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
         ? parsed.layoutMode
         : 'multi';
 
+    const singleRightSplitRatio =
+      typeof parsed.singleRightSplitRatio === 'number' && Number.isFinite(parsed.singleRightSplitRatio)
+        ? Math.max(0.25, Math.min(0.78, parsed.singleRightSplitRatio))
+        : 0.58;
+    const singleBottomSplitRatio =
+      typeof parsed.singleBottomSplitRatio === 'number' && Number.isFinite(parsed.singleBottomSplitRatio)
+        ? Math.max(0.45, Math.min(0.78, parsed.singleBottomSplitRatio))
+        : 0.65;
+
     return {
       layoutMode,
       startupLayoutPref: pref,
       canvasMinWidthPx: minW,
       autoComputeDeltaG: autoDg,
+      singleRightSplitRatio,
+      singleBottomSplitRatio,
       slots,
       widgets,
       preFullscreenSlots: parsed.preFullscreenSlots ?? null,
@@ -2241,6 +2271,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   activeTabId: initialActiveTabId,
   doc: initialDoc,
   activeNodeId: initialActiveNodeId,
+  canvasFocusRequest: null,
   selectedNodeIds: [],
   editingNodeId: null,
   undoStack: [],
@@ -2526,6 +2557,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showQuickAddModal: false,
   favoriteSubstances: loadPersistedFavorites(),
   showEncyclopediaModal: false,
+  encyclopediaModalTab: 'encyclopedia',
+  encyclopediaInitialQuery: '',
+  encyclopediaAtlasId: null,
   showOcsrModal: false,
   activeTemplate: null,
   showPredictModal: false,
@@ -2745,6 +2779,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if ((cur.activeNodeId !== nodeId || cur.inspectedIntermediate) && nodeId) {
       void get().refreshActive3D();
     }
+  },
+  requestCanvasFocusNode: (nodeId) => {
+    if (!nodeId) return;
+    get().selectNode(nodeId);
+    set({ canvasFocusRequest: { nodeId, seq: Date.now() } });
   },
 
   inspectIntermediate: (inter) => {
@@ -8169,6 +8208,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     persistWorkspaceLayout(next);
     set({ workspaceLayout: next });
   },
+  setSingleRightSplitRatio: (ratio) => {
+    const st = get();
+    const clamped = Math.max(0.25, Math.min(0.78, Number.isFinite(ratio) ? ratio : 0.58));
+    const next: WorkspaceLayoutSnapshot = { ...st.workspaceLayout, singleRightSplitRatio: clamped };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next });
+  },
+  setSingleBottomSplitRatio: (ratio) => {
+    const st = get();
+    const clamped = Math.max(0.45, Math.min(0.78, Number.isFinite(ratio) ? ratio : 0.65));
+    const next: WorkspaceLayoutSnapshot = { ...st.workspaceLayout, singleBottomSplitRatio: clamped };
+    persistWorkspaceLayout(next);
+    set({ workspaceLayout: next });
+  },
   reorderSlotTabs: (slot, fromId, toId) => {
     if (fromId === toId) return;
     const st = get();
@@ -8579,6 +8632,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
   setShowEncyclopediaModal: (open) => set({ showEncyclopediaModal: open }),
+  openEncyclopediaAtlasModal: (opts) =>
+    set({
+      showEncyclopediaModal: true,
+      encyclopediaModalTab: opts?.tab ?? 'encyclopedia',
+      encyclopediaInitialQuery: opts?.query ?? '',
+      encyclopediaAtlasId: opts?.atlasId ?? null,
+    }),
   setShowOcsrModal: (open) => set({ showOcsrModal: open }),
   setActiveTemplate: (tpl) =>
     set((s) => {

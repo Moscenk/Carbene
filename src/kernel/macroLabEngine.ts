@@ -8,6 +8,7 @@
  */
 
 import { computeSummary } from './localKernel';
+import { resolvePhysicalState } from './physicalStateEngine';
 import { SOLVENT_DESCRIPTORS } from './solventDescriptors';
 import { estimateWebLiteReactionDeltaG } from './webLiteChemEngine';
 import { inspectSolventReagentConflicts } from './propertyReactivityEngine';
@@ -518,17 +519,25 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
   const prodNameTexts = prodItems.map((p) => `${p.title} ${p.formula}`);
   const catTexts = catItems.map((c) => `${c.title} ${c.formula}`);
 
-  // 判定是否为固相干法热分解（仅当存在固相氯酸盐/碳酸盐，或 neat 且无常见常温液态反应物时为固相干法）
+  // 基于第一性原理 resolvePhysicalState 动态判定真实反应物与产物相态（绝不再依赖硬编码分子式白名单）
+  const evalTempK = Math.max(50, targetTempC + 273.15);
+  const reactantPhases = reactants.map((n) =>
+    resolvePhysicalState(n.graph, evalTempK, solventKey as SandboxSolvent, n.title).state
+  );
+  const productPhases = prodItems.map((p) =>
+    p.graph ? resolvePhysicalState(p.graph, evalTempK, solventKey as SandboxSolvent, p.title).state : 'l'
+  );
   const hasHalateOrCarbonateSolid = reactFormulas.some((f) =>
     ['ClKO3', 'KClO3', 'ClNaO3', 'NaClO3', 'CaCO3', 'CCaO3', 'NaHCO3', 'CHNaO3'].includes(f)
   );
-  const hasLiquidNeatReactant = reactFormulas.some((f) =>
-    ['C6H6', 'Br2', 'H2O', 'C2H6O', 'CH4O', 'C2H4O2', 'C3H6O', 'C7H8', 'CH2Cl2', 'CHCl3', 'C4H8O', 'C4H10O', 'H2SO4', 'HNO3', 'H2O2'].includes(f)
-  );
+  const hasNonSolidReactant = reactantPhases.some((p) => p === 'l' || p === 'g' || p === 'aq');
+  const hasGasReactant = reactantPhases.some((p) => p === 'g');
+  const allReactantsSolid = reactantPhases.length > 0 && reactantPhases.every((p) => p === 's');
   const isSolidState =
-    (hasHalateOrCarbonateSolid && !solventInfo.isAqueous) ||
-    (solventInfo.isDry && !hasLiquidNeatReactant);
+    (hasHalateOrCarbonateSolid && !solventInfo.isAqueous && !hasNonSolidReactant) ||
+    (solventInfo.isDry && allReactantsSolid);
   const isAqueous = solventInfo.isAqueous || (solventKey === 'neat' && reactFormulas.includes('H2O'));
+  const hasLiquidProduct = productPhases.some((p) => p === 'l');
 
   // 1) 光化学辐照识别（条件波长 / 光照波段 / 边上光波卡）
   const hasPhotonCard =
@@ -1059,7 +1068,16 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     apparatusOptions,
     activeApparatus,
     additionOrder,
-    solventName: solventKey === 'neat' ? (isSolidState ? '无溶剂（固相/干法）' : '无溶剂（液相本体）') : solventInfo.name,
+    solventName:
+      solventKey === 'neat'
+        ? isSolidState
+          ? '无溶剂（固相/干法）'
+          : hasGasReactant
+            ? hasLiquidProduct
+              ? '无溶剂（气相/本体液化）'
+              : '无溶剂（气相/鼓泡）'
+            : '无溶剂（液相本体）'
+        : solventInfo.name,
     solventBpC: solventInfo.bpC,
     targetTempC,
     pressureAtm,

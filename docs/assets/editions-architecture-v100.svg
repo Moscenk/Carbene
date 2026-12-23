@@ -128,7 +128,7 @@
   <text x="852" y="389" class="h2">全链路回归与质量门禁</text>
   <line x1="852" y1="401" x2="1072" y2="401" stroke="#E7E2D7" />
   <rect x="852" y="420" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="429" class="body">前端内核 153/153 (含布局与AI库)</text>
+  <text x="864" y="429" class="body">前端内核 154/154 (含布局与AI库)</text>
   <rect x="852" y="444" width="5" height="5" fill="#C8231B" />
   <text x="864" y="453" class="body">Rust 41/41 (core 28 + Tauri 13)</text>
   <rect x="852" y="468" width="5" height="5" fill="#C8231B" />

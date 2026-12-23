@@ -199,8 +199,8 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                   if (!expanded) setExpanded(true);
                   setShowSopCard((v) => !v);
                 }}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans font-medium ${
-                  showSopCard ? 'cb-btn-primary' : 'cb-btn-secondary'
+                className={`inline-flex items-center gap-1 px-2 py-0.5 font-sans font-medium ${
+                  showSopCard ? 'cb-seg-active' : 'cb-btn-crisp'
                 }`}
                 title="展开/收起实验室工艺操作卡片 (投料顺序、控温气氛、尾气吸收与淬灭方案)"
               >
@@ -210,7 +210,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             <button
               type="button"
               onClick={() => openWorkbenchModal('stoich')}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans font-medium"
+              className="cb-btn-crisp inline-flex items-center gap-1 px-2 py-0.5 font-sans font-medium"
               title="打开全路线实战称量配料与投料克重/体积计算表"
             >
               <Scale className="w-3 h-3 text-[var(--cb-accent)]" />
@@ -282,7 +282,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                 <button
                   type="button"
                   onClick={() => setExpanded((v) => !v)}
-                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans font-medium"
+                  className="cb-btn-crisp inline-flex items-center gap-1 px-2 py-0.5 font-sans font-medium"
                   title={expanded ? '收起投料明细' : '展开投料明细'}
                 >
                   {expanded ? '收起明细' : '展开明细'}

@@ -45,6 +45,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
   const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
   const toggleFavoriteSubstance = useWorkspaceStore((s) => s.toggleFavoriteSubstance);
+  const openEncyclopediaAtlasModal = useWorkspaceStore((s) => s.openEncyclopediaAtlasModal);
 
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [filter, setFilter] = useState<SubstanceFilterState>({
@@ -959,6 +960,20 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                   >
                     <Star className="w-3.5 h-3.5" fill={isFav ? 'currentColor' : 'none'} />
                     {isFav ? '已收藏' : '收藏'}
+                  </button>
+                )}
+                {selectedEntry.smiles && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const q = selectedEntry.nameZh || selectedEntry.cas || selectedEntry.nameEn || query;
+                      onClose();
+                      openEncyclopediaAtlasModal({ tab: 'encyclopedia', query: q });
+                    }}
+                    className="cb-btn-crisp inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md"
+                    title="在百科图谱中查看完整档案与机理关联"
+                  >
+                    百科图谱
                   </button>
                 )}
                 <button

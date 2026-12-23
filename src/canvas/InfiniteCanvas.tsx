@@ -33,6 +33,7 @@ import {
   Redo2,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
   Snowflake,
   Sparkles,
   Square,
@@ -199,6 +200,7 @@ function isCombustionOrRadicalTitle(title?: string): boolean {
 export const InfiniteCanvas: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const canvasFocusRequest = useWorkspaceStore((s) => s.canvasFocusRequest);
   const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
   const setSelectedNodeIds = useWorkspaceStore((s) => s.setSelectedNodeIds);
   const toggleNodeSelection = useWorkspaceStore((s) => s.toggleNodeSelection);
@@ -345,13 +347,6 @@ export const InfiniteCanvas: React.FC = () => {
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
   const [showAllSimpleCandidates, setShowAllSimpleCandidates] = useState(false);
-  const [reportTab, setReportTab] = useState<'overview' | 'mechanism'>('overview');
-  useEffect(() => {
-    if (rawLastSandboxReport) {
-      setReportTab('overview');
-    }
-  }, [rawLastSandboxReport?.conditionFingerprint, rawLastSandboxReport?.title]);
-  const [showIntermediates, setShowIntermediates] = useState(false);
   const [showThermoCurve, setShowThermoCurve] = useState(false);
   const [showEnergyProfile, setShowEnergyProfile] = useState(false);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'move' | 'pan'>('select');
@@ -808,6 +803,7 @@ export const InfiniteCanvas: React.FC = () => {
   const [, setKbRev] = useState(0);
   const showQuickAddModal = useWorkspaceStore((s) => s.showQuickAddModal);
   const setShowQuickAddModal = useWorkspaceStore((s) => s.setShowQuickAddModal);
+  const openEncyclopediaAtlasModal = useWorkspaceStore((s) => s.openEncyclopediaAtlasModal);
   const [atlasModalId, setAtlasModalId] = useState<string | null>(null);
   const [showAtlasModal, setShowAtlasModal] = useState(false);
 
@@ -1588,6 +1584,24 @@ export const InfiniteCanvas: React.FC = () => {
     const res = autoLayoutCanvas();
     fitBoundsToViewport(res.bounds);
   };
+
+  // 响应外部「定位」请求（如健康检查面板）：平滑居中选中卡片
+  useEffect(() => {
+    if (!canvasFocusRequest) return;
+    const node = doc.nodes.find((n) => n.id === canvasFocusRequest.nodeId);
+    const host = canvasHostRef.current;
+    if (!node || !host) return;
+    const vw = host.clientWidth || 800;
+    const vh = host.clientHeight || 560;
+    const targetZoom = Math.max(0.75, Math.min(1.15, zoom));
+    const cx = node.x + CARD_W / 2;
+    const cy = node.y + CARD_H / 2;
+    setZoom(targetZoom);
+    setPan({
+      x: Math.round(vw / 2 - cx * targetZoom),
+      y: Math.round(vh / 2 - cy * targetZoom),
+    });
+  }, [canvasFocusRequest?.seq]);
 
 
   const wheelStateRef = useRef({ zoom, pan, showQuickAddModal, showAtlasModal });
@@ -2419,72 +2433,39 @@ export const InfiniteCanvas: React.FC = () => {
               );
             })()}
 
-            {/* 主页签 + 简洁/完整 + 二级操作按钮 */}
+            {/* 简洁/完整（最左侧高对比 L3 分段开关）+ 二级操作按钮 */}
             <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-              <div className="inline-flex items-center rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] p-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+              <div
+                className="cb-seg-group text-[calc(0.625rem*var(--cb-text-scale))]"
+                role="group"
+                aria-label="报告详略模式"
+              >
                 <button
                   type="button"
-                  onClick={() => setReportTab('overview')}
-                  className={`px-2 py-0.5 rounded transition-colors ${
-                    reportTab === 'overview' || !hasCalculatedMechanism
-                      ? 'cb-tone-accent font-semibold'
-                      : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+                  onClick={() => setReportViewMode('simple')}
+                  className={`px-2 py-0.5 ${
+                    reportViewMode === 'simple' ? 'cb-seg-active' : 'cb-seg-item'
                   }`}
+                  title="简洁模式：聚焦结论、主产物、ΔG/ΔG‡、机理步骤与关键警示"
                 >
-                  计算与产物
+                  简洁
                 </button>
-                {hasCalculatedMechanism && (
-                  <button
-                    type="button"
-                    onClick={() => setReportTab('mechanism')}
-                    className={`px-2 py-0.5 rounded transition-colors ${
-                      reportTab === 'mechanism'
-                        ? 'cb-tone-kinetics font-semibold'
-                        : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
-                    }`}
-                  >
-                    {isCombustionOrRadicalTitle(effectiveReportTitle) ? '自由基链式机理' : '机理与弯箭头'}
-                    {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0
-                      ? ` (${lastSandboxReport.mechanismStages.length})`
-                      : ''}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setReportViewMode('audit')}
+                  className={`px-2 py-0.5 ${
+                    reportViewMode === 'audit' ? 'cb-seg-active' : 'cb-seg-item'
+                  }`}
+                  title="完整模式：展开多引擎核算审计、竞争路径与来源说明"
+                >
+                  完整
+                </button>
               </div>
               <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
-                <div
-                  className="inline-flex items-center rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] p-0.5"
-                  role="group"
-                  aria-label="报告详略模式"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setReportViewMode('simple')}
-                    className={`px-1.5 py-0.5 rounded transition-colors ${
-                      reportViewMode === 'simple'
-                        ? 'cb-tone-accent font-semibold'
-                        : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
-                    }`}
-                    title="简洁模式：聚焦结论、主产物、ΔG/ΔG‡ 与关键警示"
-                  >
-                    简洁
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReportViewMode('audit')}
-                    className={`px-1.5 py-0.5 rounded transition-colors ${
-                      reportViewMode === 'audit'
-                        ? 'cb-tone-accent font-semibold'
-                        : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
-                    }`}
-                    title="完整模式：展开多引擎核算审计、竞争路径与来源说明"
-                  >
-                    完整
-                  </button>
-                </div>
                 <button
                   type="button"
                   onClick={handleExportReactionNote}
-                  className="cb-btn-secondary inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded"
+                  className="cb-btn-crisp inline-flex items-center gap-0.5 px-2 py-0.5"
                   title="将当前反应详情导出为 Markdown 笔记 (.md)"
                 >
                   <BookOpen className="w-3 h-3" />
@@ -2501,10 +2482,10 @@ export const InfiniteCanvas: React.FC = () => {
                       : lastSandboxReport.stage1ReactantIds ?? [];
                     setShowMacroLabModal(true, macroIds.length > 0 ? macroIds : null);
                   }}
-                  className="cb-btn-success-soft border inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium"
+                  className="cb-btn-crisp inline-flex items-center gap-0.5 px-2 py-0.5 font-medium"
                   title="带入当前反应的反应物与催化剂进入宏观实验模拟器"
                 >
-                  <FlaskConical className="w-3 h-3 shrink-0" />
+                  <FlaskConical className="w-3 h-3 shrink-0 cb-text-success" />
                   宏观实验
                 </button>
               </div>
@@ -2605,266 +2586,7 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           )}
 
-          {reportTab === 'mechanism' && hasCalculatedMechanism ? (
-            <div className="space-y-2.5">
-              {activeReportEdge?.custom_mechanism_note && (
-                <div className="rounded-lg cb-tone-warn border px-2.5 py-2 space-y-1">
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold">
-                    人工机理笔记（已编辑）
-                  </div>
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink)] whitespace-pre-wrap leading-relaxed">
-                    {activeReportEdge.custom_mechanism_note}
-                  </div>
-                </div>
-              )}
-              {activeReportEdge && (
-                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-                  <span className="font-semibold text-[var(--cb-ink)] truncate">
-                    机理图谱与分步过程
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {(activeReportDynamicMech || activeReportVisualMech) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAtlasModalId(activeReportDynamicMech?.id ?? activeReportVisualMech?.id ?? null);
-                          setShowAtlasModal(true);
-                        }}
-                        className="cb-btn-kinetics-soft border inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium"
-                      >
-                        放大图谱
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void playEdge3DTrajectory(activeReportEdge.id)}
-                      className="cb-btn-success-soft border inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium"
-                    >
-                      <Play className="w-2.5 h-2.5" />
-                      3D 动画
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {(activeReportDynamicMech || activeReportVisualMech) && (
-                <div className="rounded-lg bg-[var(--cb-surface-alt)] border cb-border-success-soft p-2 space-y-1.5">
-                  <MechanismVisualViewer
-                    compact
-                    initialAtlasId={
-                      activeReportDynamicMech ? activeReportDynamicMech.id : activeReportVisualMech?.id
-                    }
-                    dynamicEntry={activeReportDynamicMech}
-                  />
-                </div>
-              )}
-
-              {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 ? (
-                <div className="rounded-lg bg-[var(--cb-surface-alt)] border cb-border-kinetics-soft px-2.5 py-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold cb-text-kinetics">
-                      {lastSandboxReport.mechanismName || '分步反应机理与关键过渡态'}
-                    </span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {lastSandboxReport.mechanismStages.map((st, idx) => (
-                      <div
-                        key={`${st.shortLabel}-${idx}`}
-                        className={`rounded px-2 py-1.5 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
-                          st.kind === 'intermediate'
-                            ? 'cb-tone-success'
-                            : 'cb-tone-warn'
-                        }`}
-                      >
-                        <div className="font-semibold flex items-center justify-between gap-2">
-                          <span>{st.label}</span>
-                          <span className="font-mono opacity-80">ξ ≈ {st.xi.toFixed(2)}</span>
-                        </div>
-                        <div className="opacity-90 mt-0.5 text-[var(--cb-ink)]">{st.description}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : !(activeReportDynamicMech || activeReportVisualMech) ? (
-                <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] leading-relaxed">
-                  当前反应暂无内联分步过渡态记录；可点击上方「3D 动画」查看反应轨迹或切换至「计算与产物」查看定量热力学。
-                </div>
-              ) : null}
-
-              {lastSandboxReport.intermediates && lastSandboxReport.intermediates.length > 0 && (() => {
-                const reportEdgeId = lastSandboxReport.edgeIds?.[0];
-                const expandedOnCanvas = Boolean(reportEdgeId && expandedIntermediateShifts[reportEdgeId]);
-                const isConcerted =
-                  /Diels|周环|协同|SN2|S_N2|E2|环加成|过渡态/i.test(
-                    `${lastSandboxReport.mechanismName ?? ''} ${effectiveReportTitle} ${lastSandboxReport.intermediates[0]?.title ?? ''}`
-                  ) ||
-                  Boolean(
-                    lastSandboxReport.mechanismStages &&
-                      lastSandboxReport.mechanismStages.length > 0 &&
-                      lastSandboxReport.mechanismStages.every((s) => s.kind !== 'intermediate')
-                  );
-                const entityNoun = isConcerted ? '协同过渡态' : '反应中间体';
-                return (
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowIntermediates((v) => !v)}
-                      className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cb-btn-success-soft border text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
-                    >
-                      <span>
-                        {showIntermediates
-                          ? `收起${entityNoun}（${lastSandboxReport.intermediates.length}）`
-                          : `查看${entityNoun}（${lastSandboxReport.intermediates.length}）`}
-                      </span>
-                      {showIntermediates ? (
-                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                    </button>
-                    {reportEdgeId && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          toggleEdgeIntermediateExpansion(
-                            reportEdgeId,
-                            lastSandboxReport.intermediates?.[0]?.counterionGraph ? 2 : 1
-                          )
-                        }
-                        className={`shrink-0 px-2.5 py-1.5 rounded-lg border text-[calc(0.6875rem*var(--cb-text-scale))] font-medium ${
-                          expandedOnCanvas ? 'cb-btn-warn-soft' : 'cb-btn-accent-soft'
-                        }`}
-                        title={
-                          expandedOnCanvas
-                            ? `收起画布箭头中间的${entityNoun}并恢复原布局`
-                            : `在画布反应箭头中间展开${entityNoun}（反应物 ──▶ [${entityNoun}] ──▶ 产物）`
-                        }
-                      >
-                        {expandedOnCanvas ? '从画布收起' : '在箭头中展开'}
-                      </button>
-                    )}
-                  </div>
-                  {showIntermediates && (
-                    <div className="space-y-2">
-                      {lastSandboxReport.intermediates.map((inter, idx) => (
-                        <div
-                          key={`${inter.title}-${idx}`}
-                          className="rounded-lg bg-[var(--cb-surface-alt)] border border-dashed cb-border-success-soft p-2.5 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-success truncate">
-                              [ {inter.title} ]
-                            </div>
-                            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-success shrink-0">
-                              {inter.formula} · ξ ≈ {inter.xi.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className={`grid gap-2 ${inter.counterionGraph ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                            <div className="rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] p-1.5 flex flex-col items-center">
-                              <div className="w-full h-28 flex items-center justify-center">
-                                <svg
-                                  viewBox={computeGraphViewBox(
-                                    { graph: inter.graph } as CanvasNode,
-                                    hydrogenDisplayMode,
-                                    customAtomDisplay
-                                  )}
-                                  preserveAspectRatio="xMidYMid meet"
-                                  className="w-full h-full"
-                                >
-                                  <MoleculeSvg
-                                    graph={inter.graph}
-                                    showLonePairs={showLonePairs}
-                                    showFormalCharges={showFormalCharges}
-                                    showDelocalizedPi={showDelocalizedPi}
-                                  />
-                                </svg>
-                              </div>
-                              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-success mt-0.5">
-                                {inter.formula}
-                              </div>
-                            </div>
-                            {inter.counterionGraph && (
-                              <div className="rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] p-1.5 flex flex-col items-center">
-                                <div className="w-full h-28 flex items-center justify-center">
-                                  <svg
-                                    viewBox={computeGraphViewBox(
-                                      { graph: inter.counterionGraph } as CanvasNode,
-                                      hydrogenDisplayMode,
-                                      customAtomDisplay
-                                    )}
-                                    preserveAspectRatio="xMidYMid meet"
-                                    className="w-full h-full"
-                                  >
-                                    <MoleculeSvg
-                                      graph={inter.counterionGraph}
-                                      showLonePairs={showLonePairs}
-                                      showFormalCharges={showFormalCharges}
-                                      showDelocalizedPi={showDelocalizedPi}
-                                    />
-                                  </svg>
-                                </div>
-                                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-accent mt-0.5">
-                                  {inter.counterionTitle || inter.counterionFormula}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] leading-relaxed">
-                            {inter.description}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                );
-              })()}
-
-              {/* 唯一规范的电子流向参考区（消除原先与 overview 审计区的重复） */}
-              {lastSandboxReport.curvedArrowSuggestions &&
-                lastSandboxReport.curvedArrowSuggestions.length > 0 && (
-                  <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 space-y-1">
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold cb-text-accent">
-                      电子流向参考（Top-{lastSandboxReport.curvedArrowSuggestions.length}）
-                    </div>
-                    {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
-                      <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink)] flex items-center justify-between gap-2">
-                        <span className="truncate">{arr.rationale}</span>
-                        <span className="cb-text-accent font-mono shrink-0">{Math.min(99.9, Math.max(0, Math.round(arr.score * 100)))}%</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-              {lastSandboxReport.competingPathways &&
-                lastSandboxReport.competingPathways.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-warn">竞争路径与副反应预警</div>
-                    {lastSandboxReport.competingPathways.map((cp, idx) => (
-                      <div
-                        key={idx}
-                        className={`rounded-lg border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-0.5 ${
-                          cp.severity === 'danger'
-                            ? 'cb-tone-danger'
-                            : cp.severity === 'warning'
-                              ? 'cb-tone-warn'
-                              : 'cb-tone-accent'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 font-semibold">
-                          <span>{cp.label}</span>
-                          <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{cp.estimatedShare}</span>
-                        </div>
-                        <div className="opacity-90 leading-relaxed text-[var(--cb-ink)]">{cp.mechanism}</div>
-                        <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">副产物：{cp.sideProducts}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-            </div>
-          ) : (
-            <div className="space-y-2.5">
+          <div className="space-y-2.5">
               {/* 顶部状态条：简洁模式仅展示面向化学的确定度；工程溯源层级与轨名仅在完整模式显示 */}
               {(lastSandboxReport.confidenceTier ||
                 (reportViewMode === 'audit' && (lastSandboxReport.stage2Report?.participatingTracks?.length ?? 0) > 0)) && (
@@ -3060,10 +2782,8 @@ export const InfiniteCanvas: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        setReportTab('overview');
                         void switchEdgeToRecommendedOrNeatSolvent(activeReportEdge.id).then(() => {
                           setOpenEdgeId(null);
-                          setReportTab('overview');
                         });
                       }}
                       className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded cb-btn-accent-soft border text-[calc(0.625rem*var(--cb-text-scale))] font-semibold whitespace-nowrap"
@@ -3933,8 +3653,128 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                 );
               })()}
-            </div>
-          )}
+              {/* 合并视图：直接在计算与产物下方呈现「机理与弯箭头」与「画布步骤速切」以消除底部空白 */}
+              {hasCalculatedMechanism && (
+                <div className="pt-2 border-t border-[color:var(--cb-border)] space-y-2">
+                  {activeReportEdge?.custom_mechanism_note && (
+                    <div className="rounded-lg cb-tone-warn border px-2.5 py-2 space-y-1">
+                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold">人工机理笔记（已编辑）</div>
+                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink)] whitespace-pre-wrap leading-relaxed">
+                        {activeReportEdge.custom_mechanism_note}
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                    <span className="font-semibold text-[var(--cb-ink)] truncate">
+                      {isCombustionOrRadicalTitle(effectiveReportTitle) ? '自由基链式机理' : '机理与弯箭头'}
+                      {lastSandboxReport.mechanismStages?.length ? `（${lastSandboxReport.mechanismStages.length} 步）` : ''}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {(activeReportDynamicMech || activeReportVisualMech) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openEncyclopediaAtlasModal({
+                              tab: 'atlas',
+                              atlasId: activeReportDynamicMech?.id ?? activeReportVisualMech?.id ?? null,
+                            })
+                          }
+                          className="cb-btn-crisp inline-flex items-center gap-1 px-1.5 py-0.5 font-medium"
+                        >
+                          放大图谱
+                        </button>
+                      )}
+                      {activeReportEdge && (
+                        <button
+                          type="button"
+                          onClick={() => void playEdge3DTrajectory(activeReportEdge.id)}
+                          className="cb-btn-crisp inline-flex items-center gap-1 px-1.5 py-0.5 font-medium"
+                        >
+                          <Play className="w-2.5 h-2.5 cb-text-success" />
+                          3D 动画
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {(activeReportDynamicMech || activeReportVisualMech) && (
+                    <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] p-2">
+                      <MechanismVisualViewer
+                        compact
+                        initialAtlasId={
+                          activeReportDynamicMech ? activeReportDynamicMech.id : activeReportVisualMech?.id
+                        }
+                        dynamicEntry={activeReportDynamicMech}
+                      />
+                    </div>
+                  )}
+                  {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 && (
+                    <div className="space-y-1.5">
+                      {lastSandboxReport.mechanismStages.map((st, idx) => (
+                        <div
+                          key={`${st.shortLabel}-${idx}`}
+                          className={`rounded px-2 py-1.5 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
+                            st.kind === 'intermediate' ? 'cb-tone-success' : 'cb-tone-warn'
+                          }`}
+                        >
+                          <div className="font-semibold flex items-center justify-between gap-2">
+                            <span>{st.label}</span>
+                            <span className="font-mono opacity-80">ξ ≈ {st.xi.toFixed(2)}</span>
+                          </div>
+                          <div className="opacity-90 mt-0.5 text-[var(--cb-ink)]">{st.description}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {lastSandboxReport.curvedArrowSuggestions && lastSandboxReport.curvedArrowSuggestions.length > 0 && (
+                    <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] px-2.5 py-2 space-y-1">
+                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold cb-text-accent">
+                        守恒型电子流向建议（Top-{lastSandboxReport.curvedArrowSuggestions.length}）
+                      </div>
+                      {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
+                        <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink)] flex items-center justify-between gap-2">
+                          <span className="truncate">{arr.rationale}</span>
+                          <span className="cb-text-accent font-mono shrink-0">{Math.min(99.9, Math.max(0, Math.round(arr.score * 100)))}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 画布全部反应步骤速切列表 */}
+              {doc.edges.length > 1 && (
+                <div className="pt-2 border-t border-[color:var(--cb-border)] space-y-1">
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-[var(--cb-ink-muted)]">
+                    当前画布全部反应（{doc.edges.length} 步）
+                  </div>
+                  <div className="space-y-1">
+                    {doc.edges.map((ed, idx) => {
+                      const isCur = ed.id === openEdgeId;
+                      return (
+                        <button
+                          key={ed.id}
+                          type="button"
+                          onClick={() => setOpenEdgeId(ed.id)}
+                          className={`w-full text-left px-2 py-1.5 border text-[11px] flex items-center justify-between gap-2 transition-colors ${
+                            isCur
+                              ? 'cb-seg-active border-transparent'
+                              : 'bg-[var(--cb-surface-alt)] border-[color:var(--cb-border)] text-[var(--cb-ink)] hover:border-[color:var(--cb-ink)]/40'
+                          }`}
+                        >
+                          <span className="truncate">
+                            <span className="font-mono opacity-75 mr-1.5">{idx + 1}.</span>
+                            {ed.custom_title || ed.step_label || `反应步骤 ${idx + 1}`}
+                          </span>
+                          <span className="font-mono text-[10px] opacity-80 shrink-0">
+                            {ed.yield_percent ? `${ed.yield_percent}%` : '详情'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+          </div>
         </>
       )}
     </ReactionDetailFrame>,
@@ -5990,9 +5830,7 @@ export const InfiniteCanvas: React.FC = () => {
                   ? openEdge.reactants.map((r) => r.node_id)
                   : validSelectedIds;
                 if (targetIds.length === 0) return;
-                setReportTab('overview');
                 void deduceSandboxReactionOnCanvas(targetIds).then((res) => {
-                  setReportTab('overview');
                   window.setTimeout(() => {
                     const latestDoc = useWorkspaceStore.getState().doc;
                     const focusIds = new Set<string>(
@@ -6026,10 +5864,8 @@ export const InfiniteCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setReportTab('overview');
                     void switchEdgeToRecommendedOrNeatSolvent(openEdge.id).then((res) => {
                       setOpenEdgeId(null);
-                      setReportTab('overview');
                       if (res.focusNodeIds && res.focusNodeIds.length > 0) {
                         window.setTimeout(() => {
                           const latestDoc = useWorkspaceStore.getState().doc;
@@ -6061,10 +5897,8 @@ export const InfiniteCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setReportTab('overview');
                     void reDeduceReactionEdgeInPlace(openEdge.id).then((res) => {
                       setOpenEdgeId(null);
-                      setReportTab('overview');
                       if (res.focusNodeIds && res.focusNodeIds.length > 0) {
                         window.setTimeout(() => {
                           const latestDoc = useWorkspaceStore.getState().doc;
@@ -6877,17 +6711,19 @@ export const InfiniteCanvas: React.FC = () => {
         <span className="cb-divider-v" />
         <button
           type="button"
-          onClick={() => {
-            setAtlasModalId(activeReportVisualMech?.id ?? 'carbene_ccl2_generation');
-            setShowAtlasModal(true);
-          }}
+          onClick={() =>
+            openEncyclopediaAtlasModal({
+              tab: 'atlas',
+              atlasId: activeReportVisualMech?.id ?? 'carbene_ccl2_generation',
+            })
+          }
           className={`cb-btn-ghost inline-flex items-center justify-center gap-1.5 h-7 ${
             compactDockLeft ? 'w-7 px-0' : 'px-2.5'
           } font-medium`}
-          title="打开 50 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）"
+          title="打开百科图谱（56.7 万物质百科 + 50 套弯箭头图谱 + 189+ 反应机理库）"
         >
           <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          {!compactDockLeft && <span>机理图谱</span>}
+          {!compactDockLeft && <span>百科图谱</span>}
         </button>
         <button
           ref={displayBtnRef}
@@ -7298,16 +7134,13 @@ export const InfiniteCanvas: React.FC = () => {
                 type="button"
                 onClick={() => {
                   if (isBottomEdgeMode && openEdge) {
-                    setReportTab('overview');
                     if (bottomIsSolventConflictEdge) {
                       void switchEdgeToRecommendedOrNeatSolvent(openEdge.id).then(() => {
                         setOpenEdgeId(null);
-                        setReportTab('overview');
                       });
                     } else {
                       void reDeduceReactionEdgeInPlace(openEdge.id).then(() => {
                         setOpenEdgeId(null);
-                        setReportTab('overview');
                       });
                     }
                   } else if (bottomAllMarked) {
@@ -7337,7 +7170,7 @@ export const InfiniteCanvas: React.FC = () => {
                   bottomIsSolventConflictEdge ? (
                     <Droplets className="w-3.5 h-3.5" />
                   ) : (
-                    <RefreshCw className="w-3.5 h-3.5" />
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
                   )
                 ) : bottomAllMarked ? (
                   <Eraser className="w-3.5 h-3.5" />

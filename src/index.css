@@ -1642,3 +1642,45 @@ html {
 }
 .cb-btn-kinetics-solid:hover:not(:disabled) { filter: brightness(0.92); }
 :root[data-theme-mode='dark'] .cb-btn-kinetics-solid { color: #1e1b4b; }
+
+/* ---- 4 档包豪斯高对比度按钮规范（L3 局部紧凑分段开关 + L4 清晰次级操作钮） ---- */
+.cb-seg-group {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--cb-surface-alt);
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 22%, var(--cb-border));
+  padding: 2px;
+  gap: 1px;
+}
+.cb-seg-item {
+  color: var(--cb-ink-muted);
+  background-color: transparent;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.cb-seg-item:hover:not(:disabled) {
+  color: var(--cb-ink);
+  background-color: color-mix(in srgb, var(--cb-ink) 7%, transparent);
+}
+.cb-seg-active {
+  background-color: color-mix(in srgb, var(--cb-ink) 88%, var(--cb-surface));
+  color: var(--cb-surface);
+  font-weight: 600;
+}
+:root[data-theme-mode='dark'] .cb-seg-active {
+  background-color: var(--cb-ink);
+  color: var(--cb-surface);
+}
+.cb-btn-crisp {
+  background-color: var(--cb-surface);
+  color: var(--cb-ink);
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 26%, var(--cb-border));
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.cb-btn-crisp:hover:not(:disabled) {
+  background-color: var(--cb-surface-alt);
+  border-color: color-mix(in srgb, var(--cb-ink) 52%, var(--cb-border));
+}
+.cb-btn-crisp:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

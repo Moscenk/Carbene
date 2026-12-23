@@ -20,6 +20,7 @@ import {
 } from '../kernel/substanceTaxonomy';
 import { SubstanceFilterBar } from './SubstanceFilterBar';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { MechanismVisualViewer } from '../canvas/MechanismVisualViewer';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
 import { parseV2000MolfileLocal } from '../kernel/dagAndExport';
 import { stripFormulaSuffixFromTitle } from '../kernel/physicalStateEngine';
@@ -52,6 +53,10 @@ function computePreviewViewBox(graph: ChemGraph): string {
 
 export const EncyclopediaModal: React.FC = () => {
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
+  const setShowQuickAddModal = useWorkspaceStore((s) => s.setShowQuickAddModal);
+  const encyclopediaModalTab = useWorkspaceStore((s) => s.encyclopediaModalTab);
+  const encyclopediaInitialQuery = useWorkspaceStore((s) => s.encyclopediaInitialQuery);
+  const encyclopediaAtlasId = useWorkspaceStore((s) => s.encyclopediaAtlasId);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
   const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
   const doc = useWorkspaceStore((s) => s.doc);
@@ -61,7 +66,13 @@ export const EncyclopediaModal: React.FC = () => {
     [doc.nodes, activeNodeId]
   );
 
-  const { query, setQuery, inputProps: searchInputProps } = useImeSearchQuery('');
+  const [modeTab, setModeTab] = useState<'encyclopedia' | 'atlas'>(encyclopediaModalTab || 'encyclopedia');
+  const { query, setQuery, inputProps: searchInputProps } = useImeSearchQuery(encyclopediaInitialQuery || '');
+
+  useEffect(() => {
+    setModeTab(encyclopediaModalTab || 'encyclopedia');
+    if (encyclopediaInitialQuery) setQuery(encyclopediaInitialQuery);
+  }, [encyclopediaModalTab, encyclopediaInitialQuery, setQuery]);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [filter, setFilter] = useState<SubstanceFilterState>({
     domains: [],
@@ -283,21 +294,55 @@ export const EncyclopediaModal: React.FC = () => {
       onWheel={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-4xl h-[82vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 cb-text-accent" />
-            <span className="font-semibold text-sm text-slate-100">物质百科</span>
-            <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-              {sqliteStats?.exists && sqliteStats.tier1Count > 0
-                ? `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.tier1Count.toLocaleString()} · 联网 PubChem`
-                : sqliteStats?.exists && sqliteStats.totalCount > 0
-                  ? `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.totalCount.toLocaleString()} · 联网 PubChem`
-                  : `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 联网 PubChem`}
-            </span>
+      <div className="w-full max-w-5xl h-[85vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
+        <div className="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <BookOpen className="w-4 h-4 cb-text-accent shrink-0" />
+            <span className="font-semibold text-sm text-slate-100">百科图谱</span>
+            <div className="cb-seg-group" role="group" aria-label="百科图谱切换">
+              <button
+                type="button"
+                onClick={() => setModeTab('encyclopedia')}
+                className={`px-2.5 py-0.5 text-[11px] ${
+                  modeTab === 'encyclopedia' ? 'cb-seg-active' : 'cb-seg-item'
+                }`}
+              >
+                物质百科
+              </button>
+              <button
+                type="button"
+                onClick={() => setModeTab('atlas')}
+                className={`px-2.5 py-0.5 text-[11px] ${
+                  modeTab === 'atlas' ? 'cb-seg-active' : 'cb-seg-item'
+                }`}
+              >
+                机理图谱 (50 + 189)
+              </button>
+            </div>
+            {modeTab === 'encyclopedia' && (
+              <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                {sqliteStats?.exists && sqliteStats.tier1Count > 0
+                  ? `精选 10k+ · 离线 ${sqliteStats.tier1Count.toLocaleString()} · PubChem`
+                  : sqliteStats?.exists && sqliteStats.totalCount > 0
+                    ? `精选 ${totalLocalCount.toLocaleString()} · 离线 ${sqliteStats.totalCount.toLocaleString()} · PubChem`
+                    : `精选 ${totalLocalCount.toLocaleString()} · PubChem`}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
-            {tauriDesktop && (!sqliteStats?.exists || sqliteStats.tier1Count === 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowEncyclopediaModal(false);
+                setShowQuickAddModal(true);
+              }}
+              className="cb-btn-crisp inline-flex items-center gap-1 px-2 py-1 text-[11px]"
+              title="切换至添加物质界面批量挑选入画布"
+            >
+              <Plus className="w-3 h-3" />
+              添加物质
+            </button>
+            {tauriDesktop && modeTab === 'encyclopedia' && (!sqliteStats?.exists || sqliteStats.tier1Count === 0) && (
               <button
                 type="button"
                 disabled={tier1Importing}
@@ -336,6 +381,14 @@ export const EncyclopediaModal: React.FC = () => {
           </div>
         )}
 
+        {modeTab === 'atlas' ? (
+          <MechanismVisualViewer
+            embedded
+            initialAtlasId={encyclopediaAtlasId}
+            onClose={() => setShowEncyclopediaModal(false)}
+          />
+        ) : (
+        <>
         <div className="p-3 border-b border-slate-800 space-y-2 bg-slate-950/50">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
@@ -683,6 +736,8 @@ export const EncyclopediaModal: React.FC = () => {
             ) : null}
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

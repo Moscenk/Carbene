@@ -56,7 +56,7 @@ export const TOOLBOX_GROUPS: ToolboxGroupSpec[] = [
     label: '参考与识图',
     tools: [
       { id: 'periodic', label: '元素周期表', shortDesc: '118 元素 · 4 电负性 · 放入画布/核素', icon: 'Grid3X3', accentClass: 'text-sky-400', canvasLinked: true, linkBadge: '双向' },
-      { id: 'encyclopedia', label: '物质百科', shortDesc: '56.7 万库 · 定位画布物质', icon: 'BookOpen', accentClass: 'text-sky-400', canvasLinked: true, linkBadge: '联动' },
+      { id: 'encyclopedia', label: '百科图谱', shortDesc: '56.7 万物质百科 + 50 套弯箭头机理图谱', icon: 'BookOpen', accentClass: 'text-sky-400', canvasLinked: true, linkBadge: '联动' },
       { id: 'ocsr', label: '图片识图 (OCSR)', shortDesc: 'Smart-PNG · 免费 DECIMER · 视觉 AI', icon: 'Camera', accentClass: 'text-violet-400', canvasLinked: false },
     ],
   },

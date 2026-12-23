@@ -65,7 +65,6 @@ export function hasOpenGlobalModal(state: GlobalModalFlags): boolean {
       state.showWorkbenchModal ||
       state.showNuclearModal ||
       state.showQuickAddModal ||
-      state.showScratchpad ||
       state.commandPaletteOpen
   );
 }

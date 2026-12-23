@@ -32,6 +32,7 @@ import { generateOfflineIupacName, translateIupacEnToZh } from '../kernel/iupacE
 import { formatDistinctCommonName } from '../services/structureNamingService';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from '../kernel/pkaMicrospeciesEngine';
 import { computeSummary, elementByNum } from '../kernel/localKernel';
+import { resolvePhysicalState } from '../kernel/physicalStateEngine';
 import {
   analyzeHybridizationVsepr,
   solveHuckelMO,
@@ -79,6 +80,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
   const inspectIntermediate = useWorkspaceStore((s) => s.inspectIntermediate);
   const inspectedPhoton = useWorkspaceStore((s) => s.inspectedPhoton);
   const inspectPhoton = useWorkspaceStore((s) => s.inspectPhoton);
+  const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
   const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
   const active3DSource = useWorkspaceStore((s) => s.active3DSource);
   const activeTrajectory = useWorkspaceStore((s) => s.activeTrajectory);
@@ -115,7 +117,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
 
   // Spectroscopy tab state
   const [solvent, setSolvent] = useState<NmrSolvent>('CDCl3');
-  const [specSubTab, setSpecSubTab] = useState<'hnmr' | 'cnmr' | 'ir' | 'hrms'>('hnmr');
+  const [specSubTab, setSpecSubTab] = useState<'all' | 'hnmr' | 'cnmr' | 'ir' | 'hrms'>('hnmr');
   const [expSpec, setExpSpec] = useState<ExperimentalSpectrum | null>(null);
   const expFileRef = useRef<HTMLInputElement>(null);
   const [hrmsAdductId, setHrmsAdductId] = useState<string>('M+H');
@@ -173,7 +175,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
   }, [activeNode, solvent, activeOclAnalysis]);
 
   const expComparison = useMemo(() => {
-    if (!spec || !expSpec || specSubTab === 'hrms') return null;
+    if (!spec || !expSpec || specSubTab === 'hrms' || specSubTab === 'all') return null;
     if (expSpec.modality !== specSubTab) return null;
     return compareSpectra(spec, expSpec, specSubTab);
   }, [spec, expSpec, specSubTab]);
@@ -634,30 +636,29 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
       {inspectorTab === 'spec' && spec && (
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
           <div className="flex items-center justify-between gap-1.5 flex-wrap">
-            <div className="inline-flex rounded bg-slate-950 p-0.5 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))]">
+            <div className="cb-seg-group text-[calc(0.6875rem*var(--cb-text-scale))]">
               {(
                 [
+                  { id: 'all', label: '四谱总览' },
                   { id: 'hnmr', label: '¹H NMR' },
                   { id: 'cnmr', label: '¹³C NMR' },
                   { id: 'ir', label: 'IR 红外' },
-                  { id: 'hrms', label: 'HRMS 质谱' },
+                  { id: 'hrms', label: 'HRMS' },
                 ] as const
               ).map((st) => (
                 <button
                   key={st.id}
                   type="button"
                   onClick={() => setSpecSubTab(st.id)}
-                  className={`px-2 py-0.5 rounded ${
-                    specSubTab === st.id
-                      ? 'cb-block-active font-semibold'
-                      : 'text-slate-400 hover:text-slate-200'
+                  className={`px-2 py-0.5 ${
+                    specSubTab === st.id ? 'cb-seg-active' : 'cb-seg-item'
                   }`}
                 >
                   {st.label}
                 </button>
               ))}
             </div>
-            {specSubTab !== 'hrms' && (
+            {specSubTab !== 'hrms' && specSubTab !== 'all' && (
               <div className="flex items-center gap-1">
                 <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">溶剂:</span>
                 <select
@@ -674,7 +675,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
             )}
           </div>
 
-          {specSubTab !== 'hrms' && (
+          {specSubTab !== 'hrms' && specSubTab !== 'all' && (
             <div className="flex items-center justify-between gap-1.5 flex-wrap px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-800">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
@@ -787,6 +788,55 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
           <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
             提示：悬停或点击下方任意谱峰，2D 分子图对应原子将同步亮起金环。
           </div>
+
+          {specSubTab === 'all' && (
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
+                <div className="flex items-center justify-between font-semibold text-slate-100">
+                  <span>¹H NMR 信号（{spec.hnmr.length} 组）</span>
+                  <button type="button" onClick={() => setSpecSubTab('hnmr')} className="text-[10px] cb-text-accent hover:underline">展开谱图</button>
+                </div>
+                <div className="font-mono text-[10.5px] text-slate-300 leading-relaxed">
+                  {spec.hnmr.length > 0
+                    ? spec.hnmr.slice(0, 8).map((p) => `${p.shiftPpm.toFixed(2)} (${p.multiplicity}, ${p.protons}H)`).join(' · ')
+                    : '无质子信号'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
+                <div className="flex items-center justify-between font-semibold text-slate-100">
+                  <span>¹³C NMR 信号（{spec.cnmr.length} 组）</span>
+                  <button type="button" onClick={() => setSpecSubTab('cnmr')} className="text-[10px] cb-text-accent hover:underline">展开谱图</button>
+                </div>
+                <div className="font-mono text-[10.5px] text-slate-300 leading-relaxed">
+                  {spec.cnmr.length > 0
+                    ? spec.cnmr.slice(0, 10).map((p) => p.shiftPpm.toFixed(1)).join(', ') + ' ppm'
+                    : '无碳信号'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
+                <div className="flex items-center justify-between font-semibold text-slate-100">
+                  <span>IR 特征吸收（{spec.ir.peaks.length} 峰）</span>
+                  <button type="button" onClick={() => setSpecSubTab('ir')} className="text-[10px] cb-text-accent hover:underline">展开谱图</button>
+                </div>
+                <div className="font-mono text-[10.5px] text-slate-300 leading-relaxed">
+                  {spec.ir.peaks.length > 0
+                    ? spec.ir.peaks.slice(0, 8).map((p) => `${Math.round(p.wavenumber)} cm⁻¹`).join(' · ')
+                    : '无显著红外特征峰'}
+                </div>
+              </div>
+              {hrmsPattern && (
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between font-semibold text-slate-100">
+                    <span>HRMS 同位素峰簇（{hrmsAdductId}）</span>
+                    <button type="button" onClick={() => setSpecSubTab('hrms')} className="text-[10px] cb-text-accent hover:underline">展开谱图</button>
+                  </div>
+                  <div className="font-mono text-[10.5px] text-slate-300 leading-relaxed">
+                    基峰 m/z {hrmsPattern.basePeakMz.toFixed(4)} · {hrmsPattern.peaks.slice(0, 4).map((p) => `${p.mz.toFixed(3)} (${p.relIntensityPct.toFixed(0)}%)`).join(' · ')}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {specSubTab === 'hnmr' && (
             <>
@@ -1117,6 +1167,43 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
       )}
       {inspectorTab === 'quantum' && activeNode && (
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+          {/* 对称与拓扑概览条 */}
+          {(() => {
+            const g = activeNode.graph;
+            const heavy = g.atoms.filter((a) => a.atomic_num > 1);
+            const ringCount = Math.max(0, g.bonds.length - g.atoms.length + 1);
+            const sp2Count = hybridList.filter((h) => h.hybridization === 'sp²').length;
+            const sp3Count = hybridList.filter((h) => h.hybridization === 'sp³').length;
+            const symHint =
+              ringCount >= 1 && sp2Count >= heavy.length - 1
+                ? '近平面共轭'
+                : cipAtomEntries.length > 0
+                  ? '手性不对称 (C₁)'
+                  : heavy.length <= 2
+                    ? '高对称线性'
+                    : '三维低对称';
+            return (
+              <div className="grid grid-cols-4 gap-1.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                <div className="p-1.5 rounded bg-slate-950/80 border border-slate-800">
+                  <div className="text-slate-400">环数</div>
+                  <div className="text-slate-100 font-semibold">{ringCount}</div>
+                </div>
+                <div className="p-1.5 rounded bg-slate-950/80 border border-slate-800">
+                  <div className="text-slate-400">sp² / sp³</div>
+                  <div className="cb-text-accent font-semibold">{sp2Count} / {sp3Count}</div>
+                </div>
+                <div className="p-1.5 rounded bg-slate-950/80 border border-slate-800">
+                  <div className="text-slate-400">手性/EZ</div>
+                  <div className="cb-text-kinetics font-semibold">{cipAtomEntries.length} / {cipBondEntries.length}</div>
+                </div>
+                <div className="p-1.5 rounded bg-slate-950/80 border border-slate-800">
+                  <div className="text-slate-400">对称特征</div>
+                  <div className="text-slate-200 font-sans truncate">{symHint}</div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Isomer / Tautomer / Resonance / Constitutional Isomer Tool */}
           <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -1194,7 +1281,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                 <Layers className="w-3.5 h-3.5 cb-text-accent" />
                 杂化轨道与 VSEPR 空间构型
               </div>
-              <div className="max-h-56 overflow-y-auto divide-y divide-slate-800/70 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+              <div className="divide-y divide-slate-800/70 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
                 {hybridList.map((h) => (
                   <div
                     key={h.atomId}
@@ -1492,7 +1579,8 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
       {/* Tab 2 (物化): Molecule-bound PhysChem/Naming/pKa, Quantum HMO/FMO, and Coordination Detection */}
       {inspectorTab === 'tools' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
-          <div className="p-2.5 border-b border-slate-800 flex gap-1 bg-slate-950/50 shrink-0">
+          <div className="p-2 border-b border-slate-800 bg-slate-950/50 shrink-0">
+            <div className="cb-seg-group w-full flex">
             {(
               [
                 { id: 'physchem', label: '理化/pKa', icon: <Activity className="w-3 h-3" /> },
@@ -1504,16 +1592,15 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                 key={s.id}
                 type="button"
                 onClick={() => setToolSubTab(s.id)}
-                className={`flex-1 inline-flex items-center justify-center gap-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium ${
-                  toolSubTab === s.id
-                    ? 'cb-block-active font-semibold'
-                    : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                className={`flex-1 inline-flex items-center justify-center gap-1 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                  toolSubTab === s.id ? 'cb-seg-active' : 'cb-seg-item'
                 }`}
               >
                 {s.icon}
                 {s.label}
               </button>
             ))}
+            </div>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
@@ -1732,6 +1819,57 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                                 </div>
                               )}
                             </>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* 相态与温度尺（实时标注 Mp / Bp 与当前反应温度位置） */}
+                    {(() => {
+                      const ph = resolvePhysicalState(activeNode.graph, sandboxConditions.tempK, sandboxConditions.solvent, activeNode.title);
+                      const mp = ph.mpC;
+                      const bp = ph.bpC;
+                      const tC = ph.tempC;
+                      const lo = Math.min(-100, (mp ?? tC) - 40, tC - 30);
+                      const hi = Math.max(300, (bp ?? tC) + 40, tC + 30);
+                      const span = Math.max(1, hi - lo);
+                      const pct = (v: number) => Math.max(0, Math.min(100, ((v - lo) / span) * 100));
+                      return (
+                        <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-100">相态与温度尺</span>
+                            <span className="font-mono cb-text-accent">
+                              {ph.badge} {ph.labelZh} · {ph.sourceLabel}
+                            </span>
+                          </div>
+                          <div className="relative h-4 rounded bg-slate-900 border border-slate-800 overflow-hidden">
+                            {mp !== null && (
+                              <div
+                                title={`熔点 ${mp.toFixed(1)} °C`}
+                                style={{ left: `${pct(mp)}%`, backgroundColor: 'var(--cb-sem-kinetics)' }}
+                                className="absolute top-0 bottom-0 w-0.5"
+                              />
+                            )}
+                            {bp !== null && (
+                              <div
+                                title={`沸点 ${bp.toFixed(1)} °C`}
+                                style={{ left: `${pct(bp)}%`, backgroundColor: 'var(--cb-sem-macro)' }}
+                                className="absolute top-0 bottom-0 w-0.5"
+                              />
+                            )}
+                            <div
+                              title={`当前温度 ${tC.toFixed(1)} °C`}
+                              style={{ left: `${pct(tC)}%`, backgroundColor: 'var(--cb-accent)' }}
+                              className="absolute top-0 bottom-0 w-1"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
+                            <span>Mp: {mp !== null ? `${mp.toFixed(0)} °C` : '—'}</span>
+                            <span className="text-slate-200">当前: {tC.toFixed(1)} °C</span>
+                            <span>Bp: {bp !== null ? `${bp.toFixed(0)} °C` : '—'}</span>
+                          </div>
+                          {ph.reason && (
+                            <div className="text-[10px] text-slate-400 leading-snug">{ph.reason}</div>
                           )}
                         </div>
                       );

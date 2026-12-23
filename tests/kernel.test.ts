@@ -3,11 +3,16 @@ import { searchReactionKb } from '../src/kernel/reactionKnowledgeBase';
 import {
   applyDockWidgetBack,
   applyOpenWidget,
+  applySetLayoutMode,
   applySetSlotMode,
   applySetSlotOpen,
   applyTearOutWidget,
   createDefaultWorkspaceLayout,
+  DEFAULT_SLOT_DOCKED_SIZE,
   getMissingWidgetsForSlot,
+  SLOT_LABEL_ZH,
+  SLOT_SIZE_LIMITS,
+  SLOT_WIDGET_IDS,
   WIDGET_LABEL_ZH,
 } from '../src/store/workspaceLayout';
 import { deduceGeneralInorganicAndOrganicRules } from '../src/kernel/inorganicGeneralRules';
@@ -11686,10 +11691,36 @@ async function runAsyncArchitectureTests() {
     });
   }
 
-  // 回归测试 #153：二层「整栏 + 页签」工作区布局引擎与「+」不完整提示检测
+  // 回归测试 #153：二层「整栏 + 页签」13 组件布局引擎（演算与草稿 4 页签 / 几何数据置顶 / 单栏上下堆叠）
   try {
     if (WIDGET_LABEL_ZH['3d'] !== '视图') {
       throw new Error(`Widget '3d' label must stay '视图', got '${WIDGET_LABEL_ZH['3d']}'`);
+    }
+    if (SLOT_LABEL_ZH.right2 !== '演算与草稿') {
+      throw new Error(`Expected right2 label '演算与草稿', got '${SLOT_LABEL_ZH.right2}'`);
+    }
+    const r2Ids = SLOT_WIDGET_IDS.right2.join(',');
+    if (r2Ids !== 'copilot,scratchpad,compute_card,health_check') {
+      throw new Error(`Unexpected right2 widget ids: ${r2Ids}`);
+    }
+    if (SLOT_WIDGET_IDS.bottom1[0] !== 'geom_data' || WIDGET_LABEL_ZH.geom_data !== '几何数据') {
+      throw new Error(`bottom1[0] must be 'geom_data' ('几何数据'), got '${SLOT_WIDGET_IDS.bottom1[0]}'`);
+    }
+    if (
+      WIDGET_LABEL_ZH.copilot !== 'AI' ||
+      WIDGET_LABEL_ZH.scratchpad !== '草稿' ||
+      WIDGET_LABEL_ZH.compute_card !== '任务' ||
+      WIDGET_LABEL_ZH.health_check !== '健康'
+    ) {
+      throw new Error(`right2 short labels mismatch: ${WIDGET_LABEL_ZH.copilot}/${WIDGET_LABEL_ZH.scratchpad}/${WIDGET_LABEL_ZH.compute_card}/${WIDGET_LABEL_ZH.health_check}`);
+    }
+    if (
+      DEFAULT_SLOT_DOCKED_SIZE.right1 !== 518 ||
+      DEFAULT_SLOT_DOCKED_SIZE.right2 !== 368 ||
+      SLOT_SIZE_LIMITS.right1.min !== 368 ||
+      SLOT_SIZE_LIMITS.right2.min !== 268
+    ) {
+      throw new Error('Default/min right slot widths must align to 75px/50px unified tab steps');
     }
     const base = createDefaultWorkspaceLayout('multi');
     if (getMissingWidgetsForSlot(base, 'right1').length !== 0) {
@@ -11698,7 +11729,6 @@ async function runAsyncArchitectureTests() {
     if (base.slots.bottom1.dockedSize !== null) {
       throw new Error('Default bottom1.dockedSize should be null for auto-fit height');
     }
-    // 拆出单页签 → 原栏保留其他页签，末尾「+」报告 floating
     const torn = applyTearOutWidget(base, 'reaction');
     if (torn.widgets.reaction.status !== 'floating') {
       throw new Error('Tear-out should transition reaction to floating');
@@ -11707,7 +11737,6 @@ async function runAsyncArchitectureTests() {
     if (!missingAfterTear.some((m) => m.id === 'reaction' && m.status === 'floating')) {
       throw new Error('Missing widgets list must report floating reaction for + indicator');
     }
-    // 归位永远复原加回原栏并激活它，绝不踢出正在显示的视图页签
     const restored = applyDockWidgetBack(torn, 'reaction');
     if (
       restored.widgets.reaction.status !== 'in_slot' ||
@@ -11716,30 +11745,68 @@ async function runAsyncArchitectureTests() {
     ) {
       throw new Error('Dock-back must restore reaction into right1 without kicking out 3d');
     }
-    // 整栏浮窗 ↔ 整栏贴边
     const slotFloated = applySetSlotMode(base, 'right2', 'floating', 1440, 900);
     if (!slotFloated.slots.right2.open || slotFloated.slots.right2.mode !== 'floating') {
       throw new Error('applySetSlotMode should float the entire right2 slot');
     }
-    // 单栏模式整栏一键开关自动收起其他固定栏
-    const single = createDefaultWorkspaceLayout('single');
-    const switched = applySetSlotOpen(single, 'right2', true);
-    if (!switched.slots.right2.open || switched.slots.right1.open) {
-      throw new Error('Single mode opening right2 must auto-close docked right1');
+    const single = applySetLayoutMode(base, 'single');
+    if (!single.slots.right1.open || !single.slots.right2.open || !single.slots.bottom1.open) {
+      throw new Error('Single mode must keep right1 stacked over right2 and bottom1 open');
     }
-    // 打开停用/已拆出子组件
+    const stillStacked = applySetSlotOpen(single, 'right2', true);
+    if (!stillStacked.slots.right1.open || !stillStacked.slots.right2.open) {
+      throw new Error('Opening right2 in single stacked mode must not auto-close right1');
+    }
     const reopened = applyOpenWidget(torn, 'copilot');
     if (!reopened.slots.right2.open || reopened.slots.right2.activeWidget !== 'copilot') {
       throw new Error('applyOpenWidget should open home slot and activate target tab');
     }
     results.push({
-      name: '回归测试 #153（二层整栏+页签布局：整栏开关/整栏浮窗/单页签复原不踢出/auto-fit/视图名锁定）',
+      name: '回归测试 #153（13 组件二层布局：演算与草稿 4 页签 / 几何数据置顶 / 单栏上下堆叠 / 视图名锁定）',
       ok: true,
-      detail: 'label="视图", bottom1 auto-fit, single-mode switch, slot float, non-evicting dockBack, + indicator all verified',
+      detail: 'right2=演算与草稿(4), bottom1[0]=geom_data(几何数据), single stacked right1+right2+bottom1, non-evicting dockBack all verified',
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #153（二层整栏+页签布局：整栏开关/整栏浮窗/单页签复原不踢出/auto-fit/视图名锁定）',
+      name: '回归测试 #153（13 组件二层布局：演算与草稿 4 页签 / 几何数据置顶 / 单栏上下堆叠 / 视图名锁定）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #154：Macro Lab 异丁烯 + 溴化氢 → 2-溴-2-甲基丙烷不得误判为固相干烧或白色结晶固体
+  try {
+    const isobutene = parseSmilesV08('CC(C)=C');
+    const hbr = parseSmilesV08('Br');
+    const tBuBr = parseSmilesV08('CC(C)(C)Br');
+    const snap = simulateMacroProcess({
+      reactants: [
+        { id: 'r1', title: '异丁烯', graph: isobutene, x: 0, y: 0, notes: '' },
+        { id: 'r2', title: '溴化氢', graph: hbr, x: 0, y: 0, notes: '' },
+      ],
+      products: [
+        { id: 'p1', title: '2-溴-2-甲基丙烷', graph: tBuBr, x: 0, y: 0, notes: '' },
+      ],
+      conditions: { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'neat', tempK: 298.15 },
+    });
+    if (snap.activeApparatus === 'test_tube_dry') {
+      throw new Error(`Expected non-dry-tube apparatus for isobutene + HBr, got ${snap.activeApparatus}`);
+    }
+    if (snap.solventName.includes('固相')) {
+      throw new Error(`Expected gas/liquid neat classification, got ${snap.solventName}`);
+    }
+    const initLabel = snap.timeline[0]?.solutionLabel ?? '';
+    if (initLabel.includes('白色结晶固体')) {
+      throw new Error(`Expected non-crystalline appearance for isobutene + HBr, got ${initLabel}`);
+    }
+    results.push({
+      name: '回归测试 #154（Macro Lab 基于真实相态引擎：异丁烯 + HBr 不误判为固相干烧/白色固体）',
+      ok: true,
+      detail: `apparatus=${snap.activeApparatus}, solvent=${snap.solventName}, init="${initLabel}"`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #154（Macro Lab 基于真实相态引擎：异丁烯 + HBr 不误判为固相干烧/白色固体）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

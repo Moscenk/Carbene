@@ -16,6 +16,9 @@ export type WorkspaceWidgetId =
   | 'build'
   | 'copilot'
   | 'scratchpad'
+  | 'compute_card'
+  | 'health_check'
+  | 'geom_data'
   | 'stoich'
   | 'batch';
 
@@ -55,6 +58,10 @@ export interface WorkspaceLayoutSnapshot {
   startupLayoutPref: StartupLayoutPref;
   canvasMinWidthPx: number;
   autoComputeDeltaG: boolean;
+  /** 单栏模式下右侧上下堆叠栏（right1 / right2）高度比例 */
+  singleRightSplitRatio: number;
+  /** 单栏模式下底栏左实验右筛选宽度比例（container >= 960px） */
+  singleBottomSplitRatio: number;
   slots: Record<DockSlotId, SlotLayoutEntry>;
   widgets: Record<WorkspaceWidgetId, WidgetLayoutEntry>;
   preFullscreenSlots?: {
@@ -65,14 +72,14 @@ export interface WorkspaceLayoutSnapshot {
 
 export const SLOT_LABEL_ZH: Record<DockSlotId, string> = {
   right1: '多功能查看器',
-  right2: 'AI 与草稿',
+  right2: '演算与草稿',
   bottom1: '实验与筛选',
 };
 
 export const SLOT_WIDGET_IDS: Record<DockSlotId, WorkspaceWidgetId[]> = {
   right1: ['reaction', '3d', 'tools', 'quantum', 'spec', 'build'],
-  right2: ['copilot', 'scratchpad'],
-  bottom1: ['stoich', 'batch'],
+  right2: ['copilot', 'scratchpad', 'compute_card', 'health_check'],
+  bottom1: ['geom_data', 'stoich', 'batch'],
 };
 
 export const WIDGET_HOME_SLOT: Record<WorkspaceWidgetId, DockSlotId> = {
@@ -84,6 +91,9 @@ export const WIDGET_HOME_SLOT: Record<WorkspaceWidgetId, DockSlotId> = {
   build: 'right1',
   copilot: 'right2',
   scratchpad: 'right2',
+  compute_card: 'right2',
+  health_check: 'right2',
+  geom_data: 'bottom1',
   stoich: 'bottom1',
   batch: 'bottom1',
 };
@@ -95,8 +105,11 @@ export const WIDGET_LABEL_ZH: Record<WorkspaceWidgetId, string> = {
   quantum: '立体',
   spec: '波谱',
   build: '模板',
-  copilot: 'AI助手',
-  scratchpad: '草稿纸',
+  copilot: 'AI',
+  scratchpad: '草稿',
+  compute_card: '任务',
+  health_check: '健康',
+  geom_data: '几何数据',
   stoich: '实验计算',
   batch: '批量筛选表',
 };
@@ -116,20 +129,23 @@ export const WIDGET_DEFAULT_FLOAT_RECT: Record<WorkspaceWidgetId, WidgetFloatRec
   build: { x: 520, y: 148, w: 440, h: 560 },
   copilot: { x: 860, y: 92, w: 410, h: 620 },
   scratchpad: { x: 140, y: 92, w: 920, h: 640 },
+  compute_card: { x: 780, y: 120, w: 440, h: 580 },
+  health_check: { x: 740, y: 140, w: 420, h: 500 },
+  geom_data: { x: 120, y: 360, w: 920, h: 320 },
   stoich: { x: 160, y: 420, w: 780, h: 260 },
   batch: { x: 200, y: 380, w: 820, h: 360 },
 };
 
 export const DEFAULT_SLOT_DOCKED_SIZE: Record<DockSlotId, number | null> = {
-  right1: 420,
-  right2: 390,
+  right1: 518, // 6 × 75px + 68px 工具区
+  right2: 368, // 4 × 75px + 68px 工具区（两栏页签间距 100% 一致）
   bottom1: null, // 默认自适应内容高度，零死白
 };
 
 export const SLOT_SIZE_LIMITS: Record<DockSlotId, { min: number; max: number }> = {
-  right1: { min: 320, max: 640 },
-  right2: { min: 320, max: 620 },
-  bottom1: { min: 132, max: 480 },
+  right1: { min: 368, max: 680 }, // 6 × 50px + 68px
+  right2: { min: 268, max: 620 }, // 4 × 50px + 68px
+  bottom1: { min: 104, max: 520 },
 };
 
 export const ALL_WIDGET_IDS: WorkspaceWidgetId[] = [
@@ -141,6 +157,9 @@ export const ALL_WIDGET_IDS: WorkspaceWidgetId[] = [
   'build',
   'copilot',
   'scratchpad',
+  'compute_card',
+  'health_check',
+  'geom_data',
   'stoich',
   'batch',
 ];
@@ -213,6 +232,8 @@ export function createDefaultWorkspaceLayout(pref: StartupLayoutPref = 'remember
     startupLayoutPref: pref,
     canvasMinWidthPx: 420,
     autoComputeDeltaG: true,
+    singleRightSplitRatio: 0.58,
+    singleBottomSplitRatio: 0.65,
     slots,
     widgets,
     preFullscreenSlots: null,
@@ -302,14 +323,6 @@ export function applySetSlotOpen(
   const effectiveMode: 'single' | 'multi' =
     layout.layoutMode === 'fullscreen' ? layout.preFullscreenSlots?.layoutMode ?? 'multi' : layout.layoutMode;
 
-  if (effectiveMode === 'single' && slots[slot].mode === 'docked') {
-    for (const s of ALL_SLOT_IDS) {
-      if (s !== slot && slots[s].mode === 'docked') {
-        slots[s] = { ...slots[s], open: false };
-      }
-    }
-  }
-
   slots[slot] = {
     ...slots[slot],
     open: true,
@@ -345,14 +358,6 @@ export function applySetSlotMode(
       : layout.layoutMode === 'fullscreen'
         ? 'fullscreen'
         : layout.layoutMode;
-
-  if (mode === 'docked' && effectiveLayoutMode === 'single') {
-    for (const s of ALL_SLOT_IDS) {
-      if (s !== slot && slots[s].mode === 'docked') {
-        slots[s] = { ...slots[s], open: false };
-      }
-    }
-  }
 
   slots[slot] = {
     ...slots[slot],
@@ -463,12 +468,6 @@ export function applyDockWidgetBack(
   const effectiveMode: 'single' | 'multi' =
     layout.layoutMode === 'fullscreen' ? layout.preFullscreenSlots?.layoutMode ?? 'multi' : layout.layoutMode;
 
-  if (effectiveMode === 'single' && slots[home].mode === 'docked') {
-    for (const s of ALL_SLOT_IDS) {
-      if (s !== home && slots[s].mode === 'docked') slots[s] = { ...slots[s], open: false };
-    }
-  }
-
   slots[home] = {
     ...slots[home],
     open: true,
@@ -527,16 +526,15 @@ export function applySetLayoutMode(
   }
 
   if (mode === 'single') {
-    const openDocked = ALL_SLOT_IDS.filter((s) => slots[s].open && slots[s].mode === 'docked');
-    const keep = openDocked[0] ?? 'right1';
-    for (const s of ALL_SLOT_IDS) {
-      if (slots[s].mode === 'docked') {
-        slots[s] = { ...slots[s], open: s === keep };
-      }
-    }
-    if (getInSlotTabs({ ...layout, slots }, keep).length === 0) {
-      return applySetSlotOpen({ ...layout, layoutMode: 'single', slots, preFullscreenSlots: null }, keep, true);
-    }
+    // 单栏工作台：右侧上下堆叠 right1（多功能查看器）+ right2（演算与草稿），左下默认开启实验与筛选
+    slots.right1 = { ...slots.right1, open: true, mode: 'docked' };
+    slots.right2 = { ...slots.right2, open: true, mode: 'docked' };
+    slots.bottom1 = {
+      ...slots.bottom1,
+      open: true,
+      mode: 'docked',
+      activeWidget: slots.bottom1.activeWidget ?? 'stoich',
+    };
     return { ...layout, layoutMode: 'single', slots, preFullscreenSlots: null };
   }
 

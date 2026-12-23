@@ -6,6 +6,8 @@ import {
   BookOpen,
   Box,
   Camera,
+  Check,
+  Copy,
   Download,
   FlaskConical,
   FolderOpen,
@@ -55,6 +57,7 @@ import {
   useWorkspaceStore,
 } from '../store/useWorkspaceStore';
 import {
+  DEFAULT_SLOT_DOCKED_SIZE,
   SLOT_LABEL_ZH,
   SLOT_WIDGET_IDS,
   WIDGET_LABEL_ZH,
@@ -83,6 +86,7 @@ export const TopToolbar: React.FC = () => {
   const statusHistory = useWorkspaceStore((s) => s.statusHistory);
   const clearStatusHistory = useWorkspaceStore((s) => s.clearStatusHistory);
   const [statusFilter, setStatusFilter] = useState<'all' | 'working' | 'success' | 'warning' | 'error'>('all');
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const wasWorkingRef = useRef(false);
   useEffect(() => {
     const working = Boolean(computeQueueProgress.active || isRefiningTrajectoryXtb);
@@ -94,6 +98,7 @@ export const TopToolbar: React.FC = () => {
   const workspaceLayout = useWorkspaceStore((s) => s.workspaceLayout);
   const toggleSlot = useWorkspaceStore((s) => s.toggleSlot);
   const setWidgetEnabled = useWorkspaceStore((s) => s.setWidgetEnabled);
+  const setSlotDockedSize = useWorkspaceStore((s) => s.setSlotDockedSize);
   const resetWorkspaceLayout = useWorkspaceStore((s) => s.resetWorkspaceLayout);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const editorViewMode = useWorkspaceStore((s) => s.editorViewMode);
@@ -113,7 +118,7 @@ export const TopToolbar: React.FC = () => {
   const setExportModalTab = useWorkspaceStore((s) => s.setExportModalTab);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
-  const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
+  const openEncyclopediaAtlasModal = useWorkspaceStore((s) => s.openEncyclopediaAtlasModal);
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
@@ -1224,17 +1229,30 @@ export const TopToolbar: React.FC = () => {
                   );
                 })}
 
-                <div className="pt-1.5 border-t border-[color:var(--cb-border)]">
+                <div className="pt-1.5 border-t border-[color:var(--cb-border)] flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSlotDockedSize('right1', DEFAULT_SLOT_DOCKED_SIZE.right1);
+                      setSlotDockedSize('right2', DEFAULT_SLOT_DOCKED_SIZE.right2);
+                      setSlotDockedSize('bottom1', null);
+                      setOpenMenu(null);
+                    }}
+                    className="cb-btn-crisp flex-1 px-1.5 py-1.5 text-[11px] font-medium whitespace-nowrap"
+                    title="将右1/右2恢复 75px 等距默认宽度，底栏恢复自适应高度"
+                  >
+                    恢复默认宽度
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
                       resetWorkspaceLayout();
                       setOpenMenu(null);
                     }}
-                    className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] hover:border-[color:var(--cb-accent)] text-[11px] font-medium"
+                    className="cb-btn-crisp flex-1 inline-flex items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] font-medium whitespace-nowrap"
                   >
-                    <RotateCcw className="w-3 h-3" />
-                    重置默认布局
+                    <RotateCcw className="w-3 h-3 shrink-0" />
+                    重置布局
                   </button>
                 </div>
               </div>,
@@ -1273,7 +1291,7 @@ export const TopToolbar: React.FC = () => {
                     setOpenMenu(null);
                     switch (id) {
                       case 'periodic': setShowPeriodicModal(true); break;
-                      case 'encyclopedia': setShowEncyclopediaModal(true); break;
+                      case 'encyclopedia': openEncyclopediaAtlasModal({ tab: 'encyclopedia' }); break;
                       case 'ocsr': setShowOcsrModal(true); break;
                       case 'retro': setShowRetroModal(true); break;
                       case 'macro_lab': setShowMacroLabModal(true, null); break;
@@ -1401,19 +1419,50 @@ export const TopToolbar: React.FC = () => {
             return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
           };
 
-          const levelMeta = (level: string): { text: string; cls: string } => {
+          const formatRelative = (ts: number) => {
+            const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+            if (diffSec < 5) return '刚刚';
+            if (diffSec < 60) return `${diffSec}s 前`;
+            if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m 前`;
+            return formatTime(ts);
+          };
+
+          const levelMeta = (level: string): { text: string; cls: string; barCls: string } => {
             switch (level) {
               case 'success':
-                return { text: '成功', cls: 'cb-text-success' };
+                return { text: '成功', cls: 'cb-text-success', barCls: 'cb-bg-success-solid' };
               case 'warning':
-                return { text: '警告', cls: 'cb-text-warn' };
+                return { text: '警告', cls: 'cb-text-warn', barCls: 'cb-bg-warn-solid' };
               case 'error':
-                return { text: '失败', cls: 'cb-text-danger' };
+                return { text: '失败', cls: 'cb-text-danger', barCls: 'cb-bg-danger-solid' };
               case 'working':
-                return { text: '进行中', cls: 'cb-text-accent' };
+                return { text: '进行中', cls: 'cb-text-accent', barCls: 'cb-bg-accent-solid' };
               default:
-                return { text: '信息', cls: 'text-slate-400' };
+                return { text: '信息', cls: 'text-[var(--cb-ink-muted)]', barCls: 'bg-[var(--cb-border)]' };
             }
+          };
+
+          // 计算顶栏按钮底部的细进度条百分比（保持按钮固定宽度不抖动）
+          const primaryProgressPct = computeQueueProgress.active && computeQueueProgress.total > 0
+            ? Math.min(100, Math.round((computeQueueProgress.completed / computeQueueProgress.total) * 100))
+            : typeof liveWorkingItems[0]?.progress === 'number'
+              ? Math.max(0, Math.min(100, Math.round(liveWorkingItems[0].progress)))
+              : isWorking
+                ? 42
+                : 0;
+
+          const handleCopyStatusLogs = () => {
+            const lines = filteredHistory.map(
+              (item) => `[${formatTime(item.timestamp)}] [${levelMeta(item.level).text}] ${item.message}`
+            );
+            const activeLines = liveWorkingItems.map(
+              (t) => `[进行中] ${t.label}${t.detail ? ` — ${t.detail}` : ''}`
+            );
+            const out = [...activeLines, ...lines].join('\n');
+            if (!out) return;
+            void navigator.clipboard.writeText(out);
+            setCopiedLogs(true);
+            window.setTimeout(() => setCopiedLogs(false), 1200);
           };
 
           return (
@@ -1423,15 +1472,29 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 onClick={() => toggleHeaderMenu('status')}
                 title={tooltip}
-                className={`cb-topbar-hide-mobile max-w-[168px] shrink-0 h-8 px-2 inline-flex items-center justify-end gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+                className={`cb-topbar-hide-mobile relative w-[112px] shrink-0 h-8 px-2 inline-flex items-center justify-end gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden transition-colors ${
                   openMenu === 'status' ? 'cb-btn-ghost-active' : 'cb-btn-ghost'
                 }`}
               >
                 <span
-                  className={`cb-status-led${isWorking ? ' cb-status-led-working' : ''}`}
+                  className={`cb-status-led shrink-0${isWorking ? ' cb-status-led-working' : ''}`}
                   style={{ ['--cb-led-color' as string]: ledColor }}
                 />
                 <span className="truncate">{label}</span>
+                {isWorking && (
+                  <span
+                    style={{ backgroundColor: 'var(--cb-surface-alt)' }}
+                    className="pointer-events-none absolute left-1.5 right-1.5 bottom-0.5 h-[2px] overflow-hidden"
+                  >
+                    <span
+                      style={{
+                        width: `${Math.max(12, primaryProgressPct)}%`,
+                        backgroundColor: 'var(--cb-accent)',
+                      }}
+                      className="block h-full transition-all duration-200"
+                    />
+                  </span>
+                )}
               </button>
 
               {openMenu === 'status' &&
@@ -1439,82 +1502,132 @@ export const TopToolbar: React.FC = () => {
                 createPortal(
                   <div
                     ref={portalMenuRef}
-                    style={{ top: menuPos.top, right: menuPos.right }}
-                    className="fixed w-[360px] max-w-[calc(100vw-16px)] bg-slate-900 border border-slate-700 shadow-2xl z-[1200] text-xs overflow-hidden"
+                    style={{
+                      top: menuPos.top,
+                      right: menuPos.right,
+                      backgroundColor: 'var(--cb-surface)',
+                      borderColor: 'var(--cb-border)',
+                      color: 'var(--cb-ink)',
+                    }}
+                    className="cb-bauhaus-card fixed w-[364px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-56px)] flex flex-col border shadow-2xl z-[1200] text-xs overflow-hidden"
                   >
-                    <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-200">
-                        最近任务状态 ({statusHistory.length}/100)
+                    <div
+                      style={{ backgroundColor: 'var(--cb-surface-alt)', borderColor: 'var(--cb-border)' }}
+                      className="px-3 py-2 border-b shrink-0 flex items-center justify-between gap-2"
+                    >
+                      <span className="font-semibold text-[var(--cb-ink)]">
+                        任务状态 ({statusHistory.length}/100)
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => clearStatusHistory()}
-                        disabled={statusHistory.length === 0}
-                        className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 disabled:opacity-40"
-                      >
-                        清空
-                      </button>
-                    </div>
-
-                    <div className="px-2.5 py-1.5 border-b border-slate-800/80 flex items-center gap-1 flex-wrap">
-                      {([
-                        ['all', '全部'],
-                        ['working', `进行中${liveWorkingItems.length > 0 ? ` (${liveWorkingItems.length})` : ''}`],
-                        ['success', '成功'],
-                        ['warning', '警告'],
-                        ['error', '失败'],
-                      ] as const).map(([key, txt]) => (
+                      <div className="flex items-center gap-1.5">
                         <button
-                          key={key}
                           type="button"
-                          onClick={() => setStatusFilter(key)}
-                          className={`px-2 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                            statusFilter === key ? 'cb-block-active font-semibold' : 'cb-btn-ghost text-slate-400'
-                          }`}
+                          onClick={handleCopyStatusLogs}
+                          disabled={filteredHistory.length === 0 && liveWorkingItems.length === 0}
+                          className="cb-btn-crisp inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px]"
                         >
-                          {txt}
+                          {copiedLogs ? <Check className="w-2.5 h-2.5 cb-text-success" /> : <Copy className="w-2.5 h-2.5" />}
+                          {copiedLogs ? '已复制' : '复制日志'}
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={() => clearStatusHistory()}
+                          disabled={statusHistory.length === 0}
+                          className="cb-btn-crisp px-1.5 py-0.5 text-[10px]"
+                        >
+                          清空
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/60">
-                      {/* 进行中的任务始终置顶显示在「全部」与「进行中」列表最前面 */}
-                      {(statusFilter === 'all' || statusFilter === 'working') &&
-                        liveWorkingItems.map((task) => (
-                          <div
-                            key={task.id}
-                            className="px-3 py-2 bg-slate-950/70 flex items-start justify-between gap-2"
+                    <div
+                      style={{ borderColor: 'var(--cb-border)' }}
+                      className="px-2.5 py-1.5 border-b shrink-0"
+                    >
+                      <div className="cb-seg-group w-full flex" role="group" aria-label="任务状态筛选">
+                        {([
+                          ['all', '全部'],
+                          ['working', `进行${liveWorkingItems.length > 0 ? ` ${liveWorkingItems.length}` : ''}`],
+                          ['success', '成功'],
+                          ['warning', '警告'],
+                          ['error', '失败'],
+                        ] as const).map(([key, txt]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setStatusFilter(key)}
+                            className={`flex-1 py-0.5 text-[10.5px] whitespace-nowrap ${
+                              statusFilter === key ? 'cb-seg-active' : 'cb-seg-item'
+                            }`}
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="cb-text-accent font-medium break-words leading-snug">
-                                {task.label}
-                              </div>
-                              {task.detail && (
-                                <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5">
-                                  {task.detail}
-                                  {typeof task.progress === 'number' ? ` · ${Math.round(task.progress)}%` : ''}
-                                </div>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {task.cancellableQueue && (
-                                <button
-                                  type="button"
-                                  onClick={() => void cancelComputeQueue()}
-                                  className="cb-btn-danger px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))]"
-                                >
-                                  取消
-                                </button>
-                              )}
-                              <span className="font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent">
-                                进行中
-                              </span>
-                            </div>
-                          </div>
+                            {txt}
+                          </button>
                         ))}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-h-0 max-h-72 overflow-y-auto divide-y divide-[color:var(--cb-border)]/50">
+                      {(statusFilter === 'all' || statusFilter === 'working') &&
+                        liveWorkingItems.map((task) => {
+                          const pct =
+                            task.cancellableQueue && computeQueueProgress.total > 0
+                              ? Math.min(100, Math.round((computeQueueProgress.completed / computeQueueProgress.total) * 100))
+                              : typeof task.progress === 'number'
+                                ? Math.max(0, Math.min(100, Math.round(task.progress)))
+                                : null;
+                          return (
+                            <div
+                              key={task.id}
+                              style={{ backgroundColor: 'var(--cb-surface-alt)' }}
+                              className="relative pl-3 pr-3 py-2 space-y-1"
+                            >
+                              <span
+                                style={{ backgroundColor: 'var(--cb-accent)' }}
+                                className="absolute left-0 top-0 bottom-0 w-[2px]"
+                              />
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <div className="cb-text-accent font-medium break-words leading-snug">
+                                    {task.label}
+                                  </div>
+                                  {task.detail && (
+                                    <div className="text-[10.5px] text-[var(--cb-ink-muted)] mt-0.5">
+                                      {task.detail}
+                                      {pct !== null ? ` · ${pct}%` : ''}
+                                    </div>
+                                  )}
+                                </div>
+                                {task.cancellableQueue ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void cancelComputeQueue()}
+                                    className="cb-btn-crisp cb-text-danger px-1.5 py-0.5 text-[10px] shrink-0"
+                                  >
+                                    取消
+                                  </button>
+                                ) : (
+                                  <span className="font-semibold text-[10.5px] cb-text-accent shrink-0">
+                                    进行中
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                style={{ backgroundColor: 'var(--cb-border)' }}
+                                className="h-1 w-full overflow-hidden"
+                              >
+                                <div
+                                  style={{
+                                    width: `${pct !== null ? Math.max(6, pct) : 45}%`,
+                                    backgroundColor: 'var(--cb-accent)',
+                                  }}
+                                  className="h-full transition-all duration-200"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
                       {filteredHistory.length === 0 &&
                       !((statusFilter === 'all' || statusFilter === 'working') && liveWorkingItems.length > 0) ? (
-                        <div className="px-3 py-6 text-center text-slate-500 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                        <div className="px-3 py-6 text-center text-[var(--cb-ink-muted)] text-[11px]">
                           {statusFilter === 'working' ? '当前没有进行中的任务' : '暂无任务记录'}
                         </div>
                       ) : (
@@ -1523,19 +1636,21 @@ export const TopToolbar: React.FC = () => {
                           return (
                             <div
                               key={item.id}
-                              className="px-3 py-1.5 flex items-start justify-between gap-2 hover:bg-slate-800"
+                              className="relative pl-3 pr-3 py-1.5 flex items-start justify-between gap-2 hover:bg-[var(--cb-surface-alt)]"
                             >
+                              <span className={`absolute left-0 top-0 bottom-0 w-[2px] ${meta.barCls}`} />
                               <div className="min-w-0 flex-1">
-                                <div className="text-slate-200 break-words leading-snug">
+                                <div className="text-[var(--cb-ink)] break-words leading-snug">
                                   {item.message}
                                 </div>
-                                <div className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 mt-0.5">
-                                  {formatTime(item.timestamp)}
+                                <div
+                                  title={formatTime(item.timestamp)}
+                                  className="font-mono text-[10px] text-[var(--cb-ink-muted)] mt-0.5"
+                                >
+                                  {formatRelative(item.timestamp)}
                                 </div>
                               </div>
-                              <span
-                                className={`shrink-0 font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] ${meta.cls}`}
-                              >
+                              <span className={`shrink-0 font-semibold text-[10.5px] ${meta.cls}`}>
                                 {meta.text}
                               </span>
                             </div>
@@ -1544,7 +1659,10 @@ export const TopToolbar: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="px-3 py-1.5 border-t border-slate-800 bg-slate-950/50 flex justify-end">
+                    <div
+                      style={{ backgroundColor: 'var(--cb-surface-alt)', borderColor: 'var(--cb-border)' }}
+                      className="px-3 py-1.5 border-t shrink-0 flex justify-end"
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -1552,7 +1670,7 @@ export const TopToolbar: React.FC = () => {
                           setMenuPos(null);
                           setCommandPaletteOpen(true);
                         }}
-                        className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 inline-flex items-center gap-1"
+                        className="cb-btn-crisp px-2 py-0.5 text-[10.5px] inline-flex items-center gap-1"
                       >
                         <Terminal className="w-3 h-3" />
                         打开控制台

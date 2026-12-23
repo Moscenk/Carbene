@@ -748,7 +748,7 @@ export const ThemeModal: React.FC = () => {
                 <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 mb-1.5">
                   卡片默认化学式
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="cb-seg-group w-full grid grid-cols-3">
                   {([
                     ['condensed', '结构简式', '有机物优先显示结构简式，复杂大分子单行省略、单击展开'],
                     ['molecular', '分子式', '显示标准规范分子式（不含无顺序 Hill 写法）'],
@@ -759,8 +759,8 @@ export const ThemeModal: React.FC = () => {
                       type="button"
                       onClick={() => setCardFormulaMode(val)}
                       title={tip}
-                      className={`px-2 py-1.5 text-xs text-center transition-colors ${
-                        cardFormulaMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                      className={`px-2 py-1.5 text-xs text-center ${
+                        cardFormulaMode === val ? 'cb-seg-active' : 'cb-seg-item'
                       }`}
                     >
                       {lbl}
