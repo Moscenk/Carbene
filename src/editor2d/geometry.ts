@@ -2315,8 +2315,9 @@ export function computeDoubleBondLayout(
     return {
       mode: 'inner',
       side: dot >= 0 ? 1 : -1,
-      trimStart: 0.15,
-      trimEnd: 0.15,
+      // IUPAC 2008 / ACS 推荐环内双键副线长度约为主键的 76%（两端各内缩 12%）
+      trimStart: 0.12,
+      trimEnd: 0.12,
     };
   }
 
@@ -2354,8 +2355,9 @@ export function computeDoubleBondLayout(
   return {
     mode: 'inner',
     side,
-    trimStart: degA > 1 ? 0.13 : 0.04,
-    trimEnd: degB > 1 ? 0.13 : 0.04,
+    // IUPAC 2008 / ACS 推荐非环双键副线长度约为主键的 80%（内连端内缩 10%，末端 4%）
+    trimStart: degA > 1 ? 0.10 : 0.04,
+    trimEnd: degB > 1 ? 0.10 : 0.04,
   };
 }
 

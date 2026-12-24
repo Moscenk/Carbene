@@ -658,9 +658,10 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
 
         if (bestPair) {
           chosenSol = bestPair.sol;
+          // 多六隅体体系（如六螺烯 26π = 3×6 + 4×2、晕苯 24π = 3×6 + 3×2）：
+          // 仅对画有六隅体圆圈的环隐藏双键，空环外侧的剩余局域双键必须保留以严格满足总 π 电子守恒。
           for (const ci of chosenSol.indices) coveredRingIdx.add(ci);
           for (const [u, v] of bestPair.pairs) {
-            coveredRingIdx.add(v);
             clarMigrationArrows.push({
               ringAtomSeq: [candidates[u].ring.atomIds, candidates[v].ring.atomIds],
               tooltip: `Clar 迁移芳香六隅体（多解等权共振迁移）`,

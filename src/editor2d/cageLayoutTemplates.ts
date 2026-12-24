@@ -668,6 +668,149 @@ export function computeCageStereoBonds(
   return null;
 }
 
+export interface HelicalChiralityInfo {
+  label: 'P' | 'M';
+  ringCount: number;
+  center: [number, number];
+  tooltip: string;
+}
+
+/**
+ * 依据 IUPAC 螺旋手性定义（Helicity, P/M）检测正螺烯（[m]helicene, m >= 5）的立体构型：
+ * - 沿螺旋轴从近端（前景）向远端（背景）观察：顺时针为 (P)（plus / 右手螺旋），逆时针为 (M)（minus / 左手螺旋）；
+ * - 优先使用非共面 3D 坐标直接计算右手/左手螺旋旋向；
+ * - 若仅有 2D 投影，则结合终环上的前景/背景立体键（Bold/Wedge/Dash，或默认螺旋前景终环）与 2D 环心序列屏幕转向严格判定。
+ */
+export function detectHelicalChirality(
+  atoms: Array<{ id: number; atomic_num: number; pos_2d?: [number, number]; pos_3d?: [number, number, number] | null }>,
+  bonds: Array<{ from: number; to: number; stereo?: string }>
+): HelicalChiralityInfo | null {
+  const heavy = atoms.filter((a) => a.atomic_num !== 1);
+  if (heavy.length < 20 || heavy.length > 64) return null;
+  const heavyIds = heavy.map((a) => a.id);
+  const heavySet = new Set(heavyIds);
+  const adj = new Map<number, Set<number>>();
+  for (const id of heavyIds) adj.set(id, new Set());
+  for (const b of bonds) {
+    if (heavySet.has(b.from) && heavySet.has(b.to)) {
+      adj.get(b.from)!.add(b.to);
+      adj.get(b.to)!.add(b.from);
+    }
+  }
+  const heli = detectHeliceneChain(heavyIds, adj);
+  if (!heli) return null;
+
+  const atomById = new Map(atoms.map((a) => [a.id, a]));
+  const m = heli.rings.length;
+  const ringCenters2d: Array<[number, number]> = heli.rings.map((ring) => {
+    let sx = 0;
+    let sy = 0;
+    let cnt = 0;
+    for (const id of ring) {
+      const p = atomById.get(id)?.pos_2d;
+      if (p) {
+        sx += p[0];
+        sy += p[1];
+        cnt++;
+      }
+    }
+    return cnt > 0 ? [sx / cnt, sy / cnt] : [0, 0];
+  });
+  const cx = ringCenters2d.reduce((s, p) => s + p[0], 0) / m;
+  const cy = ringCenters2d.reduce((s, p) => s + p[1], 0) / m;
+
+  // 1. 若存在有效非共面 3D 坐标，直接按右手坐标系计算螺旋手性（与观察方向无关）
+  const has3d = heli.allCoreIds.every((id) => {
+    const p3 = atomById.get(id)?.pos_3d;
+    return Boolean(p3 && Number.isFinite(p3[0]) && Number.isFinite(p3[1]) && Number.isFinite(p3[2]));
+  });
+  let label: 'P' | 'M' | null = null;
+  if (has3d) {
+    const c3d: Array<[number, number, number]> = heli.rings.map((ring) => {
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      for (const id of ring) {
+        const p = atomById.get(id)!.pos_3d!;
+        sx += p[0];
+        sy += p[1];
+        sz += p[2];
+      }
+      return [sx / ring.length, sy / ring.length, sz / ring.length];
+    });
+    const ax = c3d[m - 1][0] - c3d[0][0];
+    const ay = c3d[m - 1][1] - c3d[0][1];
+    const az = c3d[m - 1][2] - c3d[0][2];
+    const aLen = Math.hypot(ax, ay, az);
+    const ox = c3d.reduce((s, p) => s + p[0], 0) / m;
+    const oy = c3d.reduce((s, p) => s + p[1], 0) / m;
+    const oz = c3d.reduce((s, p) => s + p[2], 0) / m;
+    if (aLen > 0.35) {
+      let signedVolume = 0;
+      for (let i = 0; i < m - 1; i++) {
+        const r1x = c3d[i][0] - ox;
+        const r1y = c3d[i][1] - oy;
+        const r1z = c3d[i][2] - oz;
+        const r2x = c3d[i + 1][0] - ox;
+        const r2y = c3d[i + 1][1] - oy;
+        const r2z = c3d[i + 1][2] - oz;
+        const crx = r1y * r2z - r1z * r2y;
+        const cry = r1z * r2x - r1x * r2z;
+        const crz = r1x * r2y - r1y * r2x;
+        signedVolume += crx * ax + cry * ay + crz * az;
+      }
+      if (Math.abs(signedVolume) > 1e-3) {
+        label = signedVolume > 0 ? 'P' : 'M';
+      }
+    }
+  }
+
+  // 2. 2D 投影判定：检查终环上的前景(Bold/Wedge)/背景(Dash)立体键 + 屏幕转向
+  if (!label) {
+    let screenSweep = 0; // 屏幕坐标系 y 向下：正值 = 顺时针，负值 = 逆时针（从 R_0 走到 R_{m-1}）
+    for (let i = 0; i < m - 1; i++) {
+      const a1 = Math.atan2(ringCenters2d[i][1] - cy, ringCenters2d[i][0] - cx);
+      const a2 = Math.atan2(ringCenters2d[i + 1][1] - cy, ringCenters2d[i + 1][0] - cx);
+      let d = a2 - a1;
+      while (d > Math.PI) d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      screenSweep += d;
+    }
+    if (Math.abs(screenSweep) < 0.2) return null;
+
+    const r0Set = new Set(heli.rings[0]);
+    const rLastSet = new Set(heli.rings[m - 1]);
+    let r0Score = 0;
+    let rLastScore = 0;
+    for (const b of bonds) {
+      const inR0 = r0Set.has(b.from) && r0Set.has(b.to);
+      const inRLast = rLastSet.has(b.from) && rLastSet.has(b.to);
+      if (b.stereo === 'Bold' || b.stereo === 'Wedge') {
+        if (inR0) r0Score += 1;
+        if (inRLast) rLastScore += 1;
+      } else if (b.stereo === 'Dash') {
+        if (inR0) r0Score -= 1;
+        if (inRLast) rLastScore -= 1;
+      }
+    }
+    // 默认（无显式立体键时）：computeCageStereoBonds 将 rings[m-1] 置于前景
+    const frontIsLast = rLastScore >= r0Score;
+    // 从前景（近端）走向背景（远端）的屏幕转向：顺时针 (>0) = P，逆时针 (<0) = M
+    const nearToFarScreenSweep = frontIsLast ? -screenSweep : screenSweep;
+    label = nearToFarScreenSweep > 0 ? 'P' : 'M';
+  }
+
+  return {
+    label,
+    ringCount: m,
+    center: [cx, cy],
+    tooltip:
+      label === 'P'
+        ? `螺旋手性 (P)（右手螺旋 · [${m}]helicene，沿轴从近端向远端顺时针旋转）`
+        : `螺旋手性 (M)（左手螺旋 · [${m}]helicene，沿轴从近端向远端逆时针旋转）`,
+  };
+}
+
 /**
  * 若分子包含受支持的经典三维笼状/桥环骨架，计算教材级 2D 等轴测坐标（含取代基外展）；
  * 未匹配到笼状骨架时返回 null。

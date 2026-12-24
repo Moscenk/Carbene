@@ -142,8 +142,8 @@ import {
   sanitizeGraphWithOclMolecule,
 } from '../src/kernel/chemSanitizer';
 import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
-import { applyCageLayoutToGraph, computeCageLayoutCoords, computeCageStereoBonds, normalizeMetalloceneGraph } from '../src/editor2d/cageLayoutTemplates';
-import { isDatabaseRegistryId } from '../src/services/structureNamingService';
+import { applyCageLayoutToGraph, computeCageLayoutCoords, computeCageStereoBonds, detectHelicalChirality, normalizeMetalloceneGraph } from '../src/editor2d/cageLayoutTemplates';
+import { formatDistinctCommonName, isDatabaseRegistryId } from '../src/services/structureNamingService';
 import {
   CANVAS_CARD_H,
   CANVAS_CARD_W,
@@ -12011,13 +12011,14 @@ async function runAsyncArchitectureTests() {
       }
       return d;
     };
-    // 多解迁移六隅体：萘（1 圈 + 1 迁移箭头 + 0 双键）、蒽（1 圈 + 1 贯通 3 环箭头 + 0 双键）、六螺烯（3 圈 + 3 迁移箭头 + 0 双键）
+    // 多解迁移六隅体：萘（1 圈 + 1 迁移箭头 + 0 双键）、蒽（1 圈 + 1 贯通 3 环箭头 + 0 双键）、
+    // 六螺烯（26π = 3 圈 18e + 4 根外侧双键 8e + 3 迁移箭头）
     checkClar('萘', 'c1ccc2ccccc2c1', 1, 0, 1);
     const anth = checkClar('蒽', 'c1ccc2cc3ccccc3cc2c1', 1, 0, 1);
     if (anth.clarMigrationArrows[0]?.ringAtomSeq.length !== 3) {
       throw new Error(`Anthracene migrating arrow should span 3 rings, got ${anth.clarMigrationArrows[0]?.ringAtomSeq.length}`);
     }
-    checkClar('六螺烯', 'C1=CC=C2C(=C1)C=CC3=C2C4=C5C(=CC=C4C=C3)C=CC6=CC=CC=C65', 3, 0, 3);
+    checkClar('六螺烯', 'C1=CC=C2C(=C1)C=CC3=C2C4=C5C(=CC=C4C=C3)C=CC6=CC=CC=C65', 3, 4, 3);
     // 唯一最大 Clar 解：菲（2 圈 + 1 双键）、三亚苯（3 圈 + 0 双键）、芘（2 圈 + 2 双键）、吲哚（1 圈 + 1 双键）
     checkClar('菲', 'c1ccc2c(c1)ccc3ccccc23', 2, 1, 0);
     checkClar('三亚苯', 'c1ccc2c(c1)c3ccccc3c4ccccc24', 3, 0, 0);
@@ -12528,6 +12529,53 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #164（非零电荷物种离子命名与标题门禁：阳离子/阴离子中英文规范标识）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #165（[6]helicene 学术方括号规范化 + Clar 26π 剩余 4 根双键 + 螺旋手性 (P)/(M) 判定）
+  try {
+    const normCommon = formatDistinctCommonName('(6)Helicene', '六螺烯', 'hexahelicene');
+    if (normCommon !== '[6]helicene') {
+      throw new Error(`Expected "[6]helicene", got "${normCommon}"`);
+    }
+    const heliG = parseSmilesV08('C1=CC=C2C(=C1)C=CC3=C2C4=C5C(=CC=C4C=C3)C=CC6=CC=CC=C65');
+    const heliCoords = computeCageLayoutCoords(heliG.atoms, heliG.bonds);
+    if (!heliCoords) throw new Error('Missing helicene 2D coords');
+    for (const a of heliG.atoms) {
+      if (heliCoords[a.id]) {
+        a.pos_2d = [heliCoords[a.id][0] * 64, heliCoords[a.id][1] * 64];
+      }
+      a.pos_3d = null;
+    }
+    const stereoBonds = computeCageStereoBonds(heliG.atoms, heliG.bonds) ?? [];
+    for (const sb of stereoBonds) {
+      const b = heliG.bonds.find(
+        (x) => (x.from === sb.from && x.to === sb.to) || (x.from === sb.to && x.to === sb.from)
+      );
+      if (b) b.stereo = sb.stereo;
+    }
+    const hcM = detectHelicalChirality(heliG.atoms, heliG.bonds);
+    if (!hcM || hcM.label !== 'M' || hcM.ringCount !== 6) {
+      throw new Error(`Expected default [6]helicene spiral to be (M), got ${JSON.stringify(hcM)}`);
+    }
+    // 将粗楔 Bold 改为 Dash（前景/背景对调），应精确翻转为 (P)
+    for (const b of heliG.bonds) {
+      if (b.stereo === 'Bold') b.stereo = 'Dash';
+    }
+    const hcP = detectHelicalChirality(heliG.atoms, heliG.bonds);
+    if (!hcP || hcP.label !== 'P') {
+      throw new Error(`Expected inverted [6]helicene spiral to be (P), got ${JSON.stringify(hcP)}`);
+    }
+    results.push({
+      name: '回归测试 #165（[6]helicene 方括号规范 + Clar 26π 完整 3圈4双键 + 螺旋手性 P/M 判定）',
+      ok: true,
+      detail: `alias="${normCommon}" | Clar=3×6+4×2=26π | default=(${hcM.label}) -> inverted=(${hcP.label})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #165（[6]helicene 方括号规范 + Clar 26π 完整 3圈4双键 + 螺旋手性 P/M 判定）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

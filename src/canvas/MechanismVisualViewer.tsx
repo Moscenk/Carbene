@@ -415,11 +415,11 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
         </marker>
       </defs>
 
-      {/* 中间体 / 过渡态教材方括号 [ ⋯ ] / [ ⋯ ]‡ */}
+      {/* 中间体 / 过渡态教材方括号 [ ⋯ ] / [ ⋯ ]‡（统一 2px var(--cb-bond) 与分子骨架一致） */}
       {step.bracketBox && (() => {
-        const { x, y, w, h, isTs, topRight } = step.bracketBox;
+        const { x, y, w, h, topRight } = step.bracketBox;
         const arm = 12;
-        const bc = isTs ? 'var(--cb-sem-macro)' : 'var(--cb-accent)';
+        const bc = 'var(--cb-bond)';
         return (
           <g>
             <path

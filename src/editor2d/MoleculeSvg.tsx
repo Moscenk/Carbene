@@ -28,6 +28,7 @@ import {
   resolveMoleculeBadgePlacements,
   type AtomBadgeRequest,
 } from './labelCollisionResolver';
+import { detectHelicalChirality } from './cageLayoutTemplates';
 
 interface MoleculeSvgProps {
   graph: ChemGraph;
@@ -36,6 +37,7 @@ interface MoleculeSvgProps {
   renderScale?: number;
   bondStrokeWidth?: number;
   isNuclearContext?: boolean;
+  bracketMode?: 'none' | 'auto' | 'intermediate' | 'transition_state';
   draftArrows?: CurvedArrowOp[];
   showLonePairs?: boolean;
   showFormalCharges?: boolean;
@@ -91,6 +93,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   renderScale,
   bondStrokeWidth: bondStrokeWidthProp,
   isNuclearContext: _isNuclearContext = false,
+  bracketMode = 'auto',
   draftArrows = [],
   showLonePairs = true,
   showFormalCharges = true,
@@ -143,6 +146,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const delocalizedPi = React.useMemo(
     () => (showDelocalizedPi ? analyzeDelocalizedPiSystems(rawGraph) : null),
     [showDelocalizedPi, rawGraph]
+  );
+  const helicalChirality = React.useMemo(
+    () => (showCipLabels ? detectHelicalChirality(graph.atoms, graph.bonds) : null),
+    [showCipLabels, graph]
   );
   const atomMap = new Map<number, AtomNode>();
   graph.atoms.forEach((a) => atomMap.set(a.id, a));
@@ -341,19 +348,39 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   }
 
   const forceCarbonIds = buildForceShowCarbonSet(graph);
+  const carbonConnectedIds = new Set<number>();
+  for (const b of graph.bonds) {
+    const u = atomMap.get(b.from);
+    const v = atomMap.get(b.to);
+    if (u?.atomic_num === 6 && v?.atomic_num === 6) {
+      carbonConnectedIds.add(u.id);
+      carbonConnectedIds.add(v.id);
+    }
+  }
   for (let atomIdx = 0; atomIdx < graph.atoms.length; atomIdx++) {
     const a = graph.atoms[atomIdx];
     const nb = neighborMap.get(a.id)!;
     const isMetalloceneMember = metalloceneSuppressedIds.has(a.id);
+    // 开启大 π 键显示时，有机碳骨架上已被均分至 delocSharedChargeMap 的离域电荷碳按键线式隐藏 C/HC；
+    // 关闭大 π 键显示时，delocSharedChargeMap 为空，自动恢复显式 HC/CH₂。
+    const isDelocChargedCarbon =
+      showDelocalizedPi &&
+      a.atomic_num === 6 &&
+      a.formal_charge !== 0 &&
+      delocSharedChargeMap.has(a.id) &&
+      carbonConnectedIds.has(a.id) &&
+      a.radical_electrons === 0 &&
+      !(a.isotope != null && a.isotope > 0);
     const layoutAtom: AtomNode =
-      isMetalloceneMember && a.atomic_num === 6
+      (isMetalloceneMember || isDelocChargedCarbon) && a.atomic_num === 6
         ? { ...a, formal_charge: 0, lone_pairs: 0, radical_electrons: 0 }
         : a;
+    const forceShowThisCarbon = isDelocChargedCarbon ? false : forceCarbonIds.has(a.id);
     const layout = computeAtomLabelLayout(
       layoutAtom,
       nb.coords,
       nb.orders,
-      showSkeletonCarbon || forceCarbonIds.has(a.id)
+      showSkeletonCarbon || forceShowThisCarbon
     );
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
@@ -1485,8 +1512,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           if (bond.order === 3) {
             const isOverCrossing = crossingOverBonds.has(bond.id);
             const off = Math.max(4.6, baseStroke * 2.0);
-            const t1 = layoutA?.visible ? 0.02 : 0.08;
-            const t2 = layoutB?.visible ? 0.98 : 0.92;
+            // IUPAC 2008 / ACS 推荐三键外侧副线长度约为主键的 85%（两端各内缩 7.5%，杂原子端 2%）
+            const t1 = layoutA?.visible ? 0.02 : 0.075;
+            const t2 = layoutB?.visible ? 0.98 : 0.925;
             const sx1 = x1 + dx * t1;
             const sy1 = y1 + dy * t1;
             const sx2 = x1 + dx * t2;
@@ -2142,6 +2170,36 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })}
 
+      {/* 3.5 螺旋手性 (P)/(M) 标注（合并至 CIP R/S 开关，置于螺旋内腔中央） */}
+      {showCipLabels && helicalChirality && (
+        <g
+          transform={`translate(${helicalChirality.center[0].toFixed(2)}, ${helicalChirality.center[1].toFixed(2)})`}
+          className="cursor-help"
+        >
+          <title>{helicalChirality.tooltip}</title>
+          <rect
+            x={-13}
+            y={-8.5}
+            width={26}
+            height={16}
+            rx={4}
+            fill={isDark ? '#4c1d95' : '#f3e8ff'}
+            stroke={isDark ? '#c084fc' : '#7e22ce'}
+            strokeWidth={1.0}
+          />
+          <text
+            y={3.5}
+            textAnchor="middle"
+            fill={isDark ? '#f3e8ff' : '#6b21a8'}
+            fontSize={10.5}
+            fontWeight={700}
+            fontStyle="italic"
+          >
+            ({helicalChirality.label})
+          </text>
+        </g>
+      )}
+
       {/* 4. 原子节点（重原子精准居中锚定 + 碳链杂原子垂直堆叠 H + 化学下标 + 孤对电子/电荷） */}
       {graph.atoms.map((atom, idx) => {
         const [x, y] = atom.pos_2d;
@@ -2795,6 +2853,121 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           </g>
         );
       })}
+
+      {/* 4.8 多原子离子 / 中间体 / 过渡态紧贴 SVG 方括号（2px var(--cb-bond) + 右上角外侧总电荷/‡） */}
+      {(() => {
+        if (bracketMode === 'none' || graph.atoms.length === 0) return null;
+        if (graph.atoms.some((a) => a.atomic_num <= 0)) return null;
+        const netCharge = graph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+        const totalAtoms =
+          graph.atoms.length + graph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
+        const isPolyatomicIon = netCharge !== 0 && totalAtoms >= 2;
+        const isBracketedSpecies =
+          bracketMode === 'intermediate' || bracketMode === 'transition_state' || isPolyatomicIon;
+        if (!isBracketedSpecies) return null;
+
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        const expand = (px: number, py: number, rx = 0, ry = 0) => {
+          if (px - rx < minX) minX = px - rx;
+          if (px + rx > maxX) maxX = px + rx;
+          if (py - ry < minY) minY = py - ry;
+          if (py + ry > maxY) maxY = py + ry;
+        };
+
+        for (const a of graph.atoms) {
+          const [ax, ay] = a.pos_2d;
+          const lbl = labelLayouts.get(a.id);
+          if (lbl?.visible) {
+            const halfW = Math.max(6, lbl.symbol.length * 4.8);
+            expand(ax, ay, halfW + 2, 9);
+            if (lbl.implicitH > 0) {
+              const hExtra = lbl.implicitH > 1 ? 15 : 10;
+              if (lbl.hPlacement === 'right') expand(ax + halfW + hExtra, ay, 2, 9);
+              else if (lbl.hPlacement === 'left') expand(ax - halfW - hExtra, ay, 2, 9);
+              else if (lbl.hPlacement === 'top') expand(ax, ay - 16, 8, 6);
+              else if (lbl.hPlacement === 'bottom') expand(ax, ay + 16, 8, 6);
+            }
+          } else {
+            expand(ax, ay, 3, 3);
+          }
+          if (showLonePairs) {
+            for (const [dx, dy] of lonePairsByAtom.get(a.id) ?? []) {
+              expand(dx, dy, 3, 3);
+            }
+          }
+          if (showFormalCharges) {
+            const cp = badgePlacements.get(`${a.id}:charge`);
+            if (cp) expand(cp.x, cp.y, 10, 9);
+          }
+          if (showHbdHbaBadges) {
+            const hp = badgePlacements.get(`${a.id}:hbdHba`);
+            if (hp) expand(hp.x, hp.y, 12, 6);
+          }
+          if (showCipLabels) {
+            const cipP = badgePlacements.get(`${a.id}:cip`);
+            if (cipP) expand(cipP.x, cipP.y, 12, 8);
+          }
+        }
+        if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+
+        const padX = 11;
+        const padY = 9;
+        const bx1 = minX - padX;
+        const bx2 = maxX + padX;
+        const by1 = minY - padY;
+        const by2 = maxY + padY;
+        const arm = Math.max(7, Math.min(12, (by2 - by1) * 0.11));
+
+        let chargeLabel = '';
+        if (netCharge !== 0) {
+          const absQ = Math.abs(Math.round(netCharge));
+          const sign = netCharge > 0 ? '+' : '−';
+          chargeLabel = absQ === 1 ? sign : `${absQ}${sign}`;
+        }
+        const topRightLabel =
+          bracketMode === 'transition_state'
+            ? chargeLabel
+              ? `${chargeLabel}‡`
+              : '‡'
+            : chargeLabel;
+
+        return (
+          <g className="pointer-events-none">
+            <path
+              d={`M ${(bx1 + arm).toFixed(2)} ${by1.toFixed(2)} L ${bx1.toFixed(2)} ${by1.toFixed(2)} L ${bx1.toFixed(2)} ${by2.toFixed(2)} L ${(bx1 + arm).toFixed(2)} ${by2.toFixed(2)}`}
+              fill="none"
+              stroke="var(--cb-bond)"
+              strokeWidth={baseStroke}
+              strokeLinecap="square"
+              strokeLinejoin="miter"
+            />
+            <path
+              d={`M ${(bx2 - arm).toFixed(2)} ${by1.toFixed(2)} L ${bx2.toFixed(2)} ${by1.toFixed(2)} L ${bx2.toFixed(2)} ${by2.toFixed(2)} L ${(bx2 - arm).toFixed(2)} ${by2.toFixed(2)}`}
+              fill="none"
+              stroke="var(--cb-bond)"
+              strokeWidth={baseStroke}
+              strokeLinecap="square"
+              strokeLinejoin="miter"
+            />
+            {topRightLabel && (
+              <text
+                x={(bx2 + 4).toFixed(2)}
+                y={(by1 + 6).toFixed(2)}
+                textAnchor="start"
+                fill="var(--cb-bond)"
+                fontSize={14}
+                fontWeight={700}
+                fontFamily="ui-sans-serif, system-ui, sans-serif"
+              >
+                {topRightLabel}
+              </text>
+            )}
+          </g>
+        );
+      })()}
 
       {/* 5. 弯箭头草稿渲染（2e 实心箭头 / 1e 鱼钩单侧箭羽） */}
       {draftArrows.map((op, idx) => {

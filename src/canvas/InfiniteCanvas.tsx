@@ -148,11 +148,22 @@ function computeGraphViewBox(
     maxY = Math.max(maxY, a.pos_2d[1]);
   }
 
-  // 原子坐标之外，元素符号标签、隐式氢与电荷会溢出边界，留足内边距避免被裁；
+  // 原子坐标之外，元素符号标签、隐式氢、电荷与多原子离子/中间体方括号会溢出边界，留足内边距避免被裁；
   // 大分子额外预留底部余量，避免与卡片右下角「已优化/优化中」角标重叠。
-  const pad = 56;
+  const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
+  const netCharge = displayGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+  const totalAtoms =
+    displayGraph.atoms.length +
+    displayGraph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
+  const hasBrackets =
+    !hasSubatomic &&
+    (node.kind === 'intermediate' ||
+      node.kind === 'transition_state' ||
+      (netCharge !== 0 && totalAtoms >= 2));
+  const pad = hasBrackets ? 64 : 56;
+  const rightExtra = hasBrackets && (netCharge !== 0 || node.kind === 'transition_state') ? 22 : 0;
   const bottomPad = displayGraph.atoms.length >= 40 ? 22 : 0;
-  const contentW = Math.max(120, maxX - minX + pad * 2);
+  const contentW = Math.max(120, maxX - minX + pad * 2 + rightExtra);
   const contentH = Math.max(90, maxY - minY + pad * 2 + bottomPad);
 
   // 卡片预览区宽高比（须与实际渲染容器一致，否则 meet 缩放会留大片空白）
@@ -165,7 +176,7 @@ function computeGraphViewBox(
     h = w / RATIO;
   }
 
-  const cx = (minX + maxX) / 2;
+  const cx = (minX + maxX) / 2 + rightExtra / 2;
   const cy = (minY + maxY) / 2 + bottomPad / 2;
   return `${(cx - w / 2).toFixed(0)} ${(cy - h / 2).toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`;
 }
@@ -5629,19 +5640,8 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 极简静态 SVG 预览（中间体/过渡态自动叠加教材方括号与自旋徽标） */}
+                {/* 极简静态 SVG 预览（方括号与括号外电荷由 MoleculeSvg 按紧贴包围盒 2px 统一渲染） */}
                 <div className="flex-1 bg-[#0b1120] relative overflow-hidden">
-                  {(isIntermediate || isTs) && (
-                    <>
-                      <div className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 cb-border-warn-soft" />
-                      <div className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 cb-border-warn-soft" />
-                      {isTs && (
-                        <span className="pointer-events-none absolute right-3.5 top-1 text-xs font-bold cb-text-warn">
-                          ‡
-                        </span>
-                      )}
-                    </>
-                  )}
                   {(() => {
                     const cleanSpinLabel = sanitizeNodeSpinLabel(node.spin_label);
                     return cleanSpinLabel ? (
@@ -5695,13 +5695,14 @@ export const InfiniteCanvas: React.FC = () => {
                           graph={node.graph}
                           renderScale={computeViewBoxRenderScale(cardVb, 297, 168)}
                           isNuclearContext={isNuclearNode}
+                          bracketMode={isTs ? 'transition_state' : isIntermediate ? 'intermediate' : 'auto'}
                           showLonePairs={showLonePairs}
                           showFormalCharges={showFormalCharges}
                           showDelocalizedPi={showDelocalizedPi}
                           showGasteigerHeatmap={heatmapMode !== 'none'}
                           heatmapMode={heatmapMode}
                           showHbdHbaBadges={showHbdHbaBadges}
-                          showCipLabels={isSelected && showCipLabels}
+                          showCipLabels={showCipLabels}
                           cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
                           cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
                           highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
@@ -6911,7 +6912,7 @@ export const InfiniteCanvas: React.FC = () => {
                   { label: '孤对电子', checked: showLonePairs, onToggle: toggleLonePairs },
                   { label: '形式电荷 (+/−)', checked: showFormalCharges, onToggle: toggleFormalCharges },
                   { label: '大 π 键与芳香性', checked: showDelocalizedPi, onToggle: toggleDelocalizedPi },
-                  { label: '手性标注 (R/S)', checked: showCipLabels, onToggle: toggleCipLabels },
+                  { label: '手性标注 (R/S · P/M)', checked: showCipLabels, onToggle: toggleCipLabels },
                   { label: '氢键标注 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
                 ].map((item) => (
                   <button

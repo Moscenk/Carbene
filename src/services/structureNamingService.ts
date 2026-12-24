@@ -280,7 +280,8 @@ export function formatDistinctCommonName(
   subtitleEn?: string | null
 ): string | undefined {
   if (!commonName) return undefined;
-  const raw = commonName.trim();
+  // 学术文献规范：将通用别名变体 "(6)Helicene" / "(5)helicene" 统一规整为方括号写法 "[6]helicene"
+  const raw = commonName.trim().replace(/^\((\d+)\)\s*helicene$/i, '[$1]helicene');
   if (!raw || isDatabaseRegistryId(raw)) return undefined;
 
   const norm = (s?: string | null) =>
