@@ -1142,3 +1142,62 @@ export function simulateMolecularDecayGraph(
   };
   return { daughterNode, emittedNode, emittedNodes, absorbedNodes, edge, qValueMev: ev.qValueMev, modeLabel: info.modeLabelZh };
 }
+
+/** 判定单个分子图是否为纯亚原子粒子（含 atomic_num <= 0）或裸单核素卡片（单原子、无隐式氢且带显式质量数 isotope > 0） */
+export function isPureNuclideOrParticleGraph(graph: ChemGraph | undefined | null): boolean {
+  if (!graph || graph.atoms.length === 0) return false;
+  if (graph.atoms.some((a) => a.atomic_num <= 0)) return true;
+  return (
+    graph.atoms.length === 1 &&
+    (graph.atoms[0].implicit_h || 0) === 0 &&
+    graph.atoms[0].isotope != null &&
+    graph.atoms[0].isotope > 0
+  );
+}
+
+/**
+ * 统一「有核即核」判定：识别纯核反应边以及化学/核混合反应边。
+ * 满足任一条件即视为核反应边（使用红色箭头、红边框，并跳过化学元素守恒配平）：
+ *  1. 显式标记 arrow_kind === 'nuclear' 或携带 nuclear_meta；
+ *  2. 反应物或产物中存在亚原子粒子（atomic_num <= 0）或单核素卡片；
+ *  3. 反应物或产物含显式同位素标记（isotope > 0），且两侧标记原子的元素种类集合发生核嬗变。
+ * 注意：绝不把普通未配平的化学反应误判为核反应。
+ */
+export function isEffectiveNuclearEdge(
+  edge: ReactionEdge,
+  nodeMap: Map<string, CanvasNode>
+): boolean {
+  if (edge.arrow_kind === 'nuclear' || Boolean(edge.nuclear_meta)) return true;
+  const rNodes = edge.reactants
+    .map((r) => nodeMap.get(r.node_id))
+    .filter((n): n is CanvasNode => Boolean(n));
+  const pNodes = edge.products
+    .map((p) => nodeMap.get(p.node_id))
+    .filter((n): n is CanvasNode => Boolean(n));
+  for (const n of [...rNodes, ...pNodes]) {
+    if (isPureNuclideOrParticleGraph(n.graph)) return true;
+  }
+  if (rNodes.length > 0 && pNodes.length > 0) {
+    const rIsoZ = new Set<number>();
+    const pIsoZ = new Set<number>();
+    for (const n of rNodes) {
+      for (const a of n.graph.atoms) {
+        if (a.isotope != null && a.isotope > 0 && a.atomic_num > 0) rIsoZ.add(a.atomic_num);
+      }
+    }
+    for (const n of pNodes) {
+      for (const a of n.graph.atoms) {
+        if (a.isotope != null && a.isotope > 0 && a.atomic_num > 0) pIsoZ.add(a.atomic_num);
+      }
+    }
+    if (rIsoZ.size > 0 && pIsoZ.size > 0) {
+      for (const z of pIsoZ) {
+        if (!rIsoZ.has(z)) return true;
+      }
+      for (const z of rIsoZ) {
+        if (!pIsoZ.has(z)) return true;
+      }
+    }
+  }
+  return false;
+}

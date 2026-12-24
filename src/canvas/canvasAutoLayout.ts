@@ -1,5 +1,6 @@
 import type { CanvasDocument, CanvasNode } from '../kernel/types';
 import { computeSummary } from '../kernel/localKernel';
+import { isEffectiveNuclearEdge } from '../kernel/nuclearChemEngine';
 
 export const CANVAS_GRID_U = 25;
 export const CANVAS_CARD_W = 300; // 12U
@@ -388,7 +389,7 @@ export function computeReactionCanvasLayout(
 
         // 只要存在 ≥2 条出边（含已自动分身后的独立边组），均按出边组顺序（活化边在上、主反应按原 Y 排序）
         // 与组内主底物权重降序（主底物/重核素在上、小试剂/粒子在下）排布 col0，彻底避免预反应与主反应混排交叉
-        const isNuclearComp = compEdges.some((e) => e.arrow_kind === 'nuclear');
+        const isNuclearComp = compEdges.some((e) => isEffectiveNuclearEdge(e, nodeMap));
         columns[0].sort((a, b) => {
           const la = nodeEdgeIndices.get(a) ?? [];
           const lb = nodeEdgeIndices.get(b) ?? [];
@@ -402,7 +403,7 @@ export function computeReactionCanvasLayout(
         });
       } else {
         // 单反应步内按主底物/重核素在上、小分子试剂/粒子在下排序
-        const isNuclearComp = compEdges.some((e) => e.arrow_kind === 'nuclear');
+        const isNuclearComp = compEdges.some((e) => isEffectiveNuclearEdge(e, nodeMap));
         columns[0].sort((a, b) => {
           const ma = scoreProductMainness(nodeMap.get(a), isNuclearComp, false);
           const mb = scoreProductMainness(nodeMap.get(b), isNuclearComp, false);
@@ -457,7 +458,7 @@ export function computeReactionCanvasLayout(
           .filter((id) => (layer.get(id) ?? -1) === c);
         if (edgePInCol.length < 2) continue;
 
-        const isNuclearEdge = edge.arrow_kind === 'nuclear';
+        const isNuclearEdge = isEffectiveNuclearEdge(edge, nodeMap);
         const mainnessMap = new Map<string, number>();
         for (const pId of edgePInCol) {
           mainnessMap.set(

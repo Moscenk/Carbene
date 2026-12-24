@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertOctagon, AlertTriangle, CheckCircle2, ShieldCheck, Wrench } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { computeSummary, elementByNum, runValenceDiagnostics } from '../kernel/localKernel';
+import { isEffectiveNuclearEdge } from '../kernel/nuclearChemEngine';
 import { checkReagentCompatibility } from '../kernel/reagentSafety';
 import type { ChemGraph } from '../kernel/types';
 
@@ -92,9 +93,9 @@ export const HealthCheckPanel: React.FC = () => {
       }
     }
 
-    // 3) 反应边未配平（明确说明哪一侧多出什么原子及影响；核反应遵循 A/Z 守恒而非化学元素守恒，跳过化学配平筛查）
+    // 3) 反应边未配平（明确说明哪一侧多出什么原子及影响；核反应及混合核反应遵循 A/Z 守恒而非化学元素守恒，跳过化学配平筛查）
     for (const edge of doc.edges) {
-      if (edge.arrow_kind === 'nuclear') continue;
+      if (isEffectiveNuclearEdge(edge, nodeMap)) continue;
       const lhs: Record<string, number> = {};
       const rhs: Record<string, number> = {};
       for (const r of edge.reactants) {

@@ -70,6 +70,7 @@ import {
   isDatabaseRegistryId,
 } from '../services/structureNamingService';
 import { computeSummary } from '../kernel/localKernel';
+import { isEffectiveNuclearEdge, isPureNuclideOrParticleGraph } from '../kernel/nuclearChemEngine';
 import { formatCardFormulaSubscript, type CardFormulaMode } from '../kernel/condensedFormula';
 import {
   formatDisplayFormulaSubscript,
@@ -85,6 +86,8 @@ import {
   evaluateThermalPhaseBoundaries,
 } from '../kernel/phaseDiagramEngine';
 import {
+  ensureIonNameEn,
+  ensureIonTitleZh,
   generateSystematicNameOffline,
   translateIupacEnToZh,
   verifyChineseTitleAgainstGraph,
@@ -4148,7 +4151,7 @@ export const InfiniteCanvas: React.FC = () => {
               sortedR.length > 1 || singleRShared ? Math.round(rxMax + Math.min(25, span * 0.22)) : rxMax;
             const rightJuncX = sortedP.length > 1 ? Math.round(pxMin - Math.min(25, span * 0.22)) : pxMin;
             const arrowKind = edge.arrow_kind ?? 'forward';
-            const isNuclearEdge = arrowKind === 'nuclear';
+            const isNuclearEdge = isEffectiveNuclearEdge(edge, nodeMap);
             const isEdgeOpen = openEdgeId === edge.id;
             const isDirty = Boolean(edge.stoich_dirty);
             const strokeCol =
@@ -4810,7 +4813,7 @@ export const InfiniteCanvas: React.FC = () => {
                       borderColor: 'var(--cb-arrow-active)',
                       boxShadow: '0 0 0 2px color-mix(in srgb, var(--cb-arrow-active) 30%, transparent)',
                     }
-                  : edge.arrow_kind === 'nuclear' && !isEdgeDropHover
+                  : isEffectiveNuclearEdge(edge, nodeMap) && !isEdgeDropHover
                     ? {
                         borderColor: 'var(--cb-arrow-nuclear)',
                       }
@@ -5273,7 +5276,7 @@ export const InfiniteCanvas: React.FC = () => {
         {(() => {
           const nuclearNodeIds = new Set<string>();
           for (const e of doc.edges) {
-            if (e.arrow_kind !== 'nuclear') continue;
+            if (!isEffectiveNuclearEdge(e, nodeMap)) continue;
             for (const r of e.reactants) nuclearNodeIds.add(r.node_id);
             for (const p of e.products) nuclearNodeIds.add(p.node_id);
           }
@@ -5288,11 +5291,7 @@ export const InfiniteCanvas: React.FC = () => {
           const isCatalystNode =
             doc.edges.some((e) => (e.catalysts ?? []).some((c) => c.node_id === node.id)) ||
             node.node_role === 'ephemeral_catalyst';
-          const isPureNuclideOrParticle =
-            node.graph.atoms.some((a) => a.atomic_num <= 0) ||
-            (node.graph.atoms.length === 1 &&
-              node.graph.atoms[0].isotope != null &&
-              node.graph.atoms[0].isotope > 0);
+          const isPureNuclideOrParticle = isPureNuclideOrParticleGraph(node.graph);
           const isNuclearNode = nuclearNodeIds.has(node.id) || isPureNuclideOrParticle;
           const summary = computeSummary(node.graph);
           const isDraggingThis = draggingNodeId === node.id;
@@ -5467,13 +5466,17 @@ export const InfiniteCanvas: React.FC = () => {
                         const rawCleanNodeTitle = isPureNuclideOrParticle
                           ? node.title.trim()
                           : stripFormulaSuffixFromTitle(node.title);
-                        const cleanNodeTitle = isPureNuclideOrParticle
+                        const baseCleanTitle = isPureNuclideOrParticle
                           ? rawCleanNodeTitle
                           : !verifyChineseTitleAgainstGraph(rawCleanNodeTitle, node.graph).valid
                             ? node.iupac_en && verifyIupacNameAgainstGraph(node.iupac_en, node.graph).valid
                               ? translateIupacEnToZh(node.iupac_en)
                               : generateSystematicNameOffline(node.graph).nameZh
                             : rawCleanNodeTitle;
+                        const cleanNodeTitle =
+                          !isPureNuclideOrParticle && summary.net_charge !== 0
+                            ? ensureIonTitleZh(baseCleanTitle, summary.net_charge)
+                            : baseCleanTitle;
                         const distinctCommon = formatDistinctCommonName(
                           node.common_name,
                           cleanNodeTitle,
@@ -5713,7 +5716,10 @@ export const InfiniteCanvas: React.FC = () => {
                   let subtitleEn =
                     node.iupac_en &&
                     !/^(?:inorganic\s*species|empty)$/i.test(node.iupac_en.trim()) &&
-                    !isDatabaseRegistryId(node.iupac_en)
+                    !isDatabaseRegistryId(node.iupac_en) &&
+                    (isPureNuclideOrParticle ||
+                      summary.net_charge === 0 ||
+                      verifyIupacNameAgainstGraph(node.iupac_en, node.graph).valid)
                       ? node.iupac_en
                       : undefined;
                   const nodeFormula = summary.formula;
@@ -5730,6 +5736,9 @@ export const InfiniteCanvas: React.FC = () => {
                     } else if (sys.nameZh && sys.nameZh !== node.title && sys.nameZh !== nodeFormula) {
                       subtitleEn = sys.nameZh;
                     }
+                  }
+                  if (!isPureNuclideOrParticle && summary.net_charge !== 0 && subtitleEn && !/[\u4e00-\u9fff]/.test(subtitleEn)) {
+                    subtitleEn = ensureIonNameEn(subtitleEn, summary.net_charge);
                   }
                   if (
                     subtitleEn &&

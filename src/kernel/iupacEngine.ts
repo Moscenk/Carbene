@@ -1493,7 +1493,9 @@ export function generateOfflineIupacName(
   const ringPrefix = isMonoCarbocycle ? 'cyclo' : isCyclic && carbons.length === chainLen ? 'cyclo' : '';
   const prefixStr = sortedSubTokens.length > 0 ? sortedSubTokens.join('-') : '';
   const combinedPrefix = `${stereoPrefix}${ezPrefix}${prefixStr}`;
-  return `${combinedPrefix}${ringPrefix}${root}${infix}${suffix}`;
+  const rawName = `${combinedPrefix}${ringPrefix}${root}${infix}${suffix}`;
+  const netCharge = graph.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
+  return netCharge !== 0 ? ensureIonNameEn(rawName, netCharge) : rawName;
 }
 
 const EXACT_EN_TO_ZH: Record<string, string> = {
@@ -2090,6 +2092,28 @@ export function translateIupacEnToZh(enName: string): string {
     return hasUntranslatedEnglishResidue(out) ? raw : out;
   }
 
+  // 2.5 离子后缀："X cation / dication / anion / dianion / radical cation / radical anion"
+  const ionSuffixMatch = raw.match(
+    /^(.+?)\s+(?:(\([+-]\d+\))\s+)?(radical\s+cation|radical\s+anion|trication|dication|cation|trianion|dianion|anion)$/i
+  );
+  if (ionSuffixMatch) {
+    const baseZh = translateIupacEnToZh(ionSuffixMatch[1]);
+    const chargeTag = ionSuffixMatch[2] ?? '';
+    const kindLower = ionSuffixMatch[3].toLowerCase().replace(/\s+/g, ' ');
+    const zhKindMap: Record<string, string> = {
+      cation: '阳离子',
+      dication: '二价阳离子',
+      trication: '三价阳离子',
+      anion: '阴离子',
+      dianion: '二价阴离子',
+      trianion: '三价阴离子',
+      'radical cation': '自由基阳离子',
+      'radical anion': '自由基阴离子',
+    };
+    const out = `${baseZh}${chargeTag}${zhKindMap[kindLower] ?? '离子'}`;
+    return hasUntranslatedEnglishResidue(out) ? raw : out;
+  }
+
   // 3. 递归拆分多级括号（圆括号 ()、方括号 []、花括号 {}）外与内的子结构，逐段转译，确保复杂嵌套取代基与位次分隔不丢失
   let buf = '';
   let result = '';
@@ -2125,9 +2149,54 @@ export interface OfflineSystematicNameResult {
   source: 'iupac-rules';
 }
 
+const EN_CATION_RE = /(?:cation|ion\b|ium\b|ylium|proton|positron|⁺|\(\+\d*\)|\d*\+$)/i;
+const EN_ANION_RE = /(?:anion|ion\b|ate\b|ide\b|ite\b|electron|⁻|\(-\d*\)|\d*-$)/i;
+const ZH_CATION_RE = /(?:阳离子|正离子|离子|鎓|铵|钅|质子|正电子|⁺|\(\+\d*\)|\d*\+$)/;
+const ZH_ANION_RE = /(?:阴离子|负离子|离子|根|酸根|化物|电子|⁻|\(-\d*\)|\d*-$)/;
+
+/** 确保净电荷不为零的英文 IUPAC 名称带有离子标识 */
+export function ensureIonNameEn(nameEn: string, netCharge: number): string {
+  const s = (nameEn ?? '').trim();
+  if (!s || !Number.isFinite(netCharge) || netCharge === 0) return s;
+  const q = Math.round(netCharge);
+  if (q > 0) {
+    if (EN_CATION_RE.test(s)) return s;
+    if (q === 1) return `${s} cation`;
+    if (q === 2) return `${s} dication`;
+    if (q === 3) return `${s} trication`;
+    return `${s} (+${q}) cation`;
+  }
+  const aq = Math.abs(q);
+  if (EN_ANION_RE.test(s)) return s;
+  if (aq === 1) return `${s} anion`;
+  if (aq === 2) return `${s} dianion`;
+  if (aq === 3) return `${s} trianion`;
+  return `${s} (-${aq}) anion`;
+}
+
+/** 确保净电荷不为零的中文卡片标题带有阳离子/阴离子标识 */
+export function ensureIonTitleZh(titleZh: string, netCharge: number): string {
+  const s = (titleZh ?? '').trim();
+  if (!s || !Number.isFinite(netCharge) || netCharge === 0) return s;
+  const q = Math.round(netCharge);
+  if (q > 0) {
+    if (ZH_CATION_RE.test(s)) return s;
+    if (q === 1) return `${s}阳离子`;
+    if (q === 2) return `${s}二价阳离子`;
+    if (q === 3) return `${s}三价阳离子`;
+    return `${s}(+${q})阳离子`;
+  }
+  const aq = Math.abs(q);
+  if (ZH_ANION_RE.test(s)) return s;
+  if (aq === 1) return `${s}阴离子`;
+  if (aq === 2) return `${s}二价阴离子`;
+  if (aq === 3) return `${s}三价阴离子`;
+  return `${s}(-${aq})阴离子`;
+}
+
 /**
  * 本地规则二次核验：校验外部模型（如 STOUT V2）或在线返回的英文 IUPAC 名是否与分子图自洽，
- * 拦截卤素/杂原子幻觉及丢弃杂原子支链的裸烃截断名。
+ * 拦截卤素/杂原子幻觉、丢弃杂原子支链的裸烃截断名，以及净电荷不为零却丢失离子后缀的错名。
  */
 export function verifyIupacNameAgainstGraph(
   nameEn: string,
@@ -2136,8 +2205,12 @@ export function verifyIupacNameAgainstGraph(
   const s = nameEn.trim().toLowerCase();
   if (!s || s.length < 2) return { valid: false, reason: 'empty' };
   const elCounts = new Map<number, number>();
+  let netCharge = 0;
+  let hasParticle = false;
   for (const a of graph.atoms) {
+    if (a.atomic_num <= 0) hasParticle = true;
     elCounts.set(a.atomic_num, (elCounts.get(a.atomic_num) ?? 0) + 1);
+    netCharge += a.formal_charge || 0;
   }
   const has = (z: number) => (elCounts.get(z) ?? 0) > 0;
 
@@ -2159,13 +2232,23 @@ export function verifyIupacNameAgainstGraph(
   if (has(16) && !/(?:sulf|thio|mercapto|allicin|cysteine|methionine|biotin|thiazole|thiophene|dmso)/.test(s)) {
     return { valid: false, reason: 'missing-S' };
   }
+
+  // 3. 净电荷不为零的离子物种，英文名必须体现离子电荷身份
+  if (!hasParticle && netCharge !== 0) {
+    if (netCharge > 0 && !EN_CATION_RE.test(s)) {
+      return { valid: false, reason: 'missing-ion-charge-en' };
+    }
+    if (netCharge < 0 && !EN_ANION_RE.test(s)) {
+      return { valid: false, reason: 'missing-ion-charge-en' };
+    }
+  }
   return { valid: true };
 }
 
 /**
  * 中文标题与分子图一致性核验：
- * 拦截把含卤素/硫/磷/氧/氮等杂原子的复杂分子截断为纯烃中文名（如把大蒜素+HBr 截断为「丙烯」）的错名，
- * 防止旧缓存、外部回填或嵌套取代基丢失导致卡片标题被污染。
+ * - 拦截把含卤素/硫/磷/氧/氮等杂原子的复杂分子截断为纯烃中文名的错名；
+ * - 拦截净电荷不为零的离子被标成中性分子名（如把庚三烯基阳离子标成「庚-1,3,5-三烯」）。
  */
 export function verifyChineseTitleAgainstGraph(
   titleZh: string,
@@ -2173,6 +2256,7 @@ export function verifyChineseTitleAgainstGraph(
 ): { valid: boolean; reason?: string } {
   const s = (titleZh ?? '').trim();
   if (!s) return { valid: false, reason: 'empty' };
+  const hasParticle = graph.atoms.some((a) => a.atomic_num <= 0);
   const hasHetero = graph.atoms.some((a) => a.atomic_num !== 6 && a.atomic_num !== 1);
   if (
     hasHetero &&
@@ -2181,6 +2265,15 @@ export function verifyChineseTitleAgainstGraph(
     )
   ) {
     return { valid: false, reason: 'truncated-hydrocarbon-zh' };
+  }
+  const netCharge = graph.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
+  if (!hasParticle && netCharge !== 0) {
+    if (netCharge > 0 && !ZH_CATION_RE.test(s)) {
+      return { valid: false, reason: 'missing-ion-charge-zh' };
+    }
+    if (netCharge < 0 && !ZH_ANION_RE.test(s)) {
+      return { valid: false, reason: 'missing-ion-charge-zh' };
+    }
   }
   return { valid: true };
 }
@@ -2192,7 +2285,11 @@ export function generateSystematicNameOffline(
     cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
   }
 ): OfflineSystematicNameResult {
-  const nameEn = generateOfflineIupacName(graph, opts?.cipLabels, opts?.cipBonds);
-  const nameZh = translateIupacEnToZh(nameEn);
+  const netCharge = graph.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
+  const hasParticle = graph.atoms.some((a) => a.atomic_num <= 0);
+  const rawEn = generateOfflineIupacName(graph, opts?.cipLabels, opts?.cipBonds);
+  const nameEn = !hasParticle && netCharge !== 0 && rawEn !== 'Empty' ? ensureIonNameEn(rawEn, netCharge) : rawEn;
+  const rawZh = translateIupacEnToZh(nameEn);
+  const nameZh = !hasParticle && netCharge !== 0 && rawZh ? ensureIonTitleZh(rawZh, netCharge) : rawZh;
   return { nameZh, nameEn, source: 'iupac-rules' };
 }

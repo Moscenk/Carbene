@@ -105,6 +105,7 @@ import {
   formatNuclearTermLabel,
   getDecayReactionParticipants,
   getNuclideMassU,
+  isEffectiveNuclearEdge,
   simulateMolecularDecayGraph,
   solveBatemanChain,
   traceDecayChain,
@@ -12423,6 +12424,110 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #162（红/蓝统一主题色 + 化学/核反应主产物在上副产物在下自动排版）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #163（有核即核混合核反应判定：粒子/单核素/分子内核嬗变均判为核反应，普通未配平化学反应不误判）
+  try {
+    const mkNode163 = (id: string, title: string, smi: string) => ({
+      id,
+      title,
+      x: 0,
+      y: 0,
+      graph: parseSmilesV08(smi),
+      kind: 'molecule' as const,
+    });
+    const ch4 = mkNode163('m-ch4', '甲烷', 'C');
+    const co2 = mkNode163('m-co2', '二氧化碳', 'O=C=O');
+    const nh3 = mkNode163('m-nh3', '氨', 'N');
+    const dcSample = buildDecayChainCanvasNetwork(92, 238, 1);
+    const he4Node = dcSample.nodes.find((n) => n.title === '⁴He');
+    const eMinusNode = buildDecayChainCanvasNetwork(92, 239, 1).nodes.find((n) => n.title === '电子');
+    if (!he4Node || !eMinusNode) {
+      throw new Error('Missing nuclide/particle fixtures for #163');
+    }
+    const c14Ch4 = mkNode163('m-14ch4', '¹⁴CH₄', 'C');
+    c14Ch4.graph.atoms[0].isotope = 14;
+    const n14Nh3 = mkNode163('m-14nh3', '¹⁴NH₃', 'N');
+    n14Nh3.graph.atoms[0].isotope = 14;
+
+    const map163 = new Map([ch4, co2, nh3, he4Node, eMinusNode, c14Ch4, n14Nh3].map((n) => [n.id, n]));
+    const mkEdge = (rIds: string[], pIds: string[], arrow_kind?: 'forward' | 'nuclear') => ({
+      id: `e163-${rIds.join('-')}-${pIds.join('-')}`,
+      reactants: rIds.map((id, idx) => ({ node_id: id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: idx === 0 })),
+      products: pIds.map((id) => ({ node_id: id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false })),
+      yield_percent: 100,
+      reagents_text: '',
+      mechanism_arrows: [],
+      arrow_kind,
+    });
+
+    const unbalancedChem = mkEdge([ch4.id], [co2.id], 'forward');
+    const mixedParticle = mkEdge([ch4.id, eMinusNode.id], [co2.id], 'forward');
+    const mixedNuclide = mkEdge([ch4.id, he4Node.id], [co2.id], 'forward');
+    const mixedTransmute = mkEdge([c14Ch4.id], [n14Nh3.id], 'forward');
+    const c14Co2 = mkNode163('m-14co2', '¹⁴CO₂', 'O=C=O');
+    c14Co2.graph.atoms.find((a) => a.atomic_num === 6)!.isotope = 14;
+    map163.set(c14Co2.id, c14Co2);
+    const pureIsoChem = mkEdge([c14Ch4.id], [c14Co2.id], 'forward');
+
+    if (isEffectiveNuclearEdge(unbalancedChem, map163)) {
+      throw new Error('Unbalanced ordinary chemical reaction misclassified as nuclear');
+    }
+    if (isEffectiveNuclearEdge(pureIsoChem, map163)) {
+      throw new Error('Isotope-labeled chemical oxidation (14CH4 -> 14CO2) misclassified as nuclear');
+    }
+    if (!isEffectiveNuclearEdge(mixedParticle, map163)) {
+      throw new Error('Mixed reaction with subatomic particle (e⁻) not classified as nuclear');
+    }
+    if (!isEffectiveNuclearEdge(mixedNuclide, map163)) {
+      throw new Error('Mixed reaction with nuclide (⁴He) not classified as nuclear');
+    }
+    if (!isEffectiveNuclearEdge(mixedTransmute, map163)) {
+      throw new Error('Molecular transmutation (14CH4 -> 14NH3) not classified as nuclear');
+    }
+
+    results.push({
+      name: '回归测试 #163（有核即核混合反应判定：粒子/核素/核嬗变全红，普通未配平与同位素示踪化学反应不误判）',
+      ok: true,
+      detail: 'unbalancedChem=false | 14C-tracerChem=false | +e⁻=true | +⁴He=true | 14C->14N=true',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #163（有核即核混合反应判定：粒子/核素/核嬗变全红，普通未配平与同位素示踪化学反应不误判）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #164（非零电荷物质卡片离子命名与校验：庚三烯阳离子 / 戊二烯阴离子均必须体现阳离子/阴离子后缀）
+  try {
+    const heptaCat = parseSmilesV08('[CH2+]C=CC=CC=C');
+    const heptaSys = generateSystematicNameOffline(heptaCat);
+    if (!/cation|ylium|ion/i.test(heptaSys.nameEn) || !/阳离子|正离子|离子/.test(heptaSys.nameZh)) {
+      throw new Error(`Heptatrienyl cation missing ion label: en=${heptaSys.nameEn}, zh=${heptaSys.nameZh}`);
+    }
+    const pentaAnion = parseSmilesV08('[CH2-]C=CC=C');
+    const pentaSys = generateSystematicNameOffline(pentaAnion);
+    if (!/anion|ide|ion/i.test(pentaSys.nameEn) || !/阴离子|负离子|离子/.test(pentaSys.nameZh)) {
+      throw new Error(`Pentadienyl anion missing ion label: en=${pentaSys.nameEn}, zh=${pentaSys.nameZh}`);
+    }
+    if (verifyChineseTitleAgainstGraph('(3E,5E)-庚-1,3,5-三烯', heptaCat).valid) {
+      throw new Error('Neutral Chinese title should fail verification for +1 charged ion');
+    }
+    if (!verifyChineseTitleAgainstGraph(heptaSys.nameZh, heptaCat).valid) {
+      throw new Error(`Valid ion title failed verification: ${heptaSys.nameZh}`);
+    }
+    results.push({
+      name: '回归测试 #164（非零电荷物种离子命名与标题门禁：阳离子/阴离子中英文规范标识）',
+      ok: true,
+      detail: `C7H9+="${heptaSys.nameZh}" (${heptaSys.nameEn}) | C5H7-="${pentaSys.nameZh}" (${pentaSys.nameEn})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #164（非零电荷物种离子命名与标题门禁：阳离子/阴离子中英文规范标识）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

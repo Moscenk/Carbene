@@ -90,7 +90,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   customAtomDisplay: customAtomDisplayProp,
   renderScale,
   bondStrokeWidth: bondStrokeWidthProp,
-  isNuclearContext = false,
+  isNuclearContext: _isNuclearContext = false,
   draftArrows = [],
   showLonePairs = true,
   showFormalCharges = true,
@@ -530,86 +530,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     const radius = Math.max(4, apothem - DELOC_INSET_RATIO * avgEdgeLen);
     return { cx, cy, apothem, avgEdgeLen, radius };
   };
-  /**
-   * 计算给定凸多边形的内切椭圆几何（与芳香环 3a PCA 主轴 + 归一化最小边距算法一致）
-   * 返回中心 (cx, cy)、内切椭圆半轴 (aIn, bIn)、主轴倾角 thetaRad 与是否接近正多边形。
-   */
-  const computeConvexPolygonEllipse = (pts: Array<[number, number]>) => {
-    const n = pts.length;
-    const cx = pts.reduce((s, p) => s + p[0], 0) / n;
-    const cy = pts.reduce((s, p) => s + p[1], 0) / n;
-    let edgeSum = 0;
-    let minApothem = Infinity;
-    for (let i = 0; i < n; i++) {
-      const [x1, y1] = pts[i];
-      const [x2, y2] = pts[(i + 1) % n];
-      const el = Math.hypot(x2 - x1, y2 - y1) || 1;
-      edgeSum += el;
-      const dist = Math.abs((x2 - x1) * (y1 - cy) - (x1 - cx) * (y2 - y1)) / el;
-      if (dist < minApothem) minApothem = dist;
-    }
-    const avgEdgeLen = edgeSum / n;
-    const apothem = Number.isFinite(minApothem) ? minApothem : 14;
-
-    let sxx = 0;
-    let syy = 0;
-    let sxy = 0;
-    for (const [x, y] of pts) {
-      const dx = x - cx;
-      const dy = y - cy;
-      sxx += dx * dx;
-      syy += dy * dy;
-      sxy += dx * dy;
-    }
-    sxx /= n;
-    syy /= n;
-    sxy /= n;
-    const trace = sxx + syy;
-    const disc = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy));
-    const eig1 = Math.max(1e-4, (trace + disc) * 0.5);
-    const eig2 = Math.max(1e-4, (trace - disc) * 0.5);
-    const aspectRatio = Math.sqrt(eig1 / eig2);
-
-    const thetaRad = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-    const cosT = Math.cos(thetaRad);
-    const sinT = Math.sin(thetaRad);
-    const a0 = Math.sqrt(eig1);
-    const b0 = Math.sqrt(eig2);
-    const normPts = pts.map(([x, y]) => {
-      const dx = x - cx;
-      const dy = y - cy;
-      return [(dx * cosT + dy * sinT) / a0, (-dx * sinT + dy * cosT) / b0] as [number, number];
-    });
-    let minScale = Infinity;
-    for (let i = 0; i < n; i++) {
-      const [x1, y1] = normPts[i];
-      const [x2, y2] = normPts[(i + 1) % n];
-      const el = Math.hypot(x2 - x1, y2 - y1) || 1;
-      const dist = Math.abs((x2 - x1) * y1 - x1 * (y2 - y1)) / el;
-      if (dist < minScale) minScale = dist;
-    }
-    const baseScale = Number.isFinite(minScale) ? minScale : 0.8;
-    const aIn = a0 * baseScale;
-    const bIn = b0 * baseScale;
-
-    let maxAngleDev = 0;
-    const targetInterior = ((n - 2) * Math.PI) / n;
-    for (let i = 0; i < n; i++) {
-      const prev = pts[(i - 1 + n) % n];
-      const cur = pts[i];
-      const next = pts[(i + 1) % n];
-      const u1x = prev[0] - cur[0];
-      const u1y = prev[1] - cur[1];
-      const u2x = next[0] - cur[0];
-      const u2y = next[1] - cur[1];
-      const l1 = Math.hypot(u1x, u1y) || 1;
-      const l2 = Math.hypot(u2x, u2y) || 1;
-      const ang = Math.acos(Math.max(-1, Math.min(1, (u1x * u2x + u1y * u2y) / (l1 * l2))));
-      maxAngleDev = Math.max(maxAngleDev, Math.abs(ang - targetInterior));
-    }
-    const isRegular = aspectRatio <= 1.08 && maxAngleDev <= (3.5 * Math.PI) / 180;
-    return { cx, cy, apothem, avgEdgeLen, aIn, bIn, thetaRad, isRegular };
-  };
 
   /**
    * 通过二分法在以端距 D 为弦的对称圆弧上插入 missingInterior = m - 1 个顶点，
@@ -715,72 +635,28 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       if (alpha < 0.35 || alpha > Math.PI - 0.12) return null;
 
       const extAngle = Math.PI - alpha;
-      const nIdeal = (2 * Math.PI) / extAngle;
-      const nReg = Math.max(3, Math.round(nIdeal));
-      const alphaReg = ((nReg - 2) * Math.PI) / nReg;
-      const lenRelDiff = Math.abs(lenA - lenB) / L;
-
-      if (Math.abs(alpha - alphaReg) <= (3.5 * Math.PI) / 180 && lenRelDiff <= 0.12) {
-        const halfAlpha = alpha * 0.5;
-        let bx = uAx + uBx;
-        let by = uAy + uBy;
-        const bLen = Math.hypot(bx, by);
-        if (bLen < 1e-3) return null;
-        bx /= bLen;
-        by /= bLen;
-        const apothem = (L * 0.5) * Math.tan(halfAlpha);
-        const distCO = (L * 0.5) / Math.max(1e-4, Math.cos(halfAlpha));
-        return {
-          isRegular: true,
-          totalEdges: nReg,
-          avgEdgeLen: L,
-          cx: cx + bx * distCO,
-          cy: cy + by * distCO,
-          apothem,
-        };
-      }
-
-      // 等边非正凸多边形补齐：选择满足 (N - 2) * L > |AB| + 0.05L 的最小整数 N >= 4
-      const D = Math.hypot(posB[0] - posA[0], posB[1] - posA[1]);
-      let N = Math.max(4, Math.ceil(D / L + 0.05) + 2);
-      if (N === 4) {
-        // 严格等边菱形 D = A + B - C（对等长双键四边均等）
-        const dPt: [number, number] = [posA[0] + posB[0] - cx, posA[1] + posB[1] - cy];
-        return {
-          isRegular: false,
-          totalEdges: 4,
-          avgEdgeLen: L,
-          polyPts: [posA, centerPos, posB, dPt],
-        };
-      }
-      // 确定外拱方向：背离 C 点
-      const mx = (posA[0] + posB[0]) * 0.5;
-      const my = (posA[1] + posB[1]) * 0.5;
-      const abx = posB[0] - posA[0];
-      const aby = posB[1] - posA[1];
-      const n0x = -aby;
-      const n0y = abx;
-      const outwardSign = (cx - mx) * n0x + (cy - my) * n0y <= 0 ? 1 : -1;
-      const extra = placeEquilateralClosingVertices(posB, posA, L, N - 2, -outwardSign);
-      if (extra.length === N - 3) {
-        return {
-          isRegular: false,
-          totalEdges: N,
-          avgEdgeLen: L,
-          polyPts: [posA, centerPos, posB, ...extra],
-        };
-      }
-      // 回退为菱形
-      const dPt: [number, number] = [posA[0] + posB[0] - cx, posA[1] + posB[1] - cy];
+      const nIdeal = (2 * Math.PI) / Math.max(0.12, extAngle);
+      const halfAlpha = alpha * 0.5;
+      let bx = uAx + uBx;
+      let by = uAy + uBy;
+      const bLen = Math.hypot(bx, by);
+      if (bLen < 1e-3) return null;
+      bx /= bLen;
+      by /= bLen;
+      const apothem = (L * 0.5) * Math.tan(halfAlpha);
+      const distCO = (L * 0.5) / Math.max(1e-4, Math.cos(halfAlpha));
+      // 统一使用内切正圆规则（连续平滑，无 3.5° 椭圆跳变）
       return {
-        isRegular: false,
-        totalEdges: 4,
+        isRegular: true,
+        totalEdges: Math.max(3, nIdeal),
         avgEdgeLen: L,
-        polyPts: [posA, centerPos, posB, dPt],
+        cx: cx + bx * distCO,
+        cy: cy + by * distCO,
+        apothem,
       };
     }
 
-    // 情况 2：k >= 3 的同向开放凸弧 / 未闭合不完整环
+    // 情况 2：k >= 3 的同向开放凸弧 / 未闭合不完整环 → 补齐为等边凸多边形并统一按内切正圆求解
     const pStart = chainPts[0];
     const pEnd = chainPts[k];
     const D = Math.hypot(pEnd[0] - pStart[0], pEnd[1] - pStart[1]);
@@ -795,31 +671,22 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     const extra = m === 1 ? [] : placeEquilateralClosingVertices(pEnd, pStart, L, m, -outwardSign);
     const polyPts = [...chainPts, ...extra];
     if (polyPts.length < 3) return null;
-    const ell = computeConvexPolygonEllipse(polyPts);
-    if (ell.isRegular) {
-      return {
-        isRegular: true,
-        totalEdges: polyPts.length,
-        avgEdgeLen: ell.avgEdgeLen,
-        polyPts,
-        cx: ell.cx,
-        cy: ell.cy,
-        apothem: ell.apothem,
-      };
-    }
+    const rm = computeRingMetrics(polyPts);
     return {
-      isRegular: false,
+      isRegular: true,
       totalEdges: polyPts.length,
-      avgEdgeLen: ell.avgEdgeLen,
+      avgEdgeLen: rm.avgEdgeLen,
       polyPts,
+      cx: rm.cx,
+      cy: rm.cy,
+      apothem: rm.apothem,
     };
   };
 
   /**
-   * 在已补齐（或固有）的凸多边形内绘制纯实线离域弧：
+   * 在已补齐（或固有）的凸多边形内绘制纯实线内切正圆离域弧：
    * - 圆心角严格按 θ = 2π * k / totalEdges 对称展开；
-   * - 正多边形：内切正圆弧，r = a - 0.2L；
-   * - 非正等边凸多边形：内切椭圆弧，半轴 rx = a_in - 0.2L, ry = b_in - 0.2L。
+   * - 半径统一为内切正圆半径 r = apothem - 0.2L（彻底消除 3.5° 椭圆跳变）。
    */
   const buildConvexPolygonDelocArc = (
     polyPts: Array<[number, number]>,
@@ -831,83 +698,35 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     const exactSpan = (2 * Math.PI * conjugatedBonds) / Math.max(3, totalEdges);
     const effSpan = Math.min(2 * Math.PI - 0.08, Math.max(0.25, exactSpan));
 
-    if (regularHint) {
-      const { cx, cy, apothem, avgEdgeLen } = regularHint;
-      const radius = Math.max(4, apothem - DELOC_INSET_RATIO * avgEdgeLen);
-      const angles = chainPts.map(([px, py]) => Math.atan2(py - cy, px - cx));
-      let totalSweep = 0;
-      for (let i = 0; i < angles.length - 1; i++) totalSweep += wrapPi(angles[i + 1] - angles[i]);
-      if (Math.abs(totalSweep) < 0.05) return null;
-      const dir = totalSweep >= 0 ? 1 : -1;
-      const midAngle = angles[0] + totalSweep * 0.5;
-      const effSweep = dir * effSpan;
-      const aStart = midAngle - effSweep * 0.5;
-      const aEnd = midAngle + effSweep * 0.5;
-      const sx = cx + radius * Math.cos(aStart);
-      const sy = cy + radius * Math.sin(aStart);
-      const ex = cx + radius * Math.cos(aEnd);
-      const ey = cy + radius * Math.sin(aEnd);
-      const largeArc = Math.abs(effSweep) > Math.PI ? 1 : 0;
-      const sweepFlag = effSweep >= 0 ? 1 : 0;
-      return {
-        d: `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 ${largeArc} ${sweepFlag} ${ex.toFixed(2)} ${ey.toFixed(2)}`,
-      };
-    }
-
-    if (polyPts.length < 3) return null;
-    const ell = computeConvexPolygonEllipse(polyPts);
-    const { cx, cy, apothem, avgEdgeLen, aIn, bIn, thetaRad, isRegular } = ell;
-
-    if (isRegular) {
-      return buildConvexPolygonDelocArc(polyPts, chainPts, conjugatedBonds, totalEdges, {
-        cx,
-        cy,
-        apothem,
-        avgEdgeLen,
-      });
-    }
-
-    const inset = DELOC_INSET_RATIO * avgEdgeLen;
-    const rx = Math.max(4, aIn - inset);
-    const ry = Math.max(3, bIn - inset);
-    const cosT = Math.cos(thetaRad);
-    const sinT = Math.sin(thetaRad);
-    const toLocalParam = (px: number, py: number) => {
-      const dx = px - cx;
-      const dy = py - cy;
-      const u = dx * cosT + dy * sinT;
-      const v = -dx * sinT + dy * cosT;
-      return Math.atan2(v / ry, u / rx);
-    };
-    const angles = chainPts.map(([px, py]) => toLocalParam(px, py));
+    const metrics = regularHint ?? (polyPts.length >= 3 ? computeRingMetrics(polyPts) : null);
+    if (!metrics) return null;
+    const { cx, cy, apothem, avgEdgeLen } = metrics;
+    const radius = Math.max(4, apothem - DELOC_INSET_RATIO * avgEdgeLen);
+    const angles = chainPts.map(([px, py]) => Math.atan2(py - cy, px - cx));
     let totalSweep = 0;
     for (let i = 0; i < angles.length - 1; i++) totalSweep += wrapPi(angles[i + 1] - angles[i]);
     if (Math.abs(totalSweep) < 0.05) return null;
     const dir = totalSweep >= 0 ? 1 : -1;
     const midAngle = angles[0] + totalSweep * 0.5;
     const effSweep = dir * effSpan;
-    const phiStart = midAngle - effSweep * 0.5;
-    const phiEnd = midAngle + effSweep * 0.5;
-    const toWorld = (phi: number): [number, number] => {
-      const u = rx * Math.cos(phi);
-      const v = ry * Math.sin(phi);
-      return [cx + u * cosT - v * sinT, cy + u * sinT + v * cosT];
-    };
-    const [sx, sy] = toWorld(phiStart);
-    const [ex, ey] = toWorld(phiEnd);
-    const deg = (thetaRad * 180) / Math.PI;
+    const aStart = midAngle - effSweep * 0.5;
+    const aEnd = midAngle + effSweep * 0.5;
+    const sx = cx + radius * Math.cos(aStart);
+    const sy = cy + radius * Math.sin(aStart);
+    const ex = cx + radius * Math.cos(aEnd);
+    const ey = cy + radius * Math.sin(aEnd);
     const largeArc = Math.abs(effSweep) > Math.PI ? 1 : 0;
     const sweepFlag = effSweep >= 0 ? 1 : 0;
     return {
-      d: `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${rx.toFixed(2)} ${ry.toFixed(2)} ${deg.toFixed(2)} ${largeArc} ${sweepFlag} ${ex.toFixed(2)} ${ey.toFixed(2)}`,
+      d: `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 ${largeArc} ${sweepFlag} ${ex.toFixed(2)} ${ey.toFixed(2)}`,
     };
   };
 
   /**
    * 开放多折锯齿链单侧偏移路径构建：
-   * - 凹拐点采用内切正圆弧（r = a_i - 0.2L，与两侧 0.2L 平行偏移线严格相切）；
-   * - 相邻圆弧之间直接以直线段连接端点（去除突起的外拐角圆弧与延长切线）；
-   * - 若中间凸拐角异常尖锐（< 100°）导致直连线贴近/穿过原子，则插入单个最小安全避让点。
+   * - 凹拐点采用内切正圆弧（r = a_i - 0.2L）；
+   * - 凸拐点采用以顶点为圆心、半径 0.2L 的平滑外绕正圆弧（避免强行直线跨凸顶点穿键或折出尖角）；
+   * - 相邻圆弧的端点之间直接以直线段相连（天然与两侧圆弧 G¹ 相切且恒距化学键 0.2L）。
    * - 返回 SVG d、精确总长度 totalLength 及外部取代基拥挤度 crowdScore。
    */
   const buildZigzagDelocPath = (
@@ -945,8 +764,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       chainPts[chainPts.length - 1][1] - segUnits[lastSegIdx][1] * endTrim + segNormals[lastSegIdx][1] * dOff,
     ];
 
-    interface ConcaveArcSeg {
-      vertIdx: number;
+    interface ZigzagArcSeg {
       inX: number;
       inY: number;
       outX: number;
@@ -955,7 +773,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       sweepFlag: number;
       arcLen: number;
     }
-    const concaveArcs: ConcaveArcSeg[] = [];
+    const cornerArcs: ZigzagArcSeg[] = [];
     for (let i = 1; i < chainPts.length - 1; i++) {
       const [vx, vy] = chainPts[i];
       const uPrev = segUnits[i - 1];
@@ -982,8 +800,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const outY = vy + uNext[1] * tanBack + nNext[1] * dOff;
         const sweepFlag = turn > 0 ? 1 : 0;
         const arcAngle = Math.PI - 2 * halfA;
-        concaveArcs.push({
-          vertIdx: i,
+        cornerArcs.push({
           inX,
           inY,
           outX,
@@ -991,6 +808,23 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           rArc,
           sweepFlag,
           arcLen: rArc * arcAngle,
+        });
+      } else {
+        // 凸拐点：以顶点为圆心、半径 dOff = 0.2L 的外绕正圆弧（平滑衔接相邻直线段，消除尖角）
+        const inX = vx + nPrev[0] * dOff;
+        const inY = vy + nPrev[1] * dOff;
+        const outX = vx + nNext[0] * dOff;
+        const outY = vy + nNext[1] * dOff;
+        const sweepFlag = turn > 0 ? 1 : 0;
+        const arcAngle = Math.acos(Math.max(-1, Math.min(1, nPrev[0] * nNext[0] + nPrev[1] * nNext[1])));
+        cornerArcs.push({
+          inX,
+          inY,
+          outX,
+          outY,
+          rArc: dOff,
+          sweepFlag,
+          arcLen: dOff * arcAngle,
         });
       }
     }
@@ -1007,57 +841,14 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       curY = ty;
     };
 
-    // 检查两弧直连段是否与中间凸拐角过近（< 0.12L 时加单个最小避让点，正常 ~120° 链保持纯直线直连）
-    const connectWithClearance = (
-      x1: number,
-      y1: number,
-      x2: number,
-      y2: number,
-      fromVertIdx: number,
-      toVertIdx: number
-    ) => {
-      const sdx = x2 - x1;
-      const sdy = y2 - y1;
-      const slen = Math.hypot(sdx, sdy);
-      if (slen > 1e-3) {
-        const minClearance = 0.12 * avgEdge;
-        for (let vi = fromVertIdx + 1; vi < toVertIdx; vi++) {
-          const [cx, cy] = chainPts[vi];
-          const nPrev = segNormals[vi - 1];
-          const nNext = segNormals[vi];
-          let bx = nPrev[0] + nNext[0];
-          let by = nPrev[1] + nNext[1];
-          const bLen = Math.hypot(bx, by);
-          if (bLen < 1e-4) continue;
-          bx /= bLen;
-          by /= bLen;
-          // 投影求直连线段在顶点处沿外法向的有符号间距
-          const t = Math.max(0, Math.min(1, ((cx - x1) * sdx + (cy - y1) * sdy) / (slen * slen)));
-          const px = x1 + sdx * t;
-          const py = y1 + sdy * t;
-          const signedClear = (px - cx) * bx + (py - cy) * by;
-          if (signedClear < minClearance) {
-            pushLine(cx + bx * dOff, cy + by * dOff);
-          }
-        }
-      }
-      pushLine(x2, y2);
-    };
-
-    if (concaveArcs.length === 0) {
-      connectWithClearance(curX, curY, pEnd[0], pEnd[1], 0, chainPts.length - 1);
-    } else {
-      let prevVertIdx = 0;
-      for (const arc of concaveArcs) {
-        connectWithClearance(curX, curY, arc.inX, arc.inY, prevVertIdx, arc.vertIdx);
-        totalLength += arc.arcLen;
-        d += ` A ${arc.rArc.toFixed(2)} ${arc.rArc.toFixed(2)} 0 0 ${arc.sweepFlag} ${arc.outX.toFixed(2)} ${arc.outY.toFixed(2)}`;
-        curX = arc.outX;
-        curY = arc.outY;
-        prevVertIdx = arc.vertIdx;
-      }
-      connectWithClearance(curX, curY, pEnd[0], pEnd[1], prevVertIdx, chainPts.length - 1);
+    for (const arc of cornerArcs) {
+      pushLine(arc.inX, arc.inY);
+      totalLength += arc.arcLen;
+      d += ` A ${arc.rArc.toFixed(2)} ${arc.rArc.toFixed(2)} 0 0 ${arc.sweepFlag} ${arc.outX.toFixed(2)} ${arc.outY.toFixed(2)}`;
+      curX = arc.outX;
+      curY = arc.outY;
     }
+    pushLine(pEnd[0], pEnd[1]);
 
     // 统计该侧外部取代基与近邻原子拥挤度（用于对称等长锯齿链选更空旷一侧）
     const chainSet = new Set(chainIds);
@@ -2576,11 +2367,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </text>
             )}
 
-            {/* 过渡/内过渡金属与零价金属单质在开启孤对电子显示时的紧致小 * 脚注提示（核反应上下文或单核素卡片中不展示） */}
+            {/* 过渡/内过渡金属与零价金属单质在开启孤对电子显示时的紧致小 * 脚注提示（与 He 等核外电子孤对提示口径统一） */}
             {showLonePairs &&
               label.visible &&
-              !isNuclearContext &&
-              !(graph.atoms.length === 1 && atom.isotope != null && atom.isotope > 0) &&
               (() => {
                 const z = atom.atomic_num;
                 const nbCoords = neighborMap.get(atom.id)?.coords ?? [];

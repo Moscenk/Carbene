@@ -86,6 +86,7 @@ import {
 import {
   formatNuclideLabel,
   getNuclideEnglishName,
+  isEffectiveNuclearEdge,
   resolveSubatomicParticleInfo,
 } from '../kernel/nuclearChemEngine';
 import {
@@ -6126,7 +6127,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const nodeCoeffUpdates = new Map<string, number>();
 
     const nextEdges = mergedDoc.edges.map((e) => {
-      if (e.reactants.length === 0 || e.products.length === 0 || e.arrow_kind === 'nuclear') return e;
+      if (e.reactants.length === 0 || e.products.length === 0 || isEffectiveNuclearEdge(e, nodeMap)) return e;
       const rGraphs = e.reactants
         .map((r) => nodeMap.get(r.node_id)?.graph)
         .filter((g): g is ChemGraph => Boolean(g));
@@ -6835,7 +6836,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
     if (!edge) return { balanced: false, message: '未找到反应边' };
-    if (edge.arrow_kind === 'nuclear') {
+    const docNodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+    if (isEffectiveNuclearEdge(edge, docNodeMap)) {
       return { balanced: false, message: '核反应边按核子数与电荷守恒，不走化学配平' };
     }
     const mergedDoc = mergeDuplicateEdgeProducts(doc, new Set([edgeId]));
