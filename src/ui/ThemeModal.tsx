@@ -49,15 +49,14 @@ const CUSTOM_FIELD_GROUPS: Array<{
   {
     title: '画布卡片与反应箭头',
     fields: [
-      { key: 'nodeBorderNormal', label: '常规卡片边框', desc: '未选中普通分子卡片外框（默认蓝色系，与反应箭头协调）' },
       { key: 'nodeBorderCatalyst', label: '催化剂边框', desc: '催化剂/原位活化卡片边框' },
       { key: 'nodeBorderSolventConflict', label: '溶剂冲突边框', desc: '高危不相容预警卡片边框' },
       { key: 'nodeBorderIntermediate', label: '中间体边框', desc: '反应中间体虚线卡片边框' },
       { key: 'nodeBorderTransitionState', label: '过渡态边框', desc: 'TS‡ 过渡态卡片边框' },
       { key: 'nodeBorderPhoton', label: '光波卡边框', desc: '光化学激发光源卡片边框' },
-      { key: 'arrowDefault', label: '反应箭头默认色', desc: '普通/可逆反应箭头与箭头头' },
+      { key: 'arrowDefault', label: '化学反应与卡片边框', desc: '化学反应箭头与未选中常规分子卡片边框的统一蓝色' },
       { key: 'arrowActive', label: '选中状态色', desc: '选中分子卡片、选中/待重算反应箭头的高亮色' },
-      { key: 'arrowNuclear', label: '核反应箭头色', desc: '核衰变与核反应双线箭头' },
+      { key: 'arrowNuclear', label: '核反应与核素边框', desc: '核反应双线箭头、支线及参与核反应卡片边框的统一红色' },
     ],
   },
   {
@@ -96,6 +95,8 @@ export const ThemeModal: React.FC = () => {
   const setCardShowHillFormula = useWorkspaceStore((s) => s.setCardShowHillFormula);
   const cardShowMw = useWorkspaceStore((s) => s.cardShowMw);
   const setCardShowMw = useWorkspaceStore((s) => s.setCardShowMw);
+  const bondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
+  const setBondStrokeWidth = useWorkspaceStore((s) => s.setBondStrokeWidth);
   const statusLightDurationSec = useWorkspaceStore((s) => s.statusLightDurationSec);
   const setStatusLightDurationSec = useWorkspaceStore((s) => s.setStatusLightDurationSec);
   const networkProxyMode = useWorkspaceStore((s) => s.networkProxyMode);
@@ -790,6 +791,39 @@ export const ThemeModal: React.FC = () => {
                   />
                   附加显示 Hill 分子式
                 </label>
+              </div>
+
+              <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-300">分子线条粗细</span>
+                  <span className="font-mono text-xs text-slate-200">{bondStrokeWidth.toFixed(1)}px</span>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="inline-flex border border-[color:var(--cb-border)] overflow-hidden shrink-0">
+                    {([1.5, 2.0, 2.5, 3.0] as const).map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => setBondStrokeWidth(w)}
+                        className={`px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
+                          Math.abs(bondStrokeWidth - w) < 0.05 ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                        }`}
+                      >
+                        {w.toFixed(1)}px
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={4}
+                    step={0.1}
+                    value={bondStrokeWidth}
+                    onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
+                    className="flex-1 min-w-[100px] accent-[var(--cb-accent)] cursor-pointer"
+                    aria-label="分子线条粗细"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-800/70">

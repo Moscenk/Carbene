@@ -16,6 +16,21 @@ pub struct ElementInfo {
     pub gasteiger_c: f64,
 }
 
+const ZERO_PARTICLE_ELEMENT: ElementInfo = ElementInfo {
+    atomic_num: 0,
+    symbol: "",
+    valence_electrons: 0,
+    default_valence: 0,
+    max_octet_electrons: 0,
+    period: 0,
+    is_transition_metal: false,
+    atomic_weight: 0.0,
+    exact_mass: 0.0,
+    gasteiger_a: 0.0,
+    gasteiger_b: 0.0,
+    gasteiger_c: 0.0,
+};
+
 const DEFAULT_ELEMENT: ElementInfo = ElementInfo {
     atomic_num: 6,
     symbol: "C",
@@ -153,6 +168,9 @@ pub static ELEMENTS: &[ElementInfo] = &[
 ];
 
 pub fn element_by_num(atomic_num: u8) -> &'static ElementInfo {
+    if atomic_num == 0 {
+        return &ZERO_PARTICLE_ELEMENT;
+    }
     ELEMENTS
         .iter()
         .find(|e| e.atomic_num == atomic_num)

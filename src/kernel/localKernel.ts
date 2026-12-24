@@ -133,7 +133,24 @@ export const ELEMENTS: ElementMeta[] = [
   { atomic_num: 118, symbol: 'Og', valence_electrons: 8, default_valence: 0, max_octet_electrons: 12, period: 7, is_transition_metal: false, atomic_weight: 294.0, exact_mass: 294.21392, gasteiger_a: 8.6, gasteiger_b: 7.8, gasteiger_c: 1.0, color: '#a78bfa' },
 ];
 
+const ZERO_PARTICLE_ELEMENT: ElementMeta = {
+  atomic_num: 0,
+  symbol: '',
+  valence_electrons: 0,
+  default_valence: 0,
+  max_octet_electrons: 0,
+  period: 0,
+  is_transition_metal: false,
+  atomic_weight: 0,
+  exact_mass: 0,
+  gasteiger_a: 0,
+  gasteiger_b: 0,
+  gasteiger_c: 0,
+  color: '#64748b',
+};
+
 export function elementByNum(atomicNum: number): ElementMeta {
+  if (atomicNum <= 0) return ZERO_PARTICLE_ELEMENT;
   return ELEMENTS.find((e) => e.atomic_num === atomicNum) ?? ELEMENTS.find((e) => e.atomic_num === 6)!;
 }
 
@@ -268,6 +285,12 @@ export function cloneGraph(graph: ChemGraph): ChemGraph {
 
 export function perceiveImplicitHAndLonePairs(graph: ChemGraph): void {
   for (const atom of graph.atoms) {
+    // 核粒子/占位伪原子（atomic_num <= 0）不参与化学隐式氢与孤对电子推算
+    if (atom.atomic_num <= 0) {
+      atom.implicit_h = 0;
+      atom.lone_pairs = 0;
+      continue;
+    }
     const explicitSum = explicitBondOrderSum(graph, atom.id);
     const elem = elementByNum(atom.atomic_num);
 
@@ -354,6 +377,8 @@ export function runValenceDiagnostics(graph: ChemGraph): ValenceDiag[] {
   const diags: ValenceDiag[] = [];
 
   for (const atom of graph.atoms) {
+    // 核粒子/占位伪原子（atomic_num <= 0）不参与化学价态/八隅体诊断
+    if (atom.atomic_num <= 0) continue;
     const elem = elementByNum(atom.atomic_num);
     const explicitSum = explicitBondOrderSum(graph, atom.id);
     const totalBonds = explicitSum + atom.implicit_h;
@@ -516,6 +541,24 @@ export function computeSummary(graph: ChemGraph): GraphSummary {
   const hInfo = elementByNum(1);
 
   for (const atom of materialized.atoms) {
+    if (atom.atomic_num <= 0) {
+      const pLabel =
+        (atom.r_group_label || atom.superatom_label || '').trim() ||
+        (atom.formal_charge < 0 ? 'e⁻' : atom.formal_charge > 0 ? 'e⁺' : 'n');
+      counts.set(pLabel, (counts.get(pLabel) ?? 0) + 1);
+      const pMass =
+        pLabel === 'n'
+          ? 1.008665
+          : pLabel === 'p' || pLabel === 'p⁺'
+            ? 1.007276
+            : pLabel === 'e⁻' || pLabel === 'β⁻' || pLabel === 'e⁺' || pLabel === 'β⁺'
+              ? 0.000549
+              : 0;
+      exactMass += pMass;
+      molWeight += pMass;
+      netCharge += atom.formal_charge;
+      continue;
+    }
     const info = elementByNum(atom.atomic_num);
     counts.set(info.symbol, (counts.get(info.symbol) ?? 0) + 1);
     const hasIso = atom.isotope != null && atom.isotope > 0;
@@ -567,6 +610,10 @@ export function computeSummary(graph: ChemGraph): GraphSummary {
  */
 export function recomputeLonePairsPreservingH(graph: ChemGraph): void {
   for (const atom of graph.atoms) {
+    if (atom.atomic_num <= 0) {
+      atom.lone_pairs = 0;
+      continue;
+    }
     const elem = elementByNum(atom.atomic_num);
     if (elem.is_transition_metal) continue;
     const explicitSum = explicitBondOrderSum(graph, atom.id);

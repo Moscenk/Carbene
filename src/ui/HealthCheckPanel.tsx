@@ -92,8 +92,9 @@ export const HealthCheckPanel: React.FC = () => {
       }
     }
 
-    // 3) 反应边未配平（明确说明哪一侧多出什么原子及影响）
+    // 3) 反应边未配平（明确说明哪一侧多出什么原子及影响；核反应遵循 A/Z 守恒而非化学元素守恒，跳过化学配平筛查）
     for (const edge of doc.edges) {
+      if (edge.arrow_kind === 'nuclear') continue;
       const lhs: Record<string, number> = {};
       const rhs: Record<string, number> = {};
       for (const r of edge.reactants) {
@@ -203,7 +204,7 @@ export const HealthCheckPanel: React.FC = () => {
           ))}
         </div>
 
-        {doc.edges.length > 0 && warnCount > 0 && (
+        {doc.edges.some((e) => e.arrow_kind !== 'nuclear') && warnCount > 0 && (
           <button
             type="button"
             onClick={async () => {

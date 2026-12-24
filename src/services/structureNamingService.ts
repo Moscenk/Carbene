@@ -219,8 +219,12 @@ export function isDatabaseRegistryId(name: string | undefined | null): boolean {
   if (!name) return false;
   const s = name.trim();
   if (!s) return false;
+  // 识别并拦截 PubChem 内部引用号（含多组分混拼如 "RefChem:934548 · RefChem:934548 · Iron"）
+  if (/(?:^|[\s·,;+/])refchem\s*[-_:]?\s*\d+/i.test(s)) {
+    return true;
+  }
   if (
-    /^(?:s?chembl|dtxsid|dtxcid|cid|sid|nsc|akos|zinc|mfcd|einecs|unii|mls|hms|ccg|bdbm|ncgc|molport|en300|pubchem|chebi|kegg|hmdb|drugbank|cas)\s*[-_:]?\s*\d+/i.test(
+    /^(?:s?chembl|dtxsid|dtxcid|cid|sid|nsc|akos|zinc|mfcd|einecs|unii|mls|hms|ccg|bdbm|ncgc|molport|en300|pubchem|chebi|kegg|hmdb|drugbank|cas|refchem)\s*[-_:]?\s*\d+/i.test(
       s
     )
   ) {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, GitFork, Loader2, Play, PlusCircle, Replace, Sparkles, X } from 'lucide-react';
-import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
 import {
   createConstitutionalIsomerSession,
   type ConstitutionalIsomerEntry,
@@ -320,9 +320,18 @@ export const IsomerExplorerModal: React.FC = () => {
                         {item.relationshipZh} · {item.descriptorsText}
                       </div>
                       <div className="h-36 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
-                        <svg viewBox={computeGraphBox(item.graph)} className="w-full h-full">
-                          <MoleculeSvg graph={item.graph} showLonePairs={false} />
-                        </svg>
+                        {(() => {
+                          const vb = computeGraphBox(item.graph);
+                          return (
+                            <svg viewBox={vb} className="w-full h-full">
+                              <MoleculeSvg
+                                graph={item.graph}
+                                renderScale={computeViewBoxRenderScale(vb, 220, 144)}
+                                showLonePairs={false}
+                              />
+                            </svg>
+                          );
+                        })()}
                       </div>
                       <div className="flex items-center justify-between gap-1.5 pt-1">
                         <span className="font-mono text-slate-400">{sum.formula}</span>
@@ -367,9 +376,18 @@ export const IsomerExplorerModal: React.FC = () => {
                       {item.ruleZh} · ΔG_taut = {item.deltaGKj >= 0 ? '+' : ''}{item.deltaGKj} kJ/mol
                     </div>
                     <div className="h-36 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
-                      <svg viewBox={computeGraphBox(item.graph)} className="w-full h-full">
-                        <MoleculeSvg graph={item.graph} showLonePairs />
-                      </svg>
+                      {(() => {
+                        const vb = computeGraphBox(item.graph);
+                        return (
+                          <svg viewBox={vb} className="w-full h-full">
+                            <MoleculeSvg
+                              graph={item.graph}
+                              renderScale={computeViewBoxRenderScale(vb, 220, 144)}
+                              showLonePairs
+                            />
+                          </svg>
+                        );
+                      })()}
                     </div>
                     <div className="flex items-center justify-between gap-1.5 pt-1">
                       <span className="font-mono text-slate-400">{item.formula}</span>
@@ -413,9 +431,18 @@ export const IsomerExplorerModal: React.FC = () => {
                       {item.octetComplete ? '八隅体完整' : '缺电子电荷分离'} · {item.noteZh}
                     </div>
                     <div className="h-36 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
-                      <svg viewBox={computeGraphBox(item.graph)} className="w-full h-full">
-                        <MoleculeSvg graph={item.graph} showLonePairs />
-                      </svg>
+                      {(() => {
+                        const vb = computeGraphBox(item.graph);
+                        return (
+                          <svg viewBox={vb} className="w-full h-full">
+                            <MoleculeSvg
+                              graph={item.graph}
+                              renderScale={computeViewBoxRenderScale(vb, 220, 144)}
+                              showLonePairs
+                            />
+                          </svg>
+                        );
+                      })()}
                     </div>
                     <div className="flex items-center justify-end gap-1.5 pt-1">
                       <button
@@ -492,9 +519,18 @@ export const IsomerExplorerModal: React.FC = () => {
                             {card.entry.noteZh || card.entry.categoryZh}
                           </div>
                           <div className="h-36 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
-                            <svg viewBox={computeGraphBox(card.graph)} className="w-full h-full">
-                              <MoleculeSvg graph={card.graph} showLonePairs={false} />
-                            </svg>
+                            {(() => {
+                              const vb = computeGraphBox(card.graph);
+                              return (
+                                <svg viewBox={vb} className="w-full h-full">
+                                  <MoleculeSvg
+                                    graph={card.graph}
+                                    renderScale={computeViewBoxRenderScale(vb, 220, 144)}
+                                    showLonePairs={false}
+                                  />
+                                </svg>
+                              );
+                            })()}
                           </div>
                           <div className="flex items-center justify-between gap-1.5 pt-1">
                             <span className="font-mono text-slate-400 truncate" title={card.entry.smiles}>

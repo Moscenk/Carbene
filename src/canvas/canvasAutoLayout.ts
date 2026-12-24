@@ -1,29 +1,40 @@
 import type { CanvasDocument, CanvasNode } from '../kernel/types';
+import { computeSummary } from '../kernel/localKernel';
 
-export const CANVAS_CARD_W = 280;
-export const CANVAS_CARD_H = 244;
+export const CANVAS_GRID_U = 25;
+export const CANVAS_CARD_W = 300; // 12U
+export const CANVAS_CARD_H = 250; // 10U
 
 export type AutoLayoutSpacingPreset = 'compact' | 'standard' | 'relaxed';
 
-const BASE_COL_GAP = 190;
-const BASE_ROW_GAP = 64;
-const BASE_LANE_GAP = 92;
+const BASE_COL_GAP = 300; // 12U（扣掉双侧 25px 汇合线后主干净宽 250px，200px 条件胶囊左右各留 25px）
+const BASE_ROW_GAP = 75;  // 3U（同列多反应物/多产物之间放 "+" 圆标）
+const BASE_LANE_GAP = 100; // 4U（独立连通分量垂直间距）
 
-let COL_GAP = BASE_COL_GAP; // 给反应箭头、条件胶囊留足水平空间
-const CATALYST_COL_GAP = CANVAS_CARD_W + 96; // 含催化剂卡片的反应边放宽列距，让催化剂居中悬浮于箭头正上方
-const GENERATED_CATALYST_COL_GAP = CANVAS_CARD_W + 420; // 含原位活化生成催化剂的串联反应边放宽列距，使左侧次要活化反应胶囊与居中催化剂卡片零重叠
-const EXPANDED_INT_COL_GAP = 540; // 展开反应中间体列时放宽列距，同时容纳中间体卡片与左右双过渡态箭头
-let ROW_GAP = BASE_ROW_GAP;  // 给同一列多反应物/多产物之间的 "+" 号留足垂直空间
-let LANE_GAP = BASE_LANE_GAP; // 独立连通分量（例如对比路线 A/B）之间的垂直间距
+let COL_GAP = BASE_COL_GAP;
+const CATALYST_COL_GAP = 400; // 16U（300px 催化剂居中，两侧各留 50px）
+const GENERATED_CATALYST_COL_GAP = 750; // 30U（300px 催化剂居中，两侧各留 225px 容纳左侧 200px 活化胶囊）
+const EXPANDED_INT_COL_GAP = 550; // 22U（250px 中间体卡片 + 左右双过渡态箭头各 150px）
+let ROW_GAP = BASE_ROW_GAP;
+let LANE_GAP = BASE_LANE_GAP;
 
 export function setAutoLayoutSpacingScale(preset: AutoLayoutSpacingPreset): void {
-  const k = preset === 'compact' ? 0.78 : preset === 'relaxed' ? 1.28 : 1.0;
-  COL_GAP = Math.round(BASE_COL_GAP * k);
-  ROW_GAP = Math.round(BASE_ROW_GAP * k);
-  LANE_GAP = Math.round(BASE_LANE_GAP * k);
+  if (preset === 'compact') {
+    COL_GAP = 250; // 10U
+    ROW_GAP = 50;  // 2U
+    LANE_GAP = 75; // 3U
+  } else if (preset === 'relaxed') {
+    COL_GAP = 350;  // 14U
+    ROW_GAP = 100;  // 4U
+    LANE_GAP = 125; // 5U
+  } else {
+    COL_GAP = BASE_COL_GAP;   // 300 = 12U
+    ROW_GAP = BASE_ROW_GAP;   // 75  = 3U
+    LANE_GAP = BASE_LANE_GAP; // 100 = 4U
+  }
 }
-const ORIGIN_X = 64;
-const ORIGIN_Y = 56;
+const ORIGIN_X = 50; // 2U
+const ORIGIN_Y = 50; // 2U
 
 export interface AutoLayoutOptions {
   /** 已在画布上展开中间体的反应边 ID → 中间体列半高（px，单卡 106 / 双卡堆叠 234） */
@@ -41,6 +52,79 @@ export interface AutoLayoutResult {
  * 2. 在每个分量内按最长拓扑深度分配列（Column / Layer），同一步的共反应物自动对齐到同一列；
  * 3. 在每一列内按上游质心（barycenter）排序并保持同反应边共反应物紧邻，确保 "+" 徽标与汇合箭头零交叉、零卡片重叠。
  */
+const SMALL_BYPRODUCT_FORMULAS = new Set([
+  'H2O', 'H2', 'O2', 'N2', 'CO2', 'CO', 'NH3', 'HCl', 'HBr', 'HI', 'HF',
+  'H2S', 'SO2', 'NO', 'NO2', 'N2O', 'CH4', 'HCN', 'HN3',
+]);
+
+const SIMPLE_INORGANIC_SALT_FORMULAS = new Set([
+  'NaCl', 'NaBr', 'NaI', 'NaF', 'KCl', 'KBr', 'KI', 'KF',
+  'LiCl', 'LiBr', 'LiI', 'MgCl2', 'MgBr2', 'CaCl2',
+  'Na2SO4', 'K2SO4', 'Na2CO3', 'K2CO3', 'NaHCO3', 'KHCO3',
+  'NH4Cl', 'NH4Br', 'NH4I', 'NaOAc', 'KOAc',
+]);
+
+const PURE_INORGANIC_CARBON_FORMULAS = new Set([
+  'CO2', 'CO', 'CO3', 'HCO3', 'Na2CO3', 'K2CO3', 'NaHCO3', 'KHCO3', 'CaCO3',
+  'MgCO3', 'BaCO3', 'H2CO3', 'HCN', 'NaCN', 'KCN', 'CN',
+]);
+
+/**
+ * 统一评估化学/核反应中物种的“主产物/主底物权重”（分值越大越靠上排布，确保主产物在上、副产物在下）。
+ */
+export function scoreProductMainness(
+  node: CanvasNode | undefined,
+  isNuclearEdge: boolean,
+  hasOutgoingEdge = false
+): number {
+  if (!node) return 0;
+  const atoms = node.graph.atoms;
+  if (atoms.length === 0) return 0;
+  const summary = computeSummary(node.graph);
+  const formula = (summary.formula || '').trim();
+
+  if (isNuclearEdge) {
+    // 亚原子粒子（e⁻, e⁺, n, p⁺, γ, νₑ, ν̄ₑ）永远排在最下方
+    if (atoms.some((a) => a.atomic_num <= 0)) {
+      const lbl = (atoms[0]?.r_group_label || node.title || '').toLowerCase();
+      let bonus = 5;
+      if (lbl === 'n' || lbl === 'p' || lbl === 'p⁺' || lbl.includes('中子') || lbl.includes('质子')) {
+        bonus = 40;
+      } else if (lbl.includes('e⁻') || lbl.includes('e⁺') || lbl.includes('β') || lbl.includes('电子')) {
+        bonus = 20;
+      } else if (lbl.includes('γ') || lbl.includes('光子')) {
+        bonus = 10;
+      }
+      return 100 + bonus;
+    }
+    // 分子级放射性嬗变子体（多原子分子）优先级最高
+    if (atoms.length > 1) {
+      return 4000 + summary.heavy_atoms * 10 + (hasOutgoingEdge ? 500 : 0);
+    }
+    // 单核素
+    const atom = atoms[0];
+    const z = atom.atomic_num;
+    const a = atom.isotope != null && atom.isotope > 0 ? atom.isotope : Math.round(summary.mol_weight);
+    if (a <= 4 && !hasOutgoingEdge) {
+      return 1000 + a * 10 + z;
+    }
+    return 2000 + (hasOutgoingEdge ? 800 : 0) + a * 5 + z * 0.5;
+  }
+
+  // 化学反应分层：小分子副产物 < 简单无机盐 < 其他无机主产物/配合物/沉淀 < 有机主产物
+  if (SMALL_BYPRODUCT_FORMULAS.has(formula)) {
+    return 1000 + summary.heavy_atoms * 2 + summary.mol_weight * 0.1;
+  }
+  if (SIMPLE_INORGANIC_SALT_FORMULAS.has(formula)) {
+    return 2000 + (hasOutgoingEdge ? 400 : 0) + summary.heavy_atoms * 5 + summary.mol_weight * 0.2;
+  }
+  const hasCarbon = atoms.some((a) => a.atomic_num === 6);
+  if (hasCarbon && !PURE_INORGANIC_CARBON_FORMULAS.has(formula)) {
+    return 4000 + (hasOutgoingEdge ? 600 : 0) + summary.heavy_atoms * 20 + summary.mol_weight * 0.2;
+  }
+  return 3000 + (hasOutgoingEdge ? 500 : 0) + summary.heavy_atoms * 15 + summary.mol_weight * 0.2;
+}
+
 /**
  * 计算反应物与产物之间的骨架/元素谱系相似度（用于多反应物→多产物时按行对齐，
  * 例如「苯 ↔ 溴苯」、「液溴 ↔ 溴化氢」，避免产物上下颠倒）。
@@ -303,28 +387,26 @@ export function computeReactionCanvasLayout(
         });
 
         // 只要存在 ≥2 条出边（含已自动分身后的独立边组），均按出边组顺序（活化边在上、主反应按原 Y 排序）
-        // 与组内重原子数降序（主底物在上、小试剂在下）排布 col0，彻底避免预反应与主反应混排交叉
-        const heavyCount = (id: string) =>
-          (nodeMap.get(id)?.graph.atoms ?? []).filter((a) => a.atomic_num > 1).length;
+        // 与组内主底物权重降序（主底物/重核素在上、小试剂/粒子在下）排布 col0，彻底避免预反应与主反应混排交叉
+        const isNuclearComp = compEdges.some((e) => e.arrow_kind === 'nuclear');
         columns[0].sort((a, b) => {
           const la = nodeEdgeIndices.get(a) ?? [];
           const lb = nodeEdgeIndices.get(b) ?? [];
           const bcA = la.length > 0 ? la.reduce((s, v) => s + v, 0) / la.length : 1e6 + (nodeIndex.get(a) ?? 0);
           const bcB = lb.length > 0 ? lb.reduce((s, v) => s + v, 0) / lb.length : 1e6 + (nodeIndex.get(b) ?? 0);
           if (Math.abs(bcA - bcB) > 1e-4) return bcA - bcB;
-          const ha = heavyCount(a);
-          const hb = heavyCount(b);
-          if (ha !== hb) return hb - ha;
+          const ma = scoreProductMainness(nodeMap.get(a), isNuclearComp, false);
+          const mb = scoreProductMainness(nodeMap.get(b), isNuclearComp, false);
+          if (Math.abs(ma - mb) > 1e-3) return mb - ma;
           return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
         });
       } else {
-        // 单反应步内按主底物在上、小分子试剂在下排序（重原子数降序，相同则保留原序）
-        const heavyCount = (id: string) =>
-          (nodeMap.get(id)?.graph.atoms ?? []).filter((a) => a.atomic_num > 1).length;
+        // 单反应步内按主底物/重核素在上、小分子试剂/粒子在下排序
+        const isNuclearComp = compEdges.some((e) => e.arrow_kind === 'nuclear');
         columns[0].sort((a, b) => {
-          const ha = heavyCount(a);
-          const hb = heavyCount(b);
-          if (ha !== hb) return hb - ha;
+          const ma = scoreProductMainness(nodeMap.get(a), isNuclearComp, false);
+          const mb = scoreProductMainness(nodeMap.get(b), isNuclearComp, false);
+          if (Math.abs(ma - mb) > 1e-3) return mb - ma;
           return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
         });
       }
@@ -368,17 +450,28 @@ export function computeReactionCanvasLayout(
           }
         }
       }
-      // 多产物按反应物骨架/元素谱系行对齐（如 苯→溴苯、液溴→HBr），杜绝上下颠倒
+      // 多产物统一按「主产物在上、副产物在下」排序（化学反应与核反应通用；仅同层级近似权重时参考反应物谱系行对齐）
       for (const edge of compEdges) {
         const edgePInCol = edge.products
           .map((p) => p.node_id)
           .filter((id) => (layer.get(id) ?? -1) === c);
+        if (edgePInCol.length < 2) continue;
+
+        const isNuclearEdge = edge.arrow_kind === 'nuclear';
+        const mainnessMap = new Map<string, number>();
+        for (const pId of edgePInCol) {
+          mainnessMap.set(
+            pId,
+            scoreProductMainness(nodeMap.get(pId), isNuclearEdge, (outAdj.get(pId)?.size ?? 0) > 0)
+          );
+        }
+
         const edgeRWithRow = edge.reactants
           .map((r) => r.node_id)
           .filter((id) => rowOrder.has(id))
           .sort((a, b) => (rowOrder.get(a) ?? 0) - (rowOrder.get(b) ?? 0));
-        if (edgePInCol.length >= 2 && edgeRWithRow.length >= 2) {
-          // 贪心 1 对 1 将产物匹配到谱系最相近的反应物行号
+        const assignedRow = new Map<string, number>();
+        if (edgeRWithRow.length >= 2) {
           const pairs: Array<{ pId: string; rRow: number; score: number }> = [];
           for (const pId of edgePInCol) {
             const pNode = nodeMap.get(pId);
@@ -391,28 +484,36 @@ export function computeReactionCanvasLayout(
             }
           }
           pairs.sort((a, b) => b.score - a.score);
-          const assignedRow = new Map<string, number>();
           const usedRows = new Set<number>();
           for (const pair of pairs) {
             if (assignedRow.has(pair.pId) || usedRows.has(pair.rRow)) continue;
             assignedRow.set(pair.pId, pair.rRow);
             usedRows.add(pair.rRow);
           }
-          const colSlots = edgePInCol
-            .map((id) => columns[c].indexOf(id))
-            .filter((idx) => idx >= 0)
-            .sort((a, b) => a - b);
-          if (colSlots.length === edgePInCol.length) {
-            const sortedProducts = [...edgePInCol].sort((a, b) => {
-              const ra = assignedRow.get(a) ?? 999;
-              const rb = assignedRow.get(b) ?? 999;
-              if (ra !== rb) return ra - rb;
-              return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
-            });
-            colSlots.forEach((slotIdx, i) => {
-              columns[c][slotIdx] = sortedProducts[i];
-            });
-          }
+        }
+
+        const colSlots = edgePInCol
+          .map((id) => columns[c].indexOf(id))
+          .filter((idx) => idx >= 0)
+          .sort((a, b) => a - b);
+        if (colSlots.length === edgePInCol.length) {
+          const sortedProducts = [...edgePInCol].sort((a, b) => {
+            const ma = mainnessMap.get(a) ?? 0;
+            const mb = mainnessMap.get(b) ?? 0;
+            const sameTier =
+              Math.floor(ma / 1000) === Math.floor(mb / 1000) && Math.abs(ma - mb) < 80;
+            if (!sameTier && Math.abs(ma - mb) > 1e-3) {
+              return mb - ma;
+            }
+            const ra = assignedRow.get(a);
+            const rb = assignedRow.get(b);
+            if (ra !== undefined && rb !== undefined && ra !== rb) return ra - rb;
+            if (Math.abs(ma - mb) > 1e-3) return mb - ma;
+            return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
+          });
+          colSlots.forEach((slotIdx, i) => {
+            columns[c][slotIdx] = sortedProducts[i];
+          });
         }
       }
       columns[c].forEach((id, idx) => rowOrder.set(id, idx));
@@ -488,21 +589,20 @@ export function computeReactionCanvasLayout(
       const pyMid = pPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / pPos.length;
       const arrowMidY = (ryMid + pyMid) / 2;
       const expHalfH = expandedEdgeHeights[edge.id] ?? 0;
-      const anchorY = expHalfH > 0 ? arrowMidY - expHalfH - 6 : arrowMidY - 28;
+      const anchorY = expHalfH > 0 ? arrowMidY - expHalfH - 6 : arrowMidY - 75;
       const catX = Math.round((rxMax + pxMin) / 2 - CANVAS_CARD_W / 2);
-      // 催化剂水平位于左右列正中（两侧各留 >=48px 安全间距），纵向紧贴箭头/中间体上方约 82px，
-      // 使催化循环双弧默认呈现紧凑的正圆形（展开中间体后亦保持相同正圆比例）
-      const CAT_LOOP_DIAMETER = 82;
+      // 催化剂水平位于左右列正中（两侧各留 >=50px 安全间距），纵向紧贴箭头条件胶囊/中间体上方 75px (3U)
+      const CAT_LOOP_DIAMETER = 75;
       catIds.forEach((catId, idx) => {
-        let catY = Math.round(anchorY - CAT_LOOP_DIAMETER - CANVAS_CARD_H - idx * (CANVAS_CARD_H + 24));
+        let catY = Math.round(anchorY - CAT_LOOP_DIAMETER - CANVAS_CARD_H - idx * (CANVAS_CARD_H + 25));
         // 防重叠校验：若水平投影与任意已排布卡片重叠，则向上避让
         for (const otherId of layoutComp) {
           const op = positions[otherId];
           if (!op) continue;
-          const xOverlap = catX < op.x + CANVAS_CARD_W + 24 && catX + CANVAS_CARD_W + 24 > op.x;
-          const yOverlap = catY < op.y + CANVAS_CARD_H + 24 && catY + CANVAS_CARD_H + 24 > op.y;
+          const xOverlap = catX < op.x + CANVAS_CARD_W + 25 && catX + CANVAS_CARD_W + 25 > op.x;
+          const yOverlap = catY < op.y + CANVAS_CARD_H + 25 && catY + CANVAS_CARD_H + 25 > op.y;
           if (xOverlap && yOverlap) {
-            catY = Math.min(catY, op.y - CANVAS_CARD_H - 36);
+            catY = Math.min(catY, op.y - CANVAS_CARD_H - 50);
           }
         }
         positions[catId] = { x: catX, y: catY };
@@ -530,7 +630,7 @@ export function computeReactionCanvasLayout(
       const col = idx % COLS;
       const row = Math.floor(idx / COLS);
       positions[id] = {
-        x: ORIGIN_X + col * (CANVAS_CARD_W + 76),
+        x: ORIGIN_X + col * (CANVAS_CARD_W + 75),
         y: Math.round(cursorY + row * (CANVAS_CARD_H + ROW_GAP)),
       };
     });
@@ -539,7 +639,7 @@ export function computeReactionCanvasLayout(
   // 6. 将多反应物料总源卡片（node_role === 'reagent_source'）统一排在最左侧总源列，
   //    纵坐标对齐其所有分身卡片的中点并自动防重叠
   if (reagentSourceIds.size > 0) {
-    const FEED_COL_GAP = 118;
+    const FEED_COL_GAP = 125; // 5U
     const sourceTargets: Array<{ id: string; targetY: number; minCloneX: number }> = [];
     for (const srcId of reagentSourceIds) {
       const clones = doc.nodes.filter((n) => n.split_source_id === srcId && positions[n.id]);
@@ -732,7 +832,7 @@ export function splitSharedReactantsInDocument(doc: CanvasDocument): CanvasDocum
         split_source_id: rootSourceId,
         stoich_ratio: cloneStoichRatio,
         graph: clonedGraph,
-        x: srcNode.x + CANVAS_CARD_W + 118,
+        x: srcNode.x + CANVAS_CARD_W + 125,
         y: srcNode.y + idx * (CANVAS_CARD_H + ROW_GAP),
       };
       nextNodes.push(cloneNode);

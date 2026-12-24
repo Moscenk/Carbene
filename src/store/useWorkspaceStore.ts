@@ -50,6 +50,7 @@ import {
 import {
   applyAutoLayoutToNodes,
   computeReactionCanvasLayout,
+  scoreProductMainness,
   setAutoLayoutSpacingScale,
   splitSharedReactantsInDocument,
   syncReagentSourceStoichiometry,
@@ -82,6 +83,11 @@ import {
   sanitizeNodeSpinLabel,
   stripFormulaSuffixFromTitle,
 } from '../kernel/physicalStateEngine';
+import {
+  formatNuclideLabel,
+  getNuclideEnglishName,
+  resolveSubatomicParticleInfo,
+} from '../kernel/nuclearChemEngine';
 import {
   DEFAULT_CUSTOM_ATOM_DISPLAY,
   type CustomAtomDisplayOptions,
@@ -1237,6 +1243,8 @@ export interface WorkspaceState {
   cardShowHillFormula: boolean;
   /** 是否在分子卡片底部显示分子量 MW（默认开启） */
   cardShowMw: boolean;
+  /** 2D 分子化学键与离域大Π键统一渲染线宽（CSS px，默认 2.0，范围 1.0–4.0） */
+  bondStrokeWidth: number;
   /** 顶栏状态指示灯在任务完成/成功/失败后的颜色持续时长（秒，默认 3s） */
   statusLightDurationSec: number;
   /** 顶栏状态指示灯瞬态提示（成功绿 / 警告黄 / 失败红） */
@@ -1603,6 +1611,7 @@ export interface WorkspaceState {
   setCardFormulaMode: (mode: 'condensed' | 'molecular' | 'empirical') => void;
   setCardShowHillFormula: (show: boolean) => void;
   setCardShowMw: (show: boolean) => void;
+  setBondStrokeWidth: (width: number) => void;
   setStatusLightDurationSec: (sec: number) => void;
   flashStatusLight: (tone: 'success' | 'warning' | 'error', text: string) => void;
   pushStatusHistory: (level: StatusHistoryEntry['level'], message: string) => void;
@@ -2534,6 +2543,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     } catch {
       return true;
     }
+  })(),
+  bondStrokeWidth: (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_bond_stroke_width_v1') : null;
+      const n = raw ? Number(raw) : NaN;
+      if (Number.isFinite(n) && n >= 1 && n <= 4) return Math.round(n * 10) / 10;
+    } catch {
+      // ignore
+    }
+    return 2.0;
   })(),
   statusLightDurationSec: (() => {
     try {
@@ -3772,8 +3791,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         fukuiAttemptedFingerprints.delete(node.id);
         cancelledAutoFingerprints.delete(node.id);
 
+        const isNuclearParticleNode = node.graph.atoms.some((a) => a.atomic_num <= 0);
+        const hasIsotopeLabel = node.graph.atoms.some((a) => a.isotope != null && a.isotope > 0);
+        const isPureNuclideOrParticle =
+          isNuclearParticleNode ||
+          (node.graph.atoms.length === 1 && hasIsotopeLabel);
+
         const origFormula = computeSummary(node.graph).formula;
         const hasSpecialDrawingFeatures =
+          isNuclearParticleNode ||
+          hasIsotopeLabel ||
           node.graph.atoms.some((a) => Boolean(a.superatom_label) || Boolean(a.r_group_label)) ||
           node.graph.bonds.some(
             (b) =>
@@ -3833,6 +3860,53 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           fukui_electrophilic: null,
         };
         applyCageLayoutToGraph(analyzedGraph);
+
+        if (isPureNuclideOrParticle) {
+          analyzedGraph.atoms = analyzedGraph.atoms.map((a) => {
+            if (a.atomic_num <= 0) {
+              const pInfo = resolveSubatomicParticleInfo(a, a.formal_charge, node.title);
+              return {
+                ...a,
+                formal_charge: pInfo.formalCharge,
+                implicit_h: 0,
+                lone_pairs: 0,
+                radical_electrons: 0,
+                r_group_label: pInfo.symbol,
+              };
+            }
+            return {
+              ...a,
+              implicit_h: 0,
+              lone_pairs: 0,
+              radical_electrons: 0,
+            };
+          });
+          analyzedGraph.overlays = {
+            ...analyzedGraph.overlays,
+            diagnostics: [],
+            hbd_atoms: [],
+            hba_atoms: [],
+            partial_charges: analyzedGraph.atoms.map(() => 0),
+          };
+          let repairedTitle = node.title;
+          let repairedEn = node.iupac_en;
+          if (isNuclearParticleNode && analyzedGraph.atoms.length === 1) {
+            const pInfo = resolveSubatomicParticleInfo(analyzedGraph.atoms[0], analyzedGraph.atoms[0].formal_charge, node.title);
+            repairedTitle = pInfo.nameZh;
+            repairedEn = pInfo.nameEn;
+          } else if (analyzedGraph.atoms.length === 1 && hasIsotopeLabel) {
+            const a0 = analyzedGraph.atoms[0];
+            repairedTitle = formatNuclideLabel(a0.atomic_num, a0.isotope!);
+            repairedEn = getNuclideEnglishName(a0.atomic_num, a0.isotope!);
+          }
+          return {
+            ...node,
+            title: repairedTitle,
+            iupac_en: repairedEn,
+            spin_label: sanitizeNodeSpinLabel(node.spin_label),
+            graph: analyzedGraph,
+          };
+        }
 
         // 全面刷新标题与规范命名（常用名优先，其次系统命名；自动纠正 CAS 号、裸 SMILES/分子式或占位标题）
         const baseTitle = stripFormulaSuffixFromTitle(node.title) || node.title;
@@ -4798,7 +4872,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           mass_g: null,
           moles_mmol: 0,
           is_limiting: false,
-        })),
+        }))
+        .sort((a, b) => {
+          const isNuc = (eb.arrowKind ?? 'forward') === 'nuclear';
+          const na = createdNodes.find((n) => n.id === a.node_id) ?? doc.nodes.find((n) => n.id === a.node_id);
+          const nb = createdNodes.find((n) => n.id === b.node_id) ?? doc.nodes.find((n) => n.id === b.node_id);
+          return scoreProductMainness(nb, isNuc, false) - scoreProductMainness(na, isNuc, false);
+        }),
       ...(eb.catalystRefs && eb.catalystRefs.length > 0
         ? {
             catalysts: eb.catalystRefs
@@ -7862,6 +7942,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     st.setViewportLayoutMode('auto');
     st.setCardFormulaMode('condensed');
     st.setCardShowMw(true);
+    st.setBondStrokeWidth(2.0);
     st.setCardShowHillFormula(false);
     st.setStatusLightDurationSec(4);
     st.setRememberLastWidgets(true);
@@ -7920,6 +8001,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // ignore
     }
     set({ cardShowMw: show });
+  },
+  setBondStrokeWidth: (width) => {
+    const clamped = Math.max(1.0, Math.min(4.0, Math.round((Number(width) || 2.0) * 10) / 10));
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_bond_stroke_width_v1', String(clamped));
+      }
+    } catch {
+      // ignore
+    }
+    set({ bondStrokeWidth: clamped });
   },
   setStatusLightDurationSec: (sec) => {
     const clamped = Math.max(1, Math.min(15, Math.round(Number(sec) || 3)));
@@ -8540,6 +8632,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       cardFormulaMode: s.cardFormulaMode,
       cardShowHillFormula: s.cardShowHillFormula,
       cardShowMw: s.cardShowMw,
+      bondStrokeWidth: s.bondStrokeWidth,
       statusLightDurationSec: s.statusLightDurationSec,
       networkProxyMode: s.networkProxyMode,
       networkProxyUrl: s.networkProxyUrl,
@@ -8628,6 +8721,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       if (typeof parsed.cardShowMw === 'boolean') {
         st.setCardShowMw(parsed.cardShowMw);
+      }
+      if (typeof parsed.bondStrokeWidth === 'number' && Number.isFinite(parsed.bondStrokeWidth)) {
+        st.setBondStrokeWidth(parsed.bondStrokeWidth);
       }
       if (typeof parsed.statusLightDurationSec === 'number' && Number.isFinite(parsed.statusLightDurationSec)) {
         st.setStatusLightDurationSec(parsed.statusLightDurationSec);
@@ -8874,7 +8970,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   appendReactionNetworkToCanvas: (rawNodes, rawEdges, statusMsg) => {
     if (rawNodes.length === 0) return;
     const { doc, undoStack } = get();
-    const placedNodes = offsetNetworkWithoutOverlap(doc.nodes, rawNodes);
+    // 含反应边的写入网络（衰变链、核反应、滴定等）先自动排版，避免卡片重叠与间距不均
+    const laidRawNodes =
+      rawEdges.length > 0
+        ? applyAutoLayoutToNodes({
+            ...doc,
+            nodes: rawNodes,
+            edges: rawEdges,
+          })
+        : rawNodes;
+    const placedNodes = offsetNetworkWithoutOverlap(doc.nodes, laidRawNodes);
     const nextNodes = [...doc.nodes, ...placedNodes];
     const nextEdges = [...doc.edges, ...rawEdges];
     const firstId = placedNodes[0]?.id ?? null;
@@ -9770,6 +9875,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           mergedProductList.push({ node: item.node, coeff: item.coeff });
         }
       }
+      mergedProductList.sort(
+        (a, b) => scoreProductMainness(b.node, false, false) - scoreProductMainness(a.node, false, false)
+      );
       const dedupedNewNodes: CanvasNode[] = mergedProductList.map((m) => m.node);
       const productStoichEntries = mergedProductList.map((m) => ({
         node_id: m.node.id,
@@ -10338,6 +10446,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             semKinetics: activeTheme.semKinetics,
           };
     const nextCustom: CustomThemeColors = { ...baseColors, [key]: hex };
+    if (key === 'arrowDefault') {
+      nextCustom.nodeBorderNormal = hex;
+    } else if (key === 'nodeBorderNormal') {
+      nextCustom.arrowDefault = hex;
+    }
     const theme = resolveTheme('custom', nextCustom);
     applyThemeToDocument(theme, get().styleTone);
     savePersistedTheme({
@@ -11789,6 +11902,8 @@ async function runNodesOptimizationQueue(
     if (sharedOptActive.has(id) || queuedIds.has(id)) return false;
     const node = initState.doc.nodes.find((n) => n.id === id);
     if (!node || node.graph.atoms.length === 0) return false;
+    // 亚原子粒子不进入 2D/3D 优化与 Molfile 导出队列
+    if (node.graph.atoms.some((a) => a.atomic_num <= 0)) return false;
     if (!force) {
       const effectiveMaxAtoms = isTauriRuntime()
         ? initState.computeSettings.autoOptimizeMaxAtoms

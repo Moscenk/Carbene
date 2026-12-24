@@ -9,7 +9,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
 import {
   recognizeStructureFromImage,
   recognizeWithPublicDecimer,
@@ -232,23 +232,27 @@ export const OcsrModal: React.FC = () => {
           {/* 右侧：确定性校验后的 2D 预览与一键插入 */}
           <div className="space-y-2.5 flex flex-col">
             <div className="h-56 rounded-lg border border-slate-800 bg-slate-950/80 flex items-center justify-center overflow-hidden p-2">
-              {result ? (
-                <div className="w-full h-full flex items-center justify-center">
-                  <svg
-                    viewBox={computeOcsrViewBox(result.graph)}
-                    preserveAspectRatio="xMidYMid meet"
-                    className="w-full h-full"
-                    role="img"
-                    aria-label="OCSR 识别 2D 结构预览"
-                  >
-                    <MoleculeSvg
-                      graph={result.graph}
-                      showLonePairs={false}
-                      interactive={false}
-                    />
-                  </svg>
-                </div>
-              ) : (
+              {result ? (() => {
+                const ocsrVb = computeOcsrViewBox(result.graph);
+                return (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <svg
+                      viewBox={ocsrVb}
+                      preserveAspectRatio="xMidYMid meet"
+                      className="w-full h-full"
+                      role="img"
+                      aria-label="OCSR 识别 2D 结构预览"
+                    >
+                      <MoleculeSvg
+                        graph={result.graph}
+                        renderScale={computeViewBoxRenderScale(ocsrVb, 280, 180)}
+                        showLonePairs={false}
+                        interactive={false}
+                      />
+                    </svg>
+                  </div>
+                );
+              })() : (
                 <div className="text-center text-slate-400 px-4">
                   识别后的 2D 可编辑结构式将在此实时预览，并通过 OpenChemLib 校验价键合法性。
                 </div>

@@ -11,7 +11,89 @@
  */
 
 import { elementByNum } from './localKernel';
+import { PERIODIC_ELEMENTS } from './periodicTableData';
 import type { AtomNode, CanvasNode, ChemGraph, ReactionEdge } from './types';
+
+const ELEMENT_EN_BY_Z = new Map<number, string>(
+  PERIODIC_ELEMENTS.map((el) => [el.z, el.enName.toLowerCase()])
+);
+
+export interface SubatomicParticleMeta {
+  kind: NuclearParticleKind;
+  symbol: string;       // 卡片左下角/SVG 展示符号：e⁻, e⁺, p⁺, n, γ, νₑ, ν̄ₑ
+  nameZh: string;       // 无括号简洁中文名：电子, 正电子, 质子, 中子, γ 光子, 电子中微子, 反电子中微子
+  nameEn: string;       // 规范英文名：electron, positron, proton, neutron, gamma photon, ...
+  massU: number;
+  formalCharge: -1 | 0 | 1;
+}
+
+const SUBATOMIC_PARTICLE_META: Record<NuclearParticleKind, SubatomicParticleMeta> = {
+  electron: { kind: 'electron', symbol: 'e⁻', nameZh: '电子', nameEn: 'electron', massU: 0.000549, formalCharge: -1 },
+  positron: { kind: 'positron', symbol: 'e⁺', nameZh: '正电子', nameEn: 'positron', massU: 0.000549, formalCharge: 1 },
+  proton: { kind: 'proton', symbol: 'p⁺', nameZh: '质子', nameEn: 'proton', massU: 1.007276, formalCharge: 1 },
+  neutron: { kind: 'neutron', symbol: 'n', nameZh: '中子', nameEn: 'neutron', massU: 1.008665, formalCharge: 0 },
+  gamma: { kind: 'gamma', symbol: 'γ', nameZh: 'γ 光子', nameEn: 'gamma photon', massU: 0, formalCharge: 0 },
+  neutrino: { kind: 'neutrino', symbol: 'νₑ', nameZh: '电子中微子', nameEn: 'electron neutrino', massU: 0, formalCharge: 0 },
+  antineutrino: { kind: 'antineutrino', symbol: 'ν̄ₑ', nameZh: '反电子中微子', nameEn: 'electron antineutrino', massU: 0, formalCharge: 0 },
+};
+
+/** 解析任意亚原子粒子标签/原子/旧标题为规范元数据（覆盖丢失 r_group_label 的历史画布节点） */
+export function resolveSubatomicParticleInfo(
+  labelOrAtom: string | Pick<AtomNode, 'r_group_label' | 'superatom_label' | 'formal_charge'> | undefined,
+  formalCharge = 0,
+  titleHint?: string
+): SubatomicParticleMeta {
+  const rawLabel =
+    typeof labelOrAtom === 'string'
+      ? labelOrAtom.trim()
+      : (labelOrAtom?.r_group_label || labelOrAtom?.superatom_label || '').trim();
+  const fc = typeof labelOrAtom === 'string' || !labelOrAtom ? formalCharge : (labelOrAtom.formal_charge ?? formalCharge);
+  const tHint = (titleHint ?? '').trim();
+
+  const matchStr = (s: string): SubatomicParticleMeta | null => {
+    if (!s) return null;
+    if (s === 'e⁻' || s === 'e-' || s === 'β⁻' || s === 'β-' || /反电子/.test(s) === false && /^电子(?:\s|\(|$)/.test(s)) {
+      if (s.includes('中微子')) return null;
+      return SUBATOMIC_PARTICLE_META.electron;
+    }
+    if (s === 'e⁺' || s === 'e+' || s === 'β⁺' || s === 'β+' || s.includes('正电子')) {
+      return SUBATOMIC_PARTICLE_META.positron;
+    }
+    if (s === 'p⁺' || s === 'p+' || s === 'p' || s.includes('质子')) {
+      return SUBATOMIC_PARTICLE_META.proton;
+    }
+    if (s === 'n' || s === '¹n' || s.includes('中子')) {
+      return SUBATOMIC_PARTICLE_META.neutron;
+    }
+    if (s === 'γ' || s === 'gamma' || s.includes('光子') || s.includes('伽马')) {
+      return SUBATOMIC_PARTICLE_META.gamma;
+    }
+    if (s === 'ν̄ₑ' || s === 'ν̄e' || s.includes('反电子中微子') || s.includes('反中微子') || s.includes('antineutrino')) {
+      return SUBATOMIC_PARTICLE_META.antineutrino;
+    }
+    if (s === 'νₑ' || s === 'νe' || s.includes('电子中微子') || s.includes('中微子') || s.includes('neutrino')) {
+      return SUBATOMIC_PARTICLE_META.neutrino;
+    }
+    return null;
+  };
+
+  return (
+    matchStr(rawLabel) ||
+    matchStr(tHint) ||
+    (fc < 0 ? SUBATOMIC_PARTICLE_META.electron : fc > 0 ? SUBATOMIC_PARTICLE_META.positron : SUBATOMIC_PARTICLE_META.neutron)
+  );
+}
+
+/** 返回核素规范英文名（如 uranium-239, neptunium-239, helium-4） */
+export function getNuclideEnglishName(z: number, a: number): string {
+  if (z === 0 && a === 1) return 'neutron';
+  if (z === 1 && a === 1) return 'protium';
+  if (z === -1 && a === 0) return 'electron';
+  if (z === 1 && a === 0) return 'positron';
+  if (z === 0 && a === 0) return 'gamma photon';
+  const base = ELEMENT_EN_BY_Z.get(z) ?? elementByNum(z)?.symbol?.toLowerCase() ?? `element-${z}`;
+  return a > 0 ? `${base}-${a}` : base;
+}
 
 export const MEV_PER_U = 931.49410242;
 export const KJ_MOL_PER_MEV = 96485.33212e3; // 1 MeV/atom = 9.6485e7 kJ/mol
@@ -32,6 +114,15 @@ export type DecayMode =
   | 'n'
   | 'p';
 
+export type NuclearParticleKind =
+  | 'neutron'
+  | 'proton'
+  | 'electron'
+  | 'positron'
+  | 'gamma'
+  | 'neutrino'
+  | 'antineutrino';
+
 export interface CuratedNuclide {
   z: number;
   a: number;
@@ -42,6 +133,7 @@ export interface CuratedNuclide {
   mode: DecayMode;
   daughter?: [number, number]; // [Z', A']
   category?: string;
+  particleKind?: NuclearParticleKind;
 }
 
 export interface NuclideInfo {
@@ -75,13 +167,33 @@ export function toSuperscriptNumber(num: number): string {
     .join('');
 }
 
-export function formatNuclideLabel(z: number, a: number): string {
+export function inferParticleKind(z: number, a: number): NuclearParticleKind | undefined {
+  if (z === 0 && a === 1) return 'neutron';
+  if (z === -1 && a === 0) return 'electron';
+  if (z === 1 && a === 0) return 'positron';
+  if (z === 0 && a === 0) return 'gamma';
+  return undefined;
+}
+
+export function formatNuclideLabel(z: number, a: number, particleKind?: NuclearParticleKind): string {
+  if (particleKind === 'neutron') return 'n';
+  if (particleKind === 'proton') return 'p';
+  if (particleKind === 'electron') return 'e⁻';
+  if (particleKind === 'positron') return 'e⁺';
+  if (particleKind === 'gamma') return 'γ';
+  if (particleKind === 'neutrino') return 'νₑ';
+  if (particleKind === 'antineutrino') return 'ν̄ₑ';
   if (z === 0 && a === 1) return 'n';
   if (z === -1 && a === 0) return 'β⁻';
   if (z === 1 && a === 0) return 'β⁺';
   if (z === 0 && a === 0) return 'γ';
   const sym = z === 1 && a === 1 ? 'p' : elementByNum(z)?.symbol || `E${z}`;
   return `${toSuperscriptNumber(a)}${sym}`;
+}
+
+export function formatNuclearTermLabel(term: Pick<NuclearTerm, 'z' | 'a' | 'particleKind' | 'label'>): string {
+  if (term.label) return term.label;
+  return formatNuclideLabel(term.z, term.a, term.particleKind);
 }
 
 export function decayModeLabelZh(mode: DecayMode): string {
@@ -106,10 +218,13 @@ const SEC_YR = 365.25 * SEC_DAY;
 /** 精编 AME2020 / NUBASE2020 关键核素原子质量与主衰变道（覆盖经典衰变链、裂变、聚变、示踪与定年） */
 export const CURATED_NUCLIDES: CuratedNuclide[] = [
   // 基本粒子（原子质量等效约定，确保核反应 Δm 严格自洽）
-  { z: 0, a: 1, symbol: 'n', massU: M_NEUTRON_U, halfLifeSec: 611.0, halfLifeText: '10.2 min', mode: 'beta_minus', daughter: [1, 1], category: '粒子' },
-  { z: -1, a: 0, symbol: 'e⁻', massU: M_ELECTRON_U, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '粒子' },
-  { z: 1, a: 0, symbol: 'e⁺', massU: M_ELECTRON_U, halfLifeSec: null, halfLifeText: '湮灭前稳定', mode: 'stable', category: '粒子' },
-  { z: 0, a: 0, symbol: 'γ', massU: 0.0, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '粒子' },
+  { z: 0, a: 1, symbol: 'n', massU: M_NEUTRON_U, halfLifeSec: 611.0, halfLifeText: '10.2 min', mode: 'beta_minus', daughter: [1, 1], category: '粒子', particleKind: 'neutron' },
+  { z: 1, a: 1, symbol: 'p', massU: M_HYDROGEN_ATOM_U, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '粒子', particleKind: 'proton' },
+  { z: -1, a: 0, symbol: 'e⁻', massU: M_ELECTRON_U, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '粒子', particleKind: 'electron' },
+  { z: 1, a: 0, symbol: 'e⁺', massU: M_ELECTRON_U, halfLifeSec: null, halfLifeText: '湮灭前稳定', mode: 'stable', category: '粒子', particleKind: 'positron' },
+  { z: 0, a: 0, symbol: 'γ', massU: 0.0, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '粒子', particleKind: 'gamma' },
+  { z: 0, a: 0, symbol: 'νₑ', massU: 0.0, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '粒子', particleKind: 'neutrino' },
+  { z: 0, a: 0, symbol: 'ν̄ₑ', massU: 0.0, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '粒子', particleKind: 'antineutrino' },
 
   // 轻核与聚变核素
   { z: 1, a: 1, symbol: 'H', massU: 1.007825, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '轻核/聚变' },
@@ -239,9 +354,18 @@ export const CURATED_NUCLIDES: CuratedNuclide[] = [
   { z: 98, a: 252, symbol: 'Cf', massU: 252.081626, halfLifeSec: 2.645 * SEC_YR, halfLifeText: '2.65 y', mode: 'alpha', daughter: [96, 248], category: '自发裂变源' },
 ];
 
-const NUCLIDE_MAP = new Map<string, CuratedNuclide>(
-  CURATED_NUCLIDES.map((n) => [`${n.z}:${n.a}`, n])
-);
+const NUCLIDE_MAP = new Map<string, CuratedNuclide>();
+const PARTICLE_KIND_MAP = new Map<NuclearParticleKind, CuratedNuclide>();
+for (const n of CURATED_NUCLIDES) {
+  if (n.particleKind) {
+    PARTICLE_KIND_MAP.set(n.particleKind, n);
+  }
+  const key = `${n.z}:${n.a}`;
+  // 同一 (Z, A) 下保留首条或非粒子核素优先（如 ¹H 优先于质子，γ 优先于中微子）
+  if (!NUCLIDE_MAP.has(key) || (NUCLIDE_MAP.get(key)?.particleKind && !n.particleKind)) {
+    NUCLIDE_MAP.set(key, n);
+  }
+}
 
 export function formatHalfLife(sec: number | null): string {
   if (sec === null || !Number.isFinite(sec)) return '稳定';
@@ -366,6 +490,7 @@ export interface NuclearTerm {
   a: number;
   coeff: number;
   label?: string;
+  particleKind?: NuclearParticleKind;
 }
 
 export interface NuclearReactionEval {
@@ -537,10 +662,69 @@ export const NUCLEAR_REACTION_PRESETS: NuclearReactionPreset[] = [
   },
 ];
 
+/** 统一根据衰变模式生成完整的反应物附加粒子（如 EC 轨道电子）与生成物发射粒子（含中子/质子/电子/正电子/光子/中微子/反中微子） */
+export function getDecayReactionParticipants(mode: DecayMode): {
+  absorbed: NuclearTerm[];
+  emitted: NuclearTerm[];
+} {
+  switch (mode) {
+    case 'alpha':
+      return {
+        absorbed: [],
+        emitted: [{ z: 2, a: 4, coeff: 1 }],
+      };
+    case 'beta_minus':
+      return {
+        absorbed: [],
+        emitted: [
+          { z: -1, a: 0, coeff: 1, particleKind: 'electron' },
+          { z: 0, a: 0, coeff: 1, particleKind: 'antineutrino' },
+        ],
+      };
+    case 'beta_plus':
+      return {
+        absorbed: [],
+        emitted: [
+          { z: 1, a: 0, coeff: 1, particleKind: 'positron' },
+          { z: 0, a: 0, coeff: 1, particleKind: 'neutrino' },
+        ],
+      };
+    case 'ec':
+      return {
+        absorbed: [{ z: -1, a: 0, coeff: 1, particleKind: 'electron' }],
+        emitted: [{ z: 0, a: 0, coeff: 1, particleKind: 'neutrino' }],
+      };
+    case 'it':
+      return {
+        absorbed: [],
+        emitted: [{ z: 0, a: 0, coeff: 1, particleKind: 'gamma' }],
+      };
+    case 'n':
+      return {
+        absorbed: [],
+        emitted: [{ z: 0, a: 1, coeff: 1, particleKind: 'neutron' }],
+      };
+    case 'p':
+      return {
+        absorbed: [],
+        emitted: [{ z: 1, a: 1, coeff: 1, particleKind: 'proton' }],
+      };
+    case 'sf':
+      return {
+        absorbed: [],
+        emitted: [{ z: 0, a: 1, coeff: 2, particleKind: 'neutron' }],
+      };
+    case 'stable':
+    default:
+      return { absorbed: [], emitted: [] };
+  }
+}
+
 export interface DecayStep {
   step: number;
   parent: NuclideInfo;
   daughter: NuclideInfo;
+  absorbed: NuclearTerm[];
   emitted: NuclearTerm[];
   qValueMev: number;
 }
@@ -559,17 +743,13 @@ export function traceDecayChain(z: number, a: number, maxSteps = 16): { chain: N
     if (info.mode === 'stable' || !info.daughter || i === maxSteps) break;
     const [dz, da] = info.daughter;
     if (visited.has(`${dz}:${da}`)) break;
-    const emitted: NuclearTerm[] =
-      info.mode === 'alpha'
-        ? [{ z: 2, a: 4, coeff: 1 }]
-        : info.mode === 'beta_minus'
-          ? [{ z: -1, a: 0, coeff: 1 }]
-          : info.mode === 'beta_plus'
-            ? [{ z: 1, a: 0, coeff: 1 }]
-            : [{ z: 0, a: 0, coeff: 1 }];
+    const { absorbed, emitted } = getDecayReactionParticipants(info.mode);
     const daughterInfo = getNuclideInfo(dz, da);
-    const ev = evaluateNuclearReaction([{ z: curZ, a: curA, coeff: 1 }], [{ z: dz, a: da, coeff: 1 }, ...emitted]);
-    steps.push({ step: i + 1, parent: info, daughter: daughterInfo, emitted, qValueMev: ev.qValueMev });
+    const ev = evaluateNuclearReaction(
+      [{ z: curZ, a: curA, coeff: 1 }, ...absorbed],
+      [{ z: dz, a: da, coeff: 1 }, ...emitted]
+    );
+    steps.push({ step: i + 1, parent: info, daughter: daughterInfo, absorbed, emitted, qValueMev: ev.qValueMev });
     curZ = dz;
     curA = da;
   }
@@ -688,16 +868,38 @@ function emptyOverlays() {
   };
 }
 
-/** 构造画布核素/粒子节点卡片（零化学隐式氢污染） */
-export function buildNuclideCanvasNode(z: number, a: number, x = 0, y = 0, idPrefix = 'nuc'): CanvasNode {
+/** 构造画布核素/粒子节点卡片（零化学隐式氢污染；基本粒子采用 atomic_num=0 占位以避免化学价态误报） */
+export function buildNuclideCanvasNode(
+  z: number,
+  a: number,
+  x = 0,
+  y = 0,
+  idPrefix = 'nuc',
+  particleKind?: NuclearParticleKind
+): CanvasNode {
+  const effKind = particleKind ?? inferParticleKind(z, a);
+  const curatedParticle = effKind ? PARTICLE_KIND_MAP.get(effKind) : undefined;
   const info = getNuclideInfo(z, a);
-  const uid = `${idPrefix}-${z}-${a}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const isParticle = z <= 0 || (z === 1 && a === 0);
+  const label = formatNuclideLabel(z, a, effKind);
+  const uid = `${idPrefix}-${z}-${a}-${effKind ?? 'nuc'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const isParticle = Boolean(effKind) || z <= 0 || (z === 1 && a === 0);
+  const pMeta = isParticle ? SUBATOMIC_PARTICLE_META[effKind ?? inferParticleKind(z, a) ?? 'neutron'] : null;
+  const atomLabel = pMeta ? pMeta.symbol : label;
   const graph: ChemGraph = isParticle
     ? {
         id: uid,
         revision: 1,
-        atoms: [{ id: 1, atomic_num: z === 0 && a === 0 ? 0 : 1, formal_charge: z === -1 ? -1 : z === 1 ? 1 : 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0], pos_3d: [0, 0, 0], r_group_label: info.label }],
+        atoms: [{
+          id: 1,
+          atomic_num: 0,
+          formal_charge: pMeta ? pMeta.formalCharge : (z === -1 ? -1 : z === 1 ? 1 : 0),
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: 0,
+          pos_2d: [0, 0],
+          pos_3d: [0, 0, 0],
+          r_group_label: atomLabel,
+        }],
         bonds: [],
         overlays: emptyOverlays(),
       }
@@ -708,34 +910,76 @@ export function buildNuclideCanvasNode(z: number, a: number, x = 0, y = 0, idPre
         bonds: [],
         overlays: emptyOverlays(),
       };
+  // 精简无括号标题：粒子直接显示中文名（如“电子”“反电子中微子”），核素直接显示核素符号（如“²³⁹Np”）
+  const title = pMeta ? pMeta.nameZh : label;
+  const iupacEn = pMeta ? pMeta.nameEn : getNuclideEnglishName(z, a);
+  const massU = curatedParticle ? curatedParticle.massU : pMeta ? pMeta.massU : info.massU;
   return {
     id: uid,
-    title: `${info.label}${info.mode !== 'stable' ? ` (${info.modeLabelZh})` : ''}`,
+    title,
+    iupac_en: iupacEn,
     x,
     y,
     graph,
-    notes: `核素 ${info.plainLabel} | m = ${info.massU.toFixed(6)} u | B/A = ${info.bindingPerNucleonMev.toFixed(3)} MeV | t½ = ${info.halfLifeText} | 来源: ${info.source}`,
+    notes: isParticle
+      ? `粒子 ${atomLabel} | Z = ${z}, A = ${a} | m = ${massU.toFixed(6)} u | t½ = ${curatedParticle?.halfLifeText ?? info.halfLifeText}`
+      : `核素 ${info.plainLabel} | 衰变模式：${info.modeLabelZh} | m = ${massU.toFixed(6)} u | B/A = ${info.bindingPerNucleonMev.toFixed(3)} MeV | t½ = ${info.halfLifeText} | 来源: ${info.source}`,
     kind: isParticle ? 'reagent' : 'molecule',
   };
 }
 
-/** 生成衰变链画布网络（含核反应专属箭头与 Q 值元数据） */
+/** 生成衰变链画布网络（含完整反应物/生成物粒子节点、核反应专属箭头与 Q 值元数据） */
 export function buildDecayChainCanvasNetwork(z: number, a: number, maxSteps = 6): { nodes: CanvasNode[]; edges: ReactionEdge[] } {
   const { chain, steps } = traceDecayChain(z, a, maxSteps);
   const nodes: CanvasNode[] = [];
   const edges: ReactionEdge[] = [];
-  const dx = 310;
+  const dx = 340;
+  const dy = 210;
+  const chainNodes: CanvasNode[] = [];
   chain.forEach((nuc, i) => {
-    nodes.push(buildNuclideCanvasNode(nuc.z, nuc.a, i * dx, 0, `dc${i}`));
+    const n = buildNuclideCanvasNode(nuc.z, nuc.a, i * dx, 0, `dc${i}`);
+    chainNodes.push(n);
+    nodes.push(n);
   });
   steps.forEach((st, i) => {
-    const emittedText = st.emitted.map((e) => formatNuclideLabel(e.z, e.a)).join(' + ');
+    const absorbedNodes = st.absorbed.map((ab, ai) => {
+      const an = buildNuclideCanvasNode(ab.z, ab.a, i * dx, (ai + 1) * dy, `dc${i}-in${ai}`, ab.particleKind);
+      nodes.push(an);
+      return { node: an, coeff: ab.coeff || 1 };
+    });
+    const emittedNodes = st.emitted.map((em, ei) => {
+      const en = buildNuclideCanvasNode(em.z, em.a, (i + 1) * dx, (ei + 1) * dy, `dc${i}-out${ei}`, em.particleKind);
+      nodes.push(en);
+      return { node: en, coeff: em.coeff || 1 };
+    });
+    const emittedText = st.emitted.map((e) => formatNuclearTermLabel(e)).join(' + ');
+    const absorbedText = st.absorbed.length > 0 ? `俘获 ${st.absorbed.map((e) => formatNuclearTermLabel(e)).join(' + ')} · ` : '';
     edges.push({
       id: `nuc-edge-dc-${Date.now().toString(36)}-${i}`,
-      reactants: [{ node_id: nodes[i].id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: true }],
-      products: [{ node_id: nodes[i + 1].id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }],
+      reactants: [
+        { node_id: chainNodes[i].id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: true },
+        ...absorbedNodes.map(({ node: an, coeff }) => ({
+          node_id: an.id,
+          coeff,
+          equiv: coeff,
+          mass_g: null,
+          moles_mmol: coeff,
+          is_limiting: false,
+        })),
+      ],
+      products: [
+        { node_id: chainNodes[i + 1].id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false },
+        ...emittedNodes.map(({ node: en, coeff }) => ({
+          node_id: en.id,
+          coeff,
+          equiv: coeff,
+          mass_g: null,
+          moles_mmol: coeff,
+          is_limiting: false,
+        })),
+      ],
       yield_percent: 100,
-      reagents_text: `${st.parent.modeLabelZh} · ${st.parent.halfLifeText} · 释放 ${emittedText}`,
+      reagents_text: `${st.parent.modeLabelZh} · ${st.parent.halfLifeText} · ${absorbedText}释放 ${emittedText}`,
       mechanism_arrows: [],
       arrow_kind: 'nuclear',
       step_label: `${st.parent.modeLabelZh} (Q = ${st.qValueMev >= 0 ? '+' : ''}${st.qValueMev.toFixed(2)} MeV)`,
@@ -758,25 +1002,35 @@ export function buildNuclearReactionCanvasNetwork(
   title: string,
   category: 'decay' | 'fission' | 'fusion' | 'transmutation' | 'capture' = 'transmutation'
 ): { nodes: CanvasNode[]; edges: ReactionEdge[]; evalResult: NuclearReactionEval } {
-  const ev = evaluateNuclearReaction(reactants, products);
-  const rNodes = reactants.map((t, i) => buildNuclideCanvasNode(t.z, t.a, 0, i * 240, `nr-r${i}`));
-  const pNodes = products.map((t, i) => buildNuclideCanvasNode(t.z, t.a, 420, i * 240, `nr-p${i}`));
+  const rankNuclearTerm = (t: NuclearTerm): number => {
+    const kind = t.particleKind ?? inferParticleKind(t.z, t.a);
+    if (kind === 'gamma' || kind === 'neutrino' || kind === 'antineutrino') return 10;
+    if (kind === 'electron' || kind === 'positron') return 20;
+    if (kind === 'neutron' || kind === 'proton') return 40;
+    if (t.z <= 0) return 5;
+    return 1000 + t.a * 10 + t.z * 0.1;
+  };
+  const sortedReactants = [...reactants].sort((a, b) => rankNuclearTerm(b) - rankNuclearTerm(a));
+  const sortedProducts = [...products].sort((a, b) => rankNuclearTerm(b) - rankNuclearTerm(a));
+  const ev = evaluateNuclearReaction(sortedReactants, sortedProducts);
+  const rNodes = sortedReactants.map((t, i) => buildNuclideCanvasNode(t.z, t.a, 0, i * 240, `nr-r${i}`, t.particleKind));
+  const pNodes = sortedProducts.map((t, i) => buildNuclideCanvasNode(t.z, t.a, 420, i * 240, `nr-p${i}`, t.particleKind));
   const edge: ReactionEdge = {
     id: `nuc-edge-rxn-${Date.now().toString(36)}`,
     reactants: rNodes.map((n, i) => ({
       node_id: n.id,
-      coeff: reactants[i].coeff || 1,
-      equiv: reactants[i].coeff || 1,
+      coeff: sortedReactants[i].coeff || 1,
+      equiv: sortedReactants[i].coeff || 1,
       mass_g: null,
-      moles_mmol: reactants[i].coeff || 1,
+      moles_mmol: sortedReactants[i].coeff || 1,
       is_limiting: i === 0,
     })),
     products: pNodes.map((n, i) => ({
       node_id: n.id,
-      coeff: products[i].coeff || 1,
-      equiv: products[i].coeff || 1,
+      coeff: sortedProducts[i].coeff || 1,
+      equiv: sortedProducts[i].coeff || 1,
       mass_g: null,
-      moles_mmol: products[i].coeff || 1,
+      moles_mmol: sortedProducts[i].coeff || 1,
       is_limiting: false,
     })),
     yield_percent: 100,
@@ -794,20 +1048,30 @@ export function buildNuclearReactionCanvasNetwork(
   return { nodes: [...rNodes, ...pNodes], edges: [edge], evalResult: ev };
 }
 
-/** 模拟画布分子内指定标记原子的放射性嬗变（如 ¹⁴C → ¹⁴N + β⁻） */
+/** 模拟画布分子内指定标记原子的放射性嬗变（如 ¹⁴C → ¹⁴N + e⁻ + ν̄ₑ，完整包含吸收/发射粒子） */
 export function simulateMolecularDecayGraph(
   node: CanvasNode,
   atomId: number
-): { daughterNode: CanvasNode; emittedNode: CanvasNode; edge: ReactionEdge; qValueMev: number; modeLabel: string } | null {
+): {
+  daughterNode: CanvasNode;
+  emittedNode: CanvasNode;
+  emittedNodes: CanvasNode[];
+  absorbedNodes: CanvasNode[];
+  edge: ReactionEdge;
+  qValueMev: number;
+  modeLabel: string;
+} | null {
   const targetAtom = node.graph.atoms.find((a) => a.id === atomId);
   if (!targetAtom) return null;
   const isoA = targetAtom.isotope && targetAtom.isotope > 0 ? targetAtom.isotope : Math.round(elementByNum(targetAtom.atomic_num).atomic_weight);
   const info = getNuclideInfo(targetAtom.atomic_num, isoA);
   if (info.mode === 'stable' || !info.daughter) return null;
   const [dz, da] = info.daughter;
-  const emittedZ = info.mode === 'alpha' ? 2 : info.mode === 'beta_minus' ? -1 : info.mode === 'beta_plus' ? 1 : 0;
-  const emittedA = info.mode === 'alpha' ? 4 : 0;
-  const ev = evaluateNuclearReaction([{ z: info.z, a: info.a, coeff: 1 }], [{ z: dz, a: da, coeff: 1 }, { z: emittedZ, a: emittedA, coeff: 1 }]);
+  const { absorbed, emitted } = getDecayReactionParticipants(info.mode);
+  const ev = evaluateNuclearReaction(
+    [{ z: info.z, a: info.a, coeff: 1 }, ...absorbed],
+    [{ z: dz, a: da, coeff: 1 }, ...emitted]
+  );
 
   const newAtoms: AtomNode[] = node.graph.atoms.map((a) => {
     if (a.id !== atomId) return { ...a };
@@ -830,19 +1094,44 @@ export function simulateMolecularDecayGraph(
     notes: `由 ${node.title} 中原子 #${atomId} (${info.label}) 经 ${info.modeLabelZh} 嬗变生成 ${formatNuclideLabel(dz, da)}，Q = ${ev.qValueMev >= 0 ? '+' : ''}${ev.qValueMev.toFixed(3)} MeV`,
     kind: 'molecule',
   };
-  const emittedNode = buildNuclideCanvasNode(emittedZ, emittedA, node.x + 360, node.y + 240, 'emit');
+  const absorbedNodes = absorbed.map((ab, idx) =>
+    buildNuclideCanvasNode(ab.z, ab.a, node.x, node.y + (idx + 1) * 210, `abs${idx}`, ab.particleKind)
+  );
+  const emittedNodes = emitted.map((em, idx) =>
+    buildNuclideCanvasNode(em.z, em.a, node.x + 360, node.y + (idx + 1) * 210, `emit${idx}`, em.particleKind)
+  );
+  const emittedNode = emittedNodes[0] ?? buildNuclideCanvasNode(0, 0, node.x + 360, node.y + 210, 'emit0', 'gamma');
+  const lhsText = [info.label, ...absorbed.map((t) => formatNuclearTermLabel(t))].join(' + ');
+  const rhsText = [formatNuclideLabel(dz, da), ...emitted.map((t) => formatNuclearTermLabel(t))].join(' + ');
   const edge: ReactionEdge = {
     id: `nuc-mol-edge-${Date.now().toString(36)}`,
-    reactants: [{ node_id: node.id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: true }],
+    reactants: [
+      { node_id: node.id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: true },
+      ...absorbedNodes.map((an, idx) => ({
+        node_id: an.id,
+        coeff: absorbed[idx]?.coeff || 1,
+        equiv: absorbed[idx]?.coeff || 1,
+        mass_g: null,
+        moles_mmol: absorbed[idx]?.coeff || 1,
+        is_limiting: false,
+      })),
+    ],
     products: [
       { node_id: daughterNode.id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false },
-      { node_id: emittedNode.id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false },
+      ...emittedNodes.map((en, idx) => ({
+        node_id: en.id,
+        coeff: emitted[idx]?.coeff || 1,
+        equiv: emitted[idx]?.coeff || 1,
+        mass_g: null,
+        moles_mmol: emitted[idx]?.coeff || 1,
+        is_limiting: false,
+      })),
     ],
     yield_percent: 100,
-    reagents_text: `${info.label} → ${formatNuclideLabel(dz, da)} + ${formatNuclideLabel(emittedZ, emittedA)} · Q = ${ev.qValueMev.toFixed(2)} MeV`,
+    reagents_text: `${lhsText} → ${rhsText} · Q = ${ev.qValueMev >= 0 ? '+' : ''}${ev.qValueMev.toFixed(2)} MeV`,
     mechanism_arrows: [],
     arrow_kind: 'nuclear',
-    step_label: `${info.modeLabelZh} (Q = +${ev.qValueMev.toFixed(2)} MeV)`,
+    step_label: `${info.modeLabelZh} (Q = ${ev.qValueMev >= 0 ? '+' : ''}${ev.qValueMev.toFixed(2)} MeV)`,
     nuclear_meta: {
       category: 'decay',
       qValueMev: ev.qValueMev,
@@ -851,5 +1140,5 @@ export function simulateMolecularDecayGraph(
       massDefectU: ev.massDefectU,
     },
   };
-  return { daughterNode, emittedNode, edge, qValueMev: ev.qValueMev, modeLabel: info.modeLabelZh };
+  return { daughterNode, emittedNode, emittedNodes, absorbedNodes, edge, qValueMev: ev.qValueMev, modeLabel: info.modeLabelZh };
 }

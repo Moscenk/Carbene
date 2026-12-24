@@ -99,8 +99,11 @@ import {
 } from '../src/kernel/physChemEngine';
 import { predictSpectroscopy } from '../src/kernel/spectroscopyEngine';
 import {
+  buildDecayChainCanvasNetwork,
   computeBindingEnergyMev,
   evaluateNuclearReaction,
+  formatNuclearTermLabel,
+  getDecayReactionParticipants,
   getNuclideMassU,
   simulateMolecularDecayGraph,
   solveBatemanChain,
@@ -138,7 +141,8 @@ import {
   sanitizeGraphWithOclMolecule,
 } from '../src/kernel/chemSanitizer';
 import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
-import { applyCageLayoutToGraph, computeCageLayoutCoords, computeCageStereoBonds } from '../src/editor2d/cageLayoutTemplates';
+import { applyCageLayoutToGraph, computeCageLayoutCoords, computeCageStereoBonds, normalizeMetalloceneGraph } from '../src/editor2d/cageLayoutTemplates';
+import { isDatabaseRegistryId } from '../src/services/structureNamingService';
 import {
   CANVAS_CARD_H,
   CANVAS_CARD_W,
@@ -7523,12 +7527,12 @@ async function runAsyncArchitectureTests() {
       ],
     };
     const expandedLayout = computeReactionCanvasLayout(catDoc, { expandedEdgeHeights: { 'e-cat': 234 } });
-    const gap = expandedLayout.positions['p1'].x - (expandedLayout.positions['r1'].x + 280);
-    const catBottom = expandedLayout.positions['cat1'].y + 244;
-    const ryMid103 = (expandedLayout.positions['r1'].y + expandedLayout.positions['r2'].y + 244) / 2;
-    const pyMid103 = (expandedLayout.positions['p1'].y + expandedLayout.positions['p2'].y + 244) / 2;
+    const gap = expandedLayout.positions['p1'].x - (expandedLayout.positions['r1'].x + CANVAS_CARD_W);
+    const catBottom = expandedLayout.positions['cat1'].y + CANVAS_CARD_H;
+    const ryMid103 = (expandedLayout.positions['r1'].y + expandedLayout.positions['r2'].y + CANVAS_CARD_H) / 2;
+    const pyMid103 = (expandedLayout.positions['p1'].y + expandedLayout.positions['p2'].y + CANVAS_CARD_H) / 2;
     const intTopY103 = (ryMid103 + pyMid103) / 2 - 234;
-    if (gap < 540 || Math.abs((intTopY103 - 6) - catBottom - 82) > 2) {
+    if (gap < 550 || Math.abs((intTopY103 - 6) - catBottom - 75) > 2) {
       throw new Error(`Auto-layout expanded catalyst circular loop failed: gap=${gap}, catBottom=${catBottom}, intTopY=${intTopY103}`);
     }
 
@@ -7621,12 +7625,12 @@ async function runAsyncArchitectureTests() {
       throw new Error(`Merged product stoich_ratio not synced: ${keptP1?.stoich_ratio}`);
     }
     const collapsedCatLayout = computeReactionCanvasLayout(merged);
-    const ryMid = (collapsedCatLayout.positions['r1'].y + collapsedCatLayout.positions['r2'].y + 244) / 2;
-    const pyMid = (collapsedCatLayout.positions['p1'].y + collapsedCatLayout.positions['p3'].y + 244) / 2;
+    const ryMid = (collapsedCatLayout.positions['r1'].y + collapsedCatLayout.positions['r2'].y + CANVAS_CARD_H) / 2;
+    const pyMid = (collapsedCatLayout.positions['p1'].y + collapsedCatLayout.positions['p3'].y + CANVAS_CARD_H) / 2;
     const arrowMidY = (ryMid + pyMid) / 2;
-    const collapsedLoopH = (arrowMidY - 28) - (collapsedCatLayout.positions['cat'].y + 244);
-    if (Math.abs(collapsedLoopH - 82) > 2) {
-      throw new Error(`Collapsed catalyst loop height not circular (~82px): got ${collapsedLoopH}px`);
+    const collapsedLoopH = (arrowMidY - 75) - (collapsedCatLayout.positions['cat'].y + CANVAS_CARD_H);
+    if (Math.abs(collapsedLoopH - 75) > 2) {
+      throw new Error(`Collapsed catalyst loop height not 3U (75px): got ${collapsedLoopH}px`);
     }
     results.push({
       name: '回归测试 #104：相同产物自动合并加和计量数（含显/隐式氢归一化）+ 催化剂默认正圆循环间距',
@@ -11887,6 +11891,538 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #156（C6H5Br 分批可续算枚举：含溴苯 / 50+50 零重叠 / 100 档位正常）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #157（核衰变完整粒子节点与零价态误报 + 通用多中心奇数共轭体系如 Wheland 5c-4π / 庚三烯基 7c-6π）
+  try {
+    // 1. 全品类衰变参与者（含 e⁻/ν̄ₑ/e⁺/νₑ/γ/n/p）与衰变链画布节点完整性
+    const bm = getDecayReactionParticipants('beta_minus');
+    const bp = getDecayReactionParticipants('beta_plus');
+    const ec = getDecayReactionParticipants('ec');
+    const it = getDecayReactionParticipants('it');
+    const nEmit = getDecayReactionParticipants('n');
+    const pEmit = getDecayReactionParticipants('p');
+    if (
+      bm.emitted.map(formatNuclearTermLabel).join('+') !== 'e⁻+ν̄ₑ' ||
+      bp.emitted.map(formatNuclearTermLabel).join('+') !== 'e⁺+νₑ' ||
+      ec.absorbed.map(formatNuclearTermLabel).join('+') !== 'e⁻' ||
+      ec.emitted.map(formatNuclearTermLabel).join('+') !== 'νₑ' ||
+      it.emitted.map(formatNuclearTermLabel).join('+') !== 'γ' ||
+      nEmit.emitted.map(formatNuclearTermLabel).join('+') !== 'n' ||
+      pEmit.emitted.map(formatNuclearTermLabel).join('+') !== 'p'
+    ) {
+      throw new Error('Decay reaction participants incomplete for beta/EC/IT/n/p modes');
+    }
+
+    // 2. 衰变链画布网络应包含子核 + 发射粒子节点，且所有粒子节点不触发化学价态告警
+    const dcNet = buildDecayChainCanvasNetwork(92, 238, 3);
+    if (dcNet.edges.length < 3 || dcNet.edges.some((e) => e.arrow_kind !== 'nuclear' || e.products.length < 2)) {
+      throw new Error(`Decay chain edges missing emitted particle products: ${dcNet.edges.map((e) => e.products.length).join(',')}`);
+    }
+    for (const nd of dcNet.nodes) {
+      const vDiags = runValenceDiagnostics(nd.graph).filter((d) => d.severity !== 'Info');
+      if (vDiags.length > 0) {
+        throw new Error(`Nuclear node ${nd.title} triggered valence diag: ${vDiags[0].message}`);
+      }
+    }
+
+    // 3. 分子内 ¹⁴C β⁻ 嬗变应同时产出 e⁻ 与 ν̄ₑ 粒子节点
+    const c14Mol = {
+      id: 'n-c14-full',
+      title: '14C-甲烷',
+      x: 0,
+      y: 0,
+      graph: parseSmilesV08('C'),
+      kind: 'molecule' as const,
+    };
+    c14Mol.graph.atoms[0].isotope = 14;
+    const sim = simulateMolecularDecayGraph(c14Mol, c14Mol.graph.atoms[0].id);
+    if (!sim || sim.emittedNodes.length !== 2 || sim.edge.products.length !== 3) {
+      throw new Error(`14C molecular decay expected 2 emitted particles (e⁻ + ν̄ₑ), got ${sim?.emittedNodes.length}`);
+    }
+
+    // 4. Wheland σ-络合物（5 中心 4π，4 条离域键，邻/对/邻 3 个 ⅓+ 电荷共振位点）
+    const wheland = parseSmilesV08('BrC1[CH+]C=CC=C1');
+    const wDeloc = analyzeDelocalizedPiSystems(wheland);
+    const wGrp = wDeloc.acyclicGroups.find((g) => g.centers === 5 && g.piElectrons === 4);
+    if (!wGrp || wGrp.bondIds.length !== 4 || (wGrp.chargeAtomIds?.length ?? 0) !== 3) {
+      throw new Error(
+        `Wheland σ-complex delocalization mismatch: groups=${JSON.stringify(
+          wDeloc.acyclicGroups.map((g) => ({ c: g.centers, e: g.piElectrons, b: g.bondIds.length, q: g.chargeAtomIds?.length }))
+        )}`
+      );
+    }
+
+    // 5. 通用扩展：7 中心庚三烯基阳离子（7c-6π，6 条离域键，4 个电荷位点）& 3 中心烯丙基阳离子（3c-2π）
+    const hepta = parseSmilesV08('[CH2+]C=CC=CC=C');
+    const hDeloc = analyzeDelocalizedPiSystems(hepta);
+    const hGrp = hDeloc.acyclicGroups.find((g) => g.centers === 7 && g.piElectrons === 6);
+    if (!hGrp || hGrp.bondIds.length !== 6 || (hGrp.chargeAtomIds?.length ?? 0) !== 4) {
+      throw new Error(`Heptatrienyl cation 7c-6π mismatch`);
+    }
+    const allyl = parseSmilesV08('[CH2+]C=C');
+    const aDeloc = analyzeDelocalizedPiSystems(allyl);
+    const aGrp = aDeloc.acyclicGroups.find((g) => g.centers === 3 && g.piElectrons === 2);
+    if (!aGrp || aGrp.bondIds.length !== 2 || (aGrp.chargeAtomIds?.length ?? 0) !== 2) {
+      throw new Error(`Allyl cation 3c-2π mismatch`);
+    }
+    // 反芳香闭合 5 元环戊二烯阳离子（5c-4π 闭环）不应误判为开链离域大π键
+    const cpCation = parseSmilesV08('[CH+]1C=CC=C1');
+    const cpDeloc = analyzeDelocalizedPiSystems(cpCation);
+    if (cpDeloc.acyclicGroups.length > 0) {
+      throw new Error(`Antiaromatic cyclopentadienyl cation should not form acyclic delocalized π group`);
+    }
+
+    results.push({
+      name: '回归测试 #157（核衰变全粒子反应物/产物与零价态误报 + 通用多中心奇数共轭体系 Wheland 5c-4π / 7c-6π）',
+      ok: true,
+      detail: `decayNodes=${dcNet.nodes.length} | 14C emits=${sim.emittedNodes.length} | Wheland=${wGrp.formula}(q=${wGrp.chargeAtomIds?.length}) | Hepta=${hGrp.formula}(q=${hGrp.chargeAtomIds?.length})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #157（核衰变全粒子反应物/产物与零价态误报 + 通用多中心奇数共轭体系 Wheland 5c-4π / 7c-6π）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #158（稠环芳烃 Clar π-六隅体多解迁移箭头 + 统一内切圆离域元数据 + 六螺烯正六边形螺旋交叠无畸变）
+  try {
+    const checkClar = (
+      label: string,
+      smiles: string,
+      expectedCircles: number,
+      expectedDoubles: number,
+      expectedArrows: number
+    ) => {
+      const g = parseSmilesV08(smiles);
+      const d = analyzeDelocalizedPiSystems(g);
+      const circles = d.aromaticRings.length;
+      const doubles = Array.from(d.clarBondOrderOverrides.values()).filter((v) => v === 2).length;
+      const arrows = d.clarMigrationArrows.length;
+      if (circles !== expectedCircles || doubles !== expectedDoubles || arrows !== expectedArrows) {
+        throw new Error(
+          `${label}: expected circles=${expectedCircles}, doubles=${expectedDoubles}, arrows=${expectedArrows}; got circles=${circles}, doubles=${doubles}, arrows=${arrows}`
+        );
+      }
+      return d;
+    };
+    // 多解迁移六隅体：萘（1 圈 + 1 迁移箭头 + 0 双键）、蒽（1 圈 + 1 贯通 3 环箭头 + 0 双键）、六螺烯（3 圈 + 3 迁移箭头 + 0 双键）
+    checkClar('萘', 'c1ccc2ccccc2c1', 1, 0, 1);
+    const anth = checkClar('蒽', 'c1ccc2cc3ccccc3cc2c1', 1, 0, 1);
+    if (anth.clarMigrationArrows[0]?.ringAtomSeq.length !== 3) {
+      throw new Error(`Anthracene migrating arrow should span 3 rings, got ${anth.clarMigrationArrows[0]?.ringAtomSeq.length}`);
+    }
+    checkClar('六螺烯', 'C1=CC=C2C(=C1)C=CC3=C2C4=C5C(=CC=C4C=C3)C=CC6=CC=CC=C65', 3, 0, 3);
+    // 唯一最大 Clar 解：菲（2 圈 + 1 双键）、三亚苯（3 圈 + 0 双键）、芘（2 圈 + 2 双键）、吲哚（1 圈 + 1 双键）
+    checkClar('菲', 'c1ccc2c(c1)ccc3ccccc23', 2, 1, 0);
+    checkClar('三亚苯', 'c1ccc2c(c1)c3ccccc3c4ccccc24', 3, 0, 0);
+    checkClar('芘', 'c1cc2ccc3cccc4ccc(c1)c2c34', 2, 2, 0);
+    checkClar('吲哚', 'c1ccc2[nH]ccc2c1', 1, 1, 0);
+
+    // Wheland σ-络合物应携带 ringAtomIds(6) 与 orderedAtomIds(5) 以绘制环内平滑虚线圆弧
+    const whelandArc = analyzeDelocalizedPiSystems(parseSmilesV08('BrC1[CH+]C=CC=C1'));
+    const wArcGrp = whelandArc.acyclicGroups.find((g) => g.centers === 5 && g.piElectrons === 4);
+    if (!wArcGrp || wArcGrp.ringAtomIds?.length !== 6 || wArcGrp.orderedAtomIds?.length !== 5) {
+      throw new Error(`Wheland smooth ring arc metadata missing: ring=${wArcGrp?.ringAtomIds?.length}, ordered=${wArcGrp?.orderedAtomIds?.length}`);
+    }
+
+    // V 型 2 端基共轭（如乙酸根）应携带 orderedAtomIds(3) 以绘制 GR-6.1 连续实线曲线；星型 ≥3 端基（SO₄²⁻/CO₃²⁻）留空以遵循 GR-6.5
+    const acetateDeloc = analyzeDelocalizedPiSystems(parseSmilesV08('CC(=O)[O-]'));
+    const acGrp = acetateDeloc.acyclicGroups.find((g) => g.centers === 3 && g.piElectrons === 4);
+    const co3Check = analyzeDelocalizedPiSystems(parseSmilesV08('O=C([O-])[O-]'));
+    const co3Grp = co3Check.acyclicGroups.find((g) => g.centers === 4 && g.piElectrons === 6);
+    if (!acGrp || acGrp.orderedAtomIds?.length !== 3 || !co3Grp || co3Grp.orderedAtomIds !== undefined) {
+      throw new Error(`IUPAC GR-6.1/6.5 orderedAtomIds mismatch: acetate=${acGrp?.orderedAtomIds?.length}, co3=${co3Grp?.orderedAtomIds?.length}`);
+    }
+
+    // [6]Helicene 螺旋斜投影：全部键长均匀无梯形畸变（相对均值偏差 < 16%）
+    const heli2 = parseSmilesV08('C1=CC=C2C(=C1)C=CC3=C2C4=C5C(=CC=C4C=C3)C=CC6=CC=CC=C65');
+    const hCoords = computeCageLayoutCoords(heli2.atoms, heli2.bonds);
+    if (!hCoords || Object.keys(hCoords).length !== 26) {
+      throw new Error('[6]Helicene regular-hexagon spiral layout failed');
+    }
+    const bondLens = heli2.bonds.map((b) => {
+      const p1 = hCoords[b.from];
+      const p2 = hCoords[b.to];
+      return Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+    });
+    const meanLen = bondLens.reduce((s, v) => s + v, 0) / bondLens.length;
+    const maxRelDev = Math.max(...bondLens.map((v) => Math.abs(v - meanLen) / meanLen));
+    if (maxRelDev > 0.16) {
+      throw new Error(`[6]Helicene bond length distortion too high: maxRelDev=${(maxRelDev * 100).toFixed(1)}%`);
+    }
+
+    results.push({
+      name: '回归测试 #158（Clar 多解迁移箭头 + 统一内切圆离域标准 + 六螺烯正六边形螺旋无畸变）',
+      ok: true,
+      detail: `Clar(萘=1/1arr,蒽=1/3ringArr,六螺烯=3/3arr,菲=2/1db,三亚苯=3/0db,芘=2/2db) | WhelandArc=6/5 | [6]Heli maxDev=${(maxRelDev * 100).toFixed(1)}%`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #158（Clar 多解迁移箭头 + 统一内切圆离域标准 + 六螺烯正六边形螺旋无畸变）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #159（25px 模数画布排版 + 核衰变链零重叠自动排布 + 亚原子粒子 atomic_num=0 不回退碳 C）
+  try {
+    if (CANVAS_CARD_W !== 300 || CANVAS_CARD_H !== 250) {
+      throw new Error(`Expected 25px modular card size 300x250, got ${CANVAS_CARD_W}x${CANVAS_CARD_H}`);
+    }
+    const zeroElem = elementByNum(0);
+    if (zeroElem.symbol !== '' || zeroElem.valence_electrons !== 0 || zeroElem.atomic_weight !== 0) {
+      throw new Error(`elementByNum(0) leaked non-empty element: ${JSON.stringify(zeroElem)}`);
+    }
+    const decayNet = buildDecayChainCanvasNetwork(92, 239, 4);
+    const electronNode = decayNet.nodes.find((n) =>
+      n.graph.atoms.some((a) => a.atomic_num === 0 && a.r_group_label === 'e⁻')
+    );
+    if (!electronNode) {
+      throw new Error('Expected e⁻ particle node in 239U decay chain');
+    }
+    const analyzedElectron = analyzeGraphLocal(electronNode.graph, false).graph;
+    if (
+      analyzedElectron.atoms[0].atomic_num !== 0 ||
+      analyzedElectron.atoms[0].lone_pairs !== 0 ||
+      analyzedElectron.atoms[0].implicit_h !== 0 ||
+      analyzedElectron.atoms[0].r_group_label !== 'e⁻'
+    ) {
+      throw new Error(`Electron particle corrupted after analyzeGraphLocal: ${JSON.stringify(analyzedElectron.atoms[0])}`);
+    }
+    const eSummary = computeSummary(analyzedElectron);
+    if (eSummary.formula !== 'e⁻' || eSummary.mol_weight > 0.01) {
+      throw new Error(`Electron summary corrupted: formula=${eSummary.formula}, mw=${eSummary.mol_weight}`);
+    }
+    const decayLayout = computeReactionCanvasLayout({
+      schema_version: 1,
+      id: 'test-159-decay',
+      name: 'test-159',
+      nodes: decayNet.nodes,
+      edges: decayNet.edges,
+    });
+    const laidPositions = Object.values(decayLayout.positions);
+    if (laidPositions.length !== decayNet.nodes.length) {
+      throw new Error(`Decay layout missing nodes: ${laidPositions.length}/${decayNet.nodes.length}`);
+    }
+    for (let i = 0; i < laidPositions.length; i++) {
+      for (let j = i + 1; j < laidPositions.length; j++) {
+        const a = laidPositions[i];
+        const b = laidPositions[j];
+        const ovX = a.x < b.x + CANVAS_CARD_W && a.x + CANVAS_CARD_W > b.x;
+        const ovY = a.y < b.y + CANVAS_CARD_H && a.y + CANVAS_CARD_H > b.y;
+        if (ovX && ovY) {
+          throw new Error(`Decay chain auto-layout overlap: (${a.x},${a.y}) vs (${b.x},${b.y})`);
+        }
+      }
+    }
+    const alignedTo25 = laidPositions.every((p) => p.x % 25 === 0);
+    if (!alignedTo25) {
+      throw new Error(`Expected column X aligned to 25px grid: ${laidPositions.map((p) => p.x).join(',')}`);
+    }
+
+    results.push({
+      name: '回归测试 #159（25px 模数画布排版 + 核衰变链零重叠自动排布 + 亚原子粒子不回退碳 C）',
+      ok: true,
+      detail: `card=300x250 | e⁻(formula=${eSummary.formula}, lp=0, mw=${eSummary.mol_weight}) | decayNodes=${laidPositions.length} zero-overlap 25px-grid`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #159（25px 模数画布排版 + 核衰变链零重叠自动排布 + 亚原子粒子不回退碳 C）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #160（茂金属/二茂铁规范化 η⁵ 夹心布局 + 孤立 C5H5• 闭合奇元环完整圆识别 + RefChem 注册号拦截）
+  try {
+    const rawFc = parseSmilesV08('[CH]1C=CC=C1.[CH]1C=CC=C1.[Fe]');
+    const fcApplied = normalizeMetalloceneGraph(rawFc);
+    if (!fcApplied) {
+      throw new Error('normalizeMetalloceneGraph failed to recognize discrete ferrocene');
+    }
+    const fcMc = rawFc.coordination?.multicenter_groups ?? [];
+    if (fcMc.length !== 2 || fcMc.some((g) => g.hapticity !== 5 || g.donated_electrons !== 6)) {
+      throw new Error(`Ferrocene η⁵ multicenter_groups invalid: ${JSON.stringify(fcMc)}`);
+    }
+    const fcDeloc = analyzeDelocalizedPiSystems(rawFc);
+    if (fcDeloc.aromaticRings.length !== 2) {
+      throw new Error(`Expected 2 aromatic 6π Cp⁻ rings in ferrocene, got ${fcDeloc.aromaticRings.length}`);
+    }
+    const fcSum = computeSummary(rawFc);
+    if (fcSum.formula !== 'C10H10Fe' || fcSum.net_charge !== 0) {
+      throw new Error(`Ferrocene formula/charge conservation broken: ${fcSum.formula}, q=${fcSum.net_charge}`);
+    }
+
+    const cpRad = parseSmilesV08('[CH]1C=CC=C1');
+    const cpRadDeloc = analyzeDelocalizedPiSystems(cpRad);
+    const cpGrp = cpRadDeloc.acyclicGroups.find((g) => g.centers === 5 && g.piElectrons === 5);
+    if (!cpGrp || cpGrp.ringAtomIds?.length !== 5 || cpGrp.bondIds.length !== 5) {
+      throw new Error(`Closed odd radical ring C5H5• incomplete: ring=${cpGrp?.ringAtomIds?.length}, bonds=${cpGrp?.bondIds.length}`);
+    }
+
+    if (!isDatabaseRegistryId('RefChem:934548 · RefChem:934548 · Iron') || !isDatabaseRegistryId('RefChem:934548')) {
+      throw new Error('isDatabaseRegistryId failed to filter RefChem registry subtitle');
+    }
+
+    results.push({
+      name: '回归测试 #160（二茂铁茂金属 η⁵ 夹心规范化 + C5H5• 闭合奇元环整圆 + RefChem 副标题过滤）',
+      ok: true,
+      detail: `Fc(rings=2, η⁵=${fcMc.length}, ${fcSum.formula}, q=0) | C5H5•(ring=5, bonds=5) | RefChem=filtered`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #160（二茂铁茂金属 η⁵ 夹心规范化 + C5H5• 闭合奇元环整圆 + RefChem 副标题过滤）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #161（亚原子粒子全链路隔离：无括号标题、规范英文名、三模式无重复角标分子式、零孤对电子）
+  try {
+    const { buildNuclideCanvasNode } = await import('../src/kernel/nuclearChemEngine');
+    const { formatCardFormulaSubscript } = await import('../src/kernel/condensedFormula');
+    const { computeLonePairDots } = await import('../src/editor2d/geometry');
+
+    const cases: Array<[number, number, 'electron' | 'positron' | 'proton' | 'neutron' | 'gamma' | 'neutrino' | 'antineutrino', string, string, string]> = [
+      [-1, 0, 'electron', '电子', 'electron', 'e⁻'],
+      [1, 0, 'positron', '正电子', 'positron', 'e⁺'],
+      [1, 1, 'proton', '质子', 'proton', 'p⁺'],
+      [0, 1, 'neutron', '中子', 'neutron', 'n'],
+      [0, 0, 'gamma', 'γ 光子', 'gamma photon', 'γ'],
+      [0, 0, 'neutrino', '电子中微子', 'electron neutrino', 'νₑ'],
+      [0, 0, 'antineutrino', '反电子中微子', 'electron antineutrino', 'ν̄ₑ'],
+    ];
+
+    for (const [z, a, kind, expZh, expEn, expSym] of cases) {
+      const node = buildNuclideCanvasNode(z, a, 0, 0, 't161', kind);
+      if (node.title !== expZh || /[()]/.test(node.title)) {
+        throw new Error(`Particle ${kind} title mismatch: ${node.title} (expected ${expZh})`);
+      }
+      if (node.iupac_en !== expEn) {
+        throw new Error(`Particle ${kind} iupac_en mismatch: ${node.iupac_en} (expected ${expEn})`);
+      }
+      const offEn = generateOfflineIupacName(node.graph);
+      if (offEn !== expEn) {
+        throw new Error(`Particle ${kind} offline IUPAC mismatch: ${offEn} (expected ${expEn})`);
+      }
+      for (const mode of ['condensed', 'molecular', 'empirical'] as const) {
+        const f = formatCardFormulaSubscript(node.graph, mode);
+        if (f !== expSym) {
+          throw new Error(`Particle ${kind} formula(${mode}) mismatch: ${f} (expected ${expSym})`);
+        }
+      }
+      if (formatDisplayFormulaSubscript(node.graph) !== expSym) {
+        throw new Error(`Particle ${kind} display formula mismatch: ${formatDisplayFormulaSubscript(node.graph)}`);
+      }
+      const staleAtom = { ...node.graph.atoms[0], lone_pairs: 2, implicit_h: 2, r_group_label: undefined };
+      const dots = computeLonePairDots(staleAtom, [], 18, 'none');
+      if (dots.length !== 0) {
+        throw new Error(`Particle ${kind} leaked ${dots.length} lone-pair dots!`);
+      }
+    }
+
+    const u239 = buildNuclideCanvasNode(92, 239, 0, 0, 't161');
+    if (u239.title !== '²³⁹U' || /[()]/.test(u239.title) || u239.iupac_en !== 'uranium-239') {
+      throw new Error(`Nuclide ²³⁹U title/en mismatch: ${u239.title} / ${u239.iupac_en}`);
+    }
+    const np239 = buildNuclideCanvasNode(93, 239, 0, 0, 't161');
+    if (np239.title !== '²³⁹Np' || np239.iupac_en !== 'neptunium-239') {
+      throw new Error(`Nuclide ²³⁹Np title/en mismatch: ${np239.title} / ${np239.iupac_en}`);
+    }
+
+    results.push({
+      name: '回归测试 #161（亚原子粒子全链路隔离：无括号标题、规范英文名、三模式无重复角标、零孤对电子）',
+      ok: true,
+      detail: '7 particles (e⁻/e⁺/p⁺/n/γ/νₑ/ν̄ₑ) + ²³⁹U/²³⁹Np verified clean',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #161（亚原子粒子全链路隔离：无括号标题、规范英文名、三模式无重复角标、零孤对电子）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #162（核反应红色/化学反应纯蓝统一配色 + 化学/核反应主产物在上副产物在下自动排版）
+  try {
+    const {
+      THEME_PRESETS,
+      resolveSemanticArrowsAndStates,
+      resolveSemanticNodeBorders,
+    } = await import('../src/theme/themes');
+    const {
+      buildDecayChainCanvasNetwork,
+      buildNuclearReactionCanvasNetwork,
+    } = await import('../src/kernel/nuclearChemEngine');
+    const { computeReactionCanvasLayout } = await import('../src/canvas/canvasAutoLayout');
+
+    for (const preset of THEME_PRESETS) {
+      const nb = resolveSemanticNodeBorders(preset);
+      const as = resolveSemanticArrowsAndStates(preset);
+      if (nb.normal !== as.arrowDefault) {
+        throw new Error(`Theme ${preset.id}: nodeBorderNormal(${nb.normal}) !== arrowDefault(${as.arrowDefault})`);
+      }
+      const expectedNuclearRed = preset.isDark ? '#F87171' : '#DC2626';
+      if (as.arrowNuclear !== expectedNuclearRed) {
+        throw new Error(`Theme ${preset.id}: arrowNuclear(${as.arrowNuclear}) !== ${expectedNuclearRed}`);
+      }
+    }
+
+    const mkChemNode = (id: string, title: string, smiles: string): CanvasNode => ({
+      id,
+      title,
+      x: 0,
+      y: 0,
+      kind: 'molecule',
+      graph: analyzeGraphLocal(parseSmilesV08(smiles), false).graph,
+    });
+    const assertMainAbove = (label: string, doc: CanvasDocument, mainId: string, byId: string) => {
+      const pos = computeReactionCanvasLayout(doc).positions;
+      if (!pos[mainId] || !pos[byId]) {
+        throw new Error(`${label}: missing layout position for ${mainId} or ${byId}`);
+      }
+      if (!(pos[mainId].y < pos[byId].y)) {
+        throw new Error(`${label}: expected ${mainId}(y=${pos[mainId].y}) < ${byId}(y=${pos[byId].y})`);
+      }
+    };
+
+    // 1. 溴乙烷 + 氢氧化钠 -> 乙醇 + 溴化钠（故意将副产物放前面，验证自动排在下方）
+    assertMainAbove(
+      '溴乙烷水解',
+      {
+        version: '1.0',
+        nodes: [
+          mkChemNode('r1', '溴乙烷', 'CCBr'),
+          mkChemNode('r2', '氢氧化钠', '[Na+].[OH-]'),
+          mkChemNode('p_by', '溴化钠', '[Na+].[Br-]'),
+          mkChemNode('p_main', '乙醇', 'CCO'),
+        ],
+        edges: [{
+          id: 'e1',
+          reactants: [{ node_id: 'r1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: true }, { node_id: 'r2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }],
+          products: [{ node_id: 'p_by', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }, { node_id: 'p_main', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }],
+          yield_percent: 90,
+          reagents_text: '',
+          mechanism_arrows: [],
+        }],
+      },
+      'p_main',
+      'p_by'
+    );
+
+    // 2. 苯 + 液溴 -> 溴苯 + 溴化氢
+    assertMainAbove(
+      '苯溴代',
+      {
+        version: '1.0',
+        nodes: [
+          mkChemNode('r1', '苯', 'c1ccccc1'),
+          mkChemNode('r2', '液溴', 'BrBr'),
+          mkChemNode('p_by', '溴化氢', 'Br'),
+          mkChemNode('p_main', '溴苯', 'Brc1ccccc1'),
+        ],
+        edges: [{
+          id: 'e2',
+          reactants: [{ node_id: 'r1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: true }, { node_id: 'r2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }],
+          products: [{ node_id: 'p_by', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }, { node_id: 'p_main', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }],
+          yield_percent: 85,
+          reagents_text: '',
+          mechanism_arrows: [],
+        }],
+      },
+      'p_main',
+      'p_by'
+    );
+
+    // 3. 碳酸钙分解 -> 氧化钙 + 二氧化碳
+    assertMainAbove(
+      '碳酸钙分解',
+      {
+        version: '1.0',
+        nodes: [
+          mkChemNode('r1', '碳酸钙', '[Ca+2].[O-]C(=O)[O-]'),
+          mkChemNode('p_by', '二氧化碳', 'O=C=O'),
+          mkChemNode('p_main', '氧化钙', '[Ca+2].[O-2]'),
+        ],
+        edges: [{
+          id: 'e3',
+          reactants: [{ node_id: 'r1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: true }],
+          products: [{ node_id: 'p_by', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }, { node_id: 'p_main', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false }],
+          yield_percent: 95,
+          reagents_text: '',
+          mechanism_arrows: [],
+        }],
+      },
+      'p_main',
+      'p_by'
+    );
+
+    // 4. 核衰变 α (²³⁸U → ²³⁴Th + ⁴He) 与 β⁻ (²³⁴Th → ²³⁴Pa + e⁻ + ν̄ₑ)
+    const u238Chain = buildDecayChainCanvasNetwork(92, 238, 2);
+    const chainPos = computeReactionCanvasLayout({
+      version: '1.0',
+      nodes: u238Chain.nodes,
+      edges: u238Chain.edges,
+    }).positions;
+    const th234 = u238Chain.nodes.find((n) => n.title === '²³⁴Th');
+    const he4 = u238Chain.nodes.find((n) => n.title === '⁴He');
+    const pa234 = u238Chain.nodes.find((n) => n.title === '²³⁴Pa');
+    const elec = u238Chain.nodes.find((n) => n.title === '电子');
+    const antinu = u238Chain.nodes.find((n) => n.title === '反电子中微子');
+    if (!th234 || !he4 || !pa234 || !elec || !antinu) {
+      throw new Error('Missing expected nuclides/particles in ²³⁸U decay chain');
+    }
+    if (!(chainPos[th234.id].y < chainPos[he4.id].y)) {
+      throw new Error(`α decay: ²³⁴Th(y=${chainPos[th234.id].y}) should be above ⁴He(y=${chainPos[he4.id].y})`);
+    }
+    if (!(chainPos[pa234.id].y < chainPos[elec.id].y && chainPos[elec.id].y < chainPos[antinu.id].y)) {
+      throw new Error(
+        `β⁻ decay order mismatch: ²³⁴Pa=${chainPos[pa234.id].y}, e⁻=${chainPos[elec.id].y}, ν̄ₑ=${chainPos[antinu.id].y}`
+      );
+    }
+
+    // 5. 核裂变 (故意将中子放在产物首位: ²³⁵U + n → 3n + ¹⁴¹Ba + ⁹²Kr)
+    const fission = buildNuclearReactionCanvasNetwork(
+      [{ z: 0, a: 1, coeff: 1 }, { z: 92, a: 235, coeff: 1 }],
+      [{ z: 0, a: 1, coeff: 3 }, { z: 36, a: 92, coeff: 1 }, { z: 56, a: 141, coeff: 1 }],
+      '²³⁵U 裂变',
+      'fission'
+    );
+    const fissPos = computeReactionCanvasLayout({
+      version: '1.0',
+      nodes: fission.nodes,
+      edges: fission.edges,
+    }).positions;
+    const u235 = fission.nodes.find((n) => n.title === '²³⁵U');
+    const ba141 = fission.nodes.find((n) => n.title === '¹⁴¹Ba');
+    const kr92 = fission.nodes.find((n) => n.title === '⁹²Kr');
+    const nOut = fission.nodes.find((n) => n.id.startsWith('nr-p') && n.title === '中子');
+    const nIn = fission.nodes.find((n) => n.id.startsWith('nr-r') && n.title === '中子');
+    if (!u235 || !ba141 || !kr92 || !nOut || !nIn) {
+      throw new Error('Missing expected species in ²³⁵U fission network');
+    }
+    if (!(fissPos[u235.id].y < fissPos[nIn.id].y)) {
+      throw new Error(`Fission reactants: ²³⁵U(${fissPos[u235.id].y}) should be above n(${fissPos[nIn.id].y})`);
+    }
+    if (!(fissPos[ba141.id].y < fissPos[kr92.id].y && fissPos[kr92.id].y < fissPos[nOut.id].y)) {
+      throw new Error(
+        `Fission products order mismatch: ¹⁴¹Ba=${fissPos[ba141.id].y}, ⁹²Kr=${fissPos[kr92.id].y}, n=${fissPos[nOut.id].y}`
+      );
+    }
+
+    results.push({
+      name: '回归测试 #162（红/蓝统一主题色 + 化学/核反应主产物在上副产物在下自动排版）',
+      ok: true,
+      detail: '6 presets unified (normal===arrowDefault, nuclear=red) + 6 reactions ordered cleanly',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #162（红/蓝统一主题色 + 化学/核反应主产物在上副产物在下自动排版）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

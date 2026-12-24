@@ -617,11 +617,31 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
     if (nbs.some((e) => e.bond.order === 3)) return null;
 
     const hasInRingPi = inRingEdges.some((e) => e.bond.order === 2 || e.bond.is_aromatic);
+    const hasExplicitInRingDouble = inRingEdges.some((e) => e.bond.order === 2);
     if (hasInRingPi) {
       // 环内已有双键/芳香键参与 π 键
-      if (a.atomic_num === 6 && a.formal_charge === 0) return 1;
-      if (a.atomic_num === 7 && (a.formal_charge === 0 || a.formal_charge === 1)) return 1;
+      if (a.atomic_num === 6) {
+        if (a.formal_charge === 0) return 1;
+        // 环键已标记 is_aromatic 时的芳香碳负离子（如 Cp⁻）与碳正离子（如䓬正离子/环丙烯正离子）
+        if (!hasExplicitInRingDouble && a.formal_charge === -1) return 2;
+        if (!hasExplicitInRingDouble && a.formal_charge === 1) return 0;
+        return null;
+      }
+      if (a.atomic_num === 7) {
+        if (a.formal_charge === 1) return 1;
+        if (a.formal_charge === 0) {
+          if (!hasExplicitInRingDouble) {
+            const totalValence = nbs.reduce((s, e) => s + e.bond.order, 0) + (a.implicit_h ?? 0);
+            if (totalValence === 3) return 2; // 吡咯/吲哚型芳香 -NH-/-NR-
+          }
+          return 1;
+        }
+        return null;
+      }
       if (a.atomic_num === 15 && a.formal_charge === 0) return 1;
+      if ((a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 34) && a.formal_charge === 0 && !hasExplicitInRingDouble) {
+        return 2; // 呋喃/噻吩/硒吩环键已标 is_aromatic 时仍贡献 2π 孤对
+      }
       if ((a.atomic_num === 8 || a.atomic_num === 16) && a.formal_charge === 1) return 1;
       if (a.atomic_num === 5 && a.formal_charge === -1) return 1;
       return null;

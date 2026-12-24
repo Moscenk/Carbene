@@ -19,7 +19,7 @@ import {
   type SubstanceFilterState,
 } from '../kernel/substanceTaxonomy';
 import { SubstanceFilterBar } from './SubstanceFilterBar';
-import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
 import { MechanismVisualViewer } from '../canvas/MechanismVisualViewer';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
 import { parseV2000MolfileLocal } from '../kernel/dagAndExport';
@@ -643,17 +643,26 @@ export const EncyclopediaModal: React.FC = () => {
                             </span>
                           </div>
                           <div className="w-full h-40 rounded-lg border border-slate-800 bg-slate-950/80 flex items-center justify-center overflow-hidden p-2.5">
-                            {previewGraph ? (
-                              <svg
-                                viewBox={computePreviewViewBox(previewGraph)}
-                                preserveAspectRatio="xMidYMid meet"
-                                className="w-full h-full"
-                                role="img"
-                                aria-label={`${active.nameZh} 2D 结构式`}
-                              >
-                                <MoleculeSvg graph={previewGraph} showLonePairs={false} showHbdHbaBadges={false} interactive={false} />
-                              </svg>
-                            ) : (
+                            {previewGraph ? (() => {
+                              const previewVb = computePreviewViewBox(previewGraph);
+                              return (
+                                <svg
+                                  viewBox={previewVb}
+                                  preserveAspectRatio="xMidYMid meet"
+                                  className="w-full h-full"
+                                  role="img"
+                                  aria-label={`${active.nameZh} 2D 结构式`}
+                                >
+                                  <MoleculeSvg
+                                    graph={previewGraph}
+                                    renderScale={computeViewBoxRenderScale(previewVb, 280, 180)}
+                                    showLonePairs={false}
+                                    showHbdHbaBadges={false}
+                                    interactive={false}
+                                  />
+                                </svg>
+                              );
+                            })() : (
                               <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 px-3 text-center break-all">
                                 {active.smiles}
                               </div>

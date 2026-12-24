@@ -219,6 +219,18 @@ export function computeAtomLabelLayout(
   neighborBondOrders?: number[],
   showSkeletonCarbon = false
 ): AtomLabelLayout {
+  if (atom.atomic_num <= 0) {
+    return {
+      visible: false,
+      symbol: '',
+      implicitH: 0,
+      hPlacement: 'none',
+      boxHalfW: 0,
+      boxHalfH: 0,
+      text: '',
+      hOnLeft: false,
+    };
+  }
   const sym = elementByNum(atom.atomic_num).symbol;
   const deg = neighborCoords.length;
 
@@ -2040,6 +2052,9 @@ export function computeLonePairDots(
   radius = 18,
   hPlacement: HydrogenPlacement = 'none'
 ): Array<[number, number]> {
+  if (atom.atomic_num <= 0) {
+    return [];
+  }
   const totalDegree = neighborCoords.length + Math.max(0, atom.implicit_h || 0);
   if (getMetalLonePairPolicy(atom.atomic_num, totalDegree, atom.formal_charge) !== 'normal') {
     return [];

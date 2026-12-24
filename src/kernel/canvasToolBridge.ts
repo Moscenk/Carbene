@@ -172,12 +172,12 @@ export function buildCftComplexNode(
 }
 
 /**
- * 将新生成的子网络（节点 + 反应边）平滑平移到现有画布卡片右侧无遮挡区域
+ * 将新生成的子网络（节点 + 反应边）平滑平移到现有画布卡片右侧无遮挡区域（按 25px 模数对齐）
  */
 export function offsetNetworkWithoutOverlap(
   existingNodes: CanvasNode[],
   newNodes: CanvasNode[],
-  gapX = 120
+  gapX = 125
 ): CanvasNode[] {
   if (newNodes.length === 0) return [];
   const minNewX = Math.min(...newNodes.map((n) => n.x));
@@ -185,11 +185,11 @@ export function offsetNetworkWithoutOverlap(
   if (existingNodes.length === 0) {
     return newNodes.map((n) => ({
       ...n,
-      x: Math.round(n.x - minNewX + 80),
-      y: Math.round(n.y - minNewY + 80),
+      x: Math.round(n.x - minNewX + 50),
+      y: Math.round(n.y - minNewY + 50),
     }));
   }
-  const maxExistX = Math.max(...existingNodes.map((n) => n.x + 280));
+  const maxExistX = Math.max(...existingNodes.map((n) => n.x + 300));
   const minExistY = Math.min(...existingNodes.map((n) => n.y));
   const dx = Math.round(maxExistX + gapX - minNewX);
   const dy = Math.round(minExistY - minNewY);

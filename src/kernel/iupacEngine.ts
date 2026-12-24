@@ -9,6 +9,7 @@
  *   4. 复杂多环/桥环/螺环可通过 data/models/ 可选接入本地 OPSIN / STOUT ONNX sidecar 或联网 OPSIN
  */
 
+import { resolveSubatomicParticleInfo, getNuclideEnglishName } from './nuclearChemEngine';
 import type { AtomNode, ChemGraph } from './types';
 import { computeSummary } from './localKernel';
 
@@ -903,6 +904,18 @@ export function generateOfflineIupacName(
   cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>
 ): string {
   if (graph.atoms.length === 0) return 'Empty';
+  // 亚原子粒子与单核素节点优先返回规范英文名，避免回退为分子式而被副标题过滤
+  if (graph.atoms.length === 1 && graph.atoms[0].atomic_num <= 0) {
+    return resolveSubatomicParticleInfo(graph.atoms[0]).nameEn;
+  }
+  if (
+    graph.atoms.length === 1 &&
+    graph.atoms[0].atomic_num > 0 &&
+    graph.atoms[0].isotope != null &&
+    graph.atoms[0].isotope > 0
+  ) {
+    return getNuclideEnglishName(graph.atoms[0].atomic_num, graph.atoms[0].isotope);
+  }
   const atoms = graph.atoms.filter((a) => a.atomic_num !== 1);
   if (atoms.length === 0) {
     const totalH = graph.atoms.reduce((acc, a) => acc + 1 + (a.implicit_h ?? 0), 0);

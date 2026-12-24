@@ -12,11 +12,14 @@ import {
   computeBindingEnergyMev,
   evaluateNuclearReaction,
   formatHalfLife,
+  formatNuclearTermLabel,
   formatNuclideLabel,
   getNuclideInfo,
+  inferParticleKind,
   simulateMolecularDecayGraph,
   solveBatemanChain,
   traceDecayChain,
+  type NuclearParticleKind,
   type NuclearTerm,
 } from '../kernel/nuclearChemEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
@@ -110,7 +113,7 @@ export const NuclearChemModal: React.FC = () => {
 
   if (!showNuclearModal) return null;
 
-  const selectableNuclides = CURATED_NUCLIDES.filter((n) => n.z >= 0);
+  const selectableNuclides = CURATED_NUCLIDES.filter((n) => n.z >= 0 && !n.particleKind);
 
   const handleSelectRxnPreset = (id: string) => {
     const preset = NUCLEAR_REACTION_PRESETS.find((p) => p.id === id);
@@ -153,21 +156,22 @@ export const NuclearChemModal: React.FC = () => {
             title="化学/核计量系数"
           />
           <select
-            value={`${t.z}:${t.a}`}
+            value={`${t.z}:${t.a}:${t.particleKind ?? inferParticleKind(t.z, t.a) ?? ''}`}
             onChange={(e) => {
-              const [zs, as] = e.target.value.split(':');
-              setTerms((prev) => prev.map((it, i) => (i === idx ? { ...it, z: Number(zs), a: Number(as) } : it)));
+              const [zs, as, pk] = e.target.value.split(':');
+              const particleKind = (pk || undefined) as NuclearParticleKind | undefined;
+              setTerms((prev) => prev.map((it, i) => (i === idx ? { ...it, z: Number(zs), a: Number(as), particleKind } : it)));
             }}
             className="flex-1 px-2 py-1 border border-slate-700 bg-slate-950 font-mono"
           >
             {CURATED_NUCLIDES.map((n) => (
-              <option key={`${n.z}:${n.a}`} value={`${n.z}:${n.a}`}>
-                {formatNuclideLabel(n.z, n.a)} (Z={n.z}, A={n.a})
+              <option key={`${n.z}:${n.a}:${n.particleKind ?? ''}`} value={`${n.z}:${n.a}:${n.particleKind ?? ''}`}>
+                {formatNuclideLabel(n.z, n.a, n.particleKind)} (Z={n.z}, A={n.a})
               </option>
             ))}
           </select>
           <span className="text-[10px] font-mono text-slate-400 w-16 text-right">
-            {formatNuclideLabel(t.z, t.a)}
+            {formatNuclearTermLabel(t)}
           </span>
           {terms.length > 1 && (
             <button
@@ -384,7 +388,10 @@ export const NuclearChemModal: React.FC = () => {
                   {decayTrace.steps.map((st) => (
                     <div key={st.step} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
                       <span className="font-mono">
-                        #{st.step} {st.parent.label} <span className="cb-text-warn">⟶</span> {st.daughter.label} + {st.emitted.map((e) => formatNuclideLabel(e.z, e.a)).join(' + ')}
+                        #{st.step} {st.parent.label}
+                        {st.absorbed.length > 0 ? ` + ${st.absorbed.map((a) => formatNuclearTermLabel(a)).join(' + ')}` : ''}{' '}
+                        <span className="cb-text-warn">⟶</span> {st.daughter.label}
+                        {st.emitted.length > 0 ? ` + ${st.emitted.map((e) => formatNuclearTermLabel(e)).join(' + ')}` : ''}
                       </span>
                       <span className="text-[11px] font-mono text-slate-400">
                         {st.parent.modeLabelZh} · t½ = {st.parent.halfLifeText} · Q = {st.qValueMev >= 0 ? '+' : ''}{st.qValueMev.toFixed(3)} MeV
@@ -680,9 +687,9 @@ export const NuclearChemModal: React.FC = () => {
                             const sim = simulateMolecularDecayGraph(activeNode, chosenAtom.id);
                             if (!sim) return;
                             appendReactionNetworkToCanvas(
-                              [sim.daughterNode, sim.emittedNode],
+                              [sim.daughterNode, ...sim.emittedNodes, ...sim.absorbedNodes],
                               [sim.edge],
-                              `已模拟 ${sim.modeLabel} 分子嬗变（Q = +${sim.qValueMev.toFixed(2)} MeV）并写入画布`
+                              `已模拟 ${sim.modeLabel} 分子嬗变（Q = ${sim.qValueMev >= 0 ? '+' : ''}${sim.qValueMev.toFixed(2)} MeV）并写入画布`
                             );
                             setShowNuclearModal(false);
                           }}

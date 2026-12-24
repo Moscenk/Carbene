@@ -21,6 +21,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { buildCleanCover16x9Html, buildCleanCover4x3Html } from './cover_templates.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..', '..');
@@ -1115,8 +1116,8 @@ async function main() {
   const periodicSrc = pickClipFrameDataUrl('08b_periodic', 75);
 
   const pages = {
-    '/cover_16x9.html': buildCoverHtml({ heroSrc, macroSrc, periodicSrc }),
-    '/cover_4x3.html': buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }),
+    '/cover_16x9.html': buildCleanCover16x9Html({ heroSrc }),
+    '/cover_4x3.html': buildCleanCover4x3Html({ heroSrc }),
   };
 
   const { server, port } = await startFontServer(pages);

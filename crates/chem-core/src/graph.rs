@@ -61,6 +61,10 @@ pub struct AtomNode {
     pub pos_3d: Option<[f64; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isotope: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r_group_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superatom_label: Option<String>,
 }
 
 impl AtomNode {
@@ -75,6 +79,8 @@ impl AtomNode {
             pos_2d: [x, y],
             pos_3d: None,
             isotope: None,
+            r_group_label: None,
+            superatom_label: None,
         }
     }
 }
@@ -167,6 +173,11 @@ impl ChemGraph {
         let topo = MolTopology::from_graph(self);
 
         for (idx, atom) in self.atoms.iter_mut().enumerate() {
+            if atom.atomic_num == 0 {
+                atom.implicit_h = 0;
+                atom.lone_pairs = 0;
+                continue;
+            }
             let explicit_sum = topo.bond_order_sum[idx];
             let elem = element_by_num(atom.atomic_num);
             let is_main_group_metal = matches!(
@@ -240,6 +251,9 @@ impl ChemGraph {
         let mut diags = Vec::new();
 
         for (idx, atom) in self.atoms.iter().enumerate() {
+            if atom.atomic_num == 0 {
+                continue;
+            }
             let elem = element_by_num(atom.atomic_num);
             let explicit_sum = topo.bond_order_sum[idx];
             let total_bonds = explicit_sum + atom.implicit_h;

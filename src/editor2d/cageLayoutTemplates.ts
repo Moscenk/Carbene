@@ -1,3 +1,4 @@
+import { elementByNum } from '../kernel/localKernel';
 import type { ChemGraph } from '../kernel/types';
 
 /**
@@ -512,7 +513,7 @@ function detectHeliceneChain(
   };
 }
 
-/** 根据螺旋链生成各环清晰无畸变的正六边形螺旋 2D 投影坐标（单位键长） */
+/** 根据螺旋链生成各环等大规则正六边形的 3D 螺旋斜投影 2D 坐标（IUPAC 2006 螺烯交叠规范，单位键长） */
 function computeHeliceneSpiralCoords(
   chain: HeliceneChain,
   adj: Map<number, Set<number>>
@@ -520,115 +521,108 @@ function computeHeliceneSpiralCoords(
   const { rings, inner, outer } = chain;
   const m = rings.length;
   const coords = new Map<number, [number, number]>();
+  const depthT = new Map<number, number>();
 
-  const rBase = 1.04;
-  const dr = 0.16; // 每环轻微外扩，避免首尾环顶点重合
-  const dTheta = Math.PI / 3; // 标准 60° 螺旋步进
+  const dTheta = Math.PI / 3; // 严格 60° 规则正六边形步进
   const thetaStart = -Math.PI / 2 - ((m - 2) * dTheta) / 2;
 
-  // 放置全部径向稠合边 (inner[k], outer[k])
+  // 1. 放置全部径向稠合边 (inner[k], outer[k])，rIn=1, rOut=2 保证所有六边形严格等边长=1
   for (let k = 0; k < m - 1; k++) {
     const th = thetaStart + k * dTheta;
-    const rIn = rBase + dr * k;
-    const rOut = rIn + 1.0;
-    coords.set(inner[k], [rIn * Math.cos(th), rIn * Math.sin(th)]);
-    coords.set(outer[k], [rOut * Math.cos(th), rOut * Math.sin(th)]);
+    coords.set(inner[k], [Math.cos(th), Math.sin(th)]);
+    coords.set(outer[k], [2 * Math.cos(th), 2 * Math.sin(th)]);
+    depthT.set(inner[k], k + 1);
+    depthT.set(outer[k], k + 1);
   }
 
-  // 从两顶点 (pIn, pOut) 按指定外向方向构造规范 2 步外弧顶点
-  const placeOuterArc = (
-    pA: [number, number],
-    pB: [number, number],
-    outSign: 1 | -1
-  ): [[number, number], [number, number]] => {
-    const dx = pB[0] - pA[0];
-    const dy = pB[1] - pA[1];
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len;
-    const uy = dy / len;
-    // 垂直外向单位向量
-    const nx = -uy * outSign;
-    const ny = ux * outSign;
-    const h = 0.866;
-    return [
-      [pA[0] + ux * (len * 0.15) + nx * h, pA[1] + uy * (len * 0.15) + ny * h],
-      [pB[0] - ux * (len * 0.15) + nx * h, pB[1] - uy * (len * 0.15) + ny * h],
-    ];
+  // 辅助：在环 ring 中沿不含禁点的路径从 startId 走到 endId，返回中间顶点序列
+  const walkRingBetween = (ring: number[], startId: number, endId: number, forbid: Set<number>): number[] => {
+    const iA = ring.indexOf(startId);
+    if (iA < 0) return [];
+    const step = (dir: 1 | -1): number[] | null => {
+      const seq: number[] = [];
+      let idx = (iA + dir + ring.length) % ring.length;
+      while (ring[idx] !== endId && seq.length < ring.length) {
+        if (forbid.has(ring[idx])) return null;
+        seq.push(ring[idx]);
+        idx = (idx + dir + ring.length) % ring.length;
+      }
+      return ring[idx] === endId ? seq : null;
+    };
+    return step(1) ?? step(-1) ?? [];
   };
 
-  // 放置中间环 R1..R_{m-2} 的外弧 2 顶点
+  // 2. 放置中间环 R1..R_{m-2} 的外弧 2 顶点（严格正六边形解析坐标：2e^{iθ_k} + e^{iθ_{k+1}} 与 e^{iθ_k} + 2e^{iθ_{k+1}}）
   for (let k = 0; k < m - 2; k++) {
     const rMid = rings[k + 1];
-    const outA = outer[k];
-    const outB = outer[k + 1];
-    const pA = coords.get(outA)!;
-    const pB = coords.get(outB)!;
-    // 从 outA 出发沿环走到 outB（不经过 inner）
-    const iA = rMid.indexOf(outA);
-    const step = (dir: 1 | -1): number[] => {
-      const seq: number[] = [];
-      let idx = (iA + dir + 6) % 6;
-      while (rMid[idx] !== outB && seq.length < 4) {
-        seq.push(rMid[idx]);
-        idx = (idx + dir + 6) % 6;
-      }
-      return seq;
-    };
-    const s1 = step(1);
-    const s2 = step(-1);
-    const arcIds = s1.length === 2 ? s1 : s2;
+    const thA = thetaStart + k * dTheta;
+    const thB = thetaStart + (k + 1) * dTheta;
+    const arcIds = walkRingBetween(rMid, outer[k], outer[k + 1], new Set([inner[k], inner[k + 1]]));
     if (arcIds.length === 2) {
-      // 选择指向径向远离原点的法向
-      const midX = (pA[0] + pB[0]) * 0.5;
-      const midY = (pA[1] + pB[1]) * 0.5;
-      const [c1, c2] = placeOuterArc(pA, pB, 1);
-      const [d1, d2] = placeOuterArc(pA, pB, -1);
-      const dotC = ((c1[0] + c2[0]) * 0.5) * midX + ((c1[1] + c2[1]) * 0.5) * midY;
-      const dotD = ((d1[0] + d2[0]) * 0.5) * midX + ((d1[1] + d2[1]) * 0.5) * midY;
-      const chosen = dotC >= dotD ? [c1, c2] : [d1, d2];
-      coords.set(arcIds[0], chosen[0]);
-      coords.set(arcIds[1], chosen[1]);
+      coords.set(arcIds[0], [2 * Math.cos(thA) + Math.cos(thB), 2 * Math.sin(thA) + Math.sin(thB)]);
+      coords.set(arcIds[1], [Math.cos(thA) + 2 * Math.cos(thB), Math.sin(thA) + 2 * Math.sin(thB)]);
+      depthT.set(arcIds[0], k + 1 + 1 / 3);
+      depthT.set(arcIds[1], k + 1 + 2 / 3);
     }
   }
 
-  // 放置端环 R0（从 spoke[0] 逆时针延伸）与 R_{m-1}（从 spoke[m-2] 顺时针延伸）为标准正六边形
-  const placeTerminalHex = (ring: number[], inId: number, outId: number, dirSign: 1 | -1) => {
-    const pIn = coords.get(inId)!;
-    const pOut = coords.get(outId)!;
-    const vx = pOut[0] - pIn[0];
-    const vy = pOut[1] - pIn[1];
-    const baseAng = Math.atan2(vy, vx);
-    // 沿正六边形中心偏移 ±60°
-    const centerAng = baseAng + dirSign * (Math.PI / 3);
-    const cx = pIn[0] + Math.cos(centerAng);
-    const cy = pIn[1] + Math.sin(centerAng);
-    const startAng = Math.atan2(pIn[1] - cy, pIn[0] - cx);
+  // 3. 放置两端环 R0 与 R_{m-1} 为严格正六边形（与中间环同一解析网格，使 [6]/[7]Helicene 自然螺旋回绕交叠）
+  const placeTerminalHex = (
+    ring: number[],
+    inId: number,
+    outId: number,
+    thSpoke: number,
+    thExt: number,
+    tSpoke: number,
+    tExt: number
+  ) => {
     const iIn = ring.indexOf(inId);
-    // 判断 ring 索引前进方向（+1 还是 -1）对应 outId 还是另一端
-    const nextId = ring[(iIn + 1) % 6];
-    const outStep = nextId === outId ? 1 : -1;
-    // 决定圆周角度递进符号，确保 outId 落在 pOut 位置
-    const aPlus = startAng + Math.PI / 3;
-    const aMinus = startAng - Math.PI / 3;
-    const dPlus = Math.hypot(cx + Math.cos(aPlus) - pOut[0], cy + Math.sin(aPlus) - pOut[1]);
-    const dMinus = Math.hypot(cx + Math.cos(aMinus) - pOut[0], cy + Math.sin(aMinus) - pOut[1]);
-    const angSign = dPlus <= dMinus ? 1 : -1;
-    for (let s = 0; s < 6; s++) {
-      const vid = ring[(iIn + outStep * s + 6) % 6];
-      if (!coords.has(vid)) {
-        const ang = startAng + angSign * s * (Math.PI / 3);
-        coords.set(vid, [cx + Math.cos(ang), cy + Math.sin(ang)]);
+    if (iIn < 0) return;
+    // 取从 inId 到 outId 绕行外侧的 4 顶点路径（跳过直接相连的 spoke 边）
+    const walkLong = (dir: 1 | -1): number[] => {
+      const s: number[] = [];
+      let idx = (iIn + dir + ring.length) % ring.length;
+      while (ring[idx] !== outId && s.length < ring.length) {
+        s.push(ring[idx]);
+        idx = (idx + dir + ring.length) % ring.length;
       }
+      return s;
+    };
+    const s1 = walkLong(1);
+    const s2 = walkLong(-1);
+    const seq = s1.length === 4 ? s1 : s2;
+    // seq 长度为 4：[inExt, outExt, arcNearExt, arcNearOut]
+    if (seq.length === 4) {
+      coords.set(seq[0], [Math.cos(thExt), Math.sin(thExt)]);
+      coords.set(seq[1], [2 * Math.cos(thExt), 2 * Math.sin(thExt)]);
+      coords.set(seq[2], [2 * Math.cos(thExt) + Math.cos(thSpoke), 2 * Math.sin(thExt) + Math.sin(thSpoke)]);
+      coords.set(seq[3], [Math.cos(thExt) + 2 * Math.cos(thSpoke), Math.sin(thExt) + 2 * Math.sin(thSpoke)]);
+      depthT.set(seq[0], tExt);
+      depthT.set(seq[1], tExt);
+      depthT.set(seq[2], tExt + (tSpoke - tExt) * (1 / 3));
+      depthT.set(seq[3], tExt + (tSpoke - tExt) * (2 / 3));
     }
   };
-  placeTerminalHex(rings[0], inner[0], outer[0], -1);
-  placeTerminalHex(rings[m - 1], inner[m - 2], outer[m - 2], 1);
+  placeTerminalHex(rings[0], inner[0], outer[0], thetaStart, thetaStart - dTheta, 1, 0);
+  placeTerminalHex(
+    rings[m - 1],
+    inner[m - 2],
+    outer[m - 2],
+    thetaStart + (m - 2) * dTheta,
+    thetaStart + (m - 1) * dTheta,
+    m - 1,
+    m
+  );
 
-  // 保证所有顶点都有坐标（兜底）
+  // 4. 沿螺旋深度施加温和斜投影偏移：既保持全部苯环几乎正六边形（零梯形畸变），又让前景终环清晰压过后端终环形成真实交叠
+  const sx = -0.095;
+  const sy = 0.08;
+  const tMid = m * 0.5;
   for (const id of chain.allCoreIds) {
-    if (!coords.has(id)) coords.set(id, [0, 0]);
+    const p = coords.get(id) ?? [0, 0];
+    const dt = (depthT.get(id) ?? tMid) - tMid;
+    coords.set(id, [p[0] + sx * dt, p[1] + sy * dt]);
   }
-  // 忽略未使用的 adj（调用方会外展取代基）
   void adj;
   return coords;
 }
@@ -1345,9 +1339,243 @@ export function computeCageLayoutCoords(
   return out;
 }
 
+/**
+ * 茂金属夹心配合物通用规范化（如二茂铁 Fe(η⁵-C5H5)2、二茂钴、二茂镍、二茂钌、十甲基二茂铁等）：
+ * 1. 识别 PubChem 等数据源常见的离散碎片写法（2 × Cp•/Cp⁻ 五元全碳环 + 1 × 孤立过渡金属 M）；
+ * 2. 将两个中性 Cp• 自由基与 M(0) 规范化为芳香 6π Cp⁻ + M²⁺（分子式与总电荷 100% 守恒），标记环键 is_aromatic；
+ * 3. 写入两条 η⁵-Cp 多中心配位组（graph.coordination.multicenter_groups）；
+ * 4. 施加经典教科书三明治透视投影布局（上下水平扁五边形 + 前景粗键 + 居中金属 M）。
+ */
+export function normalizeMetalloceneGraph(graph: ChemGraph): boolean {
+  if (graph.atoms.length < 11) return false;
+  const atomMap = new Map(graph.atoms.map((a) => [a.id, a]));
+  const adj = new Map<number, number[]>();
+  const bondByPair = new Map<string, ChemGraph['bonds'][number]>();
+  for (const a of graph.atoms) adj.set(a.id, []);
+  for (const b of graph.bonds) {
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
+    const k = b.from < b.to ? `${b.from}|${b.to}` : `${b.to}|${b.from}`;
+    bondByPair.set(k, b);
+  }
+  const getBond = (u: number, v: number) => bondByPair.get(u < v ? `${u}|${v}` : `${v}|${u}`);
+
+  // 划分连通分量
+  const visited = new Set<number>();
+  const comps: number[][] = [];
+  for (const a of graph.atoms) {
+    if (visited.has(a.id)) continue;
+    const comp: number[] = [];
+    const stack = [a.id];
+    visited.add(a.id);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      comp.push(u);
+      for (const v of adj.get(u) ?? []) {
+        if (!visited.has(v)) {
+          visited.add(v);
+          stack.push(v);
+        }
+      }
+    }
+    comps.push(comp);
+  }
+  if (comps.length !== 3) return false;
+
+  // 找 1 个孤立过渡金属原子组件 + 2 个含 5 元全碳环戊二烯配体组件
+  const metalComps = comps.filter(
+    (c) => c.length === 1 && elementByNum(atomMap.get(c[0])?.atomic_num ?? 0).is_transition_metal
+  );
+  if (metalComps.length !== 1) return false;
+  const metalAtom = atomMap.get(metalComps[0][0])!;
+  const ringComps = comps.filter((c) => c !== metalComps[0]);
+  if (ringComps.length !== 2) return false;
+
+  interface CpLigandInfo {
+    compIds: number[];
+    ringIds: number[]; // 有序 5 元环碳原子 ID
+    ringBonds: ChemGraph['bonds'][number][];
+    activeCarbon: ChemGraph['atoms'][number] | null; // 自由基或负电荷碳
+    isRadicalForm: boolean;
+  }
+
+  const extractCpRing = (compIds: number[]): CpLigandInfo | null => {
+    const heavyCarbons = compIds.filter((id) => atomMap.get(id)?.atomic_num === 6);
+    if (heavyCarbons.length < 5) return null;
+    const compSet = new Set(compIds);
+    // 在分量内寻找唯一 5 元全碳环
+    const startCandidates = heavyCarbons.filter(
+      (id) => (adj.get(id) ?? []).filter((nb) => compSet.has(nb) && atomMap.get(nb)?.atomic_num === 6).length >= 2
+    );
+    let foundCycle: number[] | null = null;
+    for (const s of startCandidates) {
+      const dfs = (cur: number, path: number[]) => {
+        if (foundCycle) return;
+        for (const nb of adj.get(cur) ?? []) {
+          if (atomMap.get(nb)?.atomic_num !== 6) continue;
+          if (path.length === 5) {
+            if (nb === s) {
+              foundCycle = [...path];
+              return;
+            }
+            continue;
+          }
+          if (!path.includes(nb)) {
+            dfs(nb, [...path, nb]);
+          }
+        }
+      };
+      dfs(s, [s]);
+      if (foundCycle) break;
+    }
+    if (!foundCycle) return null;
+    const ringIds: number[] = foundCycle;
+    const ringBonds: ChemGraph['bonds'][number][] = [];
+    let doubleCount = 0;
+    let aromaticCount = 0;
+    for (let i = 0; i < 5; i++) {
+      const b = getBond(ringIds[i], ringIds[(i + 1) % 5]);
+      if (!b) return null;
+      ringBonds.push(b);
+      if (b.order === 2) doubleCount += 1;
+      if (b.is_aromatic) aromaticCount += 1;
+    }
+    const radAtoms = ringIds
+      .map((id) => atomMap.get(id)!)
+      .filter((a) => (a.radical_electrons ?? 0) === 1 && a.formal_charge === 0);
+    const anionAtoms = ringIds
+      .map((id) => atomMap.get(id)!)
+      .filter((a) => a.formal_charge === -1);
+    const isRadicalForm = radAtoms.length === 1 && anionAtoms.length === 0 && (doubleCount === 2 || aromaticCount === 5);
+    const isAnionForm = anionAtoms.length === 1 && (doubleCount === 2 || aromaticCount === 5);
+    if (!isRadicalForm && !isAnionForm) return null;
+
+    return {
+      compIds,
+      ringIds,
+      ringBonds,
+      activeCarbon: isRadicalForm ? radAtoms[0] : anionAtoms[0],
+      isRadicalForm,
+    };
+  };
+
+  const cp1 = extractCpRing(ringComps[0]);
+  const cp2 = extractCpRing(ringComps[1]);
+  if (!cp1 || !cp2) return false;
+
+  // 1. 电子态规范化：若为 PubChem 离散自由基写法 (2 Cp• + M(0))，转为 2 Cp⁻ (6π 芳香) + M²⁺（净电荷与分子式完全守恒）
+  if (cp1.isRadicalForm && cp2.isRadicalForm && metalAtom.formal_charge === 0) {
+    for (const cp of [cp1, cp2]) {
+      if (cp.activeCarbon) {
+        cp.activeCarbon.radical_electrons = 0;
+        cp.activeCarbon.formal_charge = -1;
+        cp.activeCarbon.lone_pairs = 1;
+      }
+    }
+    metalAtom.formal_charge = 2;
+    metalAtom.radical_electrons = 0;
+  }
+  for (const cp of [cp1, cp2]) {
+    for (const b of cp.ringBonds) {
+      b.is_aromatic = true;
+    }
+  }
+
+  // 2. 写入标准 η⁵-Cp 多中心配位层（去重保留其余配位项）
+  const existingMc = (graph.coordination?.multicenter_groups ?? []).filter(
+    (g) => g.center_atom_id !== metalAtom.id
+  );
+  const nextIdBase = existingMc.reduce((m, g) => Math.max(m, g.id), 0) + 1;
+  graph.coordination = {
+    dative_bonds: graph.coordination?.dative_bonds ?? [],
+    multicenter_groups: [
+      ...existingMc,
+      {
+        id: nextIdBase,
+        center_atom_id: metalAtom.id,
+        ligand_atom_ids: [...cp1.ringIds],
+        hapticity: 5,
+        donated_electrons: 6,
+        kind: 'Hapticity',
+        label: 'η⁵-Cp',
+      },
+      {
+        id: nextIdBase + 1,
+        center_atom_id: metalAtom.id,
+        ligand_atom_ids: [...cp2.ringIds],
+        hapticity: 5,
+        donated_electrons: 6,
+        kind: 'Hapticity',
+        label: 'η⁵-Cp',
+      },
+    ],
+  };
+
+  // 3. 教科书三明治夹心透视投影布局（轴比 > 2.2，自动触发 MoleculeSvg 透视纯实线椭圆 + 前景边加粗）
+  const L = 64;
+  const cx = 310;
+  const cy = 240;
+  metalAtom.pos_2d = [cx, cy];
+
+  const layoutCpRing = (cp: CpLigandInfo, centerY: number) => {
+    // 透视扁五边形：顶点 0 在正后方 (-90°)，顶点 2,3 构成正前方水平底边 (加粗 Bold)
+    const rx = L * 0.94;
+    const ry = L * 0.36;
+    const angles = [
+      -Math.PI / 2,
+      -Math.PI / 2 + (2 * Math.PI) / 5,
+      -Math.PI / 2 + (4 * Math.PI) / 5,
+      -Math.PI / 2 + (6 * Math.PI) / 5,
+      -Math.PI / 2 + (8 * Math.PI) / 5,
+    ];
+    const ringSet = new Set(cp.ringIds);
+    for (let i = 0; i < 5; i++) {
+      const a = atomMap.get(cp.ringIds[i])!;
+      a.pos_2d = [
+        Math.round((cx + rx * Math.cos(angles[i])) * 100) / 100,
+        Math.round((centerY + ry * Math.sin(angles[i])) * 100) / 100,
+      ];
+    }
+    // 清理旧立体键并对前景水平底边 (2–3) 施加 Bold 突出透视纵深
+    for (const b of cp.ringBonds) b.stereo = 'None';
+    const frontBond = getBond(cp.ringIds[2], cp.ringIds[3]);
+    if (frontBond) frontBond.stereo = 'Bold';
+
+    // 环外取代基（如甲基等）沿外向放射方向展开
+    for (let i = 0; i < 5; i++) {
+      const rid = cp.ringIds[i];
+      const rp = atomMap.get(rid)!.pos_2d;
+      const outDx = rp[0] - cx;
+      const outDy = rp[1] - centerY;
+      const outLen = Math.hypot(outDx, outDy) || 1;
+      const ux = outDx / outLen;
+      const uy = outDy / outLen;
+      const extNeighbors = (adj.get(rid) ?? []).filter((nb) => !ringSet.has(nb));
+      extNeighbors.forEach((nbId, idx) => {
+        const na = atomMap.get(nbId);
+        if (!na) return;
+        const spread = extNeighbors.length > 1 ? (idx - (extNeighbors.length - 1) / 2) * 0.38 : 0;
+        const c = Math.cos(spread);
+        const s = Math.sin(spread);
+        const ex = ux * c - uy * s;
+        const ey = ux * s + uy * c;
+        na.pos_2d = [
+          Math.round((rp[0] + ex * L * 0.78) * 100) / 100,
+          Math.round((rp[1] + ey * L * 0.78) * 100) / 100,
+        ];
+      });
+    }
+  };
+
+  layoutCpRing(cp1, cy - L * 1.18);
+  layoutCpRing(cp2, cy + L * 1.18);
+  return true;
+}
+
 /** 直接对 ChemGraph 应用笼状/桥环教材投影坐标与立体楔形/虚线键（按连通分量独立处理，避免影响同图其他分子或造成重叠） */
 export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
   if (graph.atoms.length === 0) return false;
+  if (normalizeMetalloceneGraph(graph)) return true;
   const adj = new Map<number, number[]>();
   for (const a of graph.atoms) adj.set(a.id, []);
   for (const b of graph.bonds) {

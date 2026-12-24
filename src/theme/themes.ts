@@ -73,7 +73,7 @@ export function resolveSemanticNodeBorders(theme: ThemePalette): {
   photon: string;
 } {
   return {
-    normal: theme.nodeBorderNormal || (theme.isDark ? '#3B82F6' : '#3B6FD4'),
+    normal: theme.nodeBorderNormal || theme.arrowDefault || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
     catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#2DD4BF' : '#0D9488'),
     solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#FB7185' : '#DC2626'),
     intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#FB923C' : '#EA580C'),
@@ -94,7 +94,7 @@ export function resolveSemanticArrowsAndStates(theme: ThemePalette): {
   return {
     arrowDefault: theme.arrowDefault || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
     arrowActive: theme.arrowActive || (theme.isDark ? '#FBBF24' : '#F59E0B'),
-    arrowNuclear: theme.arrowNuclear || (theme.isDark ? '#F472B6' : '#DB2777'),
+    arrowNuclear: theme.arrowNuclear || (theme.isDark ? '#F87171' : '#DC2626'),
     semSuccess: theme.semSuccess || (theme.isDark ? '#34D399' : '#15803D'),
     semWarning: theme.semWarning || (theme.isDark ? '#FBBF24' : '#C25E00'),
     semDanger: theme.semDanger || (theme.isDark ? '#FF6B70' : '#DC2626'),
@@ -452,6 +452,7 @@ export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: St
   root.style.setProperty('--cb-arrow-default', arrowStates.arrowDefault);
   root.style.setProperty('--cb-arrow-active', arrowStates.arrowActive);
   root.style.setProperty('--cb-arrow-nuclear', arrowStates.arrowNuclear);
+  root.style.setProperty('--cb-node-border-nuclear', arrowStates.arrowNuclear);
   root.style.setProperty('--cb-sem-thermo', arrowStates.semSuccess);
   root.style.setProperty('--cb-sem-macro', arrowStates.semWarning);
   root.style.setProperty('--cb-sem-danger', arrowStates.semDanger);
@@ -526,6 +527,12 @@ export function parseImportedThemeJson(
       if (typeof val === 'string' && HEX_COLOR_RE.test(val.trim())) return val.trim().toUpperCase();
       return fallback[key];
     };
+    const rawArrowDefault = pick('arrowDefault');
+    const rawNodeBorderNormal = pick('nodeBorderNormal');
+    const unifiedNodeBorderNormal =
+      !rawNodeBorderNormal || rawNodeBorderNormal.toUpperCase() === '#3B6FD4'
+        ? rawArrowDefault
+        : rawNodeBorderNormal;
     const next: CustomThemeColors = {
       canvasBg: pick('canvasBg') ?? fallback.canvasBg,
       surface: pick('surface') ?? fallback.surface,
@@ -534,13 +541,13 @@ export function parseImportedThemeJson(
       posterAccent: pick('posterAccent') ?? fallback.posterAccent,
       accent: pick('accent') ?? fallback.accent,
       viewer3dBg: pick('viewer3dBg') ?? fallback.viewer3dBg,
-      nodeBorderNormal: pick('nodeBorderNormal'),
+      nodeBorderNormal: unifiedNodeBorderNormal,
       nodeBorderCatalyst: pick('nodeBorderCatalyst'),
       nodeBorderSolventConflict: pick('nodeBorderSolventConflict'),
       nodeBorderIntermediate: pick('nodeBorderIntermediate'),
       nodeBorderTransitionState: pick('nodeBorderTransitionState'),
       nodeBorderPhoton: pick('nodeBorderPhoton'),
-      arrowDefault: pick('arrowDefault'),
+      arrowDefault: rawArrowDefault,
       arrowActive: pick('arrowActive'),
       arrowNuclear: pick('arrowNuclear'),
       semSuccess: pick('semSuccess'),

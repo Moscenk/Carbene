@@ -8,6 +8,7 @@
 import { computeSummary } from './localKernel';
 import { PERIODIC_ELEMENTS, type PeriodicElementRecord } from './periodicTableData';
 import { getAllSubstances, type SubstanceEntry } from './substanceEncyclopedia';
+import { resolveSubatomicParticleInfo } from './nuclearChemEngine';
 import type { ChemGraph } from './types';
 import type { SandboxSolvent } from './universalReactionSandbox';
 
@@ -484,6 +485,13 @@ function formatFormalChargeSuperscript(netCharge: number): string {
 
 /** 结合 IUPAC/Hill 规范序、Unicode 下标与离子净电荷上标的最终前端展示分子式 */
 export function formatDisplayFormulaSubscript(graphOrFormula: ChemGraph | string): string {
+  if (
+    typeof graphOrFormula !== 'string' &&
+    graphOrFormula?.atoms?.length === 1 &&
+    graphOrFormula.atoms[0].atomic_num <= 0
+  ) {
+    return resolveSubatomicParticleInfo(graphOrFormula.atoms[0]).symbol;
+  }
   const base = formatFormulaSubscript(formatDisplayFormula(graphOrFormula));
   if (typeof graphOrFormula !== 'string' && graphOrFormula?.atoms?.length) {
     const netCharge = graphOrFormula.atoms.reduce((acc, a) => acc + (a.formal_charge || 0), 0);

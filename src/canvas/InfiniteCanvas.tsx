@@ -47,7 +47,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
 import { ReactionDetailFrame } from '../ui/ReactionDetailFrame';
 import { subscribeWidgetPortalHost } from '../ui/widgetPortalHost';
 import {
@@ -117,8 +117,8 @@ import {
 } from '../ui/layerFocus';
 import { MechanismVisualViewer } from './MechanismVisualViewer';
 
-const CARD_W = 280;
-const CARD_H = 244;
+const CARD_W = 300; // 12U (U = 25px)
+const CARD_H = 250; // 10U (U = 25px)
 
 /**
  * 计算分子卡片的 viewBox。
@@ -253,6 +253,7 @@ export const InfiniteCanvas: React.FC = () => {
     const candidates = doc.nodes.filter((n) => {
       if (!n.graph || n.graph.atoms.length === 0) return false;
       if (n.kind === 'intermediate' || n.kind === 'transition_state') return false;
+      if (n.graph.atoms.some((a) => a.atomic_num <= 0)) return false;
       if (!isWithinPhyschemGnnAD(n.graph)) return false;
       const cur = resolvePhysicalState(n.graph, sandboxConditions.tempK, sandboxConditions.solvent, n.title);
       if (cur.source === 'measured' || cur.reason.includes('Physchem-GNN')) return false;
@@ -3839,13 +3840,13 @@ export const InfiniteCanvas: React.FC = () => {
         e.preventDefault();
       }}
     >
-      {/* 无限网格背景 */}
+      {/* 无限网格背景（25px 模数点阵，与卡片及排版严格对齐） */}
       {showCanvasGrid && (
         <div
           className="pointer-events-none absolute inset-0 opacity-70"
           style={{
             backgroundImage: 'radial-gradient(var(--cb-dot) 1.1px, transparent 1.1px)',
-            backgroundSize: `${Math.round(28 * zoom)}px ${Math.round(28 * zoom)}px`,
+            backgroundSize: `${Math.round(25 * zoom)}px ${Math.round(25 * zoom)}px`,
             backgroundPosition: `${pan.x}px ${pan.y}px`,
           }}
         />
@@ -4144,15 +4145,21 @@ export const InfiniteCanvas: React.FC = () => {
               sortedR.length === 1 ? (sharedOutEdges.get(sortedR[0].id)?.length ?? 0) >= 2 : false;
             const span = Math.max(40, pxMin - rxMax);
             const leftJuncX =
-              sortedR.length > 1 || singleRShared ? Math.round(rxMax + Math.min(38, span * 0.22)) : rxMax;
-            const rightJuncX = sortedP.length > 1 ? Math.round(pxMin - Math.min(38, span * 0.22)) : pxMin;
+              sortedR.length > 1 || singleRShared ? Math.round(rxMax + Math.min(25, span * 0.22)) : rxMax;
+            const rightJuncX = sortedP.length > 1 ? Math.round(pxMin - Math.min(25, span * 0.22)) : pxMin;
+            const arrowKind = edge.arrow_kind ?? 'forward';
+            const isNuclearEdge = arrowKind === 'nuclear';
             const isEdgeOpen = openEdgeId === edge.id;
             const isDirty = Boolean(edge.stoich_dirty);
-            const strokeCol = isDirty || isEdgeOpen ? 'var(--cb-arrow-active)' : 'var(--cb-arrow-default)';
+            const strokeCol =
+              isDirty || isEdgeOpen
+                ? 'var(--cb-arrow-active)'
+                : isNuclearEdge
+                  ? 'var(--cb-arrow-nuclear)'
+                  : 'var(--cb-arrow-default)';
             const strokeDash = isDirty ? '6 4' : undefined;
             const sw = isEdgeOpen ? 3.0 : 2.2;
             const markerEnd = isDirty || isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
-            const arrowKind = edge.arrow_kind ?? 'forward';
 
             const fanOffsetFor = (nodeId: string): { offsetY: number; badgeText: string | null } => {
               const slots = sharedOutEdges.get(nodeId);
@@ -4318,10 +4325,10 @@ export const InfiniteCanvas: React.FC = () => {
                 (edgeIntermediatesMap.get(edge.id)?.length ?? 0) > 0 ? (() => {
                   const edgeIntsForLine = edgeIntermediatesMap.get(edge.id) ?? [];
                   const intCardCount = edgeIntsForLine[0]?.counterionGraph ? 2 : 1;
-                  // 与中间体 DOM 卡片层严格使用同一中心坐标 (mx, my) 与卡片尺寸 (248×212, 双卡间距 44)
+                  // 与中间体 DOM 卡片层严格使用同一中心坐标 (mx, my) 与卡片尺寸 (250×212, 双卡间距 44)
                   const cardMx = (rxMax + pxMin) / 2;
                   const cardMy = (ryMid + pyMid) / 2;
-                  const intHalfW = 124;
+                  const intHalfW = 125;
                   const cardLeftX = cardMx - intHalfW;
                   const cardRightX = cardMx + intHalfW;
                   const tsLabelFill = 'var(--cb-node-border-intermediate)';
@@ -4425,48 +4432,90 @@ export const InfiniteCanvas: React.FC = () => {
                       </text>
                     </g>
                   );
-                })() : arrowKind === 'equilibrium' ? (
-                  <g
-                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpenEdgeId(edge.id);
-                    }}
-                  >
-                    <line x1={leftJuncX} y1={effectiveRyMid} x2={rightJuncX} y2={pyMid} stroke="transparent" strokeWidth={18} />
-                    <line x1={leftJuncX} y1={effectiveRyMid - 4} x2={rightJuncX} y2={pyMid - 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerEnd={markerEnd} />
-                    <line x1={leftJuncX + 6} y1={effectiveRyMid + 4} x2={rightJuncX - 2} y2={pyMid + 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
-                  </g>
-                ) : arrowKind === 'retrosynthesis' ? (
-                  <g
-                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpenEdgeId(edge.id);
-                    }}
-                  >
-                    <line x1={leftJuncX} y1={effectiveRyMid} x2={rightJuncX} y2={pyMid} stroke="transparent" strokeWidth={18} />
-                    <line x1={leftJuncX} y1={effectiveRyMid - 3.5} x2={rightJuncX - 6} y2={pyMid - 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
-                    <line x1={leftJuncX} y1={effectiveRyMid + 3.5} x2={rightJuncX - 6} y2={pyMid + 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
-                    <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
-                  </g>
-                ) : arrowKind === 'nuclear' ? (
-                  <g
-                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpenEdgeId(edge.id);
-                    }}
-                  >
-                    <line x1={leftJuncX} y1={effectiveRyMid} x2={rightJuncX} y2={pyMid} stroke="transparent" strokeWidth={20} />
-                    <line x1={leftJuncX} y1={effectiveRyMid - 2.6} x2={rightJuncX - 6} y2={pyMid - 2.6} stroke="var(--cb-arrow-nuclear)" strokeWidth={2.2} />
-                    <line x1={leftJuncX} y1={effectiveRyMid + 2.6} x2={rightJuncX - 6} y2={pyMid + 2.6} stroke="var(--cb-arrow-active)" strokeWidth={2.2} />
-                    <path d={`M ${rightJuncX - 10} ${pyMid - 8} L ${rightJuncX + 3} ${pyMid} L ${rightJuncX - 10} ${pyMid + 8} Z`} fill="var(--cb-arrow-nuclear)" />
-                  </g>
-                ) : (
+                })() : arrowKind === 'equilibrium' ? (() => {
+                  const isHoriz = Math.abs(pyMid - effectiveRyMid) <= 1.5;
+                  const midX = Math.round((leftJuncX + rightJuncX) / 2);
+                  const dirShift = pyMid > effectiveRyMid ? 4 : -4;
+                  const hitD = isHoriz
+                    ? `M ${leftJuncX} ${effectiveRyMid} H ${rightJuncX}`
+                    : `M ${leftJuncX} ${effectiveRyMid} H ${midX} V ${pyMid} H ${rightJuncX}`;
+                  const topD = isHoriz
+                    ? `M ${leftJuncX} ${effectiveRyMid - 4} H ${rightJuncX}`
+                    : `M ${leftJuncX} ${effectiveRyMid - 4} H ${midX + dirShift} V ${pyMid - 4} H ${rightJuncX}`;
+                  const botD = isHoriz
+                    ? `M ${leftJuncX + 6} ${effectiveRyMid + 4} H ${rightJuncX - 2}`
+                    : `M ${leftJuncX + 6} ${effectiveRyMid + 4} H ${midX - dirShift} V ${pyMid + 4} H ${rightJuncX - 2}`;
+                  return (
+                    <g
+                      style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenEdgeId(edge.id);
+                      }}
+                    >
+                      <path d={hitD} fill="none" stroke="transparent" strokeWidth={18} />
+                      <path d={topD} fill="none" stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerEnd={markerEnd} />
+                      <path d={botD} fill="none" stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
+                    </g>
+                  );
+                })() : arrowKind === 'retrosynthesis' ? (() => {
+                  const isHoriz = Math.abs(pyMid - effectiveRyMid) <= 1.5;
+                  const midX = Math.round((leftJuncX + rightJuncX) / 2);
+                  const dirShift = pyMid > effectiveRyMid ? 3.5 : -3.5;
+                  const hitD = isHoriz
+                    ? `M ${leftJuncX} ${effectiveRyMid} H ${rightJuncX}`
+                    : `M ${leftJuncX} ${effectiveRyMid} H ${midX} V ${pyMid} H ${rightJuncX}`;
+                  const topD = isHoriz
+                    ? `M ${leftJuncX} ${effectiveRyMid - 3.5} H ${rightJuncX - 6}`
+                    : `M ${leftJuncX} ${effectiveRyMid - 3.5} H ${midX + dirShift} V ${pyMid - 3.5} H ${rightJuncX - 6}`;
+                  const botD = isHoriz
+                    ? `M ${leftJuncX} ${effectiveRyMid + 3.5} H ${rightJuncX - 6}`
+                    : `M ${leftJuncX} ${effectiveRyMid + 3.5} H ${midX - dirShift} V ${pyMid + 3.5} H ${rightJuncX - 6}`;
+                  return (
+                    <g
+                      style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenEdgeId(edge.id);
+                      }}
+                    >
+                      <path d={hitD} fill="none" stroke="transparent" strokeWidth={18} />
+                      <path d={topD} fill="none" stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
+                      <path d={botD} fill="none" stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
+                      <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
+                    </g>
+                  );
+                })() : arrowKind === 'nuclear' ? (() => {
+                  const isHoriz = Math.abs(pyMid - effectiveRyMid) <= 1.5;
+                  const midX = Math.round((leftJuncX + rightJuncX) / 2);
+                  const dirShift = pyMid > effectiveRyMid ? 2.6 : -2.6;
+                  const hitD = isHoriz
+                    ? `M ${leftJuncX} ${effectiveRyMid} H ${rightJuncX}`
+                    : `M ${leftJuncX} ${effectiveRyMid} H ${midX} V ${pyMid} H ${rightJuncX}`;
+                  const topD = isHoriz
+                    ? `M ${leftJuncX} ${effectiveRyMid - 2.6} H ${rightJuncX - 6}`
+                    : `M ${leftJuncX} ${effectiveRyMid - 2.6} H ${midX + dirShift} V ${pyMid - 2.6} H ${rightJuncX - 6}`;
+                  const botD = isHoriz
+                    ? `M ${leftJuncX} ${effectiveRyMid + 2.6} H ${rightJuncX - 6}`
+                    : `M ${leftJuncX} ${effectiveRyMid + 2.6} H ${midX - dirShift} V ${pyMid + 2.6} H ${rightJuncX - 6}`;
+                  return (
+                    <g
+                      style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenEdgeId(edge.id);
+                      }}
+                    >
+                      <path d={hitD} fill="none" stroke="transparent" strokeWidth={20} />
+                      <path d={topD} fill="none" stroke={strokeCol} strokeWidth={2.2} />
+                      <path d={botD} fill="none" stroke={strokeCol} strokeWidth={2.2} />
+                      <path d={`M ${rightJuncX - 10} ${pyMid - 8} L ${rightJuncX + 3} ${pyMid} L ${rightJuncX - 10} ${pyMid + 8} Z`} fill={strokeCol} />
+                    </g>
+                  );
+                })() : (
                   <g
                     style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
                     onPointerDown={(e) => e.stopPropagation()}
@@ -4526,7 +4575,7 @@ export const InfiniteCanvas: React.FC = () => {
                   const isExpInt =
                     Boolean(expandedIntermediateShifts[edge.id]) && edgeIntsForCat.length > 0;
                   const expHalfH = edgeIntsForCat[0]?.counterionGraph ? 234 : 106;
-                  const anchorY = isExpInt ? my - expHalfH : my - 28;
+                  const anchorY = isExpInt ? my - expHalfH : my - 75;
                   const cx = cn.x + CARD_W / 2;
                   const cy = cn.y + CARD_H + 3;
                   const halfSpan = 22;
@@ -4688,6 +4737,10 @@ export const InfiniteCanvas: React.FC = () => {
           const y2 = pNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / pNodes.length;
           const mx = (x1 + x2) / 2;
           const my = (y1 + y2) / 2;
+          const pillSpan = Math.max(40, x2 - x1);
+          const pillLeftX = rNodes.length > 1 ? Math.round(x1 + Math.min(25, pillSpan * 0.22)) : x1;
+          const pillRightX = pNodes.length > 1 ? Math.round(x2 - Math.min(25, pillSpan * 0.22)) : x2;
+          const pillMx = (pillLeftX + pillRightX) / 2;
           const isEdgeOpen = openEdgeId === edge.id;
           const isEdgeDropHover = dropTarget?.type === 'edge' && dropTarget.edgeId === edge.id;
           const hasVisualAtlas = Boolean(
@@ -4748,15 +4801,20 @@ export const InfiniteCanvas: React.FC = () => {
             <div
               key={`edge-pill-${edge.id}`}
               style={{
-                left: mx - 92,
-                top: isExpandedInt ? my + intHalfH + 10 : my - 30,
-                width: 184,
+                left: (isExpandedInt ? mx : pillMx) - 100,
+                top: isExpandedInt ? my + intHalfH + 12 : my - 12,
+                width: 200,
+                ...(isExpandedInt ? {} : { transform: 'translateY(-100%)' }),
                 ...(isEdgeOpen && !isEdgeDropHover
                   ? {
                       borderColor: 'var(--cb-arrow-active)',
                       boxShadow: '0 0 0 2px color-mix(in srgb, var(--cb-arrow-active) 30%, transparent)',
                     }
-                  : {}),
+                  : edge.arrow_kind === 'nuclear' && !isEdgeDropHover
+                    ? {
+                        borderColor: 'var(--cb-arrow-nuclear)',
+                      }
+                    : {}),
               }}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -4772,7 +4830,7 @@ export const InfiniteCanvas: React.FC = () => {
                     : 'bg-slate-900/95 border-slate-700 hover:cb-border-accent-soft z-10'
               }`}
             >
-              {edgeThermo && edgeThermo.deltaGKjMol !== null && (
+              {edgeThermo && edgeThermo.deltaGKjMol !== null && isExpandedInt && (
                 <div
                   title={`${edgeThermo.summary}${edgeThermo.deltaGDaggerKjMol != null ? ` · ΔG‡ ≈ ${edgeThermo.deltaGDaggerKjMol} kJ/mol${edgeThermo.halfLifeLabel ? ` (t½ ${edgeThermo.halfLifeLabel})` : ''}` : ''}`}
                   className={`pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm ${
@@ -4976,7 +5034,7 @@ export const InfiniteCanvas: React.FC = () => {
 
             {/* 内联展开的反应中间体列：纵向堆叠并按行对齐左右反应物/产物（不遮挡上方催化剂） */}
             {isExpandedInt && orderedIntCards.length > 0 && (() => {
-              const intW = 248;
+              const intW = 250;
               const intH = 212;
               return (
                 <div
@@ -5056,22 +5114,28 @@ export const InfiniteCanvas: React.FC = () => {
                               style={{ borderColor: 'var(--cb-node-border-intermediate)' }}
                               className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 opacity-80"
                             />
-                            <svg
-                              viewBox={computeGraphViewBox(
+                            {(() => {
+                              const intVb = computeGraphViewBox(
                                 { graph: card.graph } as CanvasNode,
                                 hydrogenDisplayMode,
                                 customAtomDisplay
-                              )}
-                              preserveAspectRatio="xMidYMid meet"
-                              className="w-full h-full"
-                            >
-                              <MoleculeSvg
-                                graph={card.graph}
-                                showLonePairs={showLonePairs}
-                                showFormalCharges={showFormalCharges}
-                                showDelocalizedPi={showDelocalizedPi}
-                              />
-                            </svg>
+                              );
+                              return (
+                                <svg
+                                  viewBox={intVb}
+                                  preserveAspectRatio="xMidYMid meet"
+                                  className="w-full h-full"
+                                >
+                                  <MoleculeSvg
+                                    graph={card.graph}
+                                    renderScale={computeViewBoxRenderScale(intVb, 246, 138)}
+                                    showLonePairs={showLonePairs}
+                                    showFormalCharges={showFormalCharges}
+                                    showDelocalizedPi={showDelocalizedPi}
+                                  />
+                                </svg>
+                              );
+                            })()}
                           </div>
 
                           {/* 副标题：规范英文系统学名（与反应物/产物卡片规则一致） */}
@@ -5098,6 +5162,27 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               );
             })()}
+            {/* ΔG 热力学徽标（未展开中间体时悬于横向箭头正下方 12px，避免遮挡箭头） */}
+            {edgeThermo && edgeThermo.deltaGKjMol !== null && !isExpandedInt && (
+              <div
+                style={{ left: pillMx, top: my + 12 }}
+                title={`${edgeThermo.summary}${edgeThermo.deltaGDaggerKjMol != null ? ` · ΔG‡ ≈ ${edgeThermo.deltaGDaggerKjMol} kJ/mol${edgeThermo.halfLifeLabel ? ` (t½ ${edgeThermo.halfLifeLabel})` : ''}` : ''}`}
+                className={`pointer-events-none absolute -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm z-10 ${
+                  edgeThermo.deltaGKjMol < -10
+                    ? 'cb-bg-success-soft cb-text-success cb-border-success-soft'
+                    : edgeThermo.deltaGKjMol <= 15
+                      ? 'cb-bg-warn-soft cb-text-warn cb-border-warn-soft'
+                      : 'cb-bg-danger-soft cb-text-danger cb-border-danger-soft'
+                }`}
+              >
+                ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}
+                {edgeThermo.deltaGKjMol.toFixed(1)}
+                {edgeThermo.deltaGDaggerKjMol != null
+                  ? ` · ΔG‡ ${edgeThermo.deltaGDaggerKjMol.toFixed(0)}`
+                  : ''}{' '}
+                kJ/mol ({edgeThermo.source})
+              </div>
+            )}
             </React.Fragment>
           );
         })}
@@ -5129,7 +5214,7 @@ export const InfiniteCanvas: React.FC = () => {
               <div
                 key={`virtual-feed-card-${n.id}`}
                 style={{
-                  left: n.x - CARD_W - 96,
+                  left: n.x - CARD_W - 125,
                   top: n.y,
                   width: CARD_W,
                   height: CARD_H,
@@ -5152,20 +5237,26 @@ export const InfiniteCanvas: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex-1 min-h-0 bg-[#0b1120] relative overflow-hidden">
-                  <svg
-                    viewBox={computeGraphViewBox(n, hydrogenDisplayMode, customAtomDisplay)}
-                    preserveAspectRatio="xMidYMid meet"
-                    className="w-full h-full"
-                  >
-                    <MoleculeSvg
-                      graph={n.graph}
-                      showLonePairs={showLonePairs}
-                      showFormalCharges={showFormalCharges}
-                      showDelocalizedPi={showDelocalizedPi}
-                      showGasteigerHeatmap={heatmapMode !== 'none'}
-                      heatmapMode={heatmapMode}
-                    />
-                  </svg>
+                  {(() => {
+                    const srcVb = computeGraphViewBox(n, hydrogenDisplayMode, customAtomDisplay);
+                    return (
+                      <svg
+                        viewBox={srcVb}
+                        preserveAspectRatio="xMidYMid meet"
+                        className="w-full h-full"
+                      >
+                        <MoleculeSvg
+                          graph={n.graph}
+                          renderScale={computeViewBoxRenderScale(srcVb, 297, 168)}
+                          showLonePairs={showLonePairs}
+                          showFormalCharges={showFormalCharges}
+                          showDelocalizedPi={showDelocalizedPi}
+                          showGasteigerHeatmap={heatmapMode !== 'none'}
+                          heatmapMode={heatmapMode}
+                        />
+                      </svg>
+                    );
+                  })()}
                 </div>
                 <div className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/75 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0">
                   <span className="text-[var(--cb-ink)] font-medium truncate">
@@ -5179,9 +5270,16 @@ export const InfiniteCanvas: React.FC = () => {
         })()}
 
         {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签） */}
-        {doc.nodes
-          .filter((node) => !(reagentFeedDisplayMode === 'off' && node.node_role === 'reagent_source'))
-          .map((node) => {
+        {(() => {
+          const nuclearNodeIds = new Set<string>();
+          for (const e of doc.edges) {
+            if (e.arrow_kind !== 'nuclear') continue;
+            for (const r of e.reactants) nuclearNodeIds.add(r.node_id);
+            for (const p of e.products) nuclearNodeIds.add(p.node_id);
+          }
+          return doc.nodes
+            .filter((node) => !(reagentFeedDisplayMode === 'off' && node.node_role === 'reagent_source'))
+            .map((node) => {
           const isSelected = node.id === activeNodeId || selectedNodeIds.includes(node.id);
           const isMultiPicked = selectedNodeIds.includes(node.id);
           const isIntermediate = node.kind === 'intermediate';
@@ -5190,6 +5288,12 @@ export const InfiniteCanvas: React.FC = () => {
           const isCatalystNode =
             doc.edges.some((e) => (e.catalysts ?? []).some((c) => c.node_id === node.id)) ||
             node.node_role === 'ephemeral_catalyst';
+          const isPureNuclideOrParticle =
+            node.graph.atoms.some((a) => a.atomic_num <= 0) ||
+            (node.graph.atoms.length === 1 &&
+              node.graph.atoms[0].isotope != null &&
+              node.graph.atoms[0].isotope > 0);
+          const isNuclearNode = nuclearNodeIds.has(node.id) || isPureNuclideOrParticle;
           const summary = computeSummary(node.graph);
           const isDraggingThis = draggingNodeId === node.id;
           const cardDrop =
@@ -5204,7 +5308,9 @@ export const InfiniteCanvas: React.FC = () => {
                   ? 'var(--cb-node-border-catalyst)'
                   : isSelected
                     ? 'var(--cb-arrow-active)'
-                    : 'var(--cb-node-border-normal)';
+                    : isNuclearNode
+                      ? 'var(--cb-arrow-nuclear)'
+                      : 'var(--cb-node-border-normal)';
           const selectionShadow = cardDrop
             ? undefined
             : isMultiPicked && selectedNodeIds.length >= 2
@@ -5353,12 +5459,21 @@ export const InfiniteCanvas: React.FC = () => {
                       {isMultiPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
                     </button>
                       {(() => {
-                        const rawCleanNodeTitle = stripFormulaSuffixFromTitle(node.title);
-                        const cleanNodeTitle = !verifyChineseTitleAgainstGraph(rawCleanNodeTitle, node.graph).valid
-                          ? node.iupac_en && verifyIupacNameAgainstGraph(node.iupac_en, node.graph).valid
-                            ? translateIupacEnToZh(node.iupac_en)
-                            : generateSystematicNameOffline(node.graph).nameZh
-                          : rawCleanNodeTitle;
+                        const isPureNuclideOrParticle =
+                          node.graph.atoms.some((a) => a.atomic_num <= 0) ||
+                          (node.graph.atoms.length === 1 &&
+                            node.graph.atoms[0].isotope != null &&
+                            node.graph.atoms[0].isotope > 0);
+                        const rawCleanNodeTitle = isPureNuclideOrParticle
+                          ? node.title.trim()
+                          : stripFormulaSuffixFromTitle(node.title);
+                        const cleanNodeTitle = isPureNuclideOrParticle
+                          ? rawCleanNodeTitle
+                          : !verifyChineseTitleAgainstGraph(rawCleanNodeTitle, node.graph).valid
+                            ? node.iupac_en && verifyIupacNameAgainstGraph(node.iupac_en, node.graph).valid
+                              ? translateIupacEnToZh(node.iupac_en)
+                              : generateSystematicNameOffline(node.graph).nameZh
+                            : rawCleanNodeTitle;
                         const distinctCommon = formatDistinctCommonName(
                           node.common_name,
                           cleanNodeTitle,
@@ -5533,9 +5648,11 @@ export const InfiniteCanvas: React.FC = () => {
                     ) : null;
                   })()}
                   {node.graph.atoms.length > 0 && (() => {
-                    const optStatus =
-                      nodeOptStatusById[node.id] ??
-                      (isNodeAlreadyOptimized(node) ? 'optimized' : 'unoptimized');
+                    // 亚原子粒子 / 单核素无需 2D/3D 构象优化，直接视为已优化
+                    const optStatus = isPureNuclideOrParticle
+                      ? 'optimized'
+                      : nodeOptStatusById[node.id] ??
+                        (isNodeAlreadyOptimized(node) ? 'optimized' : 'unoptimized');
                     const optCls =
                       optStatus === 'optimizing'
                         ? 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn'
@@ -5563,27 +5680,32 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="h-full flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
                       双击绘制结构
                     </div>
-                  ) : (
-                    <svg
-                      viewBox={computeGraphViewBox(node, hydrogenDisplayMode, customAtomDisplay)}
-                      preserveAspectRatio="xMidYMid meet"
-                      className="w-full h-full"
-                    >
-                      <MoleculeSvg
-                        graph={node.graph}
-                        showLonePairs={showLonePairs}
-                        showFormalCharges={showFormalCharges}
-                        showDelocalizedPi={showDelocalizedPi}
-                        showGasteigerHeatmap={heatmapMode !== 'none'}
-                        heatmapMode={heatmapMode}
-                        showHbdHbaBadges={showHbdHbaBadges}
-                        showCipLabels={isSelected && showCipLabels}
-                        cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
-                        cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
-                        highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
-                      />
-                    </svg>
-                  )}
+                  ) : (() => {
+                    const cardVb = computeGraphViewBox(node, hydrogenDisplayMode, customAtomDisplay);
+                    return (
+                      <svg
+                        viewBox={cardVb}
+                        preserveAspectRatio="xMidYMid meet"
+                        className="w-full h-full"
+                      >
+                        <MoleculeSvg
+                          graph={node.graph}
+                          renderScale={computeViewBoxRenderScale(cardVb, 297, 168)}
+                          isNuclearContext={isNuclearNode}
+                          showLonePairs={showLonePairs}
+                          showFormalCharges={showFormalCharges}
+                          showDelocalizedPi={showDelocalizedPi}
+                          showGasteigerHeatmap={heatmapMode !== 'none'}
+                          heatmapMode={heatmapMode}
+                          showHbdHbaBadges={showHbdHbaBadges}
+                          showCipLabels={isSelected && showCipLabels}
+                          cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
+                          cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
+                          highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
+                        />
+                      </svg>
+                    );
+                  })()}
                 </div>
 
                 {/* 系统英文 IUPAC / 俗名副标题（所有非空物质卡片统一显示双行：名称 + 分子式） */}
@@ -5640,11 +5762,12 @@ export const InfiniteCanvas: React.FC = () => {
                   );
                 })()}
 
-                {/* 底部理化摘要 + 实时温度/溶剂相态（瞬态中间体与过渡态不显示宏观相态估算值） */}
+                {/* 底部理化摘要 + 实时温度/溶剂相态（瞬态中间体、过渡态与亚原子粒子不显示宏观相态估算值） */}
                 {(() => {
                   void physchemGnnVersion;
+                  const isSubatomicParticle = node.graph.atoms.some((a) => a.atomic_num <= 0);
                   const physState =
-                    !isIntermediate && !isTs && node.graph.atoms.length > 0
+                    !isIntermediate && !isTs && !isSubatomicParticle && node.graph.atoms.length > 0
                       ? resolvePhysicalState(node.graph, sandboxConditions.tempK, sandboxConditions.solvent, node.title)
                       : null;
                   const phaseCls =
@@ -5741,7 +5864,8 @@ export const InfiniteCanvas: React.FC = () => {
               </div>
             </div>
           );
-        })}
+        });
+        })()}
         {/* 矩形框选区域 */}
         {marqueeBox && (
           <div

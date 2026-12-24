@@ -7,7 +7,7 @@
 
 import { generateOfflineIupacName } from './iupacEngine';
 import { computeSummary, elementByNum } from './localKernel';
-import { getNuclideMassU } from './nuclearChemEngine';
+import { getNuclideMassU, resolveSubatomicParticleInfo } from './nuclearChemEngine';
 import { formatDisplayFormula, formatDisplayFormulaSubscript, formatFormulaSubscript } from './physicalStateEngine';
 import type { ChemGraph } from './types';
 
@@ -505,6 +505,10 @@ function graphHasRing(graph: ChemGraph): boolean {
 /** 统一按卡片化学式模式格式化（condensed=结构简式 / molecular=分子式 / empirical=实验式） */
 export function formatCardFormulaSubscript(graph: ChemGraph, mode: CardFormulaMode): string {
   if (!graph?.atoms?.length) return '';
+  // 亚原子粒子在全部三种模式下统一返回规范符号（如 e⁻ / e⁺ / p⁺ / n / γ / νₑ / ν̄ₑ），绝不重复叠加上标或返回空串
+  if (graph.atoms.length === 1 && graph.atoms[0].atomic_num <= 0) {
+    return resolveSubatomicParticleInfo(graph.atoms[0]).symbol;
+  }
   if (mode === 'empirical') {
     return buildEmpiricalFormulaSubscript(graph);
   }

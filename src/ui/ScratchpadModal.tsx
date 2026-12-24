@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { getAtomPos } from '../editor2d/geometry';
-import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
 import { saveTextFile } from '../kernel/kernelBridge';
 import { elementByNum } from '../kernel/localKernel';
 import type {
@@ -1701,13 +1701,22 @@ export const ScratchpadModal: React.FC<{ embedded?: boolean }> = ({ embedded = f
                   </div>
                 </div>
                 <div className="h-24 bg-white flex items-center justify-center overflow-hidden px-1">
-                  <svg
-                    viewBox={computeMoleculeViewBox(card.graph)}
-                    className="w-full h-full"
-                    preserveAspectRatio="xMidYMid meet"
-                  >
-                    <MoleculeSvg graph={card.graph} interactive={false} />
-                  </svg>
+                  {(() => {
+                    const vb = computeMoleculeViewBox(card.graph);
+                    return (
+                      <svg
+                        viewBox={vb}
+                        className="w-full h-full"
+                        preserveAspectRatio="xMidYMid meet"
+                      >
+                        <MoleculeSvg
+                          graph={card.graph}
+                          renderScale={computeViewBoxRenderScale(vb, 180, 96)}
+                          interactive={false}
+                        />
+                      </svg>
+                    );
+                  })()}
                 </div>
                 <div className="px-2 py-1 border-t border-slate-100 space-y-1">
                   <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">

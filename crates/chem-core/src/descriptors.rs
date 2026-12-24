@@ -60,7 +60,7 @@ fn compute_summary_with_counts(
     hbd_count: usize,
     hba_count: usize,
 ) -> GraphSummary {
-    let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut exact_mass = 0.0;
     let mut mol_weight = 0.0;
     let mut heavy_atoms = 0usize;
@@ -69,8 +69,31 @@ fn compute_summary_with_counts(
     let h_info = element_by_num(1);
 
     for atom in &graph.atoms {
+        if atom.atomic_num == 0 {
+            let p_label = atom
+                .r_group_label
+                .as_deref()
+                .or(atom.superatom_label.as_deref())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| match atom.formal_charge {
+                    -1 => "e⁻",
+                    1 => "e⁺",
+                    _ => "n",
+                });
+            *counts.entry(p_label.to_string()).or_insert(0) += 1;
+            let p_mass = match p_label {
+                "n" => 1.008665,
+                "p" | "p⁺" => 1.007276,
+                "e⁻" | "β⁻" | "e⁺" | "β⁺" => 0.000549,
+                _ => 0.0,
+            };
+            exact_mass += p_mass;
+            mol_weight += p_mass;
+            net_charge += atom.formal_charge as i32;
+            continue;
+        }
         let info = element_by_num(atom.atomic_num);
-        *counts.entry(info.symbol).or_insert(0) += 1;
+        *counts.entry(info.symbol.to_string()).or_insert(0) += 1;
         exact_mass += info.exact_mass;
         mol_weight += info.atomic_weight;
         if atom.atomic_num != 1 {
@@ -80,7 +103,7 @@ fn compute_summary_with_counts(
 
         if atom.implicit_h > 0 {
             let nh = atom.implicit_h as usize;
-            *counts.entry("H").or_insert(0) += nh;
+            *counts.entry("H".to_string()).or_insert(0) += nh;
             exact_mass += h_info.exact_mass * nh as f64;
             mol_weight += h_info.atomic_weight * nh as f64;
         }
@@ -100,7 +123,7 @@ fn compute_summary_with_counts(
             push_sym(&mut formula, "H", h_cnt);
         }
         for (sym, &cnt) in &counts {
-            if *sym != "C" && *sym != "H" {
+            if sym != "C" && sym != "H" {
                 push_sym(&mut formula, sym, cnt);
             }
         }
@@ -569,4 +592,47 @@ fn has_double_oxygen(graph: &ChemGraph, topo: &MolTopology, c_idx: usize) -> boo
     topo.neighbors(c_idx)
         .iter()
         .any(|e| e.order == 2 && graph.atoms[e.to].atomic_num == 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::AtomNode;
+
+    #[test]
+    fn zero_atomic_num_subatomic_particle_is_isolated() {
+        let cases = [
+            ("e⁻", -1_i8, 0.0005),
+            ("e⁺", 1_i8, 0.0005),
+            ("p⁺", 1_i8, 1.0073),
+            ("n", 0_i8, 1.0087),
+            ("γ", 0_i8, 0.0),
+            ("ν̄ₑ", 0_i8, 0.0),
+        ];
+        for (label, fc, expected_exact) in cases {
+            let mut g = ChemGraph::new("p");
+            let mut a = AtomNode::new(1, 0, 0.0, 0.0);
+            a.formal_charge = fc;
+            a.lone_pairs = 2; // simulate stale/corrupted historical canvas data
+            a.implicit_h = 3;
+            a.r_group_label = Some(label.to_string());
+            g.atoms.push(a);
+
+            g.perceive_implicit_h_and_lone_pairs();
+            let summary = refresh_l1_overlays(&mut g);
+
+            assert_eq!(g.atoms[0].implicit_h, 0, "{label} should have 0 implicit_h");
+            assert_eq!(g.atoms[0].lone_pairs, 0, "{label} should have 0 lone_pairs");
+            assert!(g.overlays.diagnostics.is_empty(), "{label} should have no valence diags");
+            assert_eq!(summary.formula, label);
+            assert_eq!(summary.heavy_atoms, 0);
+            assert_eq!(summary.net_charge, fc as i32);
+            assert!((summary.exact_mass - expected_exact).abs() < 1e-4, "{label} mass mismatch: {}", summary.exact_mass);
+        }
+        // Verify element_by_num(0) no longer falls back to Carbon
+        let z0 = element_by_num(0);
+        assert_eq!(z0.atomic_num, 0);
+        assert_eq!(z0.symbol, "");
+        assert_eq!(z0.valence_electrons, 0);
+    }
 }
