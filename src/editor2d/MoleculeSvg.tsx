@@ -470,8 +470,19 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     badgeRequests
   );
 
-  // 检测三维笼状/桥环投影中的非邻接键交叉，为“前景键”生成 ChemDraw 风格白色断口护套，突出 3D 纵深层次
+  // 检测三维笼状/桥环投影中的非邻接键交叉，记录每条前景键所跨越的背景键线段，
+  // 仅在精确交叉点处绘制局部窄断口护套（绝不侵入两端顶点，避免切断相邻单键连接）
   const crossingOverBonds = new Set<number>();
+  const crossingUnderSegmentsByOverBond = new Map<number, Array<[number, number, number, number]>>();
+  const recordCrossing = (overId: number, underSeg: [number, number, number, number]) => {
+    crossingOverBonds.add(overId);
+    let arr = crossingUnderSegmentsByOverBond.get(overId);
+    if (!arr) {
+      arr = [];
+      crossingUnderSegmentsByOverBond.set(overId, arr);
+    }
+    arr.push(underSeg);
+  };
   for (let i = 0; i < graph.bonds.length; i++) {
     const bi = graph.bonds[i];
     const ai1 = atomMap.get(bi.from);
@@ -508,16 +519,22 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const midZj = has3Dj ? (aj1.pos_3d![2] + aj2.pos_3d![2]) * 0.5 : 0;
         const isFrontStereo = (b: BondEdge) =>
           b.stereo === 'Wedge' || b.stereo === 'Bold' || b.stereo === 'HollowWedge';
+        let biOver: boolean;
         if (has3Di && has3Dj && Math.abs(midZi - midZj) > 0.25) {
-          crossingOverBonds.add(midZi >= midZj ? bi.id : bj.id);
+          biOver = midZi >= midZj;
         } else if (isFrontStereo(bi) && !isFrontStereo(bj)) {
-          crossingOverBonds.add(bi.id);
+          biOver = true;
         } else if (isFrontStereo(bj) && !isFrontStereo(bi)) {
-          crossingOverBonds.add(bj.id);
+          biOver = false;
         } else {
           const midYi = (y1 + y2) * 0.5;
           const midYj = (y3 + y4) * 0.5;
-          crossingOverBonds.add(midYi >= midYj ? bi.id : bj.id);
+          biOver = midYi >= midYj;
+        }
+        if (biOver) {
+          recordCrossing(bi.id, [x3, y3, x4, y4]);
+        } else {
+          recordCrossing(bj.id, [x1, y1, x2, y2]);
         }
       }
     }
@@ -1002,6 +1019,78 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
         const isHovered = hoveredBondId === bond.id;
         const strokeColor = isHovered ? 'var(--cb-accent)' : 'var(--cb-bond)';
+        const multiBondGap = 0.20 * rawLen;
+        const underSegments = crossingUnderSegmentsByOverBond.get(bond.id);
+
+        // 精准局部交叉断口护套：仅在前景线段与背景键的真实交点处画一小段平头背景色短线，
+        // 严格远离两端顶点（>= 7.5px），彻底避免切断与相邻单键的连接。
+        const renderLocalCrossingHalos = (
+          lx1: number,
+          ly1: number,
+          lx2: number,
+          ly2: number,
+          lineStrokeW: number,
+          keyPrefix: string
+        ) => {
+          if (!underSegments || underSegments.length === 0) return null;
+          const ldx = lx2 - lx1;
+          const ldy = ly2 - ly1;
+          const segLen = Math.hypot(ldx, ldy);
+          if (segLen < 8) return null;
+          const lux = ldx / segLen;
+          const luy = ldy / segLen;
+          const safeMargin = Math.min(segLen * 0.28, Math.max(7.5, baseStroke * 3.5));
+          const haloW = lineStrokeW + 3.6;
+          const els: React.ReactNode[] = [];
+          for (let ui = 0; ui < underSegments.length; ui++) {
+            const [ux1, uy1, ux2, uy2] = underSegments[ui];
+            const udx = ux2 - ux1;
+            const udy = uy2 - uy1;
+            const uLen = Math.hypot(udx, udy);
+            if (uLen < 1e-3) continue;
+            const denom = (lx1 - lx2) * (uy1 - uy2) - (ly1 - ly2) * (ux1 - ux2);
+            if (Math.abs(denom) < 1e-4) continue;
+            const t = ((lx1 - ux1) * (uy1 - uy2) - (ly1 - uy1) * (ux1 - ux2)) / denom;
+            const u = -((lx1 - lx2) * (ly1 - uy1) - (ly1 - ly2) * (lx1 - ux1)) / denom;
+            if (t <= 0.03 || t >= 0.97 || u <= -0.06 || u >= 1.06) continue;
+            const sinAng = Math.abs(lux * (udy / uLen) - luy * (udx / uLen));
+            const halfSpan = Math.min(11, Math.max(4.5, (baseStroke * 1.9 + 1.5) / Math.max(0.35, sinAng)));
+            const sCross = t * segLen;
+            const s0 = Math.max(safeMargin, sCross - halfSpan);
+            const s1 = Math.min(segLen - safeMargin, sCross + halfSpan);
+            if (s1 <= s0 + 0.5) continue;
+            els.push(
+              <line
+                key={`${keyPrefix}-h-${ui}`}
+                x1={lx1 + lux * s0}
+                y1={ly1 + luy * s0}
+                x2={lx1 + lux * s1}
+                y2={ly1 + luy * s1}
+                stroke={bondBridgeHaloColor}
+                strokeWidth={haloW}
+                strokeLinecap="butt"
+              />
+            );
+          }
+          return els.length > 0 ? <>{els}</> : null;
+        };
+
+        // 依据精确内角平分线公式计算内侧双键副线端点：L_inner / L = 1 - 2k * cot(θ/2)
+        const computeInnerDoubleEndpoints = (layout: { side: 1 | -1; trimStart: number; trimEnd: number }) => {
+          const gap = multiBondGap * layout.side;
+          let ix1 = layoutA?.visible ? x1 + nx * gap : rawX1 + rawDx * layout.trimStart + nx * gap;
+          let iy1 = layoutA?.visible ? y1 + ny * gap : rawY1 + rawDy * layout.trimStart + ny * gap;
+          let ix2 = layoutB?.visible ? x2 + nx * gap : rawX2 - rawDx * layout.trimEnd + nx * gap;
+          let iy2 = layoutB?.visible ? y2 + ny * gap : rawY2 - rawDy * layout.trimEnd + ny * gap;
+          const proj = (ix2 - ix1) * (rawDx / rawLen) + (iy2 - iy1) * (rawDy / rawLen);
+          if (proj < 2) {
+            ix1 = x1 + dx * 0.12 + nx * gap;
+            iy1 = y1 + dy * 0.12 + ny * gap;
+            ix2 = x1 + dx * 0.88 + nx * gap;
+            iy2 = y1 + dy * 0.88 + ny * gap;
+          }
+          return { ix1, iy1, ix2, iy2 };
+        };
 
         const renderLines = () => {
           // 1. 配位键（Dative / Coordinate arrow: donor -> acceptor）
@@ -1157,43 +1246,20 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             const wx = nx * 3.8;
             const wy = ny * 3.8;
             const pts = `${x1},${y1} ${x2 + wx},${y2 + wy} ${x2 - wx},${y2 - wy}`;
-            const isOverCrossing = crossingOverBonds.has(bond.id);
-            if (isOverCrossing) {
-              return (
-                <g>
-                  <line
-                    x1={x1 + dx * 0.12}
-                    y1={y1 + dy * 0.12}
-                    x2={x2 - dx * 0.08}
-                    y2={y2 - dy * 0.08}
-                    stroke={bondBridgeHaloColor}
-                    strokeWidth={Math.max(10.5, baseStroke * 4.8)}
-                    strokeLinecap="round"
-                  />
-                  <polygon points={pts} fill={strokeColor} />
-                </g>
-              );
-            }
-            return <polygon points={pts} fill={strokeColor} />;
+            return (
+              <g>
+                {renderLocalCrossingHalos(x1, y1, x2, y2, Math.max(5.0, baseStroke * 2.5), 'wedge')}
+                <polygon points={pts} fill={strokeColor} />
+              </g>
+            );
           }
           if (bond.order === 1 && bond.stereo === 'HollowWedge') {
             const wx = nx * 4.2;
             const wy = ny * 4.2;
             const pts = `${x1},${y1} ${x2 + wx},${y2 + wy} ${x2 - wx},${y2 - wy}`;
-            const isOverCrossing = crossingOverBonds.has(bond.id);
             return (
               <g>
-                {isOverCrossing && (
-                  <line
-                    x1={x1 + dx * 0.12}
-                    y1={y1 + dy * 0.12}
-                    x2={x2 - dx * 0.08}
-                    y2={y2 - dy * 0.08}
-                    stroke={bondBridgeHaloColor}
-                    strokeWidth={Math.max(11.0, baseStroke * 5.0)}
-                    strokeLinecap="round"
-                  />
-                )}
+                {renderLocalCrossingHalos(x1, y1, x2, y2, Math.max(5.5, baseStroke * 2.8), 'hwedge')}
                 <polygon
                   points={pts}
                   fill="var(--cb-mol-bg)"
@@ -1287,45 +1353,22 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           const isDelocCurvePiBond = Boolean(acyclicPiGroup);
           const doubleBondLayout =
             effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond
-              ? computeDoubleBondLayout(graph, bond, nx, ny)
+              ? computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap)
               : null;
 
-          // 前景粗键 Bold：同时支持单键、芳环单线渲染与双键（如六螺烯前景终环、立体桥环），并统一接入交叉断口护套
+          // 前景粗键 Bold：同时支持单键、芳环单线渲染与双键（如六螺烯前景终环、立体桥环），并统一接入局部交叉断口护套
           if (bond.stereo === 'Bold') {
-            const isOverCrossing = crossingOverBonds.has(bond.id);
             if (effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond) {
-              const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny);
-              const gap = 5.8 * (layout.mode === 'inner' ? layout.side : 1);
-              const effTrimStart = layoutA?.visible ? 0.04 : 0.1;
-              const effTrimEnd = layoutB?.visible ? 0.04 : 0.1;
-              const ix1 = x1 + dx * effTrimStart + nx * gap;
-              const iy1 = y1 + dy * effTrimStart + ny * gap;
-              const ix2 = x1 + dx * (1 - effTrimEnd) + nx * gap;
-              const iy2 = y1 + dy * (1 - effTrimEnd) + ny * gap;
+              const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap);
+              const { ix1, iy1, ix2, iy2 } = computeInnerDoubleEndpoints({
+                side: layout.mode === 'inner' ? layout.side : 1,
+                trimStart: layout.trimStart,
+                trimEnd: layout.trimEnd,
+              });
               return (
                 <g>
-                  {isOverCrossing && (
-                    <>
-                      <line
-                        x1={x1 + dx * 0.08}
-                        y1={y1 + dy * 0.08}
-                        x2={x2 - dx * 0.08}
-                        y2={y2 - dy * 0.08}
-                        stroke={bondBridgeHaloColor}
-                        strokeWidth={Math.max(11.5, baseStroke * 5.2)}
-                        strokeLinecap="round"
-                      />
-                      <line
-                        x1={ix1}
-                        y1={iy1}
-                        x2={ix2}
-                        y2={iy2}
-                        stroke={bondBridgeHaloColor}
-                        strokeWidth={Math.max(7.5, baseStroke * 3.8)}
-                        strokeLinecap="round"
-                      />
-                    </>
-                  )}
+                  {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke * 2.4, 'bold2-main')}
+                  {renderLocalCrossingHalos(ix1, iy1, ix2, iy2, baseStroke, 'bold2-in')}
                   <line
                     x1={x1}
                     y1={y1}
@@ -1349,17 +1392,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             }
             return (
               <g>
-                {isOverCrossing && (
-                  <line
-                    x1={x1 + dx * 0.08}
-                    y1={y1 + dy * 0.08}
-                    x2={x2 - dx * 0.08}
-                    y2={y2 - dy * 0.08}
-                    stroke={bondBridgeHaloColor}
-                    strokeWidth={Math.max(11.5, baseStroke * 5.2)}
-                    strokeLinecap="round"
-                  />
-                )}
+                {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke * 2.4, 'bold1')}
                 <line
                   x1={x1}
                   y1={y1}
@@ -1381,7 +1414,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             !cipBondMap.has(bond.id) &&
             doubleBondLayout?.mode !== 'inner'
           ) {
-            const off = 3.2;
+            const off = multiBondGap * 0.5;
             return (
               <g>
                 <line
@@ -1407,41 +1440,13 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond) {
-            const isOverCrossing = crossingOverBonds.has(bond.id);
-            const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny);
+            const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap);
             if (layout.mode === 'inner') {
-              const gap = 5.6 * layout.side;
-              // 若端点已因杂原子标签裁剪，则内侧 π 键不再过度二次内缩
-              const effTrimStart = layoutA?.visible ? 0.04 : layout.trimStart;
-              const effTrimEnd = layoutB?.visible ? 0.04 : layout.trimEnd;
-              const ix1 = x1 + dx * effTrimStart + nx * gap;
-              const iy1 = y1 + dy * effTrimStart + ny * gap;
-              const ix2 = x1 + dx * (1 - effTrimEnd) + nx * gap;
-              const iy2 = y1 + dy * (1 - effTrimEnd) + ny * gap;
+              const { ix1, iy1, ix2, iy2 } = computeInnerDoubleEndpoints(layout);
               return (
                 <g>
-                  {isOverCrossing && (
-                    <>
-                      <line
-                        x1={x1 + dx * 0.08}
-                        y1={y1 + dy * 0.08}
-                        x2={x2 - dx * 0.08}
-                        y2={y2 - dy * 0.08}
-                        stroke={bondBridgeHaloColor}
-                        strokeWidth={Math.max(9.5, baseStroke * 4.4)}
-                        strokeLinecap="round"
-                      />
-                      <line
-                        x1={ix1}
-                        y1={iy1}
-                        x2={ix2}
-                        y2={iy2}
-                        stroke={bondBridgeHaloColor}
-                        strokeWidth={Math.max(7.5, baseStroke * 3.8)}
-                        strokeLinecap="round"
-                      />
-                    </>
-                  )}
+                  {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke, 'dbl-main')}
+                  {renderLocalCrossingHalos(ix1, iy1, ix2, iy2, baseStroke, 'dbl-in')}
                   <line
                     x1={x1}
                     y1={y1}
@@ -1472,21 +1477,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               y2,
               layoutA,
               layoutB,
-              Math.max(3.0, baseStroke * 1.35)
+              multiBondGap * 0.5
             );
             return (
               <g>
-                {isOverCrossing && (
-                  <line
-                    x1={x1 + dx * 0.08}
-                    y1={y1 + dy * 0.08}
-                    x2={x2 - dx * 0.08}
-                    y2={y2 - dy * 0.08}
-                    stroke={bondBridgeHaloColor}
-                    strokeWidth={Math.max(13.0, baseStroke * 5.2)}
-                    strokeLinecap="round"
-                  />
-                )}
+                {renderLocalCrossingHalos(line1[0], line1[1], line1[2], line1[3], baseStroke, 'cdbl-1')}
+                {renderLocalCrossingHalos(line2[0], line2[1], line2[2], line2[3], baseStroke, 'cdbl-2')}
                 <line
                   x1={line1[0]}
                   y1={line1[1]}
@@ -1510,28 +1506,13 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (bond.order === 3) {
-            const isOverCrossing = crossingOverBonds.has(bond.id);
-            const off = Math.max(4.6, baseStroke * 2.0);
-            // IUPAC 2008 / ACS 推荐三键外侧副线长度约为主键的 85%（两端各内缩 7.5%，杂原子端 2%）
-            const t1 = layoutA?.visible ? 0.02 : 0.075;
-            const t2 = layoutB?.visible ? 0.98 : 0.925;
-            const sx1 = x1 + dx * t1;
-            const sy1 = y1 + dy * t1;
-            const sx2 = x1 + dx * t2;
-            const sy2 = y1 + dy * t2;
+            // 线性三键严格 100% 等长绘制，相邻线间距统一为 20% 键长（multiBondGap）
+            const off = multiBondGap;
             return (
               <g>
-                {isOverCrossing && (
-                  <line
-                    x1={x1 + dx * 0.08}
-                    y1={y1 + dy * 0.08}
-                    x2={x2 - dx * 0.08}
-                    y2={y2 - dy * 0.08}
-                    stroke={bondBridgeHaloColor}
-                    strokeWidth={Math.max(14.5, baseStroke * 6.5)}
-                    strokeLinecap="round"
-                  />
-                )}
+                {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke, 'tri-c')}
+                {renderLocalCrossingHalos(x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, baseStroke, 'tri-p')}
+                {renderLocalCrossingHalos(x1 - nx * off, y1 - ny * off, x2 - nx * off, y2 - ny * off, baseStroke, 'tri-m')}
                 <line
                   x1={x1}
                   y1={y1}
@@ -1542,41 +1523,30 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   strokeLinecap="round"
                 />
                 <line
-                  x1={sx1 + nx * off}
-                  y1={sy1 + ny * off}
-                  x2={sx2 + nx * off}
-                  y2={sy2 + ny * off}
+                  x1={x1 + nx * off}
+                  y1={y1 + ny * off}
+                  x2={x2 + nx * off}
+                  y2={y2 + ny * off}
                   stroke={strokeColor}
-                  strokeWidth={baseStroke * 0.9}
+                  strokeWidth={baseStroke}
                   strokeLinecap="round"
                 />
                 <line
-                  x1={sx1 - nx * off}
-                  y1={sy1 - ny * off}
-                  x2={sx2 - nx * off}
-                  y2={sy2 - ny * off}
+                  x1={x1 - nx * off}
+                  y1={y1 - ny * off}
+                  x2={x2 - nx * off}
+                  y2={y2 - ny * off}
                   stroke={strokeColor}
-                  strokeWidth={baseStroke * 0.9}
+                  strokeWidth={baseStroke}
                   strokeLinecap="round"
                 />
               </g>
             );
           }
 
-          const isOverCrossing = crossingOverBonds.has(bond.id);
           return (
             <g>
-              {isOverCrossing && (
-                <line
-                  x1={x1 + dx * 0.1}
-                  y1={y1 + dy * 0.1}
-                  x2={x2 - dx * 0.1}
-                  y2={y2 - dy * 0.1}
-                  stroke={bondBridgeHaloColor}
-                  strokeWidth={Math.max(7.5, baseStroke * 3.8)}
-                  strokeLinecap="round"
-                />
-              )}
+              {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke, 'sgl')}
               <line
                 x1={x1}
                 y1={y1}

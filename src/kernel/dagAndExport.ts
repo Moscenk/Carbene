@@ -835,37 +835,30 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
         body += `<line x1="${(px + nx * hw).toFixed(1)}" y1="${(py + ny * hw).toFixed(1)}" x2="${(px - nx * hw).toFixed(1)}" y2="${(py - ny * hw).toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
       }
     } else if (b.order === 2 && b.stereo === 'DoubleEither') {
-      const off = 2.8;
-      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      const off = 0.10 * rawLen;
+      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
     } else if (b.order === 2) {
-      const layout = computeDoubleBondLayout(graph, b, nx, ny);
+      const multiBondGap = 0.20 * rawLen;
+      const layout = computeDoubleBondLayout(graph, b, nx, ny, multiBondGap);
       if (layout.mode === 'inner') {
-        const gap = 5.0 * layout.side;
-        const effTrimStart = layoutA?.visible ? 0.04 : layout.trimStart;
-        const effTrimEnd = layoutB?.visible ? 0.04 : layout.trimEnd;
-        const ix1 = x1 + dx * effTrimStart + nx * gap;
-        const iy1 = y1 + dy * effTrimStart + ny * gap;
-        const ix2 = x1 + dx * (1 - effTrimEnd) + nx * gap;
-        const iy2 = y1 + dy * (1 - effTrimEnd) + ny * gap;
+        const gap = multiBondGap * layout.side;
+        const ix1 = layoutA?.visible ? x1 + nx * gap : rawX1 + (rawX2 - rawX1) * layout.trimStart + nx * gap;
+        const iy1 = layoutA?.visible ? y1 + ny * gap : rawY1 + (rawY2 - rawY1) * layout.trimStart + ny * gap;
+        const ix2 = layoutB?.visible ? x2 + nx * gap : rawX2 - (rawX2 - rawX1) * layout.trimEnd + nx * gap;
+        const iy2 = layoutB?.visible ? y2 + ny * gap : rawY2 - (rawY2 - rawY1) * layout.trimEnd + ny * gap;
         body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-        body += `<line x1="${ix1.toFixed(1)}" y1="${iy1.toFixed(1)}" x2="${ix2.toFixed(1)}" y2="${iy2.toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
+        body += `<line x1="${ix1.toFixed(1)}" y1="${iy1.toFixed(1)}" x2="${ix2.toFixed(1)}" y2="${iy2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
       } else {
-        const off = 2.6;
-        body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-        body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+        const off = multiBondGap * 0.5;
+        body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+        body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
       }
     } else if (b.order === 3) {
-      const off = 4.2;
-      const t1 = layoutA?.visible ? 0.02 : 0.08;
-      const t2 = layoutB?.visible ? 0.98 : 0.92;
-      const sx1 = x1 + dx * t1;
-      const sy1 = y1 + dy * t1;
-      const sx2 = x1 + dx * t2;
-      const sy2 = y1 + dy * t2;
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-      body += `<line x1="${(sx1 + nx * off).toFixed(1)}" y1="${(sy1 + ny * off).toFixed(1)}" x2="${(sx2 + nx * off).toFixed(1)}" y2="${(sy2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-linecap="round"/>`;
-      body += `<line x1="${(sx1 - nx * off).toFixed(1)}" y1="${(sy1 - ny * off).toFixed(1)}" x2="${(sx2 - nx * off).toFixed(1)}" y2="${(sy2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-linecap="round"/>`;
+      const off = 0.20 * rawLen;
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
     } else {
       body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
     }

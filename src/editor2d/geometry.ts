@@ -2248,15 +2248,18 @@ export interface DoubleBondLayout {
 
 /**
  * 依据 IUPAC / ACS (ChemDraw) 2D 化学绘图规范计算双键绘制方式：
- * 1. 环内双键（3~8 元环）：一根居中全长主键 + 一根偏向最小环质心内侧且两端内缩的 π 键；
+ * 1. 环内双键（3~8 元环）：一根居中全长主键 + 一根偏向最小环质心内侧的 π 键，
+ *    两端严格按内角平分线截断公式 t = (s / L) * cot(θ / 2) 计算（对正 n 边形自动满足 L_inner / L = 1 - 2k·cot(θ/2)）；
  * 2. 端基杂原子双键（如 C=O、C=S、O=C=O）或孤立乙烯 CH2=CH2：两根居中对称平行线；
- * 3. 非环链内/带支链烯烃（如 1,3-丁二烯、取代烯烃）：一根居中全长主键 + 一根偏向取代基内弯侧的内缩 π 键。
+ * 3. 非环链内/带支链烯烃（如 1,3-丁二烯、取代烯烃）：一根居中全长主键 + 一根偏向取代基内弯侧的副线，
+ *    每端按同侧邻接键夹角 θ 同样采用 (s / L) * cot(θ / 2) 精确内缩（开放无同侧键的一端不内缩）。
  */
 export function computeDoubleBondLayout(
   graph: ChemGraph,
   bond: BondEdge,
   nx: number,
-  ny: number
+  ny: number,
+  gap?: number
 ): DoubleBondLayout {
   const atomMap = new Map(graph.atoms.map((a) => [a.id, a]));
   const a = atomMap.get(bond.from);
@@ -2264,6 +2267,48 @@ export function computeDoubleBondLayout(
   if (!a || !b) {
     return { mode: 'centered', side: 1, trimStart: 0, trimEnd: 0 };
   }
+
+  const bondDx = b.pos_2d[0] - a.pos_2d[0];
+  const bondDy = b.pos_2d[1] - a.pos_2d[1];
+  const bondLen = Math.hypot(bondDx, bondDy) || 1;
+  const ux = bondDx / bondLen;
+  const uy = bondDy / bondLen;
+  // 统一默认双键线间距为 20% 键长（s = 0.20 * L）
+  const s = Math.max(0, Math.abs(gap ?? 0.20 * bondLen));
+
+  // 根据一端邻接键夹角 θ，按内角平分线精确截断公式 t = (s / L) * cot(θ / 2) 计算内缩比例
+  const computeBisectorTrim = (
+    vertex: AtomNode,
+    bondUnitX: number,
+    bondUnitY: number,
+    neighborIds: number[],
+    innerNx: number,
+    innerNy: number,
+    preferExplicitNeighbors: boolean
+  ): number => {
+    let minTheta = Infinity;
+    for (const nbrId of neighborIds) {
+      const nb = atomMap.get(nbrId);
+      if (!nb) continue;
+      const vx = nb.pos_2d[0] - vertex.pos_2d[0];
+      const vy = nb.pos_2d[1] - vertex.pos_2d[1];
+      const vLen = Math.hypot(vx, vy);
+      if (vLen < 1e-4) continue;
+      const vux = vx / vLen;
+      const vuy = vy / vLen;
+      // 非环情形仅对落在副键同侧的邻接键做内角平分线截断
+      if (!preferExplicitNeighbors && vux * innerNx + vuy * innerNy <= 0.05) {
+        continue;
+      }
+      const cosTheta = Math.max(-0.999, Math.min(0.999, bondUnitX * vux + bondUnitY * vuy));
+      const theta = Math.acos(cosTheta);
+      if (theta < minTheta) minTheta = theta;
+    }
+    if (!Number.isFinite(minTheta) || minTheta >= Math.PI - 0.05) return 0;
+    const halfTheta = Math.max(0.18, minTheta * 0.5);
+    const cotHalf = Math.cos(halfTheta) / Math.sin(halfTheta);
+    return Math.max(0, Math.min(0.42, (s / bondLen) * cotHalf));
+  };
 
   // 构建邻接表
   const adj = new Map<number, number[]>();
@@ -2312,12 +2357,21 @@ export function computeDoubleBondLayout(
     cx /= shortestRing.length;
     cy /= shortestRing.length;
     const dot = (cx - mx) * nx + (cy - my) * ny;
+    const side: 1 | -1 = dot >= 0 ? 1 : -1;
+    const ringNbrA = shortestRing[1];
+    const ringNbrB = shortestRing[shortestRing.length - 2];
+    let trimStart = computeBisectorTrim(a, ux, uy, [ringNbrA], nx * side, ny * side, true);
+    let trimEnd = computeBisectorTrim(b, -ux, -uy, [ringNbrB], nx * side, ny * side, true);
+    if (trimStart + trimEnd > 0.8) {
+      const scale = 0.8 / (trimStart + trimEnd);
+      trimStart *= scale;
+      trimEnd *= scale;
+    }
     return {
       mode: 'inner',
-      side: dot >= 0 ? 1 : -1,
-      // IUPAC 2008 / ACS 推荐环内双键副线长度约为主键的 76%（两端各内缩 12%）
-      trimStart: 0.12,
-      trimEnd: 0.12,
+      side,
+      trimStart,
+      trimEnd,
     };
   }
 
@@ -2330,19 +2384,19 @@ export function computeDoubleBondLayout(
     return { mode: 'centered', side: 1, trimStart: 0, trimEnd: 0 };
   }
 
-  // 3. 非环带取代基烯烃（如 1,3-丁二烯、顺/反烯烃）：一根居中主线 + 偏向取代基内弯侧的内缩副线
+  // 3. 非环带取代基烯烃（如 1,3-丁二烯、顺/反烯烃）：一根居中主线 + 偏向取代基内弯侧的内角平分线截断副线
   let sx = 0;
   let sy = 0;
-  for (const nbr of adj.get(bond.from) || []) {
-    if (nbr === bond.to) continue;
+  const nbrsA = (adj.get(bond.from) || []).filter((id) => id !== bond.to);
+  const nbrsB = (adj.get(bond.to) || []).filter((id) => id !== bond.from);
+  for (const nbr of nbrsA) {
     const pt = atomMap.get(nbr);
     if (pt) {
       sx += pt.pos_2d[0] - a.pos_2d[0];
       sy += pt.pos_2d[1] - a.pos_2d[1];
     }
   }
-  for (const nbr of adj.get(bond.to) || []) {
-    if (nbr === bond.from) continue;
+  for (const nbr of nbrsB) {
     const pt = atomMap.get(nbr);
     if (pt) {
       sx += pt.pos_2d[0] - b.pos_2d[0];
@@ -2352,12 +2406,18 @@ export function computeDoubleBondLayout(
   const dot = sx * nx + sy * ny;
   // 若两侧取代基完全反式对称抵消（dot ≈ 0），取固定一致的侧边
   const side: 1 | -1 = Math.abs(dot) > 1e-2 ? (dot > 0 ? 1 : -1) : 1;
+  let trimStart = computeBisectorTrim(a, ux, uy, nbrsA, nx * side, ny * side, false);
+  let trimEnd = computeBisectorTrim(b, -ux, -uy, nbrsB, nx * side, ny * side, false);
+  if (trimStart + trimEnd > 0.8) {
+    const scale = 0.8 / (trimStart + trimEnd);
+    trimStart *= scale;
+    trimEnd *= scale;
+  }
   return {
     mode: 'inner',
     side,
-    // IUPAC 2008 / ACS 推荐非环双键副线长度约为主键的 80%（内连端内缩 10%，末端 4%）
-    trimStart: degA > 1 ? 0.10 : 0.04,
-    trimEnd: degB > 1 ? 0.10 : 0.04,
+    trimStart,
+    trimEnd,
   };
 }
 
