@@ -1,7 +1,7 @@
 {
-  "run_id": "run_20261224_032338",
+  "run_id": "run_20261224_113751",
   "mode": "full-stack",
-  "seed": 773645,
+  "seed": 624361,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
@@ -36,14 +36,14 @@
     "rare_polyfunc": {
       "total": 30,
       "pass": 0,
-      "fail": 0,
-      "uncovered": 30
+      "fail": 1,
+      "uncovered": 29
     },
     "inorganic_redox": {
       "total": 20,
       "pass": 11,
-      "fail": 1,
-      "uncovered": 8
+      "fail": 0,
+      "uncovered": 9
     },
     "metamorphic": {
       "total": 30,
@@ -55,7 +55,7 @@
   "top_root_causes": [
     {
       "module": "Stage2_Rule",
-      "tag": "periodic_missed_inorganic_salt+mild_salt|solv:water|T:am",
+      "tag": "cameo_missed_react_exotherm",
       "count": 1
     }
   ],

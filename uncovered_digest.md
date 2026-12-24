@@ -1,6 +1,6 @@
 # Carbene 未覆盖反应模式待审摘要（Uncovered Digest）
 
-- 更新日期：`2026-12-24` | 去重后待审模式总数：**920**（本次新增 **31**）
+- 更新日期：`2026-12-24` | 去重后待审模式总数：**949**（本次新增 **29**）
 - 说明：日常离线巡检不消耗任何大模型 Token；攒满 20–30 条高频模式后，定期联网精审并回流至 `truth_tables/periodic_audit_truth.jsonl`（标记 `TIER3_PERIODIC_AUDIT`）。
 
 | 频次 | 模式指纹 (`pattern_signature`) | 代表样本 | Carbene 推演 | 状态 |
@@ -20,6 +20,7 @@
 | 5 | `amine+amine+other_organic|solv:acetonitrile|T:warm` | (3E)-3-(dimethylcarbamoylimino)-1,1-dimethylurea + S-ethyl N,N-bis(2-methylpropyl)carbamothioate + (2S,3R)-2-amino-3-hydroxy-3-(4-hydroxyphenyl)propanoic acid (acetonitrile, 353.15K) | 不反应 (-) | PENDING |
 | 5 | `amine+other_organic|solv:dmf|T:warm` | N-bromoacetamide + 3-methylbutyl 3-methylbutanoate (dmf, 353.15K) | 不反应 (-) | PENDING |
 | 4 | `amine+amine+amine+other_organic+other_organic|solv:neat|T:high_T` | (NE)-N-[[1-[[4-[(E)-hydroxyiminomethyl]pyridin-1-ium-1-yl]methyl]pyridin-1-ium-4-yl]methylidene]hydroxylamine + 1-isothiocyanato-4-methylsulfinylbutane + 2-bromo-N-carbamoyl-2-ethylbutanamide + 1,2-dimethylnaphthalene + (1R,2S)-2-amino-1-phenylpropan-1-ol (neat, 456.65K) | 不反应 (-) | PENDING |
+| 4 | `amine+amine+other_organic+other_organic|solv:dmf|T:ambient` | 2-N,4-N-diethyl-6-methylsulfanyl-1,3,5-triazine-2,4-diamine + 2-ethoxynaphthalene + 亮氨酸 + 1-(4-nitrophenyl)-3-(pyridin-3-ylmethyl)urea (dmf, 293K) | 不反应 (-) | PENDING |
 | 4 | `amine+amine+other_organic+other_organic|solv:neat|T:ambient` | 1,2,3,4-tetramethylbenzene + 2-[2-[bis(carboxymethyl)amino]ethyl-(2-hydroxyethyl)amino]acetic acid + 2-(2-hydroxyethyldisulfanyl)ethanol + pyridine-4-carbaldehyde (neat, 321.57K) | 不反应 (-) | PENDING |
 | 4 | `amine+amine|solv:neat|T:high_T` | pyrazine-2-carboxylic acid + (2S)-2-acetamidobutanedioic acid (neat, 1120.61K) | 不反应 (-) | PENDING |
 | 4 | `amine+organohalide|solv:toluene|T:ambient` | 1,1,2-trichloro-1,2,2-trifluoroethane + 6-chloro-3H-1,3-benzoxazol-2-one (toluene, 298.15K) | 不反应 (-) | PENDING |
@@ -28,6 +29,7 @@
 | 4 | `amine+other_organic+other_organic|solv:dmf|T:warm` | 1-(4-hydroxy-3-methoxyphenyl)decan-3-one + 1,3-bis(2-isocyanatopropan-2-yl)benzene + 2,4,6,8-tetrahydroxy-1,3,5,7,2lambda5,4lambda5,6lambda5,8lambda5-tetraoxatetraphosphocane 2,4,6,8-tetraoxide (dmf, 333.15K) | 不反应 (-) | PENDING |
 | 4 | `amine+other_organic+other_organic|solv:toluene|T:ambient` | N-(4-nitrosophenyl)hydroxylamine + dihydroperoxy(trioxidanyl)oxidanium + phenylmethanethiol (toluene, 298.15K) | 不反应 (-) | PENDING |
 | 4 | `amine+other_organic|solv:dcm|T:ambient` | propan-2-amine + oxan-2-one (dcm, 298.15K) | 不反应 (-) | PENDING |
+| 4 | `amine+other_organic|solv:dcm|T:high_T` | 2-hydroxy-2-methyl-1-phenylpropan-1-one + 4-(2-imidazol-1-ylethoxy)benzoic acid (dcm, 808.79K) | 不反应 (-) | PENDING |
 | 4 | `amine+other_organic|solv:toluene|T:warm` | amino sulfamate + 2-hydroperoxybenzoic acid (toluene, 353.15K) | 反应 (-) | PENDING |
 | 3 | `amine+amine+amine+other_organic+other_organic|solv:neat|T:ambient` | 2-methyldecane + 6-chloro-1,3,5-triazine-2,4-diamine + 1-(dimethylsulfamoylamino)-4-methylbenzene + 2-ethylhexyl 4-(dimethylamino)benzoate + 1-methylpyridin-1-ium-3-carboxamide (neat, 288.23K) | 不反应 (-) | PENDING |
 | 3 | `amine+amine+amine+other_organic|solv:acetonitrile|T:ambient` | 5-methyl-1,2-oxazol-3-one + 2-methyl-5-propan-2-ylcyclohexa-1,3-diene + N-propylpropan-1-amine + [[hydroxy-(phosphonoamino)phosphoryl]amino]phosphonic acid (acetonitrile, 321.31K) | 不反应 (-) | PENDING |
@@ -36,7 +38,6 @@
 | 3 | `amine+amine+other_organic+other_organic+other_organic|solv:anhydrous_thf|T:high_T` | 2-(2-hydroxyethyldisulfanyl)ethanol + 11H-benzo[a]fluorene + [2,2,4-trimethyl-3-(2-methylpropanoyloxy)pentyl] 2-methylpropanoate + 2,6-dichlorobenzenecarbothioamide + octadecan-1-amine (anhydrous_thf, 416.05K) | 不反应 (-) | PENDING |
 | 3 | `amine+amine+other_organic+other_organic+other_organic|solv:neat|T:ambient` | 2-bromo-N-carbamoyl-2-ethylbutanamide + 2-ethylhexyl prop-2-enoate + (2R)-2-amino-5-phosphonopentanoic acid + 3-methylbutan-2-ol + 1-dibutylphosphorylbutane (neat, 307.07K) | 不反应 (-) | PENDING |
 | 3 | `amine+amine+other_organic+other_organic|solv:dcm|T:high_T` | 2-hydroxy-4-methylpentanoic acid + 1,3-bis(2-isocyanatopropan-2-yl)benzene + 1-methyl-4-nitrobenzene + 亚硝酸异戊酯 (dcm, 770.48K) | 不反应 (-) | PENDING |
-| 3 | `amine+amine+other_organic+other_organic|solv:dmf|T:ambient` | 2-N,4-N-diethyl-6-methylsulfanyl-1,3,5-triazine-2,4-diamine + 2-ethoxynaphthalene + 亮氨酸 + 1-(4-nitrophenyl)-3-(pyridin-3-ylmethyl)urea (dmf, 293K) | 不反应 (-) | PENDING |
 | 3 | `amine+amine+other_organic+other_organic|solv:neat|T:warm` | (4-methoxyphenyl)methanamine + undecanoic acid + 苯妥英 + 1-diethoxyphosphorylsulfanyl-2-ethylsulfanylethane (neat, 345.02K) | 反应 (bronsted_acid_base) | PENDING |
 | 3 | `amine+amine+other_organic|solv:anhydrous_thf|T:cold` | 3,5,7-trihydroxy-2-phenylchromen-4-one + 2-ethenylpyridine + (2S)-2-[[(2S)-2-aminopropanoyl]amino]-3-(4-hydroxyphenyl)propanoic acid (anhydrous_thf, 207.91K) | 反应 (-) | PENDING |
 | 3 | `amine+amine+other_organic|solv:dmf|T:ambient` | 2,3,4,6-tetrahydroxy-5-oxohexanoic acid + 6-methyl-4-[(E)-pyridin-3-ylmethylideneamino]-2,5-dihydro-1,2,4-triazin-3-one + 6-chloro-1,3,5-triazine-2,4-diamine (dmf, 309.94K) | 反应 (-) | PENDING |
@@ -51,7 +52,6 @@
 | 3 | `amine+ester|solv:toluene|T:warm` | 1,3-thiazolidine-2,4-dione + dibutyl (Z)-but-2-enedioate (toluene, 353.15K) | 不反应 (-) | PENDING |
 | 3 | `amine+organohalide+other_organic+other_organic|solv:neat|T:ambient` | 2-cyclohexylethanol + 1,1-二氯乙烯 + (3R,5S)-3-hydroxy-1-methyl-5-pyridin-3-ylpyrrolidin-2-one + benzyl formate (neat, 318.15K) | 不反应 (-) | PENDING |
 | 3 | `amine+organohalide+other_organic|solv:toluene|T:high_T` | 1,1,1-三氯乙烷 + 5-bromo-3-butan-2-yl-6-methyl-1H-pyrimidine-2,4-dione + 1,2-dimethoxypropane (toluene, 430.39K) | 不反应 (-) | PENDING |
+| 3 | `amine+organohalide|solv:dcm|T:high_T` | 磺胺甲恶唑 + chloro(dimethyl)alumane (dcm, 413.07K) | 不反应 (-) | PENDING |
 | 3 | `amine+organohalide|solv:dmf|T:high_T` | (3-chlorophenyl)boronic acid + (2R)-2-[[(2R)-2-aminopropanoyl]amino]propanoic acid (dmf, 921.14K) | 不反应 (-) | PENDING |
 | 3 | `amine+other_organic+other_organic+other_organic|solv:acetonitrile|T:ambient` | 3-aminobenzamide + 1,2,3,4-tetramethylbenzene + 2-methylprop-1-enylbenzene + 11H-benzo[a]fluorene (acetonitrile, 318.02K) | 不反应 (-) | PENDING |
-| 3 | `amine+other_organic+other_organic|solv:anhydrous_thf|T:warm` | (E)-octadec-9-enal + propyl 4-hydroxybenzoate + 5,6-diamino-1H-pyrimidine-2,4-dione (anhydrous_thf, 333.15K) | 反应 (-) | PENDING |
-| 3 | `amine+other_organic|solv:anhydrous_thf|T:warm` | 联苯胺 + 2-butyl-2-ethylpropane-1,3-diol (anhydrous_thf, 353.15K) | 不反应 (-) | PENDING |
