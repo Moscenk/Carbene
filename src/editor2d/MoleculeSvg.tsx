@@ -131,6 +131,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   // 目标线宽是卡片/画布上的 CSS 像素：换算到 viewBox 单位时必须按当前缩放反算，
   // 不可再对 baseStroke 做 4.2 的硬封顶（否则缩略图缩放 <1 时线宽会在约 2px 处停滞）。
   const baseStroke = targetStrokePx / safeRenderScale;
+  // 「粗细倍率」：标准 1.0× = 1.0 px 标准键宽；同一倍率同时缩放卡片/节点编辑器的化学字体粗细与字号
+  // （只作用于分子图面，不改全局顶栏 --cb-text-scale / 界面字号）。
+  const typeScale = targetStrokePx;
+  const scaledFontSize = (base: number) => Math.round(base * typeScale * 100) / 100;
+  const scaledFontWeight = (base: number) =>
+    Math.max(100, Math.min(900, Math.round((base * typeScale) / 50) * 50));
   const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
   const effectiveCustomAtomDisplay = customAtomDisplayProp ?? storeCustomAtomDisplay;
   const { showSkeletonCarbon } = resolveAtomDisplayFlags(
@@ -1809,8 +1815,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   y={3}
                   textAnchor="middle"
                   fill={isDark ? '#e0e7ff' : '#3730a3'}
-                  fontSize={9.5}
-                  fontWeight={700}
+                  fontSize={scaledFontSize(9.5)}
+                  fontWeight={scaledFontWeight(700)}
                   fontStyle="italic"
                 >
                   ({bondCip})
@@ -2466,8 +2472,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             y={3.5}
             textAnchor="middle"
             fill={isDark ? '#f3e8ff' : '#6b21a8'}
-            fontSize={10.5}
-            fontWeight={700}
+            fontSize={scaledFontSize(10.5)}
+            fontWeight={scaledFontWeight(700)}
             fontStyle="italic"
           >
             ({helicalChirality.label})
@@ -2520,12 +2526,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   y={y + 5}
                   textAnchor="start"
                   fill={atomColor}
-                  fontSize={14}
-                  fontWeight={700}
+                  fontSize={scaledFontSize(14)}
+                  fontWeight={scaledFontWeight(700)}
                 >
                   H
                   {hCount > 1 && (
-                    <tspan dy="3.5" fontSize={10} fontWeight={700}>
+                    <tspan dy="3.5" fontSize={scaledFontSize(10)} fontWeight={scaledFontWeight(700)}>
                       {hCount}
                     </tspan>
                   )}
@@ -2551,12 +2557,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   y={y + 5}
                   textAnchor="end"
                   fill={atomColor}
-                  fontSize={14}
-                  fontWeight={700}
+                  fontSize={scaledFontSize(14)}
+                  fontWeight={scaledFontWeight(700)}
                 >
                   H
                   {hCount > 1 && (
-                    <tspan dy="3.5" fontSize={10} fontWeight={700}>
+                    <tspan dy="3.5" fontSize={scaledFontSize(10)} fontWeight={scaledFontWeight(700)}>
                       {hCount}
                     </tspan>
                   )}
@@ -2582,12 +2588,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 y={hy + 4.8}
                 textAnchor="middle"
                 fill={atomColor}
-                fontSize={13.5}
-                fontWeight={700}
+                fontSize={scaledFontSize(13.5)}
+                fontWeight={scaledFontWeight(700)}
               >
                 H
                 {hCount > 1 && (
-                  <tspan dy="3.2" fontSize={9.5} fontWeight={700}>
+                  <tspan dy="3.2" fontSize={scaledFontSize(9.5)} fontWeight={scaledFontWeight(700)}>
                     {hCount}
                   </tspan>
                 )}
@@ -2676,8 +2682,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 y={y + 5}
                 textAnchor="middle"
                 fill={atomColor}
-                fontSize={14}
-                fontWeight={700}
+                fontSize={scaledFontSize(14)}
+                fontWeight={scaledFontWeight(700)}
                 className="pointer-events-none"
               >
                 {label.symbol}
@@ -2691,8 +2697,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 y={y - 3.5}
                 textAnchor="end"
                 fill={atomColor}
-                fontSize={9}
-                fontWeight={700}
+                fontSize={scaledFontSize(9)}
+                fontWeight={scaledFontWeight(700)}
                 fontFamily="var(--cb-font-mono, monospace)"
                 className="pointer-events-none"
               >
@@ -2756,8 +2762,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       y={my}
                       textAnchor={upperRightBlocked ? 'end' : 'start'}
                       fill="var(--cb-accent)"
-                      fontSize={10.5}
-                      fontWeight={700}
+                      fontSize={scaledFontSize(10.5)}
+                      fontWeight={scaledFontWeight(700)}
                     >
                       *
                     </text>
@@ -2807,8 +2813,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     y={3.2}
                     textAnchor="middle"
                     fill="#ffffff"
-                    fontSize={isFrac ? 8.2 : 10}
-                    fontWeight={700}
+                    fontSize={scaledFontSize(isFrac ? 8.2 : 10)}
+                    fontWeight={scaledFontWeight(700)}
                   >
                     {badgeTxt}
                   </text>
@@ -2827,7 +2833,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   y={py}
                   textAnchor="middle"
                   fill={partialQ < 0 ? (isDark ? '#fca5a5' : '#e11d48') : (isDark ? '#7dd3fc' : '#0284c7')}
-                  fontSize={9.5}
+                  fontSize={scaledFontSize(9.5)}
+                  fontWeight={scaledFontWeight(400)}
                   fontFamily="ui-monospace, monospace"
                   className="pointer-events-none"
                 >
@@ -2855,8 +2862,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     y={py}
                     textAnchor="middle"
                     fill={fColor}
-                    fontSize={9.5}
-                    fontWeight={600}
+                    fontSize={scaledFontSize(9.5)}
+                    fontWeight={scaledFontWeight(600)}
                     fontFamily="ui-monospace, monospace"
                     className="pointer-events-none"
                   >
@@ -2876,8 +2883,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     ? isDark ? '#34d399' : '#0f766e'
                     : isDark ? '#c084fc' : '#7e22ce'
                 }
-                fontSize={8.5}
-                fontWeight={700}
+                fontSize={scaledFontSize(8.5)}
+                fontWeight={scaledFontWeight(700)}
                 className="pointer-events-none"
               >
                 {isHbd && isHba ? 'D/A' : isHbd ? 'HBD' : 'HBA'}
@@ -2901,8 +2908,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   y={3}
                   textAnchor="middle"
                   fill={isDark ? '#f3e8ff' : '#6b21a8'}
-                  fontSize={9.5}
-                  fontWeight={700}
+                  fontSize={scaledFontSize(9.5)}
+                  fontWeight={scaledFontWeight(700)}
                   fontStyle="italic"
                 >
                   ({atomCip})
@@ -2917,7 +2924,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 y={atomIdPos.y + 3}
                 textAnchor="middle"
                 fill="#64748b"
-                fontSize={9}
+                fontSize={scaledFontSize(9)}
+                fontWeight={scaledFontWeight(400)}
                 fontFamily="ui-monospace, monospace"
                 className="pointer-events-none"
               >
@@ -2938,11 +2946,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       y={y + 7}
                       textAnchor="middle"
                       fill={col}
-                      fontSize={22}
-                      fontWeight={700}
+                      fontSize={scaledFontSize(22)}
+                      fontWeight={scaledFontWeight(700)}
                     >
                       e
-                      <tspan dy="-9" dx="1" fontSize={14} fontWeight={700}>
+                      <tspan dy="-9" dx="1" fontSize={scaledFontSize(14)} fontWeight={scaledFontWeight(700)}>
                         {sign}
                       </tspan>
                     </text>
@@ -2957,11 +2965,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       y={y + 7}
                       textAnchor="middle"
                       fill={col}
-                      fontSize={22}
-                      fontWeight={700}
+                      fontSize={scaledFontSize(22)}
+                      fontWeight={scaledFontWeight(700)}
                     >
                       p
-                      <tspan dy="-9" dx="1" fontSize={14} fontWeight={700}>
+                      <tspan dy="-9" dx="1" fontSize={scaledFontSize(14)} fontWeight={scaledFontWeight(700)}>
                         +
                       </tspan>
                     </text>
@@ -2987,11 +2995,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       y={y + 7}
                       textAnchor="middle"
                       fill={col}
-                      fontSize={22}
-                      fontWeight={700}
+                      fontSize={scaledFontSize(22)}
+                      fontWeight={scaledFontWeight(700)}
                     >
                       ν
-                      <tspan dy="4" dx="1" fontSize={12} fontWeight={700}>
+                      <tspan dy="4" dx="1" fontSize={scaledFontSize(12)} fontWeight={scaledFontWeight(700)}>
                         e
                       </tspan>
                     </text>
@@ -3005,8 +3013,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   y={y + 7}
                   textAnchor="middle"
                   fill={col}
-                  fontSize={22}
-                  fontWeight={700}
+                  fontSize={scaledFontSize(22)}
+                  fontWeight={scaledFontWeight(700)}
                   className="pointer-events-none"
                 >
                   {pInfo.symbol}
@@ -3036,8 +3044,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     y={y + 4.5}
                     textAnchor="middle"
                     fill={isRg ? '#a855f7' : '#0d9488'}
-                    fontSize={12.5}
-                    fontWeight={700}
+                    fontSize={scaledFontSize(12.5)}
+                    fontWeight={scaledFontWeight(700)}
                   >
                     {tag}
                   </text>
@@ -3052,8 +3060,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 y={y - 9}
                 textAnchor="start"
                 fill="#0284c7"
-                fontSize={9.5}
-                fontWeight={700}
+                fontSize={scaledFontSize(9.5)}
+                fontWeight={scaledFontWeight(700)}
                 fontFamily="ui-monospace, monospace"
                 className="pointer-events-none"
               >
@@ -3074,8 +3082,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       ? '#f59e0b'
                       : '#a855f7'
                 }
-                fontSize={9}
-                fontWeight={700}
+                fontSize={scaledFontSize(9)}
+                fontWeight={scaledFontWeight(700)}
                 fontStyle="italic"
                 fontFamily="ui-monospace, monospace"
                 className="pointer-events-none"
@@ -3119,8 +3127,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               x={maxX + 4}
               y={maxY + 3}
               fill="#6366f1"
-              fontSize={12}
-              fontWeight={700}
+              fontSize={scaledFontSize(12)}
+              fontWeight={scaledFontWeight(700)}
               fontStyle="italic"
             >
               {sg.label}
@@ -3233,8 +3241,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 y={(by1 + 6).toFixed(2)}
                 textAnchor="start"
                 fill="var(--cb-bond)"
-                fontSize={14}
-                fontWeight={700}
+                fontSize={scaledFontSize(14)}
+                fontWeight={scaledFontWeight(700)}
                 fontFamily="ui-sans-serif, system-ui, sans-serif"
               >
                 {topRightLabel}

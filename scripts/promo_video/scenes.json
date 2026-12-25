@@ -1,5 +1,5 @@
 {
-  "title": "Carbene v1.0.1 — 开源本地化学工作台实机发布宣传片（120s · 全实机四乐章）",
+  "title": "Carbene v1.0.1 — 开源本地化学工作台实机发布宣传片（120s · 四类反应推演 × 全实机四乐章）",
   "resolution": {
     "width": 1920,
     "height": 1080
@@ -26,7 +26,7 @@
       24.83,
       40.57,
       55.79,
-      68.0,
+      68,
       83.74,
       99.48,
       114.7
@@ -77,18 +77,19 @@
       "kind": "kinetic_intro",
       "actLabel": "INTRO",
       "accentToken": "#C8231B",
-      "durationSec": 3.2
+      "durationSec": 2.8
     },
     {
       "id": "ch01_react",
       "kind": "chapter_card",
       "chapterNo": "01",
       "actLabel": "CHAPTER 01",
-      "titleZh": "自动反应推演与 56.7 万离线库",
-      "subtitleZh": "从毫秒级检索上画布，到原子/电荷严格守恒的多步产物与能垒生成",
+      "titleZh": "多类自动反应推演与 56.7 万离线库",
+      "subtitleZh": "卤代烃取代、芳香亲电溴代、烯烃亲电加成、酸催化酯化——四类反应一键推演，原子/电荷严格守恒并给出 ΔG / ΔG‡",
       "tags": [
-        "Stage 1+2 自动推演",
-        "ΔG / ΔG‡ 实时估算",
+        "SN2 取代",
+        "芳香亲电溴代",
+        "烯烃加成与酯化",
         "567,468 离线库 < 1 ms"
       ],
       "accentToken": "#C8231B",
@@ -98,11 +99,41 @@
     {
       "id": "02_auto_predict",
       "kind": "live_clip",
-      "durationSec": 7.0,
+      "durationSec": 7,
       "actLabel": "CH 01 · 自动推演",
       "statBadge": "Stage 1+2 自动推演",
       "titleZh": "选定反应物一键自动推演 · 热力学与产物实时生成",
       "subtitleZh": "多选反应物点击「自动推演」· 100% 原子与电荷守恒 · 自动写入产物并给出 ΔG / ΔG‡",
+      "accentToken": "#C8231B"
+    },
+    {
+      "id": "02c_predict_arene",
+      "kind": "live_clip",
+      "durationSec": 5.9,
+      "actLabel": "CH 01 · 芳香亲电溴代",
+      "statBadge": "苯 + Br₂ ─FeBr₃→ 溴苯 + HBr",
+      "titleZh": "芳香亲电取代：苯 + 液溴 + FeBr₃ 一键推演",
+      "subtitleZh": "三反应物同锅匹配 · FeBr₃ 催化苯环溴代 · 自动配平生成溴苯 + HBr 与热力学报告",
+      "accentToken": "#C8231B"
+    },
+    {
+      "id": "02d_predict_addition",
+      "kind": "live_clip",
+      "durationSec": 5.2,
+      "actLabel": "CH 01 · 烯烃亲电加成",
+      "statBadge": "C₂H₄ + Br₂ → C₂H₄Br₂",
+      "titleZh": "烯烃亲电加成：乙烯 + 溴 → 1,2-二溴乙烷",
+      "subtitleZh": "双键 π 电子进攻 Br₂ · 100% 原子/电荷守恒 · 一键写入产物卡片并给出能垒曲线",
+      "accentToken": "#C8231B"
+    },
+    {
+      "id": "02e_predict_ester",
+      "kind": "live_clip",
+      "durationSec": 6.2,
+      "actLabel": "CH 01 · 酯化反应",
+      "statBadge": "CH₃COOH + C₂H₅OH → 乙酸乙酯",
+      "titleZh": "酸催化酯化：乙酸 + 乙醇 ─H₂SO₄→ 乙酸乙酯 + 水",
+      "subtitleZh": "363 K 温和加热条件 · 羧酸/醇/硫酸三反应物同锅推演 · 自动生成酯与水并写入全套产物",
       "accentToken": "#C8231B"
     },
     {
@@ -121,9 +152,9 @@
       "chapterNo": "02",
       "actLabel": "CHAPTER 02",
       "titleZh": "出版级 2D 排版与 3D 构象引擎",
-      "subtitleZh": "1.0px 默认细线宽与线宽联动 0.10L̄ 间距、Clar 芳香性与纯 Rust L-BFGS 3D 构象",
+      "subtitleZh": "粗细倍率 1.0× = 1.0 px 标准键宽、0.10L̄ 多键间距、Clar 芳香性与纯 Rust L-BFGS 3D 构象",
       "tags": [
-        "0.5–2.5px 联动线宽",
+        "粗细倍率 0.5×–2.5×",
         "Clar 开壳双自由基",
         "无 Halo 平行断口",
         "L-BFGS 3D 构象"
@@ -135,7 +166,7 @@
     {
       "id": "01a_boards_cards",
       "kind": "board_showcase",
-      "durationSec": 5.8,
+      "durationSec": 5.2,
       "actLabel": "CH 02 · 物质卡片展板 1/2",
       "statBadge": "0.10L̄ · 1.0px 渲染",
       "titleZh": "高配位排布、纯实线大 π 键、富勒烯与 IF₇ 零警告核验",
@@ -146,7 +177,7 @@
     {
       "id": "09b_boards_clar",
       "kind": "board_showcase",
-      "durationSec": 5.8,
+      "durationSec": 5.2,
       "actLabel": "CH 02 · 物质卡片展板 2/2",
       "statBadge": "Clar 26π · P/M",
       "titleZh": "Clar 开壳双自由基 · 六螺烯 P/M · 开放锯齿离域链",
@@ -165,31 +196,14 @@
       "accentToken": "#0D9488"
     },
     {
-      "id": "03_editor_2d_3d",
-      "kind": "live_clip",
-      "durationSec": 4.74,
-      "actLabel": "CH 02 · 2D / 3D 编辑",
-      "statBadge": "2D / 3D 统一三区",
-      "titleZh": "2D 节点编辑与 3D 立体构建器无缝切换",
-      "subtitleZh": "双击卡片进入编辑器 · 一键补齐氢与芳香化 (Π) · 纯 Rust L-BFGS 3D 立体构象",
-      "accentToken": "#0D9488"
-    },
-    {
       "id": "04_3d_traj_smooth",
       "kind": "live_clip",
-      "durationSec": 4.0,
+      "durationSec": 4,
       "actLabel": "CH 02 · 3D 动画",
       "statBadge": "60 帧丝滑反应路径",
       "titleZh": "3D 反应路径动画与 ESP 静电势表面",
       "subtitleZh": "「单分子 | 反应动画」一键切换 · 成键/断键动态追踪与实时静电势着色",
       "accentToken": "#0891B2"
-    },
-    {
-      "id": "04b_metrics_core",
-      "kind": "kinetic_metrics",
-      "actLabel": "CH 02 · 内核与性能",
-      "accentToken": "#1446A0",
-      "durationSec": 10.77
     },
     {
       "id": "ch03_mech",
@@ -267,7 +281,7 @@
     {
       "id": "08a2_nuclear_canvas_live",
       "kind": "live_clip",
-      "durationSec": 7.0,
+      "durationSec": 7,
       "actLabel": "CH 04 · 核衰变画布联动",
       "statBadge": "¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ",
       "titleZh": "核衰变链一键上画布与无伪氢亚原子粒子 3D 球实机演示",
@@ -307,18 +321,18 @@
     {
       "id": "10_layout_dark",
       "kind": "live_clip",
-      "durationSec": 5.0,
+      "durationSec": 5,
       "actLabel": "CH 04 · 布局与主题",
       "statBadge": "13 组件零空隙 · 6 套主题",
       "titleZh": "单栏 / 多栏自适应零空隙 · 暗夜主题瞬切",
       "subtitleZh": "统一 135° 光向按钮/边框/图标 · 手动拉宽实时铺满 · 设置页一键切换六套主题",
       "accentToken": "#F59E0B",
-      "darkAfterSec": 3.0
+      "darkAfterSec": 3
     },
     {
       "id": "11_closing",
       "kind": "closing_card",
-      "durationSec": 7.64,
+      "durationSec": 7.45,
       "actLabel": "OUTRO",
       "subtitleZh": "开源 · 本地优先 · 零 Python 运行时 · AGPL-3.0",
       "accentToken": "#C8231B"

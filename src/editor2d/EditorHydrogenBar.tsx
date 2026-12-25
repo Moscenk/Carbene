@@ -58,10 +58,10 @@ export const EditorHydrogenBar: React.FC = () => {
         className={`inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
           open ? 'cb-btn-ghost-active font-semibold' : 'cb-btn-ghost'
         }`}
-        title={`外观显示：${activePreset.label}（点击切换原子与氢显示模式）`}
+        title={`绘图参数：${activePreset.label}（点击切换原子与氢显示模式）`}
       >
         <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-        <span className="whitespace-nowrap">外观显示</span>
+        <span className="whitespace-nowrap">绘图参数</span>
         <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -74,7 +74,7 @@ export const EditorHydrogenBar: React.FC = () => {
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider">
-              外观显示 · 原子与氢
+              绘图参数 · 原子与氢
             </span>
             <span className="text-[10px] font-mono text-[var(--cb-accent)]">
               {activePreset.label}

@@ -142,7 +142,7 @@ import {
   sanitizeGraphWithOclMolecule,
 } from '../src/kernel/chemSanitizer';
 import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
-import { applyCageLayoutToGraph, computeCageLayoutCoords, computeCageStereoBonds, detectHelicalChirality, normalizeMetalloceneGraph } from '../src/editor2d/cageLayoutTemplates';
+import { applyCageLayoutToGraph, applyCageStereoToOclMolecule, computeCageLayoutCoords, computeCageStereoBonds, detectHelicalChirality, normalizeMetalloceneGraph } from '../src/editor2d/cageLayoutTemplates';
 import { formatDistinctCommonName, isDatabaseRegistryId } from '../src/services/structureNamingService';
 import { resolveCardNames, selectCardNames } from '../src/services/cardNaming';
 import {
@@ -12820,7 +12820,57 @@ async function runAsyncArchitectureTests() {
     });
   }
 
-  console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
+    // 回归测试 #168（v1.0.1 修复）：六螺烯导入不得把 Bold/双键写成单键立体；C26H16 与中文命名/Clar Bold 保留
+  try {
+    const heliceneSmiles = 'c1ccc2c(c1)ccc3c2c4c(cc3)ccc5c4c6ccccc6cc5';
+    const hm = Molecule.fromSmiles(heliceneSmiles);
+    hm.inventCoordinates();
+    const hn = hm.getAllAtoms();
+    const hb = hm.getAllBonds();
+    const hAtoms: Array<{ id: number; atomic_num: number }> = [];
+    const hBonds: Array<{ from: number; to: number }> = [];
+    const hExisting = new Map<number, [number, number]>();
+    for (let i = 0; i < hn; i++) {
+      hAtoms.push({ id: i + 1, atomic_num: hm.getAtomicNo(i) });
+      hExisting.set(i + 1, [hm.getAtomX(i) * 46, hm.getAtomY(i) * 46]);
+    }
+    for (let j = 0; j < hb; j++) hBonds.push({ from: hm.getBondAtom(0, j) + 1, to: hm.getBondAtom(1, j) + 1 });
+    const hCoords = computeCageLayoutCoords(hAtoms, hBonds, hExisting);
+    if (!hCoords) throw new Error('missing [6]helicene cage coords');
+    for (let i = 0; i < hn; i++) {
+      const p = hCoords[i + 1];
+      if (p) { hm.setAtomX(i, (p[0] - 310) / 46); hm.setAtomY(i, (p[1] - 240) / 46); }
+    }
+    const hStereo = computeCageStereoBonds(hAtoms, hBonds);
+    if (!hStereo || !hStereo.some((e) => e.stereo === 'Bold')) throw new Error('missing helicene Bold stereo hints');
+    applyCageStereoToOclMolecule(Molecule as never, hm as never, hStereo);
+    const hmf = hm.toMolfile();
+    const [, hgRaw] = await parseMolfileV2000(hmf, 't168-helicene');
+    const hg = analyzeGraphLocal(hgRaw, true).graph;
+    const hFormula = computeSummary(hg).formula;
+    const hDouble = hg.bonds.filter((b) => b.order === 2).length;
+    const hSys = generateSystematicNameOffline(hg);
+    const hCopy = JSON.parse(JSON.stringify(hg));
+    applyCageLayoutToGraph(hCopy);
+    const hBoldDouble = hCopy.bonds.filter((b: { order?: number; stereo?: string }) => b.order === 2 && b.stereo === 'Bold').length;
+    const hBoldTotal = hCopy.bonds.filter((b: { stereo?: string }) => b.stereo === 'Bold').length;
+    if (hFormula !== 'C26H16' || hDouble !== 13 || hSys.nameZh !== '六螺烯' || hSys.nameEn !== 'hexahelicene' || hBoldTotal < 3 || hBoldDouble < 2) {
+      throw new Error('helicene pipeline mismatch: ' + JSON.stringify({ hFormula, hDouble, sys: hSys, hBoldDouble, hBoldTotal }));
+    }
+    results.push({
+      name: '回归测试 #168（v1.0.1 修复）：六螺烯 Bold/双键不被 OCL 立体写入覆盖 → C26H16 + 六螺烯/hexahelicene + 3 Bold 双键',
+      ok: true,
+      detail: JSON.stringify({ hFormula, hDouble, nameZh: hSys.nameZh, nameEn: hSys.nameEn, hBoldDouble, hBoldTotal }),
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #168（v1.0.1 修复）：六螺烯 Bold/双键不被 OCL 立体写入覆盖 → C26H16 + 六螺烯/hexahelicene + 3 Bold 双键',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {
     console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + ' :: ' + r.detail);

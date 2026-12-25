@@ -376,6 +376,19 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     };
   }
 
+  // 0.5 正六螺烯（[6]helicene / hexahelicene / 六螺烯）：内置规范 SMILES，避免 [6]helicene 这样的方括号名被误当 SMILES 或依赖 OPSIN 漏识
+  {
+    const hq = q.toLowerCase().replace(/\s+/g, '');
+    if (['hexahelicene', '[6]helicene', '(6)helicene', '六螺烯'].includes(hq)) {
+      return {
+        name: '六螺烯',
+        smiles: 'c1ccc2c(c1)ccc3c2c4c(cc3)ccc5c4c6ccccc6cc5',
+        source: 'local-dict',
+        verified: true,
+      };
+    }
+  }
+
   // 1. 本地离线字典优先（直连 10,000 条 Tier 0 本地物质百科 + 304+ 结构模板 + 基础别名）
   const lower = q.toLowerCase();
   const localHit = LOCAL_MOLECULE_DICT.find((item) =>

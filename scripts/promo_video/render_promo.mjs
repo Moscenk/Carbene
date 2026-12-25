@@ -821,6 +821,83 @@ async function recordStepped3DTrajectory(cdp, clipId, durationSec) {
   console.log(`  [clip] ${clipId} — ${frameFiles.length} deterministic stepped frames -> ${totalFrames} @ ${FPS}fps`);
 }
 
+async function recordPredictionClip(cdp, clipId, queries, opts = {}) {
+  const durationSec = opts.durationSec || 5.8;
+  await closeAllOverlays(cdp);
+  await setThemeQuick(cdp, '暖白');
+  const tabClicked = await cdp.evalVal(`(() => {
+    const b = document.querySelector('button[title*="新建画布标签页"], button[title*="New canvas tab"]');
+    if (b) { b.click(); return true; }
+    return false;
+  })()`);
+  await sleep(550);
+  await ensureSlots(cdp, ['多功能查看器', '演算与草稿', '实验与筛选']);
+  await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="reaction"]')?.click()`);
+  if (opts.conditions) {
+    await cdp.evalVal(`globalThis.__CARBENE_STORE__?.getState()?.setSandboxConditions?.(${JSON.stringify(opts.conditions)})`);
+  }
+  const imp = await cdp.evalVal(`(async () => {
+    const st = globalThis.__CARBENE_STORE__?.getState();
+    if (!st) return { ok: false, error: 'store missing' };
+    const out = [];
+    for (const q of ${JSON.stringify(queries)}) {
+      try { await st.importByNameOrSmiles(q); out.push(q); } catch (e) { out.push('ERR:' + q + ':' + String(e)); }
+      await new Promise(r => setTimeout(r, 260));
+    }
+    return { ok: true, imported: out };
+  })()`);
+  let count = 0;
+  for (let w = 0; w < 60; w++) {
+    count = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length`);
+    if (count >= queries.length) break;
+    await sleep(100);
+  }
+  const titles = await cdp.evalVal(`Array.from(document.querySelectorAll('main div.cursor-grab')).map(el => (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 42))`);
+  console.log(`  [${clipId} setup]`, JSON.stringify({ tabClicked, imp, count, titles }));
+  if (count !== queries.length) throw new Error(`${clipId} expected ${queries.length} reactant cards, got ${count}: ${JSON.stringify(titles)}`);
+  await cdp.evalVal(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(220);
+  await cdp.evalVal(`Array.from(document.querySelectorAll('button')).find(b => (b.title || '').includes('适应画布'))?.click()`);
+  await sleep(450);
+  await setCursorImmediate(cdp, 260, 420);
+  await recordClip(cdp, clipId, durationSec, async (ctx) => {
+    await ctx.waitUntilVirtual(120);
+    for (let i = 0; i < queries.length; i++) {
+      const clicked = await glideAndClickFn(cdp, `
+        const btns = Array.from(document.querySelectorAll('main button[title*="多选加入反应推演"]'));
+        return btns[${i}] || null;
+      `, { ms: 150, hoverPause: 30 });
+      console.log(`  [${clipId} select ${i}]`, clicked);
+      await ctx.waitUntilVirtual(400 + i * 250);
+    }
+    const clickAt = 400 + queries.length * 250 + 150;
+    await ctx.waitUntilVirtual(clickAt);
+    const predOk = await glideAndClickText(cdp, '自动推演', { scope: `document.querySelector('main')`, ms: 180, hoverPause: 40 });
+    console.log(`  [${clipId} auto predict]`, predOk);
+    const resultAt = clickAt + 2300;
+    await ctx.waitUntilVirtual(resultAt);
+    const summary = await cdp.evalVal(`(() => {
+      const nodes = Array.from(document.querySelectorAll('main div.cursor-grab')).map(n => (n.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 36));
+      const hasWriteAll = Array.from(document.querySelectorAll('button')).some(b => b.offsetParent !== null && (b.textContent || '').includes('写入全套产物'));
+      const dialog = document.querySelector('[role="dialog"]')?.textContent || '';
+      return { count: nodes.length, nodes, hasWriteAll, dialogHead: dialog.slice(0, 160) };
+    })()`);
+    console.log(`  [${clipId} result]`, JSON.stringify(summary));
+    if (summary.hasWriteAll) {
+      const writeOk = await glideAndClickText(cdp, '写入全套产物', { ms: 220, hoverPause: 60 });
+      console.log(`  [${clipId} write all]`, writeOk);
+    }
+    await ctx.waitUntilVirtual(Math.max(resultAt + 1100, durationSec * 1000 - 850));
+    try {
+      await glideAndClickSelector(cdp, '[data-dock-slot="right1"] [data-slot-tab="reaction"]', { ms: 180, hoverPause: 40 });
+    } catch {}
+    await cdp.evalVal(`document.querySelector('button[title*="适应全部卡片到视口居中"]')?.click()`);
+    await ctx.waitUntilVirtual(durationSec * 1000 - 100);
+  });
+  await cdp.evalVal(`document.querySelector('button[title*="适应全部卡片到视口居中"]')?.click()`);
+  await sleep(400);
+}
+
 async function captureAllClips(edgeBin) {
   const { server, port } = await startStaticServer(distDir);
   const debugPort = 9280 + Math.floor(Math.random() * 400);
@@ -1221,10 +1298,10 @@ async function captureAllClips(edgeBin) {
       await setCursorImmediate(cdp, 620, 420);
       await recordClip(cdp, '02b_stereo_pi_live', 7.2, async (ctx) => {
         await ctx.waitUntilVirtual(800);
-        // Open bottom-left 外观显示 menu to show 1.0px stroke slider & stereo/pi toggles
-        await glideAndClickText(cdp, '外观显示', { scope: 'document', ms: 260, hoverPause: 60 });
+        // Open bottom-left 绘图参数 menu to show thickness multiplier & stereo/pi toggles
+        await glideAndClickText(cdp, '绘图参数', { scope: 'document', ms: 260, hoverPause: 60 });
         await ctx.waitUntilVirtual(2600);
-        // Close 外观显示 menu
+        // Close 绘图参数 menu
         await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
         await ctx.waitUntilVirtual(3200);
         // Import condensed formula CH₂CH=CHCH=CHCH=CH₂⁺ live to canvas
@@ -1422,6 +1499,16 @@ async function captureAllClips(edgeBin) {
         console.log('  [10 dark snap mode]', darkModeNow);
         await ctx.waitUntilVirtual(4850);
       });
+    }
+    // --- 02c/02d/02e: 多类自动反应推演（芳香溴代 / 烯烃加成 / 酯化）---
+    if (shouldCapture('02c_predict_arene')) {
+      await recordPredictionClip(cdp, '02c_predict_arene', ['c1ccccc1', 'BrBr', 'Br[Fe](Br)Br'], { durationSec: 5.9 });
+    }
+    if (shouldCapture('02d_predict_addition')) {
+      await recordPredictionClip(cdp, '02d_predict_addition', ['C=C', 'BrBr'], { durationSec: 5.2 });
+    }
+    if (shouldCapture('02e_predict_ester')) {
+      await recordPredictionClip(cdp, '02e_predict_ester', ['CC(=O)O', 'CCO', 'OS(=O)(=O)O'], { durationSec: 6.2, conditions: { tempK: 363 } });
     }
   } finally {
     if (cdp) cdp.close();
@@ -2142,7 +2229,7 @@ async function main() {
   fs.writeFileSync(path.join(outDir, 'promo_player.html'), buildPromoPlayerHtml(config, manifests), 'utf8');
   console.log(`Generated v2 studio player: docs/promo/promo_player.html`);
   const ffmpegBin = findFfmpegBinary();
-  if (ffmpegBin) await encodeMp4FromCanvas(edgeBin, ffmpegBin);
+  if (ffmpegBin && !process.argv.includes('--skip-encode')) await encodeMp4FromCanvas(edgeBin, ffmpegBin);
   else console.log('INFO: ffmpeg not found.');
 }
 

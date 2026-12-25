@@ -6816,10 +6816,10 @@ export const InfiniteCanvas: React.FC = () => {
           } font-medium transition-colors ${
             showDisplayMenu ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
           }`}
-          title="2D 原子显示、孤对电子、手性 R/S、氢键与电子热图"
+          title="绘图参数：2D 原子显示、孤对电子、手性 R/S、氢键、电子热图、粗细倍率"
         >
           <Eye className="w-3.5 h-3.5 shrink-0" />
-          {!compactDockLeft && <span>外观显示</span>}
+          {!compactDockLeft && <span>绘图参数</span>}
         </button>
         {showDisplayMenu &&
           displayMenuPos &&
@@ -7030,11 +7030,11 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               </div>
 
-              {/* 统一线宽固定置底：纯滑块 0.5–2.5 px，默认 1.0 px */}
+              {/* 粗细倍率固定置底：纯滑块 0.5×–2.5×，默认标准 1.0×（= 1.0 px 键宽，同时等比缩放图面字体粗细/字号） */}
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
-                  <span>统一线宽</span>
-                  <span className="font-mono text-[var(--cb-ink)]">{bondStrokeWidth.toFixed(1)}px</span>
+                  <span>粗细倍率</span>
+                  <span className="font-mono text-[var(--cb-ink)]">{bondStrokeWidth.toFixed(1)}×</span>
                 </div>
                 <input
                   type="range"
@@ -7044,7 +7044,7 @@ export const InfiniteCanvas: React.FC = () => {
                   value={bondStrokeWidth}
                   onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
                   className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                  aria-label="统一线宽（0.5–2.5 px）"
+                  aria-label="粗细倍率（0.5×–2.5×；1.0× 为标准 1.0 px 键宽，同时缩放图面字体粗细与字号）"
                 />
               </div>
             </div>,
@@ -7800,7 +7800,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
                       <div className="font-semibold cb-text-accent">离域大 π 键与 Clar 芳香性引擎</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（1.0 px 标准态半径 <span className="font-mono text-slate-100">r = a − 0.10L̄</span>，随线宽等比联动），并可通过底部「外观显示」或设置中心 <strong>统一线宽（0.5–2.5 px，默认 1.0 px）</strong> 联动缩放。</li>
+                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（1.0 px 标准态半径 <span className="font-mono text-slate-100">r = a − 0.10L̄</span>，随线宽等比联动），并可通过底部「绘图参数」或设置中心 <strong>粗细倍率（0.5×–2.5×，默认标准 1.0× = 1.0 px）</strong> 联动缩放（同一倍率同时缩放图面字体粗细与字号）。</li>
                         <li>• <strong>开放锯齿离域链</strong>：如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>，每个凹拐点保留完整内切圆弧，相邻圆弧端点直接以单条直线段连接，无延长切线与多余折角。</li>
                         <li>• <strong>Clar 迁移箭头与开壳双自由基</strong>：稠环多解迁移以严格 <strong>1:1 虚实比</strong>带箭头虚线表示；基于 Tarjan 桥边与苯系二分图第一性原理识别齐齐巴宾烃、并七苯（n ≥ 7）等开壳双自由基，红点沿相对分子质心最朝外的最大键角平分线对称放置，富勒烯零误报。</li>
                         <li>• <strong>2D / 3D 一键芳香化 (Π)</strong>：在 2D/3D 编辑器中框选多条共轭键并点击「一键芳香化(Π)」，可手动构建自定义大 π 键并自动同步至 3D 视口芳香圆环。</li>
@@ -7935,7 +7935,7 @@ export const InfiniteCanvas: React.FC = () => {
 
                       {/* 左下角纯文字操作坞 */}
                       <rect x="14" y="104" width="232" height="26" rx="4" fill="#ecfdf5" stroke="#059669" strokeWidth="1" />
-                      <text x="130" y="120" textAnchor="middle" fill="#065f46" fontSize="8.5" fontWeight="600">添加物质 │ 机理图谱 │ 外观显示(含横竖屏) │ 说明书</text>
+                      <text x="130" y="120" textAnchor="middle" fill="#065f46" fontSize="8.5" fontWeight="600">添加物质 │ 机理图谱 │ 绘图参数(含横竖屏) │ 说明书</text>
 
                       {/* 右下角操控坞 */}
                       <rect x="262" y="104" width="304" height="26" rx="4" fill="#fffbeb" stroke="#d97706" strokeWidth="1" />
@@ -7949,7 +7949,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>搜索、结构简式直译与收藏夹</strong>：顶栏输入中文名、CAS、SMILES 或带上下标与电荷的结构简式（如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>）即可毫秒解析上画布（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
                         <li>• <strong>独立「组件」开关</strong>：随时显隐多功能查看器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
-                        <li>• <strong>左下角「外观显示」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、统一线宽（0.5–2.5 px，默认 1.0 px）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
+                        <li>• <strong>左下角「绘图参数」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、粗细倍率（0.5×–2.5×，默认标准 1.0× = 1.0 px，同时缩放图面字体粗细与字号）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
                       </ul>
                     </div>
 

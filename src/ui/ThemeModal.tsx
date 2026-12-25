@@ -830,8 +830,8 @@ export const ThemeModal: React.FC = () => {
 
               <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-slate-300">统一线宽（键 / 离域弧 / Clar 箭头 / 方括号）</span>
-                  <span className="font-mono text-xs text-slate-200">{bondStrokeWidth.toFixed(1)}px</span>
+                  <span className="text-xs text-slate-300">粗细倍率（键 / 离域弧 / Clar 箭头 / 方括号 · 同时缩放图面字体粗细与字号）</span>
+                  <span className="font-mono text-xs text-slate-200">{bondStrokeWidth.toFixed(1)}×</span>
                 </div>
                 <input
                   type="range"
@@ -841,7 +841,7 @@ export const ThemeModal: React.FC = () => {
                   value={bondStrokeWidth}
                   onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
                   className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                  aria-label="分子线条粗细（0.5–2.5 px）"
+                  aria-label="粗细倍率（0.5×–2.5×，1.0× = 1.0 px 标准键宽，同时缩放图面字体粗细与字号）"
                 />
               </div>
 

@@ -1,4 +1,4 @@
-import { elementByNum } from '../kernel/localKernel';
+import { computeSummary, elementByNum } from '../kernel/localKernel';
 import type { ChemGraph } from '../kernel/types';
 
 /**
@@ -514,6 +514,72 @@ function detectHeliceneChain(
 }
 
 /** 根据螺旋链生成各环等大规则正六边形的 3D 螺旋斜投影 2D 坐标（IUPAC 2006 螺烯交叠规范，单位键长） */
+/**
+ * 对外暴露的 [m]螺烯图论识别：纯碳、6 元环对偶单链、内缘单键连续、分子式 C_{4m+2}H_{2m+4}。
+ * 供离线命名 / 导入标题解析使用，避免被通用公式兜底成 "C26H16"。
+ */
+/**
+ * 将笼状/螺烯立体提示安全地写入 OCL Molecule：
+ * - Wedge/Dash 只能施加在单键上；OCL 的 Up/Down 键型会覆盖双键键级，
+ *   把 Bold 或双键误写成 Down 会导致双键消失、分子式凭空多 2/4 个氢（六螺烯 C26H16 → C26H18/C26H20）。
+ * - Bold 仅用于下游图面渲染，由 applyCageLayoutToGraph 保留键级后重标，不写入 Molfile。
+ */
+export function applyCageStereoToOclMolecule(
+  MoleculeClass: {
+    cBondTypeSingle: number;
+    cBondTypeUp: number;
+    cBondTypeDown: number;
+  },
+  mol: {
+    getAllBonds: () => number;
+    getBondAtom: (which: 0 | 1, bond: number) => number;
+    getBondType: (bond: number) => number;
+    setBondType: (bond: number, type: number) => void;
+  },
+  stereoEdges: ReadonlyArray<{ from: number; to: number; stereo: 'Wedge' | 'Dash' | 'Bold' }> | null | undefined
+): void {
+  if (!stereoEdges) return;
+  const nBonds = mol.getAllBonds();
+  for (const edge of stereoEdges) {
+    if (edge.stereo !== 'Wedge' && edge.stereo !== 'Dash') continue;
+    const a = edge.from - 1;
+    const b = edge.to - 1;
+    for (let j = 0; j < nBonds; j++) {
+      const b0 = mol.getBondAtom(0, j);
+      const b1 = mol.getBondAtom(1, j);
+      if ((b0 === a && b1 === b) || (b0 === b && b1 === a)) {
+        if (mol.getBondType(j) !== MoleculeClass.cBondTypeSingle) break;
+        mol.setBondType(j, edge.stereo === 'Wedge' ? MoleculeClass.cBondTypeUp : MoleculeClass.cBondTypeDown);
+        break;
+      }
+    }
+  }
+}
+
+export function detectHeliceneOrder(
+  graph: Pick<ChemGraph, 'atoms' | 'bonds'>
+): number | null {
+  const heavy = graph.atoms.filter((a) => a.atomic_num > 1);
+  if (heavy.length < 18 || heavy.some((a) => a.atomic_num !== 6)) return null;
+  const heavyIds = heavy.map((a) => a.id);
+  const idSet = new Set(heavyIds);
+  const adj = new Map<number, Set<number>>();
+  for (const id of heavyIds) adj.set(id, new Set());
+  for (const b of graph.bonds) {
+    if (idSet.has(b.from) && idSet.has(b.to)) {
+      adj.get(b.from)?.add(b.to);
+      adj.get(b.to)?.add(b.from);
+    }
+  }
+  const chain = detectHeliceneChain(heavyIds, adj);
+  if (!chain) return null;
+  const m = chain.rings.length;
+  // [m]Helicene 分子式 C_{4m+2}H_{2m+4}；排除饱和/部分氢化类似骨架
+  const f = computeSummary(graph as ChemGraph).formula;
+  if (f !== 'C' + (4 * m + 2) + 'H' + (2 * m + 4)) return null;
+  return m;
+}
+
 function computeHeliceneSpiralCoords(
   chain: HeliceneChain,
   adj: Map<number, Set<number>>

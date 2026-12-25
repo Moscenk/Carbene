@@ -12,6 +12,7 @@
 import { resolveSubatomicParticleInfo, getNuclideEnglishName } from './nuclearChemEngine';
 import type { AtomNode, ChemGraph } from './types';
 import { computeSummary } from './localKernel';
+import { detectHeliceneOrder } from '../editor2d/cageLayoutTemplates';
 
 const INORGANIC_FORMULA_EN: Record<string, string> = {
   H2O: 'water (oxidane)',
@@ -2285,6 +2286,24 @@ export function generateSystematicNameOffline(
     cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
   }
 ): OfflineSystematicNameResult {
+  // 正螺烯（[m]Helicene, m >= 5）优先于通用分子式兜底：纯图论识别，输出中文六螺烯 / 英文 hexahelicene
+  const heliceneOrder = detectHeliceneOrder(graph);
+  if (heliceneOrder) {
+    const prefix: Record<number, string> = {
+      4: 'tetrahelicene',
+      5: 'pentahelicene',
+      6: 'hexahelicene',
+      7: 'heptahelicene',
+      8: 'octahelicene',
+      9: 'nonahelicene',
+      10: 'decahelicene',
+    };
+    const heliceneEn = prefix[heliceneOrder] ?? `[${heliceneOrder}]helicene`;
+    const heliceneZh = translateIupacEnToZh(heliceneEn);
+    if (heliceneZh && heliceneZh !== heliceneEn) {
+      return { nameZh: heliceneZh, nameEn: heliceneEn, source: 'iupac-rules' };
+    }
+  }
   const netCharge = graph.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
   const hasParticle = graph.atoms.some((a) => a.atomic_num <= 0);
   const rawEn = generateOfflineIupacName(graph, opts?.cipLabels, opts?.cipBonds);

@@ -8,7 +8,7 @@ import {
   SSSearcher,
 } from 'openchemlib';
 import { getDiastereotopicAtomIDs, getHoseCodesForAtom } from 'openchemlib-utils';
-import { computeCageLayoutCoords, computeCageStereoBonds } from '../editor2d/cageLayoutTemplates';
+import { applyCageStereoToOclMolecule, computeCageLayoutCoords, computeCageStereoBonds } from '../editor2d/cageLayoutTemplates';
 import { clean2DCoordinatesWithOcl, refineOclMolecule2DLayout, type Clean2DPayload } from '../editor2d/geometry';
 import { sanitizeGraphWithOclMolecule } from '../kernel/chemSanitizer';
 import type { ChemGraph } from '../kernel/types';
@@ -147,20 +147,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
           }
           // 笼状/桥环分子的教材式立体楔形/虚线键（如 P4S3 的 3D 笼状透视）
           const cageStereo = computeCageStereoBonds(cageAtoms, cageBonds);
-          if (cageStereo) {
-            for (const edge of cageStereo) {
-              const a = edge.from - 1;
-              const b = edge.to - 1;
-              for (let j = 0; j < nBonds; j++) {
-                const b0 = mol.getBondAtom(0, j);
-                const b1 = mol.getBondAtom(1, j);
-                if ((b0 === a && b1 === b) || (b0 === b && b1 === a)) {
-                  mol.setBondType(j, edge.stereo === 'Wedge' ? Molecule.cBondTypeUp : Molecule.cBondTypeDown);
-                  break;
-                }
-              }
-            }
-          }
+          applyCageStereoToOclMolecule(Molecule, mol, cageStereo);
         }
       }
       if (!cageApplied) {
