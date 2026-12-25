@@ -1039,10 +1039,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const multiBondGap = 0.20 * rawLen;
         const underSegments = crossingUnderSegmentsByOverBond.get(bond.id);
 
-        // 精准同轴交叉断口（纯解析几何，零硬编码、零锯齿、零误切前景邻键）：
-        // 1. 沿背景键 U 自身方向在交点处画平头背景色短线（宽 underStrokeW + 0.8*baseStroke），
-        //    单侧半长 halfGapU = (lineStrokeW/2 + baseStroke) / sin(α)，使断口与背景键严格垂直；
-        // 2. 对前景键跨越的背景 Clar 芳香圆圈同样沿圆弧自身切向画平头白色断口，确保前景键清晰压过背景圆圈。
+        // 精准无 Halo 交叉断口（精确平行四边形交集，零硬编码、零锯齿、零误切）：
+        // 1. 断口两侧边严格平行于前景键，与前景键垂直间距恒为 baseStroke / 2；
+        // 2. 断口宽度严格限制在背景键自身宽度内，绝不溢出伤及前景相邻单键；
+        // 3. 背景 Clar 圆圈同步采用 baseStroke / 2 垂直留白。
         const renderLocalCrossingHalos = (
           lx1: number,
           ly1: number,
@@ -1059,7 +1059,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           if (segLen < 1e-3) return null;
           const lux = ldx / segLen;
           const luy = ldy / segLen;
-          const padPerp = lineStrokeW * 0.5 + baseStroke;
+          const padL = lineStrokeW * 0.5 + baseStroke * 0.5;
           const els: React.ReactNode[] = [];
 
           if (underSegments && underSegments.length > 0) {
@@ -1077,21 +1077,29 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               const uux = udx / uLen;
               const uuy = udy / uLen;
               const sinAng = Math.abs(lux * uuy - luy * uux);
-              const halfGapU = padPerp / Math.max(0.35, sinAng);
+              if (sinAng < 0.15) continue;
+              const px = lx1 + ldx * t;
+              const py = ly1 + ldy * t;
+              const padU = underStrokeW * 0.5 + 0.6;
+              const a = padU / sinAng;
+              const b = padL / sinAng;
               const uCross = u * uLen;
-              const u0 = Math.max(0, uCross - halfGapU);
-              const u1 = Math.min(uLen, uCross + halfGapU);
-              if (u1 <= u0 + 0.5) continue;
+              const b1 = Math.max(-uCross, -b);
+              const b2 = Math.min(uLen - uCross, b);
+              if (b2 <= b1 + 0.3) continue;
+              const p1x = px + a * lux + b2 * uux;
+              const p1y = py + a * luy + b2 * uuy;
+              const p2x = px - a * lux + b2 * uux;
+              const p2y = py - a * luy + b2 * uuy;
+              const p3x = px - a * lux + b1 * uux;
+              const p3y = py - a * luy + b1 * uuy;
+              const p4x = px + a * lux + b1 * uux;
+              const p4y = py + a * luy + b1 * uuy;
               els.push(
-                <line
+                <polygon
                   key={`${keyPrefix}-h-${ui}`}
-                  x1={ux1 + uux * u0}
-                  y1={uy1 + uuy * u0}
-                  x2={ux1 + uux * u1}
-                  y2={uy1 + uuy * u1}
-                  stroke={bondBridgeHaloColor}
-                  strokeWidth={underStrokeW + baseStroke * 0.8}
-                  strokeLinecap="butt"
+                  points={`${p1x.toFixed(2)},${p1y.toFixed(2)} ${p2x.toFixed(2)},${p2y.toFixed(2)} ${p3x.toFixed(2)},${p3y.toFixed(2)} ${p4x.toFixed(2)},${p4y.toFixed(2)}`}
+                  fill={bondBridgeHaloColor}
                 />
               );
             }
@@ -1115,7 +1123,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 const py = ly1 + luy * tk;
                 const phi = Math.atan2(py - circ.cy, px - circ.cx);
                 const sinAng = Math.abs(lux * Math.cos(phi) + luy * Math.sin(phi));
-                const halfArc = padPerp / Math.max(0.35, sinAng);
+                const halfArc = padL / Math.max(0.35, sinAng);
                 const dPhi = Math.min(Math.PI * 0.45, halfArc / Math.max(4, circ.r));
                 const a0 = phi - dPhi;
                 const a1 = phi + dPhi;
@@ -1129,7 +1137,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     d={`M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${circ.r.toFixed(2)} ${circ.r.toFixed(2)} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`}
                     fill="none"
                     stroke={bondBridgeHaloColor}
-                    strokeWidth={DELOC_STROKE + baseStroke * 0.8}
+                    strokeWidth={DELOC_STROKE + 1.0}
                     strokeLinecap="butt"
                   />
                 );
@@ -1184,8 +1192,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             );
           }
 
-          // 2. 非立体虚线键（氢键 / 离子键 / 过渡态 / 部分键，与虚线楔形键 Hash 严格区分）
+          // 2. 非立体虚线键（氢键 / 离子键 / 过渡态 / 部分键，与虚线楔形键 Hash 严格区分；1:1 虚线比例 + 统一线宽 baseStroke）
           if (bond.bond_style === 'Dashed') {
+            const dashUnit = (baseStroke * 2.2).toFixed(1);
             return (
               <line
                 x1={x1}
@@ -1193,16 +1202,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 x2={x2}
                 y2={y2}
                 stroke={strokeColor}
-                strokeWidth={baseStroke * 0.9}
-                strokeDasharray="4.5 3.5"
-                strokeLinecap="round"
+                strokeWidth={baseStroke}
+                strokeDasharray={`${dashUnit} ${dashUnit}`}
+                strokeLinecap="butt"
               />
             );
           }
 
-          // 3. 查询 / Markush 枚举键（SingleAromatic / DoubleAromatic / SingleDouble / Any / Break）
+          // 3. 查询 / Markush 枚举键（SingleAromatic / DoubleAromatic / SingleDouble / Any / Break；统一线宽 baseStroke + 1:1 虚线）
           if (bond.query_type === 'SingleAromatic' || bond.query_type === 'SingleDouble') {
             const off = 3.0;
+            const dashUnit = (baseStroke * 2.2).toFixed(1);
             return (
               <g>
                 <line
@@ -1220,15 +1230,16 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   x2={x2 - nx * off}
                   y2={y2 - ny * off}
                   stroke={strokeColor}
-                  strokeWidth={baseStroke * 0.9}
-                  strokeDasharray="4 3"
-                  strokeLinecap="round"
+                  strokeWidth={baseStroke}
+                  strokeDasharray={`${dashUnit} ${dashUnit}`}
+                  strokeLinecap="butt"
                 />
               </g>
             );
           }
           if (bond.query_type === 'DoubleAromatic') {
             const off = 3.6;
+            const dashUnit = (baseStroke * 2.2).toFixed(1);
             return (
               <g>
                 <line
@@ -1255,9 +1266,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   x2={x2 - nx * off}
                   y2={y2 - ny * off}
                   stroke={strokeColor}
-                  strokeWidth={baseStroke * 0.85}
-                  strokeDasharray="4 3"
-                  strokeLinecap="round"
+                  strokeWidth={baseStroke}
+                  strokeDasharray={`${dashUnit} ${dashUnit}`}
+                  strokeLinecap="butt"
                 />
               </g>
             );
@@ -1329,7 +1340,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   points={pts}
                   fill="var(--cb-mol-bg)"
                   stroke={strokeColor}
-                  strokeWidth={baseStroke * 0.8}
+                  strokeWidth={baseStroke}
                   strokeLinejoin="round"
                 />
               </g>
@@ -1352,7 +1363,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       x2={px - nx * hw}
                       y2={py - ny * hw}
                       stroke={strokeColor}
-                      strokeWidth={baseStroke * 0.9}
+                      strokeWidth={baseStroke}
                       strokeLinecap="round"
                     />
                   );
@@ -1401,7 +1412,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       x2={px - nx * hw}
                       y2={py - ny * hw}
                       stroke={strokeColor}
-                      strokeWidth={baseStroke * 0.9}
+                      strokeWidth={baseStroke}
                       strokeLinecap="round"
                     />
                   );
@@ -1830,6 +1841,37 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
       {/* 3a-1b. Clar 多解迁移六隅体带箭头虚线（从起始圆圈边缘指向迁移目标环心） */}
       {showDelocalizedPi &&
+        (delocalizedPi?.openShellClar?.radicalAtomIds ?? []).map((radAtomId, rIdx) => {
+          const radAtom = atomMap.get(radAtomId);
+          if (!radAtom) return null;
+          const [rx, ry] = radAtom.pos_2d;
+          const nbCoords = neighborMap.get(radAtomId)?.coords ?? [];
+          let ox = 0;
+          let oy = 0;
+          for (const [nxp, nyp] of nbCoords) {
+            const dx = rx - nxp;
+            const dy = ry - nyp;
+            const l = Math.hypot(dx, dy) || 1;
+            ox += dx / l;
+            oy += dy / l;
+          }
+          const oLen = Math.hypot(ox, oy);
+          const dirX = oLen > 1e-3 ? ox / oLen : 0;
+          const dirY = oLen > 1e-3 ? oy / oLen : -1;
+          const dist = Math.max(9.5, baseStroke * 4.5);
+          const dotX = rx + dirX * dist;
+          const dotY = ry + dirY * dist;
+          const dotCol = isDark ? '#f87171' : '#dc2626';
+          return (
+            <g key={`open-shell-rad-${rIdx}`} className="cursor-help">
+              <title>{delocalizedPi?.openShellClar?.tooltip}</title>
+              <circle cx={dotX} cy={dotY} r={Math.max(3.0, baseStroke * 1.45)} fill={dotCol} />
+              <circle cx={dotX} cy={dotY} r={8} fill="transparent" />
+            </g>
+          );
+        })}
+
+      {showDelocalizedPi &&
         (delocalizedPi?.clarMigrationArrows ?? []).map((mig, mIdx) => {
           const ringMetrics = mig.ringAtomSeq
             .map((ids) =>
@@ -1876,6 +1918,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             .join(' ');
           const headPts = `${tipX.toFixed(2)},${tipY.toFixed(2)} ${(baseX + nxA * aw).toFixed(2)},${(baseY + nyA * aw).toFixed(2)} ${(baseX - nxA * aw).toFixed(2)},${(baseY - nyA * aw).toFixed(2)}`;
 
+          const clarDash = (baseStroke * 2.5).toFixed(1);
           return (
             <g key={`clar-mig-${mIdx}`}>
               <title>{mig.tooltip}</title>
@@ -1883,10 +1926,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 d={d}
                 fill="none"
                 stroke="var(--cb-bond)"
-                strokeWidth={baseStroke * 0.85}
-                strokeDasharray="4.6 3.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                strokeWidth={baseStroke}
+                strokeDasharray={`${clarDash} ${clarDash}`}
+                strokeLinecap="butt"
+                strokeLinejoin="miter"
               />
               <polygon points={headPts} fill="var(--cb-bond)" />
               <path d={d} fill="none" stroke="transparent" strokeWidth={9} />
@@ -2873,13 +2916,13 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               d={`M ${minX + tick} ${minY} L ${minX} ${minY} L ${minX} ${maxY} L ${minX + tick} ${maxY}`}
               fill="none"
               stroke="#6366f1"
-              strokeWidth={1.8}
+              strokeWidth={baseStroke}
             />
             <path
               d={`M ${maxX - tick} ${minY} L ${maxX} ${minY} L ${maxX} ${maxY} L ${maxX - tick} ${maxY}`}
               fill="none"
               stroke="#6366f1"
-              strokeWidth={1.8}
+              strokeWidth={baseStroke}
             />
             <text
               x={maxX + 4}

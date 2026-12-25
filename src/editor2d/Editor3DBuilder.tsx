@@ -27,7 +27,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { buildXtbRunOptions } from '../kernel/computeEngineScheduler';
+import { buildCustomPiSystemFromSelection } from '../kernel/delocalizedPi';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
+import { applyDelocalizedPiToSdf, renderDelocalizedPi3DOverlay } from '../viewer3d/delocalizedPi3D';
 import { parseMolfileV2000, runXtbRefine } from '../kernel/kernelBridge';
 import { computeSummary, elementByNum } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, ChemGraph } from '../kernel/types';
@@ -812,6 +814,8 @@ export const Editor3DBuilder: React.FC = () => {
   const customColors = useWorkspaceStore((s) => s.customColors);
   const hydrogenMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
+  const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
+  const toggleDelocalizedPi = useWorkspaceStore((s) => s.toggleDelocalizedPi);
   const computeSettings = useWorkspaceStore((s) => s.computeSettings);
 
   const activeNode = doc.nodes.find((n) => n.id === editingNodeId) || doc.nodes[0];
@@ -825,6 +829,7 @@ export const Editor3DBuilder: React.FC = () => {
   const [bondOrder, setBondOrder] = useState<1 | 2 | 3>(1);
   const [selectedAtomId, setSelectedAtomId] = useState<number | null>(null);
   const [selectedAtomIds, setSelectedAtomIds] = useState<number[]>([]);
+  const [customPiElectrons3D, setCustomPiElectrons3D] = useState<string>('6');
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const [showTemplatesPopover, setShowTemplatesPopover] = useState<boolean>(false);
   const [isRelaxing, setIsRelaxing] = useState<boolean>(false);
@@ -1594,13 +1599,14 @@ export const Editor3DBuilder: React.FC = () => {
         xtbImplicitHCacheRef.current && xtbImplicitHCacheRef.current.key === graphTopologyKey(sceneGraph)
           ? xtbImplicitHCacheRef.current.byParent
           : null;
-      const mol3d = build3DMolfileFromGraph(
+      const mol3dRaw = build3DMolfileFromGraph(
         sceneGraph,
         false,
         hydrogenMode,
         xtbCache,
         customAtomDisplay
       );
+      const mol3d = applyDelocalizedPiToSdf(mol3dRaw, sceneGraph, showDelocalizedPi);
       viewer.addModel(mol3d, 'mol');
       viewer.setStyle(
         {},
@@ -1638,6 +1644,10 @@ export const Editor3DBuilder: React.FC = () => {
             });
           }
         });
+      }
+
+      if (showDelocalizedPi) {
+        renderDelocalizedPi3DOverlay(viewer, sceneGraph, true, isDarkTheme);
       }
 
       for (const hid of highlightIds) {
@@ -1859,6 +1869,72 @@ export const Editor3DBuilder: React.FC = () => {
           >
             {showLabels ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
           </button>
+
+          {(() => {
+            const selSet3D = new Set(selectedAtomIds);
+            const selBondCount3D = graph
+              ? graph.bonds.filter((b) => selSet3D.has(b.from) && selSet3D.has(b.to)).length
+              : 0;
+            if (selBondCount3D < 2 && !(graph?.custom_pi_systems?.length)) return null;
+            return (
+              <div className="inline-flex items-center gap-1 pl-1.5 border-l border-slate-800 shrink-0">
+                {selBondCount3D >= 2 && (
+                  <>
+                    <span className="text-[11px] text-slate-400 font-mono">πe</span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={64}
+                      step={1}
+                      value={customPiElectrons3D}
+                      onChange={(e) => setCustomPiElectrons3D(e.target.value)}
+                      className="w-10 h-7 px-1 rounded bg-slate-900 border border-slate-700 text-xs font-mono text-slate-100 text-center"
+                      title="输入自定义离域大 π 键电子数"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!graph) return;
+                        const piVal = Math.max(2, parseInt(customPiElectrons3D, 10) || selectedAtomIds.length);
+                        const sys = buildCustomPiSystemFromSelection(graph, selectedAtomIds, piVal);
+                        if (!sys) return;
+                        void commitActiveGraphEdit((draft) => {
+                          draft.custom_pi_systems = [...(draft.custom_pi_systems ?? []), sys];
+                          if (sys.is_ring) {
+                            const bSet = new Set(sys.bond_ids);
+                            for (const b of draft.bonds) {
+                              if (bSet.has(b.id)) b.is_aromatic = true;
+                            }
+                          }
+                        }, `一键芳香化/大 π 键 ${sys.label}`);
+                        if (!showDelocalizedPi) toggleDelocalizedPi();
+                        setNotice(`已创建大 π 键 ${sys.label}`);
+                      }}
+                      className="cb-btn-ghost-active h-7 px-2 text-xs font-medium whitespace-nowrap"
+                      title="将选中键设为离域大 π 键 / 一键芳香化"
+                    >
+                      一键芳香化(Π)
+                    </button>
+                  </>
+                )}
+                {(graph?.custom_pi_systems?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void commitActiveGraphEdit((draft) => {
+                        draft.custom_pi_systems = [];
+                      }, '清除自定义大 π 键');
+                      setNotice('已清除自定义大 π 键');
+                    }}
+                    className="cb-btn-ghost h-7 px-1.5 text-[11px] text-slate-400 hover:text-rose-400"
+                    title="清除手动添加的自定义大 π 键"
+                  >
+                    清除Π
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {notice && (
             <span className="cb-pill-success px-2 py-0.5 text-[11px] shrink-0">

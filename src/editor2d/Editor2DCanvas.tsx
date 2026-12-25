@@ -37,6 +37,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { elementByNum, elementBySymbol } from '../kernel/localKernel';
+import { buildCustomPiSystemFromSelection } from '../kernel/delocalizedPi';
 import type { AtomNode, BondEdge, ChemGraph, ElectronSource, ElectronTarget } from '../kernel/types';
 import {
   copyPngToClipboard,
@@ -270,6 +271,7 @@ export const Editor2DCanvas: React.FC = () => {
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const showFormalCharges = useWorkspaceStore((s) => s.showFormalCharges);
   const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
+  const toggleDelocalizedPi = useWorkspaceStore((s) => s.toggleDelocalizedPi);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showAtomIds = useWorkspaceStore((s) => s.showAtomIds);
@@ -476,6 +478,7 @@ export const Editor2DCanvas: React.FC = () => {
   });
   const [clipNotice, setClipNotice] = useState<string | null>(null);
   const [selectedAtomIds, setSelectedAtomIds] = useState<number[]>([]);
+  const [customPiElectrons, setCustomPiElectrons] = useState<string>('6');
   const [marquee, setMarquee] = useState<Marquee2D | null>(null);
   const [dragMove, setDragMove] = useState<DragMoveSelection | null>(null);
   const [clipboardFrag, setClipboardFrag] = useState<{
@@ -1883,6 +1886,70 @@ export const Editor2DCanvas: React.FC = () => {
               >
                 <Trash2 className="w-3 h-3" />
               </button>
+              {(() => {
+                const selSet = new Set(selectedAtomIds);
+                const selBondCount = graph.bonds.filter((b) => selSet.has(b.from) && selSet.has(b.to)).length;
+                if (selBondCount < 2 && !(graph.custom_pi_systems?.length)) return null;
+                return (
+                  <div className="inline-flex items-center gap-1 pl-1.5 ml-0.5 border-l border-slate-700">
+                    {selBondCount >= 2 && (
+                      <>
+                        <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 font-mono">
+                          πe
+                        </span>
+                        <input
+                          type="number"
+                          min={2}
+                          max={64}
+                          step={1}
+                          value={customPiElectrons}
+                          onChange={(e) => setCustomPiElectrons(e.target.value)}
+                          className="w-10 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-slate-100 text-center"
+                          title="输入自定义大 π 键电子数（如苯环 6、环丙烯阳离子 2、烯丙基 4）"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const piVal = Math.max(2, parseInt(customPiElectrons, 10) || selectedAtomIds.length);
+                            const sys = buildCustomPiSystemFromSelection(graph, selectedAtomIds, piVal);
+                            if (!sys) return;
+                            void commitActiveGraphEdit((draft) => {
+                              draft.custom_pi_systems = [...(draft.custom_pi_systems ?? []), sys];
+                              if (sys.is_ring) {
+                                const bSet = new Set(sys.bond_ids);
+                                for (const b of draft.bonds) {
+                                  if (bSet.has(b.id)) b.is_aromatic = true;
+                                }
+                              }
+                            }, `一键芳香化/自定义大 π 键 ${sys.label}`);
+                            if (!showDelocalizedPi) toggleDelocalizedPi();
+                            setClipNotice(`已创建大 π 键 ${sys.label}`);
+                          }}
+                          className="px-1.5 py-0.5 rounded cb-bg-accent-soft hover:cb-bg-accent-soft-hover cb-text-accent font-medium text-[calc(0.6875rem*var(--cb-text-scale))] whitespace-nowrap"
+                          title="将选中的多个键一键芳香化/设为自定义离域大 π 键"
+                        >
+                          一键芳香化(Π)
+                        </button>
+                      </>
+                    )}
+                    {(graph.custom_pi_systems?.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void commitActiveGraphEdit((draft) => {
+                            draft.custom_pi_systems = [];
+                          }, '清除自定义大 π 键');
+                          setClipNotice('已清除自定义大 π 键');
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                        title="清除手动创建的自定义大 π 键"
+                      >
+                        清除Π
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

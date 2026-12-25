@@ -12581,6 +12581,101 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #166（Clar 规则开壳双自由基/多自由基预言：齐齐巴宾烃 +2、并七苯/并八苯 +1、苝闭壳 2 圈、延伸苝 +3）
+  try {
+    // 1. 齐齐巴宾烃（Chichibabin's hydrocarbon）：4 Ph + 2 对醌环 -> 开壳双自由基 6 个 Clar 六隅体（+2）
+    const chichibabin = analyzeDelocalizedPiSystems(
+      parseSmilesV08('c1ccc(cc1)C(=C2C=CC(=C3C=CC(=C(c4ccccc4)c5ccccc5)C=C3)C=C2)c6ccccc6')
+    );
+    if (
+      !chichibabin.openShellClar ||
+      chichibabin.openShellClar.category !== 'chichibabin' ||
+      chichibabin.openShellClar.sextetGain !== 2 ||
+      chichibabin.openShellClar.radicalAtomIds.length !== 2 ||
+      chichibabin.aromaticRings.length !== 6
+    ) {
+      throw new Error(`Chichibabin open-shell failed: ${JSON.stringify(chichibabin.openShellClar)} rings=${chichibabin.aromaticRings.length}`);
+    }
+
+    // 2. 并七苯（Heptacene, 7 环）：开壳双自由基 2 六隅体（+1）
+    const heptacene = analyzeDelocalizedPiSystems(
+      parseSmilesV08('c1ccc2cc3cc4cc5cc6cc7ccccc7cc6cc5cc4cc3cc2c1')
+    );
+    if (
+      !heptacene.openShellClar ||
+      heptacene.openShellClar.category !== 'acene' ||
+      heptacene.openShellClar.openShellSextets !== 2 ||
+      heptacene.openShellClar.radicalAtomIds.length !== 2
+    ) {
+      throw new Error(`Heptacene open-shell failed: ${JSON.stringify(heptacene.openShellClar)}`);
+    }
+
+    // 3. 苝（Perylene, 5 环）：必须为闭壳（2 六隅体，无开壳双自由基）
+    const perylene = analyzeDelocalizedPiSystems(
+      parseSmilesV08('c1cc2cccc3c4cccc5cccc(c(c1)c23)c45')
+    );
+    if (perylene.openShellClar || perylene.aromaticRings.length !== 2) {
+      throw new Error(`Perylene should be closed-shell (2 sextets), got rings=${perylene.aromaticRings.length}, openShell=${JSON.stringify(perylene.openShellClar)}`);
+    }
+
+    // 4. 延伸苝（双并四苯经两根单键相连，9 环 36 碳）：闭壳 2 六隅体 -> 开壳双自由基 5 六隅体（+3）
+    const extPerylene = analyzeDelocalizedPiSystems(
+      parseSmilesV08('c1ccc2c(%10)c3c(%11)c4ccccc4cc3cc2c1.c5ccc6cc7cc8ccccc8c(%11)c7c(%10)c6c5')
+    );
+    if (
+      !extPerylene.openShellClar ||
+      extPerylene.openShellClar.openShellSextets !== 5 ||
+      extPerylene.openShellClar.closedShellSextets !== 2 ||
+      extPerylene.openShellClar.sextetGain !== 3 ||
+      extPerylene.openShellClar.radicalAtomIds.length !== 2
+    ) {
+      throw new Error(`Extended perylene open-shell failed: ${JSON.stringify(extPerylene.openShellClar)}`);
+    }
+
+    // 5. 自定义大 π 键 / 一键芳香化：选中环己烷 6 个碳一键设为 Π₆⁶，应进入 aromaticRings 与 3D SDF 规整
+    const { buildCustomPiSystemFromSelection } = await import('../src/kernel/delocalizedPi');
+    const { applyDelocalizedPiToSdf } = await import('../src/viewer3d/delocalizedPi3D');
+    const cyc6 = parseSmilesV08('C1CCCCC1');
+    const customSys = buildCustomPiSystemFromSelection(
+      cyc6,
+      cyc6.atoms.map((a) => a.id),
+      6
+    );
+    if (!customSys || !customSys.is_ring || customSys.pi_electrons !== 6 || customSys.bond_ids.length !== 6) {
+      throw new Error(`buildCustomPiSystemFromSelection failed: ${JSON.stringify(customSys)}`);
+    }
+    cyc6.custom_pi_systems = [customSys];
+    const customRes = analyzeDelocalizedPiSystems(cyc6);
+    if (customRes.aromaticRings.length !== 1 || customRes.aromaticBondIds.size !== 6) {
+      throw new Error(`Custom pi ring not merged into analyzeDelocalizedPiSystems: rings=${customRes.aromaticRings.length}`);
+    }
+    const benz = parseSmilesV08('C1=CC=CC=C1');
+    const dummyBenzSdf = [
+      'Benz', '  Carbene', '',
+      '  6  6  0  0  0  0  0  0  0  0999 V2000',
+      ...benz.atoms.map(() => '    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0'),
+      ...benz.bonds.map((b) => `${String(b.from).padStart(3, ' ')}${String(b.to).padStart(3, ' ')}${String(b.order).padStart(3, ' ')}  0  0  0  0`),
+      'M  END',
+    ].join('\n');
+    const delocSdf = applyDelocalizedPiToSdf(dummyBenzSdf, benz, true);
+    const bondLinesAfter = delocSdf.split('\n').slice(10, 16);
+    if (!bondLinesAfter.every((l) => l.slice(6, 9).trim() === '1')) {
+      throw new Error(`applyDelocalizedPiToSdf should normalize aromatic bonds to 1, got: ${bondLinesAfter.join(' | ')}`);
+    }
+
+    results.push({
+      name: '回归测试 #166（Clar 开壳双自由基预言 + 自定义一键芳香化 + 3D SDF 离域去双键交替）',
+      ok: true,
+      detail: `Chichibabin=4->6(+2) | Heptacene=1->2(+1) | Perylene=closed(2) | ExtPerylene=2->5(+3) | CustomΠ6^6 & 3DSDF=OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #166（Clar 开壳双自由基预言 + 自定义一键芳香化 + 3D SDF 离域去双键交替）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

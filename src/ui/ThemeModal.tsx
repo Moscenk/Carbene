@@ -795,7 +795,7 @@ export const ThemeModal: React.FC = () => {
 
               <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-slate-300">分子线条粗细</span>
+                  <span className="text-xs text-slate-300">统一线宽（键 / 离域弧 / Clar 箭头 / 方括号）</span>
                   <span className="font-mono text-xs text-slate-200">{bondStrokeWidth.toFixed(1)}px</span>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">

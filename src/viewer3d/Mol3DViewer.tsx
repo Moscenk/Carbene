@@ -1,4 +1,5 @@
 import { buildHuckelMoCubeWorker } from '../services/quantumWorkerClient';
+import { applyDelocalizedPiToSdf, renderDelocalizedPi3DOverlay } from './delocalizedPi3D';
 import { resolveTheme } from '../theme/themes';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as $3Dmol from '3dmol';
@@ -345,6 +346,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const surfaceMode = useWorkspaceStore((s) => s.surfaceMode3D);
   const showHydrogens = useWorkspaceStore((s) => s.showHydrogens3D);
   const showBondLengths = useWorkspaceStore((s) => s.showBondLengths3D);
+  const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
   const orbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
   const customCubeData = useWorkspaceStore((s) => s.customCubeData);
   const customCubeIsoval = useWorkspaceStore((s) => s.customCubeIsoval);
@@ -805,9 +807,13 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         );
       }
 
+      if (style !== 'sphere' && showDelocalizedPi && graph) {
+        renderDelocalizedPi3DOverlay(viewer, graph, true, isDarkTheme);
+      }
+
       viewer.render();
     },
-    [isDarkTheme]
+    [isDarkTheme, showDelocalizedPi]
   );
 
   useEffect(() => {
@@ -975,13 +981,14 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       viewer.render();
       return;
     }
-    viewer.addModel(active3DSdf, 'sdf');
+    const displaySdf = applyDelocalizedPiToSdf(active3DSdf, activeNode?.graph, showDelocalizedPi);
+    viewer.addModel(displaySdf, 'sdf');
     applyStyle(
       viewer,
       renderStyle,
       showHydrogens,
       surfaceMode,
-      active3DSdf,
+      displaySdf,
       showBondLengths,
       orbitalOverlay3D,
       customCubeIsoval,
@@ -1010,6 +1017,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     showHydrogens,
     surfaceMode,
     showBondLengths,
+    showDelocalizedPi,
     orbitalOverlay3D,
     workerHuckelCube,
     activeNode?.graph,

@@ -182,6 +182,15 @@ export interface ElectronCountReport {
   summary: string;
 }
 
+export interface CustomPiSystem {
+  id: string;
+  atom_ids: number[];
+  bond_ids: number[];
+  pi_electrons: number;
+  is_ring: boolean;
+  label?: string;
+}
+
 export interface ChemGraph {
   id: string;
   revision: number;
@@ -192,6 +201,8 @@ export interface ChemGraph {
   stereo?: StereoLayer;
   /** 扩展配位与非经典多中心键层（不污染 BE-matrix 共价键级） */
   coordination?: CoordinationLayer;
+  /** 用户在 2D/3D 编辑器中手动选中多个键一键芳香化/离域化的大 π 键体系 */
+  custom_pi_systems?: CustomPiSystem[];
   /** 聚合物重复单元 / 超原子 / 多重基团 S-Group 标注 */
   sgroups?: PolymerSGroup[];
   /** 已优化的含全原子（含显式氢）3D SDF 缓存，防止切换卡片后仅靠重原子 pos_3d 重建丢失氢原子 */

@@ -242,6 +242,8 @@ export const InfiniteCanvas: React.FC = () => {
   const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
+  const bondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
+  const setBondStrokeWidth = useWorkspaceStore((s) => s.setBondStrokeWidth);
   const cardFormulaMode = useWorkspaceStore((s) => s.cardFormulaMode);
   const cardShowHillFormula = useWorkspaceStore((s) => s.cardShowHillFormula);
   const cardShowMw = useWorkspaceStore((s) => s.cardShowMw);
@@ -6928,6 +6930,41 @@ export const InfiniteCanvas: React.FC = () => {
                     </span>
                   </button>
                 ))}
+              </div>
+
+              <div className="border-t border-[var(--cb-border)] pt-2">
+                <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
+                  <span>统一线宽</span>
+                  <span className="font-mono text-[var(--cb-ink)]">{bondStrokeWidth.toFixed(1)}px</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="grid grid-cols-4 gap-1 shrink-0">
+                    {([1.5, 2.0, 2.5, 3.0] as const).map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => setBondStrokeWidth(w)}
+                        className={`h-6 px-1.5 text-[10px] font-mono border transition-colors ${
+                          Math.abs(bondStrokeWidth - w) < 0.05
+                            ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
+                            : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
+                        }`}
+                      >
+                        {w.toFixed(1)}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={4}
+                    step={0.1}
+                    value={bondStrokeWidth}
+                    onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
+                    className="flex-1 min-w-[60px] accent-[var(--cb-accent)] cursor-pointer"
+                    aria-label="统一线宽"
+                  />
+                </div>
               </div>
 
               <div className="border-t border-[var(--cb-border)] pt-2">

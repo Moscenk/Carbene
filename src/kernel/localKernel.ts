@@ -280,6 +280,9 @@ export function cloneGraph(graph: ChemGraph): ChemGraph {
     },
     ...(graph.stereo ? { stereo: structuredClone(graph.stereo) } : {}),
     ...(graph.coordination ? { coordination: structuredClone(graph.coordination) } : {}),
+    ...(graph.custom_pi_systems ? { custom_pi_systems: structuredClone(graph.custom_pi_systems) } : {}),
+    ...(graph.sgroups ? { sgroups: structuredClone(graph.sgroups) } : {}),
+    ...(graph.sdf_3d !== undefined ? { sdf_3d: graph.sdf_3d } : {}),
   };
 }
 

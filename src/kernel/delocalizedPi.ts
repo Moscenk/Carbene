@@ -1,4 +1,4 @@
-import type { AtomNode, BondEdge, ChemGraph } from './types';
+import type { AtomNode, BondEdge, ChemGraph, CustomPiSystem } from './types';
 import { classifyHuckelRings } from './bimolecularCoupling';
 
 export interface AromaticRingVisual {
@@ -32,6 +32,22 @@ export interface ClarMigrationArrow {
   tooltip: string;
 }
 
+export interface OpenShellClarInfo {
+  /** 开壳双自由基 / 多自由基的主要自旋未配对位点原子 ID */
+  radicalAtomIds: number[];
+  /** 未配对电子数（2 = 双自由基, 4 = 四自由基） */
+  unpairedElectrons: number;
+  /** 闭壳 Kekulé 共振式的最大 Clar 六隅体数 */
+  closedShellSextets: number;
+  /** 开壳自由基共振式的最大 Clar 六隅体数 */
+  openShellSextets: number;
+  /** 开壳带来的芳香六隅体增量 ΔC = openShellSextets - closedShellSextets */
+  sextetGain: number;
+  category: 'chichibabin' | 'acene' | 'perylene-extended' | 'pah-diradicaloid';
+  label: string;
+  tooltip: string;
+}
+
 export interface DelocalizedPiAnalysis {
   aromaticRings: AromaticRingVisual[];
   aromaticBondIds: Set<number>;
@@ -39,6 +55,8 @@ export interface DelocalizedPiAnalysis {
   clarBondOrderOverrides: Map<number, 1 | 2>;
   /** Clar 多解情形下的迁移六隅体虚线箭头（如萘、蒽、并四苯、晕苯、六螺烯等） */
   clarMigrationArrows: ClarMigrationArrow[];
+  /** Clar 规则预言的开壳双自由基 / 多自由基多环芳烃信息（齐齐巴宾烃、并七/八/十五苯、延伸苝等） */
+  openShellClar?: OpenShellClarInfo | null;
   acyclicGroups: AcyclicDelocalizedGroup[];
   acyclicBondMap: Map<number, AcyclicDelocalizedGroup>;
   bondTooltipMap: Map<number, string>;
@@ -413,9 +431,72 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     return solve() ? chosenBonds : null;
   };
 
+  /**
+   * 二分图最大匹配（Kuhn 增广路，O(V·E)），用于快速精确求解苯系多环芳烃在给定 Clar 六隅体集合后
+   * 剩余顶点的最小未配对电子（自由基）数与具体自由基位点。
+   */
+  const findBipartiteMaxMatching = (
+    vertexIds: number[],
+    edges: Array<{ id: number; u: number; v: number }>
+  ): { matchedBonds: Set<number>; unmatched: number[] } | null => {
+    const vSet = new Set(vertexIds);
+    const localAdj = new Map<number, Array<{ to: number; bondId: number }>>();
+    for (const v of vertexIds) localAdj.set(v, []);
+    for (const e of edges) {
+      if (vSet.has(e.u) && vSet.has(e.v)) {
+        localAdj.get(e.u)!.push({ to: e.v, bondId: e.id });
+        localAdj.get(e.v)!.push({ to: e.u, bondId: e.id });
+      }
+    }
+    const color = new Map<number, 0 | 1>();
+    for (const start of vertexIds) {
+      if (color.has(start)) continue;
+      color.set(start, 0);
+      const q = [start];
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        const c = color.get(cur)!;
+        const nc: 0 | 1 = c === 0 ? 1 : 0;
+        for (const e of localAdj.get(cur)!) {
+          const prev = color.get(e.to);
+          if (prev === undefined) {
+            color.set(e.to, nc);
+            q.push(e.to);
+          } else if (prev === c) {
+            return null; // 非二分图
+          }
+        }
+      }
+    }
+    const leftVerts = vertexIds.filter((v) => color.get(v) === 0);
+    const matchRight = new Map<number, { u: number; bondId: number }>();
+    const matchLeft = new Map<number, { v: number; bondId: number }>();
+    const augment = (u: number, seen: Set<number>): boolean => {
+      for (const e of localAdj.get(u)!) {
+        if (seen.has(e.to)) continue;
+        seen.add(e.to);
+        const cur = matchRight.get(e.to);
+        if (!cur || augment(cur.u, seen)) {
+          matchRight.set(e.to, { u, bondId: e.bondId });
+          matchLeft.set(u, { v: e.to, bondId: e.bondId });
+          return true;
+        }
+      }
+      return false;
+    };
+    for (const u of leftVerts) {
+      augment(u, new Set());
+    }
+    const matchedBonds = new Set<number>();
+    for (const m of matchLeft.values()) matchedBonds.add(m.bondId);
+    const unmatched = vertexIds.filter((v) => !matchLeft.has(v) && !matchRight.has(v));
+    return { matchedBonds, unmatched };
+  };
+
   // 将 selectedRings 按共享原子划分为稠环连通分量
   const clarBondOrderOverrides = new Map<number, 1 | 2>();
   const clarMigrationArrows: ClarMigrationArrow[] = [];
+  let openShellClar: OpenShellClarInfo | null = null;
   const finalSelectedRings: typeof selectedRings = [];
   const ringVisited = new Array<boolean>(selectedRings.length).fill(false);
 
@@ -545,6 +626,235 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
           candAdj[j].push(i);
         }
       }
+    }
+
+    // --- Clar 开壳双自由基 / 多自由基判定（纯图论，零硬编码分子名） ---
+    // (A) 线性并苯 [n]acene（n >= 7：并七苯/并八苯为双自由基 2 六隅体，并十四/十五苯为四自由基 3 六隅体）
+    let handledOpenShell = false;
+    if (candidates.length >= 7 && maxClarCount === 1) {
+      const ends = candidates
+        .map((_, i) => i)
+        .filter((i) => candAdj[i].length === 1);
+      const isLinearAcene =
+        ends.length === 2 &&
+        candidates.every((_, i) => candAdj[i].length >= 1 && candAdj[i].length <= 2) &&
+        candidates.every((_, i) => {
+          if (candAdj[i].length !== 2) return true;
+          const [n1, n2] = candAdj[i];
+          const s1 = Array.from(candidates[i].atomSet).filter((a) => candidates[n1].atomSet.has(a));
+          const s2 = Array.from(candidates[i].atomSet).filter((a) => candidates[n2].atomSet.has(a));
+          // 线性并苯的每个中间环与左右邻环共享的两条稠合边严格无公共顶点（对边平行稠合）
+          return s1.length === 2 && s2.length === 2 && s1.every((a) => !s2.includes(a));
+        });
+      if (isLinearAcene) {
+        const ringCenterX = (idx: number) => {
+          const pts = candidates[idx].ring.atomIds
+            .map((id) => atomMap.get(id)?.pos_2d?.[0])
+            .filter((x): x is number => typeof x === 'number');
+          return pts.length > 0 ? pts.reduce((s, x) => s + x, 0) / pts.length : idx;
+        };
+        const startEnd = ringCenterX(ends[0]) <= ringCenterX(ends[1]) ? ends[0] : ends[1];
+        const chain: number[] = [startEnd];
+        let prev = -1;
+        let cur = startEnd;
+        while (chain.length < candidates.length) {
+          const nxt = candAdj[cur].find((v) => v !== prev);
+          if (nxt === undefined) break;
+          chain.push(nxt);
+          prev = cur;
+          cur = nxt;
+        }
+        if (chain.length === candidates.length) {
+          const n = chain.length;
+          const isTetraradical = n >= 14;
+          const radAtoms: number[] = [];
+          const pickMesoPairAtSplit = (pos: number) => {
+            // 若为奇数环中心，取中心环的两个非共享 meso 碳；若为偶数环中缝，取共享边两碳
+            if (Number.isInteger(pos)) {
+              const ci = chain[pos];
+              const leftSet = candidates[chain[pos - 1]].atomSet;
+              const rightSet = candidates[chain[pos + 1]].atomSet;
+              for (const aid of candidates[ci].ring.atomIds) {
+                if (!leftSet.has(aid) && !rightSet.has(aid)) radAtoms.push(aid);
+              }
+            } else {
+              const leftIdx = Math.floor(pos);
+              const rightIdx = Math.ceil(pos);
+              for (const aid of candidates[chain[leftIdx]].ring.atomIds) {
+                if (candidates[chain[rightIdx]].atomSet.has(aid)) radAtoms.push(aid);
+              }
+            }
+          };
+
+          if (isTetraradical) {
+            const split1 = Math.floor(n / 3);
+            const split2 = n - 1 - split1;
+            pickMesoPairAtSplit(split1);
+            pickMesoPairAtSplit(split2);
+            const leftSeq = chain.slice(0, split1);
+            const midIdx = Math.floor(n / 2);
+            const rightSeq = chain.slice(split2 + 1).reverse();
+            finalSelectedRings.push(
+              candidates[leftSeq[0]].ring,
+              candidates[chain[midIdx]].ring,
+              candidates[rightSeq[0]].ring
+            );
+            if (leftSeq.length >= 2) {
+              clarMigrationArrows.push({
+                ringAtomSeq: leftSeq.map((ci) => candidates[ci].ring.atomIds),
+                tooltip: `开壳并${n}苯左段 Clar 迁移六隅体`,
+              });
+            }
+            if (rightSeq.length >= 2) {
+              clarMigrationArrows.push({
+                ringAtomSeq: rightSeq.map((ci) => candidates[ci].ring.atomIds),
+                tooltip: `开壳并${n}苯右段 Clar 迁移六隅体`,
+              });
+            }
+            openShellClar = {
+              radicalAtomIds: radAtoms,
+              unpairedElectrons: radAtoms.length,
+              closedShellSextets: 1,
+              openShellSextets: 3,
+              sextetGain: 2,
+              category: 'acene',
+              label: `开壳四自由基 (3 Clar 六隅体, +2)`,
+              tooltip: `Clar 规则预言：线性并 ${n} 苯闭壳仅有 1 个迁移六隅体，解偶形成 4 个未配对电子（四自由基）后可获得 3 个芳香六隅体（+2），呈现显著开壳多自由基特征。`,
+            };
+          } else {
+            const midPos = (n - 1) / 2;
+            pickMesoPairAtSplit(midPos);
+            const leftEnd = n % 2 === 1 ? Math.floor(midPos) : Math.floor(midPos);
+            const rightStart = n % 2 === 1 ? Math.floor(midPos) + 1 : Math.ceil(midPos) + 1;
+            const leftSeq = chain.slice(0, leftEnd);
+            const rightSeq = chain.slice(rightStart).reverse();
+            finalSelectedRings.push(candidates[leftSeq[0]].ring, candidates[rightSeq[0]].ring);
+            if (leftSeq.length >= 2) {
+              clarMigrationArrows.push({
+                ringAtomSeq: leftSeq.map((ci) => candidates[ci].ring.atomIds),
+                tooltip: `开壳并${n}苯左段 Clar 迁移六隅体`,
+              });
+            }
+            if (rightSeq.length >= 2) {
+              clarMigrationArrows.push({
+                ringAtomSeq: rightSeq.map((ci) => candidates[ci].ring.atomIds),
+                tooltip: `开壳并${n}苯右段 Clar 迁移六隅体`,
+              });
+            }
+            openShellClar = {
+              radicalAtomIds: radAtoms,
+              unpairedElectrons: radAtoms.length,
+              closedShellSextets: 1,
+              openShellSextets: 2,
+              sextetGain: 1,
+              category: 'acene',
+              label: `开壳双自由基 (2 Clar 六隅体, +1)`,
+              tooltip: `Clar 规则预言：线性并 ${n} 苯（n ≥ 7）闭壳仅有 1 个迁移六隅体，中央 meso 位解偶形成双自由基后可获得 2 个独立迁移六隅体（+1），基态呈开壳双自由基性质。`,
+            };
+          }
+          for (const e of compEdges) {
+            clarBondOrderOverrides.set(e.id, 1);
+          }
+          handledOpenShell = true;
+        }
+      }
+    }
+
+    // (B) 通用稠环芳烃开壳双自由基（如延伸苝 2→5 六隅体、Zethrene 等，要求 ΔC >= 2）
+    if (!handledOpenShell && candidates.length >= 6 && candidates.length <= 18) {
+      let bestOpen: {
+        indices: number[];
+        matchedBonds: Set<number>;
+        radicalAtomIds: number[];
+        outerScore: number;
+      } | null = null;
+      let openBudget = 4096;
+      const openUsed = new Set<number>();
+      const openCurr: number[] = [];
+
+      const searchOpenShell = (idx: number, curOuter: number) => {
+        if (openBudget <= 0) return;
+        openBudget -= 1;
+        const targetMin = bestOpen ? bestOpen.indices.length : maxClarCount + 2;
+        if (openCurr.length + (candidates.length - idx) < targetMin) return;
+
+        if (idx === candidates.length) {
+          if (openCurr.length < maxClarCount + 2) return;
+          if (bestOpen && openCurr.length < bestOpen.indices.length) return;
+          const remVertices = compOnePiAtoms.filter((id) => !openUsed.has(id));
+          if (remVertices.length < 2) return;
+          const res = findBipartiteMaxMatching(remVertices, compEdges);
+          if (!res || res.unmatched.length !== 2) return;
+          if (
+            !bestOpen ||
+            openCurr.length > bestOpen.indices.length ||
+            (openCurr.length === bestOpen.indices.length && curOuter > bestOpen.outerScore)
+          ) {
+            bestOpen = {
+              indices: [...openCurr],
+              matchedBonds: res.matchedBonds,
+              radicalAtomIds: res.unmatched,
+              outerScore: curOuter,
+            };
+          }
+          return;
+        }
+
+        const cand = candidates[idx];
+        let disjoint = true;
+        for (const aid of cand.atomSet) {
+          if (openUsed.has(aid)) {
+            disjoint = false;
+            break;
+          }
+        }
+        if (disjoint) {
+          for (const aid of cand.atomSet) openUsed.add(aid);
+          openCurr.push(idx);
+          searchOpenShell(idx + 1, curOuter + cand.outerScore);
+          openCurr.pop();
+          for (const aid of cand.atomSet) openUsed.delete(aid);
+        }
+        searchOpenShell(idx + 1, curOuter);
+      };
+
+      searchOpenShell(0, 0);
+      if (bestOpen) {
+        const bo = bestOpen as {
+          indices: number[];
+          matchedBonds: Set<number>;
+          radicalAtomIds: number[];
+          outerScore: number;
+        };
+        const gain = bo.indices.length - maxClarCount;
+        const openCoveredBonds = new Set<number>();
+        for (const ci of bo.indices) {
+          finalSelectedRings.push(candidates[ci].ring);
+          for (const bid of candidates[ci].ring.bondIds) openCoveredBonds.add(bid);
+        }
+        for (const e of compEdges) {
+          if (openCoveredBonds.has(e.id)) {
+            clarBondOrderOverrides.set(e.id, 1);
+          } else {
+            clarBondOrderOverrides.set(e.id, bo.matchedBonds.has(e.id) ? 2 : 1);
+          }
+        }
+        openShellClar = {
+          radicalAtomIds: bo.radicalAtomIds,
+          unpairedElectrons: 2,
+          closedShellSextets: maxClarCount,
+          openShellSextets: bo.indices.length,
+          sextetGain: gain,
+          category: gain >= 3 ? 'perylene-extended' : 'pah-diradicaloid',
+          label: `开壳双自由基 (${bo.indices.length} Clar 六隅体, +${gain})`,
+          tooltip: `Clar 规则预言：闭壳共振式最多仅有 ${maxClarCount} 个芳香六隅体；形成开壳双自由基后可增加至 ${bo.indices.length} 个芳香六隅体（+${gain}），显著稳定双自由基基态。`,
+        };
+        handledOpenShell = true;
+      }
+    }
+
+    if (handledOpenShell) {
+      continue;
     }
 
     // 辅助：在二部图 (fromList -> toList) 中按 candAdj 寻找完美邻环匹配
@@ -689,6 +999,137 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
         clarBondOrderOverrides.set(e.id, 1);
       } else {
         clarBondOrderOverrides.set(e.id, chosenSol.matching.has(e.id) ? 2 : 1);
+      }
+    }
+  }
+
+  // --- (C) 非稠合对醌型共轭链开壳双自由基（如齐齐巴宾烃 Chichibabin / Müller 烃：>=2 个对醌环连成共轭链） ---
+  if (!openShellClar) {
+    const selectedAtomSets = finalSelectedRings.map((r) => new Set(r.atomIds));
+    const isAlreadySelected = (ringIds: number[]) =>
+      selectedAtomSets.some((s) => s.size === ringIds.length && ringIds.every((id) => s.has(id)));
+
+    // 收集所有非芳香 6 元全碳环中的对醌环（环内恰好 2 根双键 + 2 个对位环外 C=C 双键）
+    interface QuinonoidRing {
+      atomIds: number[];
+      bondIds: number[];
+      exoLinks: Array<{ ringAtom: number; exoAtom: number; bondId: number }>;
+    }
+    const bondById = new Map(graph.bonds.map((b) => [b.id, b]));
+    const quinonoidRings: QuinonoidRing[] = [];
+    const seenRingKey = new Set<string>();
+    for (const a of graph.atoms) {
+      if (a.atomic_num !== 6) continue;
+      // 仅从带环外双键的碳出发做深度 6 简单环查找（快速定位对醌环）
+      const nbrs = adj.get(a.id) ?? [];
+      if (nbrs.length !== 3) continue;
+      const stack: Array<{ path: number[]; bonds: number[] }> = [{ path: [a.id], bonds: [] }];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        const last = cur.path[cur.path.length - 1];
+        for (const e of adj.get(last) ?? []) {
+          if (cur.path.length === 6 && e.to === a.id) {
+            const key = [...cur.path].sort((x, y) => x - y).join(',');
+            if (seenRingKey.has(key)) continue;
+            seenRingKey.add(key);
+            const ringAtomIds = cur.path;
+            const ringBondIds = [...cur.bonds, e.bond.id];
+            if (isAlreadySelected(ringAtomIds)) continue;
+            if (!ringAtomIds.every((id) => atomMap.get(id)?.atomic_num === 6)) continue;
+            const ringSet = new Set(ringAtomIds);
+            const endoDoubles = ringBondIds.filter((bid) => bondById.get(bid)?.order === 2).length;
+            if (endoDoubles !== 2) continue;
+            const exoLinks: Array<{ ringAtom: number; exoAtom: number; bondId: number }> = [];
+            for (const ra of ringAtomIds) {
+              for (const re of adj.get(ra) ?? []) {
+                if (!ringSet.has(re.to) && re.bond.order === 2 && atomMap.get(re.to)?.atomic_num === 6) {
+                  exoLinks.push({ ringAtom: ra, exoAtom: re.to, bondId: re.bond.id });
+                }
+              }
+            }
+            if (exoLinks.length === 2) {
+              const i0 = ringAtomIds.indexOf(exoLinks[0].ringAtom);
+              const i1 = ringAtomIds.indexOf(exoLinks[1].ringAtom);
+              if (Math.abs(i0 - i1) === 3) {
+                quinonoidRings.push({ atomIds: ringAtomIds, bondIds: ringBondIds, exoLinks });
+              }
+            }
+            continue;
+          }
+          if (cur.path.length < 6 && !cur.path.includes(e.to) && atomMap.get(e.to)?.atomic_num === 6) {
+            stack.push({ path: [...cur.path, e.to], bonds: [...cur.bonds, e.bond.id] });
+          }
+        }
+      }
+    }
+
+    if (quinonoidRings.length >= 2) {
+      const qAdj: number[][] = quinonoidRings.map(() => []);
+      for (let i = 0; i < quinonoidRings.length; i++) {
+        const sI = new Set(quinonoidRings[i].atomIds);
+        for (let j = i + 1; j < quinonoidRings.length; j++) {
+          const linked = quinonoidRings[j].exoLinks.some((lk) => sI.has(lk.exoAtom));
+          if (linked) {
+            qAdj[i].push(j);
+            qAdj[j].push(i);
+          }
+        }
+      }
+      const qVisited = new Array<boolean>(quinonoidRings.length).fill(false);
+      for (let i = 0; i < quinonoidRings.length; i++) {
+        if (qVisited[i]) continue;
+        const comp: number[] = [i];
+        qVisited[i] = true;
+        for (let q = 0; q < comp.length; q++) {
+          for (const nb of qAdj[comp[q]]) {
+            if (!qVisited[nb]) {
+              qVisited[nb] = true;
+              comp.push(nb);
+            }
+          }
+        }
+        if (comp.length < 2) continue;
+        const compRingAtomSet = new Set<number>();
+        for (const ci of comp) for (const aid of quinonoidRings[ci].atomIds) compRingAtomSet.add(aid);
+        const terminalRadicals: number[] = [];
+        const exoBondIdsToSingle = new Set<number>();
+        for (const ci of comp) {
+          for (const lk of quinonoidRings[ci].exoLinks) {
+            exoBondIdsToSingle.add(lk.bondId);
+            if (!compRingAtomSet.has(lk.exoAtom)) {
+              terminalRadicals.push(lk.exoAtom);
+            }
+          }
+        }
+        if (terminalRadicals.length === 2) {
+          const closedCount = finalSelectedRings.length;
+          for (const ci of comp) {
+            const qr = quinonoidRings[ci];
+            finalSelectedRings.push({
+              atomIds: qr.atomIds,
+              bondIds: qr.bondIds,
+              size: 6,
+              piElectrons: 6,
+              classification: 'aromatic',
+            });
+            for (const bid of qr.bondIds) clarBondOrderOverrides.set(bid, 1);
+          }
+          for (const bid of exoBondIdsToSingle) {
+            clarBondOrderOverrides.set(bid, 1);
+          }
+          const openCount = closedCount + comp.length;
+          openShellClar = {
+            radicalAtomIds: terminalRadicals,
+            unpairedElectrons: 2,
+            closedShellSextets: closedCount,
+            openShellSextets: openCount,
+            sextetGain: comp.length,
+            category: 'chichibabin',
+            label: `开壳双自由基 (+${comp.length} Clar 六隅体)`,
+            tooltip: `Clar 规则预言（齐齐巴宾烃原理）：闭壳对醌式结构能量较高，两端解偶形成双自由基后可新增 ${comp.length} 个完整苯环 Clar 六隅体（${closedCount} → ${openCount}），显著稳定开壳双自由基态。`,
+          };
+          break;
+        }
       }
     }
   }
@@ -1006,13 +1447,149 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
   }
 
+  // 3. 合并用户在 2D/3D 编辑器中手动创建的自定义大 π 键 / 一键芳香化体系
+  for (const cp of graph.custom_pi_systems ?? []) {
+    const validBonds = cp.bond_ids.filter((bid) => graph.bonds.some((b) => b.id === bid));
+    const validAtoms = cp.atom_ids.filter((aid) => atomMap.has(aid));
+    if (validBonds.length < 2 || validAtoms.length < 3) continue;
+    const piE = Math.max(2, Math.round(cp.pi_electrons || validAtoms.length));
+    const formula = formatPiNotation(validAtoms.length, piE);
+    const tooltip = `自定义大 π 键 ${formula}（${validAtoms.length} 中心 ${piE} 电子）`;
+    const bondSet = new Set(validBonds);
+
+    if (cp.is_ring && validAtoms.length >= 3) {
+      for (let i = aromaticRings.length - 1; i >= 0; i--) {
+        if (
+          aromaticRings[i].bondIds.length === validBonds.length &&
+          aromaticRings[i].bondIds.every((bid) => bondSet.has(bid))
+        ) {
+          aromaticRings.splice(i, 1);
+        }
+      }
+      aromaticRings.push({
+        atomIds: validAtoms,
+        bondIds: validBonds,
+        size: validAtoms.length,
+        piElectrons: piE,
+        formula,
+        tooltip,
+      });
+      for (const bid of validBonds) {
+        aromaticBondIds.add(bid);
+        clarBondOrderOverrides.set(bid, 1);
+        bondTooltipMap.set(bid, tooltip);
+      }
+    } else {
+      const localAdj = new Map<number, number[]>();
+      for (const aid of validAtoms) localAdj.set(aid, []);
+      for (const bid of validBonds) {
+        const b = graph.bonds.find((x) => x.id === bid);
+        if (!b) continue;
+        localAdj.get(b.from)?.push(b.to);
+        localAdj.get(b.to)?.push(b.from);
+      }
+      const endpoints = validAtoms.filter((aid) => (localAdj.get(aid)?.length ?? 0) === 1);
+      let orderedAtomIds: number[] | undefined;
+      if (endpoints.length === 2 && validAtoms.every((aid) => (localAdj.get(aid)?.length ?? 0) <= 2)) {
+        const walk: number[] = [endpoints[0]];
+        let prev = -1;
+        let cur = endpoints[0];
+        while (walk.length < validAtoms.length) {
+          const nxt = (localAdj.get(cur) ?? []).find((v) => v !== prev);
+          if (nxt === undefined) break;
+          walk.push(nxt);
+          prev = cur;
+          cur = nxt;
+        }
+        if (walk.length === validAtoms.length) orderedAtomIds = walk;
+      }
+      const centerAtomId =
+        validAtoms.reduce((best, aid) =>
+          (localAdj.get(aid)?.length ?? 0) > (localAdj.get(best)?.length ?? 0) ? aid : best
+        , validAtoms[0]);
+      const group: AcyclicDelocalizedGroup = {
+        centerAtomId,
+        atomIds: validAtoms,
+        orderedAtomIds,
+        bondIds: validBonds,
+        centers: validAtoms.length,
+        piElectrons: piE,
+        formula,
+        tooltip,
+      };
+      acyclicGroups.push(group);
+      for (const bid of validBonds) {
+        acyclicBondMap.set(bid, group);
+        clarBondOrderOverrides.set(bid, 1);
+        bondTooltipMap.set(bid, tooltip);
+      }
+    }
+  }
+
   return {
     aromaticRings,
     aromaticBondIds,
     clarBondOrderOverrides,
     clarMigrationArrows,
+    openShellClar,
     acyclicGroups,
     acyclicBondMap,
     bondTooltipMap,
+  };
+}
+
+/**
+ * 从 2D/3D 编辑器当前选中的原子集合构造自定义大 π 键 / 一键芳香化体系：
+ * - 自动提取两端均在选区内的化学键（需 ≥ 2 根键）；
+ * - 若选中的键恰好构成闭合单环，则标记 is_ring = true 并按环序排列原子；否则作为开放共轭/星型离域大 π 键。
+ */
+export function buildCustomPiSystemFromSelection(
+  graph: ChemGraph,
+  selectedAtomIds: number[],
+  piElectrons: number
+): CustomPiSystem | null {
+  const selSet = new Set(selectedAtomIds);
+  const subBonds = graph.bonds.filter((b) => selSet.has(b.from) && selSet.has(b.to));
+  if (subBonds.length < 2) return null;
+
+  const adj = new Map<number, number[]>();
+  for (const b of subBonds) {
+    if (!adj.has(b.from)) adj.set(b.from, []);
+    if (!adj.has(b.to)) adj.set(b.to, []);
+    adj.get(b.from)!.push(b.to);
+    adj.get(b.to)!.push(b.from);
+  }
+  const involvedAtoms = Array.from(adj.keys());
+  if (involvedAtoms.length < 3) return null;
+
+  const allDeg2 = involvedAtoms.every((id) => (adj.get(id)?.length ?? 0) === 2);
+  let isRing = false;
+  let orderedAtoms = involvedAtoms;
+  if (allDeg2 && subBonds.length === involvedAtoms.length) {
+    const start = involvedAtoms[0];
+    const walk: number[] = [start];
+    let prev = -1;
+    let cur = start;
+    while (walk.length < involvedAtoms.length) {
+      const nxt = (adj.get(cur) ?? []).find((v) => v !== prev);
+      if (nxt === undefined || nxt === start) break;
+      walk.push(nxt);
+      prev = cur;
+      cur = nxt;
+    }
+    if (walk.length === involvedAtoms.length && (adj.get(walk[walk.length - 1]) ?? []).includes(start)) {
+      isRing = true;
+      orderedAtoms = walk;
+    }
+  }
+
+  const piE = Math.max(2, Math.round(Number.isFinite(piElectrons) ? piElectrons : orderedAtoms.length));
+  return {
+    id: `cpi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    atom_ids: orderedAtoms,
+    bond_ids: subBonds.map((b) => b.id),
+    pi_electrons: piE,
+    is_ring: isRing,
+    label: formatPiNotation(orderedAtoms.length, piE),
   };
 }
