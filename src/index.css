@@ -1563,27 +1563,18 @@ html {
   flex-shrink: 0;
   border-radius: 9999px !important;
   border: none !important;
-  background: radial-gradient(
-    circle at 50% 50%,
-    color-mix(in srgb, var(--cb-led-color) 76%, #ffffff) 0%,
-    var(--cb-led-color) 64%,
-    color-mix(in srgb, var(--cb-led-color) 82%, #000000) 100%
-  ) !important;
-  box-shadow: none !important;
-  transition: background 180ms ease, filter 180ms ease;
+  /* 实心色点 + 外环：平涂取代球面高光，与包豪斯平面风格一致 */
+  background: var(--cb-led-color) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cb-led-color) 24%, transparent) !important;
+  transition: background 180ms ease, box-shadow 180ms ease, filter 180ms ease;
 }
 
 .cb-status-plate .cb-status-led {
   width: 10px;
   height: 10px;
   border: none !important;
-  background: radial-gradient(
-    circle at 50% 50%,
-    color-mix(in srgb, var(--cb-led-color) 76%, #ffffff) 0%,
-    var(--cb-led-color) 64%,
-    color-mix(in srgb, var(--cb-led-color) 82%, #000000) 100%
-  ) !important;
-  box-shadow: none !important;
+  background: var(--cb-led-color) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cb-led-color) 24%, transparent) !important;
 }
 :root[data-theme-id='mono-high-contrast'] .cb-status-plate .cb-status-led {
   --cb-led-color: var(--cb-ink) !important;

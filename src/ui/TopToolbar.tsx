@@ -1434,7 +1434,8 @@ export const TopToolbar: React.FC = () => {
 
           const isWorking = liveWorkingItems.length > 0;
           let label = '已就绪';
-          let ledColor = 'var(--cb-accent)';
+          // 空闲态使用中性墨色 LED（实心点 + 细环），不再与「进行中」共用强调蓝
+          let ledColor = 'var(--cb-ink-muted)';
           let tooltip = '工作台就绪（点击查看最近 100 条任务状态）';
 
           if (isWorking) {
@@ -1526,12 +1527,12 @@ export const TopToolbar: React.FC = () => {
                   openMenu === 'status' ? ' cb-status-plate-open' : ''
                 }`}
               >
-                <span className="w-full inline-flex items-center justify-between gap-2 min-w-0 leading-none">
+                <span className="w-full inline-flex items-center justify-center gap-2.5 min-w-0 leading-none">
                   <span
                     className={`cb-status-led shrink-0${isWorking ? ' cb-status-led-working' : ''}`}
                     style={{ ['--cb-led-color' as string]: ledColor }}
                   />
-                  <span className="text-right truncate tabular-nums translate-y-px">{label}</span>
+                  <span className="truncate tabular-nums translate-y-px">{label}</span>
                 </span>
                 {isWorking && (
                   <span
