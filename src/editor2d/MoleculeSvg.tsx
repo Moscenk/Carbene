@@ -562,6 +562,26 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     while (x < -Math.PI) x += 2 * Math.PI;
     return x;
   };
+  // 全分子所有显示键长的算术平均值 L̄：
+  // - 对常规等键长平面分子，L̄ 严格等于单键长 L；
+  // - 对透视投影或键长不均匀的立体结构（如富勒烯、桥环等），统一以 L̄ 作为全部多重键间距与离域内切圆缩进的唯一基准，零硬编码夹逼。
+  const avgDisplayBondLen = (() => {
+    let sum = 0;
+    let count = 0;
+    for (const b of graph.bonds) {
+      const a1 = atomMap.get(b.from);
+      const a2 = atomMap.get(b.to);
+      if (!a1 || !a2) continue;
+      const l = Math.hypot(a2.pos_2d[0] - a1.pos_2d[0], a2.pos_2d[1] - a1.pos_2d[1]);
+      if (l > 1e-3) {
+        sum += l;
+        count += 1;
+      }
+    }
+    return count > 0 ? sum / count : 56;
+  })();
+  const unifiedMultiBondGap = DELOC_INSET_RATIO * avgDisplayBondLen;
+
   const computeRingMetrics = (pts: Array<[number, number]>) => {
     const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
     const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
@@ -577,31 +597,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     }
     const avgEdgeLen = edgeSum / pts.length;
     const apothem = Number.isFinite(minApothem) ? minApothem : 14;
-    const radius = Math.max(4, apothem - DELOC_INSET_RATIO * avgEdgeLen);
+    const radius = Math.max(4, apothem - unifiedMultiBondGap);
     return { cx, cy, apothem, avgEdgeLen, radius };
-  };
-
-  // 计算当前分子图的中位键长，用于多重键间距的几何上下界保护：
-  // - 下限 baseStroke * 2.15：确保透视压缩短双键（如富勒烯 Schlegel 投影内圈辐射键）仍有清晰白缝，绝不粘连成“粗键”；
-  // - 上限 0.20 * typicalBondLen * 1.25：防止投影外圈超长边把双键副线推飞进相邻环；
-  // - 常规等边分子严格维持 0.20 * rawLen 规范。
-  const typicalBondLen = (() => {
-    const lens: number[] = [];
-    for (const b of graph.bonds) {
-      const a1 = atomMap.get(b.from);
-      const a2 = atomMap.get(b.to);
-      if (!a1 || !a2) continue;
-      const l = Math.hypot(a2.pos_2d[0] - a1.pos_2d[0], a2.pos_2d[1] - a1.pos_2d[1]);
-      if (l > 1) lens.push(l);
-    }
-    if (lens.length === 0) return 56;
-    lens.sort((x, y) => x - y);
-    return lens[Math.floor(lens.length / 2)];
-  })();
-  const computeMultiBondGap = (rawLen: number) => {
-    const minGap = baseStroke * 2.15;
-    const maxGap = Math.max(minGap + 0.5, 0.20 * typicalBondLen * 1.25);
-    return Math.max(minGap, Math.min(maxGap, 0.20 * rawLen));
   };
 
   // 为前景交叉键构建精确 SVG <mask> 裁剪线段列表：
@@ -629,7 +626,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const layoutA = labelLayouts.get(bond.from) ?? null;
       const layoutB = labelLayouts.get(bond.to) ?? null;
       const { x1, y1, x2, y2, dx, dy } = clipBondEndpoints(rawX1, rawY1, rawX2, rawY2, layoutA, layoutB);
-      const multiBondGap = computeMultiBondGap(rawLen);
+      const multiBondGap = unifiedMultiBondGap;
       const isAromaticPiBond = Boolean(delocalizedPi?.aromaticBondIds.has(bond.id));
       const clarOverrideOrder = delocalizedPi?.clarBondOrderOverrides.get(bond.id);
       const effectiveOrder = clarOverrideOrder ?? bond.order;
@@ -858,8 +855,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
     const metrics = regularHint ?? (polyPts.length >= 3 ? computeRingMetrics(polyPts) : null);
     if (!metrics) return null;
-    const { cx, cy, apothem, avgEdgeLen } = metrics;
-    const radius = Math.max(4, apothem - DELOC_INSET_RATIO * avgEdgeLen);
+    const { cx, cy, apothem } = metrics;
+    const radius = Math.max(4, apothem - unifiedMultiBondGap);
     const angles = chainPts.map(([px, py]) => Math.atan2(py - cy, px - cx));
     let totalSweep = 0;
     for (let i = 0; i < angles.length - 1; i++) totalSweep += wrapPi(angles[i + 1] - angles[i]);
@@ -901,8 +898,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       segLens.push(slen);
       segUnits.push([sdx / slen, sdy / slen]);
     }
-    const avgEdge = segLens.reduce((s, v) => s + v, 0) / Math.max(1, segLens.length);
-    const dOff = Math.max(5.0, DELOC_INSET_RATIO * avgEdge);
+    const dOff = Math.max(5.0, unifiedMultiBondGap);
     const segNormals: Array<[number, number]> = segUnits.map(([ux, uy]) => [
       -uy * sideSign,
       ux * sideSign,
@@ -1029,7 +1025,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         }
       }
     }
-    const maxDist = 1.8 * avgEdge;
+    const maxDist = 1.8 * avgDisplayBondLen;
     for (const a of graph.atoms) {
       if (chainSet.has(a.id)) continue;
       let minDist = Infinity;
@@ -1160,7 +1156,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
         const isHovered = hoveredBondId === bond.id;
         const strokeColor = isHovered ? 'var(--cb-accent)' : 'var(--cb-bond)';
-        const multiBondGap = computeMultiBondGap(rawLen);
+        const multiBondGap = unifiedMultiBondGap;
         const underSegments = crossingUnderSegmentsByOverBond.get(bond.id);
 
         // 精准无 Halo 交叉断口（精确平行四边形交集，零硬编码、零锯齿、零误切）：
@@ -1799,7 +1795,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   .map((id) => atomMap.get(id)?.pos_2d)
                   .filter((p): p is [number, number] => Boolean(p));
                 if (pts.length < 3) return null;
-                const { cx, cy, apothem, avgEdgeLen, radius } = computeRingMetrics(pts);
+                const { cx, cy, apothem, radius } = computeRingMetrics(pts);
                 let isConvex = true;
                 let sign = 0;
                 for (let i = 0; i < pts.length; i++) {
@@ -1817,7 +1813,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   }
                 }
                 if (!isConvex || pts.length > 7) {
-                  const targetInset = Math.min(apothem * 0.45, DELOC_INSET_RATIO * avgEdgeLen);
+                  const targetInset = Math.min(apothem * 0.45, unifiedMultiBondGap);
                   const insetPts = pts
                     .map(([x, y]) => {
                       const vx = cx - x;
