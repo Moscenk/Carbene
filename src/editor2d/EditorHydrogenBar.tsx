@@ -74,7 +74,7 @@ export const EditorHydrogenBar: React.FC = () => {
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider">
-              绘图参数 · 原子与氢
+              绘图参数 · 原子显示
             </span>
             <span className="text-[10px] font-mono text-[var(--cb-accent)]">
               {activePreset.label}

@@ -334,7 +334,7 @@ async function main() {
     // 6b. 使用说明书（打开并切换至「2. 图面显示与渲染规则」标签页）
     await cdp.evalJs(`(() => {
       const btns = Array.from(document.querySelectorAll('button'));
-      const mBtn = btns.find((b) => (b.title || '').includes('说明书') || (b.textContent || '').trim() === '说明书');
+      const mBtn = btns.find((b) => (b.title || '').includes('说明文档') || (b.textContent || '').trim() === '说明文档');
       mBtn?.click();
     })()`);
     await sleep(500);

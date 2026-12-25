@@ -6868,7 +6868,7 @@ export const InfiniteCanvas: React.FC = () => {
 
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
-                  2D 原子与氢显示
+                  原子显示
                 </div>
                 <div className="grid grid-cols-5 gap-1">
                   {(
@@ -6935,7 +6935,7 @@ export const InfiniteCanvas: React.FC = () => {
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <span className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider">
-                    电子密度热图
+                    电子密度
                   </span>
                   {computeQueueProgress.active && (
                     <button
@@ -7004,7 +7004,7 @@ export const InfiniteCanvas: React.FC = () => {
 
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
-                  横竖屏布局
+                  屏幕布局
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   {(
@@ -7056,10 +7056,10 @@ export const InfiniteCanvas: React.FC = () => {
           className={`cb-btn-ghost inline-flex items-center justify-center gap-1 h-7 ${
             compactDockLeft ? 'w-7 px-0' : 'px-2.5'
           } font-medium`}
-          title="画布快捷键与鼠标操作说明书（快捷键 ?）"
+          title="画布快捷键与鼠标操作说明文档（快捷键 ?）"
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0" />
-          {!compactDockLeft && <span>说明书</span>}
+          {!compactDockLeft && <span>说明文档</span>}
         </button>
       </div>
         );
@@ -7563,7 +7563,7 @@ export const InfiniteCanvas: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5 shrink-0">
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 cb-text-accent" />
-                <h2 className="text-sm font-semibold text-slate-100">使用说明书</h2>
+                <h2 className="text-sm font-semibold text-slate-100">使用说明文档</h2>
                 <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
                   v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0'}
                 </span>
@@ -7935,7 +7935,7 @@ export const InfiniteCanvas: React.FC = () => {
 
                       {/* 左下角纯文字操作坞 */}
                       <rect x="14" y="104" width="232" height="26" rx="4" fill="#ecfdf5" stroke="#059669" strokeWidth="1" />
-                      <text x="130" y="120" textAnchor="middle" fill="#065f46" fontSize="8.5" fontWeight="600">添加物质 │ 机理图谱 │ 绘图参数(含横竖屏) │ 说明书</text>
+                      <text x="130" y="120" textAnchor="middle" fill="#065f46" fontSize="8.5" fontWeight="600">添加物质 │ 机理图谱 │ 绘图参数(含屏幕布局) │ 说明文档</text>
 
                       {/* 右下角操控坞 */}
                       <rect x="262" y="104" width="304" height="26" rx="4" fill="#fffbeb" stroke="#d97706" strokeWidth="1" />
@@ -7949,7 +7949,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>搜索、结构简式直译与收藏夹</strong>：顶栏输入中文名、CAS、SMILES 或带上下标与电荷的结构简式（如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>）即可毫秒解析上画布（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
                         <li>• <strong>独立「组件」开关</strong>：随时显隐多功能查看器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
-                        <li>• <strong>左下角「绘图参数」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、粗细倍率（0.5×–2.5×，默认标准 1.0× = 1.0 px，同时缩放图面字体粗细与字号）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
+                        <li>• <strong>左下角「绘图参数」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、粗细倍率（0.5×–2.5×，默认标准 1.0× = 1.0 px，同时缩放图面字体粗细与字号）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>屏幕布局</strong>。</li>
                       </ul>
                     </div>
 
@@ -7977,7 +7977,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <li className="flex justify-between gap-2"><span>适应全部 / 聚焦选中</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">F / Shift+F</kbd></li>
                       <li className="flex justify-between gap-2"><span>放大/缩小/100%</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">+ / - / 0</kbd></li>
                       <li className="flex justify-between gap-2"><span>显示/隐藏背景网格</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">G</kbd></li>
-                      <li className="flex justify-between gap-2"><span>打开/关闭本说明书</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">?</kbd></li>
+                      <li className="flex justify-between gap-2"><span>打开/关闭本说明文档</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">?</kbd></li>
                     </ul>
                   </div>
 

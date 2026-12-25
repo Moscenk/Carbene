@@ -1413,7 +1413,7 @@ async function captureAllClips(edgeBin) {
       await recordClip(cdp, '09b_manual_live', 6.4, async (ctx) => {
         await ctx.waitUntilVirtual(200);
         await glideAndClickFn(cdp, `
-          return Array.from(document.querySelectorAll('button')).find(b => b.offsetParent !== null && ((b.title || '').includes('说明书') || (b.textContent || '').trim() === '说明书')) || null;
+          return Array.from(document.querySelectorAll('button')).find(b => b.offsetParent !== null && ((b.title || '').includes('说明文档') || (b.textContent || '').trim() === '说明文档')) || null;
         `, { ms: 240, hoverPause: 50 });
         await sleep(500);
         await glideAndClickText(cdp, '2. 图面显示与渲染规则', { scope: `document.querySelector('[role="dialog"]')`, ms: 240, hoverPause: 60 });
@@ -2134,7 +2134,7 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
   const mp4Path = path.join(outDir, 'carbene_promo_1080p.mp4');
 
   const { server, port } = await startStaticServer(outDir, { '/fonts/': fontsDir });
-  const debugPort = 9390 + Math.floor(Math.random() * 400);
+  const debugPort = 9900 + Math.floor(Math.random() * 400); // 与 captureAllClips 的 9280–9679 严格错开，避免残留 Edge 端口碰撞连到错误页面
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbene-v2-enc-'));
 
   console.log(`Encoding ${totalFrames} studio frames (${totalSec.toFixed(2)}s @ ${FPS}fps) via ${ffmpegBin}...`);

@@ -738,7 +738,7 @@ export const ThemeModal: React.FC = () => {
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <Monitor className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
-                横竖屏布局
+                屏幕布局
               </div>
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                 {viewportLayoutMode === 'auto' ? '自动' : viewportLayoutMode === 'portrait' ? '竖屏' : '横屏'}
