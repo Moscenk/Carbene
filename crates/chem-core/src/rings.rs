@@ -77,77 +77,152 @@ pub fn perceive_rings_and_aromaticity(graph: &ChemGraph, topo: &MolTopology) -> 
         }
     }
 
-    // 2. 对每条 2-core 边 (u, v)，屏蔽该边后跑最短路径 BFS 求包含该边的最小环
+    // 2. 计算 2-core 的理论环数（circuit rank = E_core - V_core + C_core），用于精确早停
+    let mut core_v = 0usize;
+    let mut core_e = 0usize;
+    for i in 0..n {
+        if !pruned[i] {
+            core_v += 1;
+            for e in topo.neighbors(i) {
+                if !pruned[e.to] && i < e.to {
+                    core_e += 1;
+                }
+            }
+        }
+    }
+    if core_v < 3 || core_e < 3 {
+        return info;
+    }
+    let mut comp_visited = vec![false; n];
+    let mut core_c = 0usize;
+    let mut bfs_q = VecDeque::with_capacity(core_v.min(n));
+    for i in 0..n {
+        if !pruned[i] && !comp_visited[i] {
+            core_c += 1;
+            comp_visited[i] = true;
+            bfs_q.push_back(i);
+            while let Some(cur) = bfs_q.pop_front() {
+                for e in topo.neighbors(cur) {
+                    if !pruned[e.to] && !comp_visited[e.to] {
+                        comp_visited[e.to] = true;
+                        bfs_q.push_back(e.to);
+                    }
+                }
+            }
+        }
+    }
+    let circuit_rank = (core_e + core_c).saturating_sub(core_v);
+
+    // 3. Horton 最短路径树法：对每个 2-core 顶点 s 建 BFS 最短路径树，
+    //    收集所有跨子树非树边 (x, y) 构成的简单环（数学上保证包含严格最小环基 MCB，
+    //    彻底解决 C60 等高度对称多面体单边 BFS 漏面问题，且 BFS 次数从 |E| 降至 |V|）
     let mut seen_ring_keys: HashSet<Vec<usize>> = HashSet::new();
     let mut dist = vec![u32::MAX; n];
     let mut parent = vec![usize::MAX; n];
-    let mut bfs_q = VecDeque::with_capacity(n);
+    let mut branch = vec![usize::MAX; n];
+    let mut touched: Vec<usize> = Vec::with_capacity(core_v.min(64));
 
     let mut candidates: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
 
-    for (b_idx, b) in graph.bonds.iter().enumerate() {
-        let (Some(u), Some(v)) = (topo.atom_index(b.from), topo.atom_index(b.to)) else {
-            continue;
-        };
-        if pruned[u] || pruned[v] {
+    for s in 0..n {
+        if pruned[s] {
             continue;
         }
 
-        dist.fill(u32::MAX);
-        parent.fill(usize::MAX);
+        for &idx in &touched {
+            dist[idx] = u32::MAX;
+            parent[idx] = usize::MAX;
+            branch[idx] = usize::MAX;
+        }
+        touched.clear();
         bfs_q.clear();
-        dist[u] = 0;
-        bfs_q.push_back(u);
 
-        let mut found = false;
+        dist[s] = 0;
+        touched.push(s);
+        bfs_q.push_back(s);
+
         while let Some(cur) = bfs_q.pop_front() {
-            if cur == v {
-                found = true;
-                break;
-            }
             let next_d = dist[cur] + 1;
-            if next_d > 18 {
+            if next_d > 10 {
                 continue;
             }
             for e in topo.neighbors(cur) {
-                if e.bond_idx == b_idx || pruned[e.to] {
+                let nb = e.to;
+                if pruned[nb] {
                     continue;
                 }
-                if dist[e.to] == u32::MAX {
-                    dist[e.to] = next_d;
-                    parent[e.to] = cur;
-                    bfs_q.push_back(e.to);
+                if dist[nb] == u32::MAX {
+                    dist[nb] = next_d;
+                    parent[nb] = cur;
+                    branch[nb] = if cur == s { nb } else { branch[cur] };
+                    touched.push(nb);
+                    bfs_q.push_back(nb);
                 }
             }
         }
 
-        if found {
-            let mut ring = Vec::new();
-            let mut cur = v;
-            while cur != usize::MAX {
-                ring.push(cur);
-                if cur == u {
-                    break;
-                }
-                cur = parent[cur];
+        // 检查所有已访问节点间的非树边 (x, y)：若位于 s 的不同分支（branch[x] != branch[y]），
+        // 则 tree_path(s..x) + (x, y) + tree_path(y..s) 必为经过 s 的简单环
+        for &x in &touched {
+            if x == s {
+                continue;
             }
-            let mut key = ring.clone();
-            key.sort_unstable();
-            if seen_ring_keys.insert(key.clone()) {
-                candidates.push((ring, key));
+            let dx = dist[x];
+            let bx = branch[x];
+            for e in topo.neighbors(x) {
+                let y = e.to;
+                if y <= x || y == s || pruned[y] || dist[y] == u32::MAX {
+                    continue;
+                }
+                if parent[x] == y || parent[y] == x {
+                    continue;
+                }
+                if bx == branch[y] {
+                    continue;
+                }
+                if dx + dist[y] + 1 > 18 {
+                    continue;
+                }
+
+                // 还原简单环序列：s -> ... -> x -> y -> ... -> (child of s)
+                let mut path_x = Vec::with_capacity(dx as usize + 1);
+                let mut cur = x;
+                while cur != usize::MAX {
+                    path_x.push(cur);
+                    if cur == s {
+                        break;
+                    }
+                    cur = parent[cur];
+                }
+                path_x.reverse();
+
+                let mut cur_y = y;
+                while cur_y != usize::MAX && cur_y != s {
+                    path_x.push(cur_y);
+                    cur_y = parent[cur_y];
+                }
+
+                let mut key = path_x.clone();
+                key.sort_unstable();
+                if seen_ring_keys.insert(key.clone()) {
+                    candidates.push((path_x, key));
+                }
             }
         }
     }
 
-    // 3. 按环大小排序，利用 GF(2) 边集高斯消元筛出精确最小环基（SSSR，大小 = E - V + C）
-    candidates.sort_by_key(|(r, _)| r.len());
-    let mut basis_bond_sets: Vec<Vec<u64>> = Vec::new();
-    let n_words = (m + 63) / 64;
-    let mut ring_bond_indices: Vec<Vec<usize>> = Vec::new();
+    // 4. 按环大小稳定排序，利用按主元位索引的精确 GF(2) XOR 线性基筛出严格最小环基（SSSR，大小 = circuit_rank）
+    candidates.sort_by(|(ra, ka), (rb, kb)| ra.len().cmp(&rb.len()).then_with(|| ka.cmp(kb)));
+    let n_words = m.div_ceil(64);
+    let mut basis_by_pivot: Vec<Option<Vec<u64>>> = vec![None; m];
+    let mut ring_bond_indices: Vec<Vec<usize>> = Vec::with_capacity(circuit_rank);
 
     for (ring, _key) in candidates {
+        if info.rings.len() >= circuit_rank {
+            break;
+        }
         let mut b_indices = Vec::with_capacity(ring.len());
-        let mut bitvec = vec![0u64; n_words];
+        let mut reduced = vec![0u64; n_words];
         let rlen = ring.len();
         let mut ok = true;
         for k in 0..rlen {
@@ -155,7 +230,7 @@ pub fn perceive_rings_and_aromaticity(graph: &ChemGraph, topo: &MolTopology) -> 
             let b = ring[(k + 1) % rlen];
             if let Some(edge) = topo.neighbors(a).iter().find(|e| e.to == b) {
                 b_indices.push(edge.bond_idx);
-                bitvec[edge.bond_idx / 64] |= 1u64 << (edge.bond_idx % 64);
+                reduced[edge.bond_idx / 64] |= 1u64 << (edge.bond_idx % 64);
             } else {
                 ok = false;
                 break;
@@ -165,19 +240,21 @@ pub fn perceive_rings_and_aromaticity(graph: &ChemGraph, topo: &MolTopology) -> 
             continue;
         }
 
-        let mut reduced = bitvec.clone();
-        for basis in &basis_bond_sets {
-            if let Some(msb) = highest_bit(basis) {
-                if (reduced[msb / 64] >> (msb % 64)) & 1 == 1 {
-                    for w in 0..n_words {
-                        reduced[w] ^= basis[w];
-                    }
+        // 严格按最高位主元自高向低消元，绝不会遗漏低位主元导致放入线性相关环
+        let mut independent_pivot: Option<usize> = None;
+        while let Some(msb) = highest_bit(&reduced) {
+            if let Some(ref basis) = basis_by_pivot[msb] {
+                for w in 0..n_words {
+                    reduced[w] ^= basis[w];
                 }
+            } else {
+                independent_pivot = Some(msb);
+                break;
             }
         }
 
-        if reduced.iter().any(|&w| w != 0) {
-            basis_bond_sets.push(reduced);
+        if let Some(pivot) = independent_pivot {
+            basis_by_pivot[pivot] = Some(reduced);
             info.rings.push(ring);
             ring_bond_indices.push(b_indices);
         }

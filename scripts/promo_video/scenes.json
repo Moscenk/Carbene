@@ -1,5 +1,5 @@
 {
-  "title": "Carbene v1.0.0 — 开源本地化学工作台实机宣传片（60s）",
+  "title": "Carbene v1.0.1 — 开源本地化学工作台实机宣传片（60s）",
   "resolution": {
     "width": 1920,
     "height": 1080
@@ -21,98 +21,116 @@
     "delaySec": 1.09,
     "durationSec": 60,
     "dropTimesSec": [
-      2.6,
-      11.4,
-      33.53,
-      62.19
+      9.09,
+      24.83,
+      40.57,
+      55.79
     ]
   },
   "brand": {
     "name": "Carbene",
-    "version": "v1.0.0",
+    "version": "v1.0.1",
     "tagline": "把整座化学实验室，装进一个本地窗口",
-    "subtitle": "自动反应推演 · 2D/3D · 弯箭头机理 · 宏观实验 · 四谱与 ELN · 核化学 · 56.7 万离线库",
+    "subtitle": "自动反应推演 · 2D/3D · L-BFGS & SMIRKS · 宏观实验 · 四谱与 ELN · 核化学 · 56.7 万离线库",
     "url": "github.com/Moscenk/Carbene",
     "webUrl": "carbene.pages.dev",
     "platforms": "Windows (Lite / Standard / Extended)  ·  macOS  ·  Linux  ·  Android  ·  Web Demo"
   },
   "scenes": [
     {
+      "id": "00_prologue",
+      "kind": "kinetic_intro",
+      "actLabel": "INTRO",
+      "accentToken": "#C8231B",
+      "durationSec": 2.4
+    },
+    {
       "id": "02_auto_predict",
       "kind": "live_clip",
-      "durationSec": 7,
-      "actLabel": "ACT 01 · 核心推演",
+      "durationSec": 6.69,
+      "actLabel": "ACT 01 · 自动推演",
       "statBadge": "Stage 1+2 自动推演",
       "titleZh": "选定反应物一键自动推演 · 热力学与产物实时生成",
       "subtitleZh": "多选反应物点击「自动推演」· 100% 原子与电荷守恒 · 自动写入产物并给出 ΔG / ΔG‡",
       "accentToken": "#C8231B"
     },
     {
-      "id": "01a_boards_cards",
-      "kind": "board_showcase",
-      "durationSec": 4.4,
-      "actLabel": "ACT 01 · 物质与渲染",
-      "statBadge": "1.0.0 渲染规则",
-      "titleZh": "物质卡片墙：C₆₀ / IF₇ / SF₆ / SO₄²⁻ / 萘 Clar",
-      "subtitleZh": "平均键长基准 0.20L̄ · 统一线宽 · 离域内切圆与 Clar 迁移箭头",
-      "image": "screenshot-2d-coordination-v100.png",
-      "accentToken": "#1446A0"
-    },
-    {
       "id": "01_kb_quick_add",
       "kind": "live_clip",
-      "durationSec": 6.69,
-      "actLabel": "ACT 01 · 离线物质库",
+      "durationSec": 4.24,
+      "actLabel": "ACT 02 · 检索与渲染",
       "statBadge": "567,468 离线库 · < 1 ms",
       "titleZh": "56.7 万离线物质库 · 多维筛选秒速上画布",
       "subtitleZh": "顶栏速搜 + 左下角物质面板：4 大领域 / 7 类角色 / 中文物态与 GHS 标签一键导入",
       "accentToken": "#1446A0"
     },
     {
+      "id": "01a_boards_cards",
+      "kind": "board_showcase",
+      "durationSec": 2.8,
+      "actLabel": "ACT 02 · 检索与渲染",
+      "statBadge": "0.10L̄ 出版级渲染 · 1/2",
+      "titleZh": "物质卡片墙：C₆₀ / IF₇ / SF₆ / SO₄²⁻ / 萘 Clar",
+      "subtitleZh": "平均键长基准 0.10L̄ 紧凑多键 · 统一线宽 · 离域内切圆与 Clar 1:1 迁移箭头",
+      "image": "screenshot-2d-coordination-v100.png",
+      "accentToken": "#1446A0"
+    },
+    {
+      "id": "09b_boards_clar",
+      "kind": "board_showcase",
+      "durationSec": 2.8,
+      "actLabel": "ACT 02 · 检索与渲染",
+      "statBadge": "Clar 26π · P/M · 2/2",
+      "titleZh": "Clar 开壳双自由基 · 六螺烯 P/M · 锯齿离域链",
+      "subtitleZh": "对称外向自由基红点 · [6]helicene 无 Halo 平行断口 · 开放锯齿链完整圆弧直连",
+      "image": "screenshot-clar-deloc-v100.png",
+      "accentToken": "#C8231B"
+    },
+    {
       "id": "03_editor_2d_3d",
       "kind": "live_clip",
-      "durationSec": 4.74,
-      "actLabel": "ACT 01 · 2D / 3D 编辑",
+      "durationSec": 3.0,
+      "actLabel": "ACT 02 · 2D / 3D 构建",
       "statBadge": "2D / 3D 统一三区",
       "titleZh": "2D 节点编辑与 3D 立体构建器无缝切换",
-      "subtitleZh": "双击卡片进入编辑器 · 一键全部补齐氢与规范化 · 严格所见即所得 3D 立体构建",
+      "subtitleZh": "双击卡片进入编辑器 · 一键补齐氢与芳香化 (Π) · 纯 Rust L-BFGS 3D 立体构象",
       "accentToken": "#0D9488"
     },
     {
       "id": "04_3d_traj_smooth",
       "kind": "live_clip",
-      "durationSec": 4,
-      "actLabel": "ACT 01 · 3D 动画",
+      "durationSec": 2.9,
+      "actLabel": "ACT 02 · 2D / 3D 构建",
       "statBadge": "60 帧丝滑反应路径",
       "titleZh": "3D 反应路径动画与 ESP 静电势表面",
       "subtitleZh": "「单分子 | 反应动画」一键切换 · 成键/断键动态追踪与实时静电势着色",
       "accentToken": "#0891B2"
     },
     {
-      "id": "05_macro_lab",
-      "kind": "live_clip",
-      "durationSec": 6.7,
-      "actLabel": "ACT 02 · 宏观实验",
-      "statBadge": "7 种玻璃仪器 · Eyring ODE",
-      "titleZh": "工具箱启动宏观实验过程仿真 Macro Lab",
-      "subtitleZh": "深色光学烧瓶视窗 · 实时转化率 / 绝热温升 T(t) / 产气 V(t) 曲线与后处理 SOP",
-      "accentToken": "#C25E00"
-    },
-    {
       "id": "06_mech_atlas",
       "kind": "live_clip",
       "durationSec": 4.54,
-      "actLabel": "ACT 02 · 机理图谱",
+      "actLabel": "ACT 03 · 机理与仿真",
       "statBadge": "50 套图谱 + 189 机理",
       "titleZh": "真实底物分步弯箭头与统一百科图谱",
       "subtitleZh": "确定性规则漏斗逐帧演示电子流向 · 左下角直达 50 套动态图谱与 189+ 机理库",
       "accentToken": "#C8231B"
     },
     {
+      "id": "05_macro_lab",
+      "kind": "live_clip",
+      "durationSec": 6.7,
+      "actLabel": "ACT 03 · 机理与仿真",
+      "statBadge": "7 种玻璃仪器 · Eyring ODE",
+      "titleZh": "宏观实验过程仿真 Macro Lab",
+      "subtitleZh": "深色光学烧瓶视窗 · 实时转化率 / 绝热温升 T(t) / 产气 V(t) 曲线与后处理 SOP",
+      "accentToken": "#C25E00"
+    },
+    {
       "id": "07_isomer_c6h5br",
       "kind": "live_clip",
       "durationSec": 4.5,
-      "actLabel": "ACT 02 · 异构枚举",
+      "actLabel": "ACT 03 · 机理与仿真",
       "statBadge": "50 / 100 / 200 分批枚举",
       "titleZh": "通用分批构造异构枚举（溴苯 C₆H₅Br）",
       "subtitleZh": "工具箱一键启动图论枚举 · 首批 50 种唯一结构毫秒出图 · 支持续算与上画布",
@@ -122,17 +140,17 @@
       "id": "08a_nuclear",
       "kind": "live_clip",
       "durationSec": 2.9,
-      "actLabel": "ACT 03 · 核化学",
+      "actLabel": "ACT 04 · 跨界与闭环",
       "statBadge": "AME2020 核素 · Bateman 方程",
-      "titleZh": "核化学与核素实验室 · 衰变链与核素图",
-      "subtitleZh": "工具箱一键启动 · 解析 Bateman 方程衰变链 · Segrè 核素图与结合能曲线",
+      "titleZh": "核化学实验室 · 完整衰变链与核素图",
+      "subtitleZh": "工具箱一键启动 · 解析 Bateman 衰变链 · ¹⁹²Ir / γ 光子产物与亚原子 3D 球",
       "accentToken": "#DB2777"
     },
     {
       "id": "08b_periodic",
       "kind": "live_clip",
       "durationSec": 2.9,
-      "actLabel": "ACT 03 · 元素周期表",
+      "actLabel": "ACT 04 · 跨界与闭环",
       "statBadge": "118 元素 · 8 种周期律热图",
       "titleZh": "大学级交互元素周期表 · 多维周期律热图",
       "subtitleZh": "工具箱联动切换 · 4 种电负性标度热图着色 · 完整轨道排布与热力学档案",
@@ -142,33 +160,22 @@
       "id": "09_spectra_eln_ai",
       "kind": "live_clip",
       "durationSec": 4.42,
-      "actLabel": "ACT 03 · 波谱与演算",
+      "actLabel": "ACT 04 · 跨界与闭环",
       "statBadge": "四谱 + ELN + AI + 体检",
       "titleZh": "四谱联动 · ELN 投料核算 · AI 副驾驶与画布体检",
       "subtitleZh": "¹H NMR / IR 四谱总览 · 绿评与限量配比 · 量化任务 / ChemMarkdown AI / 0 异常体检",
       "accentToken": "#6D28D9"
     },
     {
-      "id": "09b_boards_clar",
-      "kind": "board_showcase",
-      "durationSec": 4.4,
-      "actLabel": "ACT 03 · Clar / 3D π",
-      "statBadge": "Clar 26π · P/M",
-      "titleZh": "Clar 开壳双自由基 · 六螺烯 P/M · 结构简式直译",
-      "subtitleZh": "开壳预言 · [6]helicene 26π（3 圈 + 4 双键）· CH₂CH=CH…⁺ 直译",
-      "image": "screenshot-clar-deloc-v100.png",
-      "accentToken": "#C8231B"
-    },
-    {
       "id": "10_layout_dark",
       "kind": "live_clip",
-      "durationSec": 5,
-      "actLabel": "ACT 03 · 布局与主题",
+      "durationSec": 5.0,
+      "actLabel": "ACT 04 · 跨界与闭环",
       "statBadge": "13 组件零空隙 · 6 套主题",
       "titleZh": "单栏 / 多栏自适应零空隙 · 暗夜主题瞬切",
       "subtitleZh": "统一 135° 光向按钮/边框/图标 · 手动拉宽实时铺满 · 设置页一键切换六套主题",
       "accentToken": "#F59E0B",
-      "darkAfterSec": 2.9
+      "darkAfterSec": 3.1
     },
     {
       "id": "11_closing",

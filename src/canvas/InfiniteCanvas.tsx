@@ -7787,7 +7787,7 @@ export const InfiniteCanvas: React.FC = () => {
                         {/* 底栏：平均键长基准说明 */}
                         <line x1="14" y1="95" x2="266" y2="95" stroke="#e2e8f0" strokeWidth="1" />
                         <text x="140" y="114" textAnchor="middle" fill="#181715" fontSize="9" fontWeight="600">
-                          全分子平均显示键长基准 L̄：多键间距 = 0.20 L̄ · 内切圆半径 r = a − 0.20 L̄
+                          全分子平均显示键长基准 L̄：多键间距 = 0.10 L̄ · 内切圆半径 r = a − 0.10 L̄
                         </text>
                         <text x="140" y="131" textAnchor="middle" fill="#475569" fontSize="8.3">
                           富勒烯 C₆₀ 零短双键粘连 · 主族扩壳阈值（卤素 14e / 稀有气体 16e–18e）确保 IF₇ 零误报
@@ -7800,7 +7800,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
                       <div className="font-semibold cb-text-accent">离域大 π 键与 Clar 芳香性引擎</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（半径 <span className="font-mono text-slate-100">r = a − 0.20L̄</span>），并可通过底部「外观显示」或设置中心 <strong>统一线宽（1.0–5.0 px）</strong> 联动缩放。</li>
+                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（半径 <span className="font-mono text-slate-100">r = a − 0.10L̄</span>），并可通过底部「外观显示」或设置中心 <strong>统一线宽（1.0–5.0 px）</strong> 联动缩放。</li>
                         <li>• <strong>开放锯齿离域链</strong>：如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>，每个凹拐点保留完整内切圆弧，相邻圆弧端点直接以单条直线段连接，无延长切线与多余折角。</li>
                         <li>• <strong>Clar 迁移箭头与开壳双自由基</strong>：稠环多解迁移以严格 <strong>1:1 虚实比</strong>带箭头虚线表示；基于 Tarjan 桥边与苯系二分图第一性原理识别齐齐巴宾烃、并七苯（n ≥ 7）等开壳双自由基，红点沿相对分子质心最朝外的最大键角平分线对称放置，富勒烯零误报。</li>
                         <li>• <strong>2D / 3D 一键芳香化 (Π)</strong>：在 2D/3D 编辑器中框选多条共轭键并点击「一键芳香化(Π)」，可手动构建自定义大 π 键并自动同步至 3D 视口芳香圆环。</li>
@@ -7810,7 +7810,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
                       <div className="font-semibold cb-text-success">几何排版、立体标注与价态诊断规则</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                        <li>• <strong>平均显示键长基准（L̄）</strong>：所有双键/三键间距统一按全分子平均显示键长 <span className="font-mono text-slate-100">0.20L̄</span> 计算，确保富勒烯 Schlegel 投影内外圈双键均匀清晰、零粘连。</li>
+                        <li>• <strong>平均显示键长基准（L̄）</strong>：所有双键/三键间距统一按全分子平均显示键长 <span className="font-mono text-slate-100">0.10L̄</span> 计算，确保富勒烯 Schlegel 投影内外圈双键均匀清晰、零粘连。</li>
                         <li>• <strong>无 Halo 平行交叉断口</strong>：三维立体交叉键与背景离域弧采用 SVG 平行裁剪遮罩，单侧垂直留白恒为 <span className="font-mono text-slate-100">baseStroke / 2</span>，彻底消除白边与斜切锯齿。</li>
                         <li>• <strong>紧凑孤对电子与金属 * 脚注</strong>：4e/6e/8e 孤对电子两两紧凑成对排布并自动避让左上角质量数角标；过渡金属配合物在开启孤对显示时以紧致 <span className="font-mono text-slate-100">*</span> 提示 d 电子与配位环境。</li>
                         <li>• <strong>全维立体标注与主族超价门控</strong>：无互斥同时标注四面体手性 <strong>R/S</strong>、双键几何 <strong>E/Z</strong> 与螺烯螺旋手性 <strong>P/M</strong>；第 3+ 周期主族超价阈值支持卤素 <strong>14e</strong>（如 <span className="font-mono text-slate-100">IF₇</span>）与稀有气体 <strong>16e/18e</strong>，消除闭壳超价误报。</li>

@@ -1,13 +1,15 @@
 //! WebAssembly (`wasm-bindgen`) bridge exposing `chem-core` to the browser Web Demo and Vite frontend.
 
 use chem_core::{
-    apply_curved_arrows, assign_cip_labels, canonicalize_tautomer, compute_extended_descriptors,
-    compute_morgan_ecfp4, detect_functional_groups, evaluate_18e_rule, export_acs_svg,
-    export_cdxml, export_latex_chemfig, generate_2d_coords, generate_3d_conformer, parse_cdxml,
-    parse_multi_sdf, parse_smiles, parse_v2000_molfile, parse_v3000_molfile,
+    apply_curved_arrows, apply_smirks_str, assign_cip_labels, batch_smarts_match,
+    canonicalize_tautomer, compute_extended_descriptors, compute_morgan_ecfp4,
+    detect_functional_groups, detect_functional_groups_with_ctx, evaluate_18e_rule,
+    export_acs_svg, export_cdxml, export_latex_chemfig, find_smarts_matches_with_screen,
+    generate_2d_coords, generate_3d_conformer, generate_3d_conformers, parse_cdxml,
+    parse_multi_sdf, parse_smarts, parse_smiles, parse_v2000_molfile, parse_v3000_molfile,
     perceive_rings_and_aromaticity, predict_spectroscopy, recompute_stoich_dag,
     refresh_l1_overlays, smarts_match, to_canonical_smiles, CanvasDocument, ChemGraph,
-    Conformer3DReport, CurvedArrowOp, GraphSummary, MolTopology,
+    Conformer3DReport, CurvedArrowOp, GraphSummary, MolScreeningProfile, MolTopology, RingInfo,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -290,4 +292,129 @@ pub fn propose_curved_arrows_json(graphs_json: &str, top_k: usize) -> Result<Str
     let arrows = chem_core::propose_curved_arrows(&refs, top_k);
     serde_json::to_string(&arrows)
         .map_err(|e| JsValue::from_str(&format!("Serialize failed: {e}")))
+}
+
+// === v1.0.1 高性能批处理、多构象采样、SMIRKS 引擎与长生命周期 WasmMolContext ===
+
+/// 生成多构象 3D 系综（按 L-BFGS 能量排序并执行距离矩阵 RMSD 去重）
+#[wasm_bindgen]
+pub fn generate_3d_conformers_json(
+    graph_json: &str,
+    count: usize,
+    max_iters: usize,
+    rmsd_threshold: f64,
+) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let items = generate_3d_conformers(&graph, count, max_iters, rmsd_threshold);
+    serde_json::to_string(&items).map_err(to_js_err)
+}
+
+/// 纯 Rust SMIRKS 反应变换（支持单/多组分输入，返回按规范 SMILES 去重后的产物集合）
+#[wasm_bindgen]
+pub fn apply_smirks_json(
+    reactants_json: &str,
+    smirks: &str,
+    max_products: usize,
+) -> Result<String, JsValue> {
+    let graphs: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let refs: Vec<&ChemGraph> = graphs.iter().collect();
+    let products = apply_smirks_str(&refs, smirks, max_products).map_err(to_js_err)?;
+    serde_json::to_string(&products).map_err(to_js_err)
+}
+
+/// 批量 SMARTS 匹配（单次编译 + 位掩码预筛选）
+#[wasm_bindgen]
+pub fn batch_smarts_match_json(graphs_json: &str, smarts: &str) -> Result<String, JsValue> {
+    let graphs: Vec<ChemGraph> = serde_json::from_str(graphs_json).map_err(to_js_err)?;
+    let refs: Vec<&ChemGraph> = graphs.iter().collect();
+    let flags = batch_smarts_match(&refs, smarts).map_err(to_js_err)?;
+    serde_json::to_string(&flags).map_err(to_js_err)
+}
+
+/// 长生命周期 WASM 分子上下文句柄：单次反序列化并预计算 CSR 拓扑、SSSR 环集与位掩码，
+/// 避免多次跨边界 JSON 拷贝与重复环感知。
+#[wasm_bindgen]
+pub struct WasmMolContext {
+    graph: ChemGraph,
+    topo: MolTopology,
+    rings: RingInfo,
+    screen: MolScreeningProfile,
+}
+
+#[wasm_bindgen]
+impl WasmMolContext {
+    #[wasm_bindgen(constructor)]
+    pub fn from_graph_json(graph_json: &str) -> Result<WasmMolContext, JsValue> {
+        let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+        let topo = MolTopology::from_graph(&graph);
+        let rings = perceive_rings_and_aromaticity(&graph, &topo);
+        let screen = MolScreeningProfile::from_ctx(&graph, &rings);
+        Ok(WasmMolContext {
+            graph,
+            topo,
+            rings,
+            screen,
+        })
+    }
+
+    pub fn from_smiles(smiles: &str, id: &str) -> Result<WasmMolContext, JsValue> {
+        let mut graph = parse_smiles(smiles, id).map_err(to_js_err)?;
+        generate_2d_coords(&mut graph);
+        refresh_l1_overlays(&mut graph);
+        let topo = MolTopology::from_graph(&graph);
+        let rings = perceive_rings_and_aromaticity(&graph, &topo);
+        let screen = MolScreeningProfile::from_ctx(&graph, &rings);
+        Ok(WasmMolContext {
+            graph,
+            topo,
+            rings,
+            screen,
+        })
+    }
+
+    pub fn atom_count(&self) -> usize {
+        self.graph.atoms.len()
+    }
+
+    pub fn ring_count(&self) -> usize {
+        self.rings.rings.len()
+    }
+
+    pub fn canonical_smiles(&self) -> String {
+        to_canonical_smiles(&self.graph)
+    }
+
+    pub fn descriptors_json(&self) -> Result<String, JsValue> {
+        let desc = compute_extended_descriptors(&self.graph, &self.topo, &self.rings);
+        serde_json::to_string(&desc).map_err(to_js_err)
+    }
+
+    pub fn cip_json(&self) -> Result<String, JsValue> {
+        let rep = assign_cip_labels(&self.graph, &self.topo);
+        serde_json::to_string(&rep).map_err(to_js_err)
+    }
+
+    pub fn smarts_match(&self, smarts: &str) -> Result<bool, JsValue> {
+        let pat = parse_smarts(smarts).map_err(to_js_err)?;
+        Ok(!find_smarts_matches_with_screen(
+            &self.graph,
+            &self.topo,
+            &self.rings,
+            &self.screen,
+            &pat,
+            1,
+        )
+        .is_empty())
+    }
+
+    pub fn functional_groups_json(&self) -> Result<String, JsValue> {
+        let hits =
+            detect_functional_groups_with_ctx(&self.graph, &self.topo, &self.rings, &self.screen);
+        serde_json::to_string(&hits).map_err(to_js_err)
+    }
+
+    pub fn apply_smirks_json(&self, smirks: &str, max_products: usize) -> Result<String, JsValue> {
+        let res = apply_smirks_str(&[&self.graph], smirks, max_products).map_err(to_js_err)?;
+        serde_json::to_string(&res).map_err(to_js_err)
+    }
 }

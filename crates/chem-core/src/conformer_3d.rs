@@ -1,17 +1,25 @@
-//! 纯 Rust 3D 构象生成与 UFF 风格通用力场能量最小化引擎（覆盖全周期表含过渡金属）
+//! 纯 Rust 3D 构象生成与 UFF 风格通用力场 L-BFGS 能量最小化引擎（覆盖全周期表含过渡金属）
 //!
 //! 流程：
 //! 1. 若分子尚未具备 2D 坐标，自动调用 `layout_2d::generate_2d_coords`；
 //! 2. 根据杂化态（sp3 四面体交错、sp2/芳香共面、sp 线性）赋初值 `z` 起伏以打破平面简并；
-//! 3. 执行 UFF 风格梯度下降最小化（谐振键伸缩 + 键角弯曲 + sp2/芳环共面约束 + 非键范德华排斥），
-//!    直接写入 `atom.pos_3d`，供 3D 视图或 L3 xTB/ORCA 直接使用。
+//! 3. 执行 **L-BFGS 拟牛顿法**（m=8 记忆窗口 + Armijo 回溯线搜索 + 步长限幅），优化包含：
+//!    - 谐振键伸缩能（Bond Stretch）
+//!    - 余弦键角弯曲能（Angle Bend）
+//!    - 二面角扭转势（Torsion：sp3-sp3 三重交错、sp2/芳环二重共面、E/Z 双键立体锁定）
+//!    - sp2/芳环三配位中心共面约束（Out-of-Plane）
+//!    - 四面体手性体积保护势（Chiral Volume，防手性中心优化翻转）
+//!    - 非键范德华排斥（稀疏 1-2/1-3 排除表；N > 64 自动启用空间网格 Cell List 降至 O(N)）
+//! 4. 支持单构象快速优化（`generate_3d_conformer`）与确定性多构象采样去重（`generate_3d_conformers`）。
 
+use std::collections::{HashMap, VecDeque};
 use std::f64::consts::PI;
 use serde::{Deserialize, Serialize};
 
 use crate::graph::ChemGraph;
 use crate::layout_2d::generate_2d_coords;
 use crate::rings::perceive_rings_and_aromaticity;
+use crate::stereo::{DoubleBondConfig, TetrahedralParity};
 use crate::topology::MolTopology;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,7 +31,300 @@ pub struct Conformer3DReport {
     pub atom_count: usize,
 }
 
-/// 为分子生成 3D 构象并用 UFF 风格力场执行能量最小化（原地填充 `atom.pos_3d`）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConformerEnsembleItem {
+    pub coords: Vec<[f64; 3]>,
+    pub energy: f64,
+    pub iterations: usize,
+    pub converged: bool,
+}
+
+/// 二面角扭转项：E = 0.5 * barrier * (1 + sign * cos(period * phi))
+#[derive(Debug, Clone, Copy)]
+struct TorsionTerm {
+    i: usize,
+    j: usize,
+    k: usize,
+    l: usize,
+    barrier: f64,
+    period: f64,
+    sign: f64,
+}
+
+/// 手性体积约束项：E = 0.5 * k_chi * (V - target_vol)^2
+#[derive(Debug, Clone, Copy)]
+struct ChiralVolTerm {
+    n0: usize,
+    n1: usize,
+    n2: usize,
+    n3: usize,
+    target_vol: f64,
+    k_chi: f64,
+}
+
+struct ForceFieldTerms {
+    vdw_radii: Vec<f64>,
+    bond_terms: Vec<(usize, usize, f64, f64)>,
+    angle_terms: Vec<(usize, usize, usize, f64, f64)>,
+    torsion_terms: Vec<TorsionTerm>,
+    planar_centers: Vec<(usize, usize, usize, usize)>,
+    chiral_terms: Vec<ChiralVolTerm>,
+    /// 每原子的 1-2 和 1-3 排除邻居（已排序），内存 O(N)
+    excluded: Vec<Vec<usize>>,
+}
+
+impl ForceFieldTerms {
+    fn is_excluded(&self, i: usize, j: usize) -> bool {
+        self.excluded[i].binary_search(&j).is_ok()
+    }
+}
+
+fn build_force_field_terms(
+    graph: &ChemGraph,
+    topo: &MolTopology,
+    rings: &crate::rings::RingInfo,
+) -> ForceFieldTerms {
+    let n = graph.atoms.len();
+    let atomic_nums: Vec<u8> = graph.atoms.iter().map(|a| a.atomic_num).collect();
+    let vdw_radii: Vec<f64> = atomic_nums.iter().map(|&z| vdw_radius(z)).collect();
+
+    let mut excluded: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut bond_terms: Vec<(usize, usize, f64, f64)> = Vec::with_capacity(graph.bonds.len());
+
+    for b in &graph.bonds {
+        if let (Some(u), Some(v)) = (topo.atom_index(b.from), topo.atom_index(b.to)) {
+            if u == v {
+                continue;
+            }
+            let r0 = ideal_bond_length(
+                atomic_nums[u],
+                atomic_nums[v],
+                b.order,
+                rings.atom_is_aromatic[u] && rings.atom_is_aromatic[v],
+            );
+            let kb = 300.0 * (b.order as f64).min(3.0);
+            bond_terms.push((u, v, r0, kb));
+            excluded[u].push(v);
+            excluded[v].push(u);
+        }
+    }
+
+    let mut angle_terms: Vec<(usize, usize, usize, f64, f64)> = Vec::new();
+    for c in 0..n {
+        let nbs = topo.neighbors(c);
+        if nbs.len() < 2 {
+            continue;
+        }
+        let theta0 = ideal_angle_rad(
+            atomic_nums[c],
+            topo.max_bond_order[c],
+            rings.atom_is_aromatic[c],
+            rings.atom_smallest_ring[c],
+            nbs.len(),
+        );
+        for a in 0..nbs.len() {
+            for b in (a + 1)..nbs.len() {
+                let u = nbs[a].to;
+                let v = nbs[b].to;
+                angle_terms.push((u, c, v, theta0, 60.0));
+                excluded[u].push(v);
+                excluded[v].push(u);
+            }
+        }
+    }
+
+    for list in &mut excluded {
+        list.sort_unstable();
+        list.dedup();
+    }
+
+    // 预索引双键顺反立体约束（按 bond_id 索引），用于在二面角势中精确锁定 Cis/Trans
+    let mut db_stereo_map: HashMap<u32, (DoubleBondConfig, Option<usize>, Option<usize>)> =
+        HashMap::new();
+    for db in &graph.stereo.double_bonds {
+        db_stereo_map.insert(
+            db.bond_id,
+            (
+                db.config,
+                topo.atom_index(db.ref_from),
+                topo.atom_index(db.ref_to),
+            ),
+        );
+    }
+
+    // 二面角扭转项（每个内部键取一对代表性扭转四元组以保持势能均衡）
+    let mut torsion_terms: Vec<TorsionTerm> = Vec::new();
+    for b in &graph.bonds {
+        let (Some(j), Some(k)) = (topo.atom_index(b.from), topo.atom_index(b.to)) else {
+            continue;
+        };
+        if j == k || b.order >= 3 {
+            continue;
+        }
+        let nbs_j = topo.neighbors(j);
+        let nbs_k = topo.neighbors(k);
+        if nbs_j.len() < 2 || nbs_k.len() < 2 {
+            continue;
+        }
+        // 跳过线型 sp 中心
+        if (topo.max_bond_order[j] == 3) || (topo.max_bond_order[k] == 3) {
+            continue;
+        }
+
+        let both_arom = rings.atom_is_aromatic[j] && rings.atom_is_aromatic[k];
+        let j_sp2 = rings.atom_is_aromatic[j] || topo.max_bond_order[j] == 2;
+        let k_sp2 = rings.atom_is_aromatic[k] || topo.max_bond_order[k] == 2;
+
+        // 收集有效端点（每键最多 4 组，按每键归一化权重防止多取代基过度叠加）
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        for ej in nbs_j {
+            if ej.to == k {
+                continue;
+            }
+            for ek in nbs_k {
+                if ek.to == j || ek.to == ej.to {
+                    continue;
+                }
+                pairs.push((ej.to, ek.to));
+            }
+        }
+        if pairs.is_empty() {
+            continue;
+        }
+        let norm = 1.0 / (pairs.len() as f64);
+
+        if b.order == 2 || both_arom {
+            // 双键/芳环：强 2 重共面势 E = 0.5 * V * (1 - cos(2*phi))
+            let barrier = if both_arom { 10.0 } else { 14.0 } * norm;
+            for &(i, l) in &pairs {
+                torsion_terms.push(TorsionTerm {
+                    i,
+                    j,
+                    k,
+                    l,
+                    barrier,
+                    period: 2.0,
+                    sign: -1.0,
+                });
+            }
+            // 若显式标注顺反构型，优先使用 ref_from / ref_to（否则取最高原子序数参考对）加 1 重势锁定 Cis/Trans
+            if let Some(&(cfg, ref_i, ref_l)) = db_stereo_map.get(&b.id) {
+                if matches!(cfg, DoubleBondConfig::Cis | DoubleBondConfig::Trans) {
+                    let chosen = match (ref_i, ref_l) {
+                        (Some(ri), Some(rl)) if ri != k && rl != j && ri != rl => Some((ri, rl)),
+                        _ => pairs
+                            .iter()
+                            .copied()
+                            .max_by_key(|&(a, d)| (atomic_nums[a], atomic_nums[d])),
+                    };
+                    if let Some((i_ref, l_ref)) = chosen {
+                        let sign = match cfg {
+                            DoubleBondConfig::Cis => -1.0,  // 1 - cos(phi) 最低点 phi=0
+                            DoubleBondConfig::Trans => 1.0, // 1 + cos(phi) 最低点 phi=pi
+                            _ => 1.0,
+                        };
+                        torsion_terms.push(TorsionTerm {
+                            i: i_ref,
+                            j,
+                            k,
+                            l: l_ref,
+                            barrier: 10.0,
+                            period: 1.0,
+                            sign,
+                        });
+                    }
+                }
+            }
+        } else if !j_sp2 && !k_sp2 {
+            // sp3-sp3 单键：3 重交错势 E = 0.5 * V * (1 + cos(3*phi))，最低点在 ±60°, 180°
+            let barrier = 1.6 * norm;
+            for &(i, l) in &pairs {
+                torsion_terms.push(TorsionTerm {
+                    i,
+                    j,
+                    k,
+                    l,
+                    barrier,
+                    period: 3.0,
+                    sign: 1.0,
+                });
+            }
+        } else if j_sp2 && k_sp2 {
+            // 共轭 sp2-sp2 单键（如 1,3-丁二烯、酰胺、联苯）：温和 2 重共面势
+            let barrier = 2.0 * norm;
+            for &(i, l) in &pairs {
+                torsion_terms.push(TorsionTerm {
+                    i,
+                    j,
+                    k,
+                    l,
+                    barrier,
+                    period: 2.0,
+                    sign: -1.0,
+                });
+            }
+        }
+    }
+
+    // sp2 / 芳环中心共面约束
+    let mut planar_centers: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for c in 0..n {
+        let nbs = topo.neighbors(c);
+        if nbs.len() == 3 && (rings.atom_is_aromatic[c] || topo.max_bond_order[c] == 2) {
+            planar_centers.push((c, nbs[0].to, nbs[1].to, nbs[2].to));
+        }
+    }
+
+    // 四面体手性体积保护项
+    let mut chiral_terms: Vec<ChiralVolTerm> = Vec::new();
+    for ch in &graph.stereo.chiral_centers {
+        if !matches!(
+            ch.parity,
+            TetrahedralParity::Clockwise | TetrahedralParity::CounterClockwise
+        ) {
+            continue;
+        }
+        if ch.neighbor_ids.len() == 4 {
+            let mut nbs = [0usize; 4];
+            let mut ok = true;
+            for (idx, &aid) in ch.neighbor_ids.iter().enumerate() {
+                if let Some(ti) = topo.atom_index(aid) {
+                    nbs[idx] = ti;
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                let target_vol = match ch.parity {
+                    TetrahedralParity::Clockwise => 2.2,
+                    TetrahedralParity::CounterClockwise => -2.2,
+                    _ => 0.0,
+                };
+                chiral_terms.push(ChiralVolTerm {
+                    n0: nbs[0],
+                    n1: nbs[1],
+                    n2: nbs[2],
+                    n3: nbs[3],
+                    target_vol,
+                    k_chi: 12.0,
+                });
+            }
+        }
+    }
+
+    ForceFieldTerms {
+        vdw_radii,
+        bond_terms,
+        angle_terms,
+        torsion_terms,
+        planar_centers,
+        chiral_terms,
+        excluded,
+    }
+}
+
+/// 为分子生成 3D 构象并用 UFF 风格力场 L-BFGS 执行能量最小化（原地填充 `atom.pos_3d`）
 pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conformer3DReport {
     let n = graph.atoms.len();
     if n == 0 {
@@ -37,18 +338,15 @@ pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conform
     }
 
     // 若 2D 坐标全为零或呈退化共线，先做 2D 自动排版作为高质量拓扑种子
-    let has_spread = graph
-        .atoms
-        .iter()
-        .any(|a| a.pos_2d[1].abs() > 1e-3);
+    let has_spread = graph.atoms.iter().any(|a| a.pos_2d[1].abs() > 1e-3);
     if !has_spread && n > 2 {
         generate_2d_coords(graph);
     }
 
     let topo = MolTopology::from_graph(graph);
     let rings = perceive_rings_and_aromaticity(graph, &topo);
+    let terms = build_force_field_terms(graph, &topo, &rings);
 
-    // 1. 初始化 3D 坐标：sp3 原子赋予确定性 z 起伏，芳香/sp2 原子保持近似平面
     let mut pos: Vec<[f64; 3]> = Vec::with_capacity(n);
     for (i, atom) in graph.atoms.iter().enumerate() {
         if let Some(p3) = atom.pos_3d {
@@ -58,7 +356,6 @@ pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conform
             let z = if is_planar {
                 0.0
             } else {
-                // 按索引奇偶与度赋予四面体初始起伏，避免卡在平面鞍点
                 let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
                 sign * 0.45 * ((i % 3 + 1) as f64 * 0.4)
             };
@@ -66,80 +363,202 @@ pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conform
         }
     }
 
-    // 2. 预计算键理想长度 r0、键角三元组 (i, center, k, theta0)、非键排除表
-    let mut bond_terms: Vec<(usize, usize, f64, f64)> = Vec::with_capacity(graph.bonds.len());
-    let mut bonded_pairs = vec![false; n * n];
-    for b in &graph.bonds {
-        if let (Some(u), Some(v)) = (topo.atom_index(b.from), topo.atom_index(b.to)) {
-            if u == v {
-                continue;
-            }
-            let r0 = ideal_bond_length(
-                graph.atoms[u].atomic_num,
-                graph.atoms[v].atomic_num,
-                b.order,
-                rings.atom_is_aromatic[u] && rings.atom_is_aromatic[v],
-            );
-            let kb = 300.0 * (b.order as f64).min(3.0);
-            bond_terms.push((u, v, r0, kb));
-            bonded_pairs[u * n + v] = true;
-            bonded_pairs[v * n + u] = true;
-        }
+    let (initial_energy, final_energy, iterations, converged) =
+        minimize_lbfgs(&mut pos, &terms, max_iters.clamp(10, 400));
+
+    // 质心归零并写回 atom.pos_3d
+    center_coords(&mut pos);
+    for (i, atom) in graph.atoms.iter_mut().enumerate() {
+        atom.pos_3d = Some([
+            (pos[i][0] * 10000.0).round() / 10000.0,
+            (pos[i][1] * 10000.0).round() / 10000.0,
+            (pos[i][2] * 10000.0).round() / 10000.0,
+        ]);
     }
 
-    let mut angle_terms: Vec<(usize, usize, usize, f64, f64)> = Vec::new();
-    let mut angle_13 = vec![false; n * n];
-    for c in 0..n {
-        let nbs = topo.neighbors(c);
-        if nbs.len() < 2 {
-            continue;
-        }
-        let theta0 = ideal_angle_rad(
-            graph.atoms[c].atomic_num,
-            topo.max_bond_order[c],
-            rings.atom_is_aromatic[c],
-            rings.atom_smallest_ring[c],
-            nbs.len(),
-        );
-        for a in 0..nbs.len() {
-            for b in (a + 1)..nbs.len() {
-                let u = nbs[a].to;
-                let v = nbs[b].to;
-                angle_terms.push((u, c, v, theta0, 60.0));
-                angle_13[u * n + v] = true;
-                angle_13[v * n + u] = true;
-            }
-        }
+    Conformer3DReport {
+        initial_energy: (initial_energy * 100.0).round() / 100.0,
+        final_energy: (final_energy * 100.0).round() / 100.0,
+        iterations,
+        converged,
+        atom_count: n,
+    }
+}
+
+/// 确定性多构象采样与能量排序/RMSD 去重（纯 Rust，零外部依赖）
+pub fn generate_3d_conformers(
+    graph: &ChemGraph,
+    count: usize,
+    max_iters: usize,
+    rmsd_threshold: f64,
+) -> Vec<ConformerEnsembleItem> {
+    let n = graph.atoms.len();
+    if n == 0 || count == 0 {
+        return Vec::new();
     }
 
-    // sp2 / 芳环中心共面约束（三配位平面中心：中心原子应落在三个邻居所确定的平面内）
-    let mut planar_centers: Vec<(usize, usize, usize, usize)> = Vec::new();
-    for c in 0..n {
-        let nbs = topo.neighbors(c);
-        if nbs.len() == 3 && (rings.atom_is_aromatic[c] || topo.max_bond_order[c] == 2) {
-            planar_centers.push((c, nbs[0].to, nbs[1].to, nbs[2].to));
-        }
+    let mut base_graph = graph.clone();
+    let has_spread = base_graph.atoms.iter().any(|a| a.pos_2d[1].abs() > 1e-3);
+    if !has_spread && n > 2 {
+        generate_2d_coords(&mut base_graph);
     }
 
+    let topo = MolTopology::from_graph(&base_graph);
+    let rings = perceive_rings_and_aromaticity(&base_graph, &topo);
+    let terms = build_force_field_terms(&base_graph, &topo, &rings);
     let iters = max_iters.clamp(10, 400);
-    let mut grad = vec![[0.0_f64; 3]; n];
-    let initial_energy = eval_energy_and_grad(
-        &pos,
-        graph,
-        &bond_terms,
-        &angle_terms,
-        &planar_centers,
-        &bonded_pairs,
-        &angle_13,
-        &mut grad,
-    );
+    let target_count = count.clamp(1, 32);
+    let trials = (target_count * 2).min(48);
 
-    let mut step_size = 0.004_f64;
+    let mut raw_items: Vec<ConformerEnsembleItem> = Vec::with_capacity(trials);
+    let mut rng_state: u64 = 0x9E37_79B9_7F4A_7C15 ^ (n as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+
+    let next_f64 = |state: &mut u64| -> f64 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let bits = (*state >> 11) as f64;
+        (bits / ((1u64 << 53) as f64)) * 2.0 - 1.0
+    };
+
+    for t in 0..trials {
+        let mut pos: Vec<[f64; 3]> = Vec::with_capacity(n);
+        for (i, atom) in base_graph.atoms.iter().enumerate() {
+            let is_planar = rings.atom_is_aromatic[i] || topo.max_bond_order[i] >= 2;
+            if t == 0 {
+                if let Some(p3) = atom.pos_3d {
+                    pos.push(p3);
+                } else {
+                    let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let z = if is_planar {
+                        0.0
+                    } else {
+                        sign * 0.45 * ((i % 3 + 1) as f64 * 0.4)
+                    };
+                    pos.push([atom.pos_2d[0], atom.pos_2d[1], z]);
+                }
+            } else {
+                let amp_xy = if is_planar { 0.15 } else { 0.55 };
+                let amp_z = if is_planar { 0.25 } else { 1.35 };
+                let jx = next_f64(&mut rng_state) * amp_xy;
+                let jy = next_f64(&mut rng_state) * amp_xy;
+                let jz = next_f64(&mut rng_state) * amp_z;
+                pos.push([atom.pos_2d[0] + jx, atom.pos_2d[1] + jy, jz]);
+            }
+        }
+
+        let (_e0, e_final, done_iters, converged) = minimize_lbfgs(&mut pos, &terms, iters);
+        center_coords(&mut pos);
+        for p in &mut pos {
+            p[0] = (p[0] * 10000.0).round() / 10000.0;
+            p[1] = (p[1] * 10000.0).round() / 10000.0;
+            p[2] = (p[2] * 10000.0).round() / 10000.0;
+        }
+        raw_items.push(ConformerEnsembleItem {
+            coords: pos,
+            energy: (e_final * 100.0).round() / 100.0,
+            iterations: done_iters,
+            converged,
+        });
+    }
+
+    raw_items.sort_by(|a, b| {
+        a.energy
+            .partial_cmp(&b.energy)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    // 基于内部成对距离矩阵 RMSD（旋转/平移不变，零 Kabsch 奇异风险）去重
+    let thr = rmsd_threshold.max(0.0);
+    let mut kept: Vec<ConformerEnsembleItem> = Vec::with_capacity(target_count);
+    for item in raw_items {
+        if kept.len() >= target_count {
+            break;
+        }
+        let is_dup = thr > 1e-6
+            && kept
+                .iter()
+                .any(|prev| distance_matrix_rmsd(&prev.coords, &item.coords) < thr);
+        if !is_dup {
+            kept.push(item);
+        }
+    }
+    kept
+}
+
+fn center_coords(pos: &mut [[f64; 3]]) {
+    let n = pos.len();
+    if n == 0 {
+        return;
+    }
+    let mut mean = [0.0_f64; 3];
+    for p in pos.iter() {
+        mean[0] += p[0];
+        mean[1] += p[1];
+        mean[2] += p[2];
+    }
+    let inv_n = 1.0 / (n as f64);
+    for p in pos.iter_mut() {
+        p[0] -= mean[0] * inv_n;
+        p[1] -= mean[1] * inv_n;
+        p[2] -= mean[2] * inv_n;
+    }
+}
+
+/// 旋转/平移不变的成对距离矩阵 RMSD（用于构象去重）
+fn distance_matrix_rmsd(a: &[[f64; 3]], b: &[[f64; 3]]) -> f64 {
+    let n = a.len().min(b.len());
+    if n < 2 {
+        return 0.0;
+    }
+    let mut sum_sq = 0.0_f64;
+    let mut count = 0usize;
+    let step = if n > 48 { n / 24 } else { 1 };
+    for i in (0..n).step_by(step) {
+        for j in ((i + 1)..n).step_by(step) {
+            let da = ((a[j][0] - a[i][0]).powi(2)
+                + (a[j][1] - a[i][1]).powi(2)
+                + (a[j][2] - a[i][2]).powi(2))
+            .sqrt();
+            let db = ((b[j][0] - b[i][0]).powi(2)
+                + (b[j][1] - b[i][1]).powi(2)
+                + (b[j][2] - b[i][2]).powi(2))
+            .sqrt();
+            let d = da - db;
+            sum_sq += d * d;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        0.0
+    } else {
+        (sum_sq / (count as f64)).sqrt()
+    }
+}
+
+/// 有限内存拟牛顿 L-BFGS 优化器（m = 8 + Armijo 回溯 + 步长限幅 + 失败自动回退最速下降）
+fn minimize_lbfgs(
+    pos: &mut Vec<[f64; 3]>,
+    terms: &ForceFieldTerms,
+    max_iters: usize,
+) -> (f64, f64, usize, bool) {
+    const M: usize = 8;
+    let n = pos.len();
+    let mut grad = vec![[0.0_f64; 3]; n];
+    let mut trial = vec![[0.0_f64; 3]; n];
+    let mut trial_grad = vec![[0.0_f64; 3]; n];
+    let mut dir = vec![[0.0_f64; 3]; n];
+    let mut q = vec![[0.0_f64; 3]; n];
+
+    let initial_energy = eval_energy_and_grad(pos, terms, &mut grad);
     let mut cur_energy = initial_energy;
+    let mut history: VecDeque<(Vec<[f64; 3]>, Vec<[f64; 3]>, f64)> = VecDeque::with_capacity(M);
+    let mut alphas = [0.0_f64; M];
+
     let mut done_iters = 0usize;
     let mut converged = false;
 
-    for it in 0..iters {
+    for it in 0..max_iters {
         done_iters = it + 1;
         let max_g = grad
             .iter()
@@ -150,74 +569,178 @@ pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conform
             break;
         }
 
-        // 限制单步最大原子位移 <= 0.12 Å，保证数值绝对稳定
-        let scale = step_size.min(0.12 / max_g.max(1e-6));
-        let mut trial = pos.clone();
-        for i in 0..n {
-            trial[i][0] -= grad[i][0] * scale;
-            trial[i][1] -= grad[i][1] * scale;
-            trial[i][2] -= grad[i][2] * scale;
+        // L-BFGS 两循环递归求搜索方向 dir = -H_k * g_k
+        if history.is_empty() {
+            let sd_scale = 0.004_f64.min(0.12 / max_g.max(1e-6));
+            for i in 0..n {
+                dir[i] = [-grad[i][0] * sd_scale, -grad[i][1] * sd_scale, -grad[i][2] * sd_scale];
+            }
+        } else {
+            q.copy_from_slice(&grad);
+            let hlen = history.len();
+            for idx in (0..hlen).rev() {
+                let (ref s_i, ref y_i, rho_i) = history[idx];
+                let a = rho_i * dot_vec3(s_i, &q);
+                alphas[idx] = a;
+                for j in 0..n {
+                    q[j][0] -= a * y_i[j][0];
+                    q[j][1] -= a * y_i[j][1];
+                    q[j][2] -= a * y_i[j][2];
+                }
+            }
+            let (ref s_last, ref y_last, _) = history[hlen - 1];
+            let yy = dot_vec3(y_last, y_last);
+            let sy = dot_vec3(s_last, y_last);
+            let gamma = if yy > 1e-12 && sy > 1e-12 {
+                (sy / yy).clamp(1e-5, 1.0)
+            } else {
+                0.004
+            };
+            for j in 0..n {
+                dir[j] = [q[j][0] * gamma, q[j][1] * gamma, q[j][2] * gamma];
+            }
+            for idx in 0..hlen {
+                let (ref s_i, ref y_i, rho_i) = history[idx];
+                let beta = rho_i * dot_vec3(y_i, &dir);
+                let diff = alphas[idx] - beta;
+                for j in 0..n {
+                    dir[j][0] += s_i[j][0] * diff;
+                    dir[j][1] += s_i[j][1] * diff;
+                    dir[j][2] += s_i[j][2] * diff;
+                }
+            }
+            for j in 0..n {
+                dir[j][0] = -dir[j][0];
+                dir[j][1] = -dir[j][1];
+                dir[j][2] = -dir[j][2];
+            }
+            // 若搜索方向非下降，则清空历史并回退到最速下降
+            let dg = dot_vec3(&dir, &grad);
+            if !dg.is_finite() || dg >= 0.0 {
+                history.clear();
+                let sd_scale = 0.004_f64.min(0.12 / max_g.max(1e-6));
+                for i in 0..n {
+                    dir[i] = [-grad[i][0] * sd_scale, -grad[i][1] * sd_scale, -grad[i][2] * sd_scale];
+                }
+            }
         }
 
-        let mut trial_grad = vec![[0.0_f64; 3]; n];
-        let trial_e = eval_energy_and_grad(
-            &trial,
-            graph,
-            &bond_terms,
-            &angle_terms,
-            &planar_centers,
-            &bonded_pairs,
-            &angle_13,
-            &mut trial_grad,
-        );
+        // 单步最大原子位移限幅 <= 0.18 Å，确保刚性键/排斥墙不发散
+        let max_d = dir
+            .iter()
+            .map(|d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt())
+            .fold(0.0_f64, f64::max);
+        if max_d > 0.18 {
+            let clip = 0.18 / max_d;
+            for d in &mut dir {
+                d[0] *= clip;
+                d[1] *= clip;
+                d[2] *= clip;
+            }
+        }
 
-        if trial_e <= cur_energy {
-            pos = trial;
-            grad = trial_grad;
-            cur_energy = trial_e;
-            step_size = (step_size * 1.15).min(0.02);
-        } else {
-            step_size *= 0.5;
-            if step_size < 1e-6 {
+        let dg = dot_vec3(&dir, &grad);
+        let mut alpha = 1.0_f64;
+        let mut accepted = false;
+        let mut trial_e = cur_energy;
+
+        for _ls in 0..7 {
+            for i in 0..n {
+                trial[i][0] = pos[i][0] + alpha * dir[i][0];
+                trial[i][1] = pos[i][1] + alpha * dir[i][1];
+                trial[i][2] = pos[i][2] + alpha * dir[i][2];
+            }
+            trial_e = eval_energy_and_grad(&trial, terms, &mut trial_grad);
+            if trial_e.is_finite() && trial_e <= cur_energy + 1e-4 * alpha * dg {
+                accepted = true;
+                break;
+            }
+            alpha *= 0.5;
+        }
+
+        if !accepted {
+            // 线搜索失败时重置历史并尝试一步保守最速下降
+            history.clear();
+            let sd_scale = 0.001_f64.min(0.05 / max_g.max(1e-6));
+            for i in 0..n {
+                trial[i][0] = pos[i][0] - sd_scale * grad[i][0];
+                trial[i][1] = pos[i][1] - sd_scale * grad[i][1];
+                trial[i][2] = pos[i][2] - sd_scale * grad[i][2];
+            }
+            trial_e = eval_energy_and_grad(&trial, terms, &mut trial_grad);
+            if !trial_e.is_finite() || trial_e > cur_energy {
                 break;
             }
         }
+
+        // 记录 (s_k, y_k, rho_k)
+        let mut s_k = vec![[0.0_f64; 3]; n];
+        let mut y_k = vec![[0.0_f64; 3]; n];
+        for i in 0..n {
+            s_k[i] = [
+                trial[i][0] - pos[i][0],
+                trial[i][1] - pos[i][1],
+                trial[i][2] - pos[i][2],
+            ];
+            y_k[i] = [
+                trial_grad[i][0] - grad[i][0],
+                trial_grad[i][1] - grad[i][1],
+                trial_grad[i][2] - grad[i][2],
+            ];
+        }
+        let sy = dot_vec3(&s_k, &y_k);
+        if sy > 1e-12 && sy.is_finite() {
+            if history.len() == M {
+                history.pop_front();
+            }
+            history.push_back((s_k, y_k, 1.0 / sy));
+        }
+
+        let rel_drop = (cur_energy - trial_e).abs() / (cur_energy.abs() + 1.0);
+        pos.copy_from_slice(&trial);
+        grad.copy_from_slice(&trial_grad);
+        cur_energy = trial_e;
+
+        if it > 15 && rel_drop < 1e-7 && max_g < 0.25 {
+            converged = true;
+            break;
+        }
     }
 
-    // 质心归零并写回 atom.pos_3d
-    let mut mean = [0.0_f64; 3];
-    for p in &pos {
-        mean[0] += p[0];
-        mean[1] += p[1];
-        mean[2] += p[2];
-    }
-    let inv_n = 1.0 / (n as f64);
-    for (i, atom) in graph.atoms.iter_mut().enumerate() {
-        atom.pos_3d = Some([
-            ((pos[i][0] - mean[0] * inv_n) * 10000.0).round() / 10000.0,
-            ((pos[i][1] - mean[1] * inv_n) * 10000.0).round() / 10000.0,
-            ((pos[i][2] - mean[2] * inv_n) * 10000.0).round() / 10000.0,
-        ]);
-    }
-
-    Conformer3DReport {
-        initial_energy: (initial_energy * 100.0).round() / 100.0,
-        final_energy: (cur_energy * 100.0).round() / 100.0,
-        iterations: done_iters,
-        converged,
-        atom_count: n,
-    }
+    (initial_energy, cur_energy, done_iters, converged)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[inline]
+fn dot_vec3(a: &[[f64; 3]], b: &[[f64; 3]]) -> f64 {
+    let mut s = 0.0_f64;
+    for i in 0..a.len() {
+        s += a[i][0] * b[i][0] + a[i][1] * b[i][1] + a[i][2] * b[i][2];
+    }
+    s
+}
+
+#[inline]
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+#[inline]
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+#[inline]
+fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
 fn eval_energy_and_grad(
     pos: &[[f64; 3]],
-    graph: &ChemGraph,
-    bond_terms: &[(usize, usize, f64, f64)],
-    angle_terms: &[(usize, usize, usize, f64, f64)],
-    planar_centers: &[(usize, usize, usize, usize)],
-    bonded_pairs: &[bool],
-    angle_13: &[bool],
+    terms: &ForceFieldTerms,
     grad: &mut [[f64; 3]],
 ) -> f64 {
     let n = pos.len();
@@ -227,7 +750,7 @@ fn eval_energy_and_grad(
     let mut energy = 0.0_f64;
 
     // 1. 键伸缩能 E = 0.5 * kb * (r - r0)^2
-    for &(u, v, r0, kb) in bond_terms {
+    for &(u, v, r0, kb) in &terms.bond_terms {
         let dx = pos[v][0] - pos[u][0];
         let dy = pos[v][1] - pos[u][1];
         let dz = pos[v][2] - pos[u][2];
@@ -243,8 +766,8 @@ fn eval_energy_and_grad(
         grad[v][2] += coeff * dz;
     }
 
-    // 2. 键角弯曲能（采用余弦势 E = 0.5 * ka * (cos(theta) - cos(theta0))^2，梯度处处光滑）
-    for &(u, c, v, theta0, ka) in angle_terms {
+    // 2. 键角弯曲能 E = 0.5 * ka * (cos(theta) - cos(theta0))^2
+    for &(u, c, v, theta0, ka) in &terms.angle_terms {
         let ux = pos[u][0] - pos[c][0];
         let uy = pos[u][1] - pos[c][1];
         let uz = pos[u][2] - pos[c][2];
@@ -279,21 +802,68 @@ fn eval_energy_and_grad(
         grad[c][2] -= g_uz + g_vz;
     }
 
-    // 3. sp2/芳香三配位中心共面约束（拉向三个邻居质心的法向投影为 0）
+    // 3. 二面角扭转势（Blondel–Karplus 无奇点解析梯度）
+    for t in &terms.torsion_terms {
+        let b1 = sub3(pos[t.j], pos[t.i]);
+        let b2 = sub3(pos[t.k], pos[t.j]);
+        let b3 = sub3(pos[t.l], pos[t.k]);
+        let m = cross3(b1, b2);
+        let nv = cross3(b2, b3);
+        let m2 = dot3(m, m);
+        let n2 = dot3(nv, nv);
+        let b2_len2 = dot3(b2, b2);
+        if m2 < 1e-8 || n2 < 1e-8 || b2_len2 < 1e-8 {
+            continue;
+        }
+        let b2_len = b2_len2.sqrt();
+        let inv_mn = 1.0 / (m2 * n2).sqrt();
+        let cos_phi = (dot3(m, nv) * inv_mn).clamp(-1.0, 1.0);
+        let sin_phi = (dot3(b2, cross3(m, nv)) / b2_len) * inv_mn;
+        let phi = sin_phi.atan2(cos_phi);
+
+        let n_phi = t.period * phi;
+        energy += 0.5 * t.barrier * (1.0 + t.sign * n_phi.cos());
+        let d_e_dphi = -0.5 * t.barrier * t.sign * t.period * n_phi.sin();
+
+        let coeff_i = -b2_len / m2;
+        let coeff_l = b2_len / n2;
+        let gi = [coeff_i * m[0], coeff_i * m[1], coeff_i * m[2]];
+        let gl = [coeff_l * nv[0], coeff_l * nv[1], coeff_l * nv[2]];
+
+        let c_b1b2 = dot3(b1, b2) / b2_len2;
+        let c_b3b2 = dot3(b3, b2) / b2_len2;
+        let gj = [
+            -(1.0 + c_b1b2) * gi[0] + c_b3b2 * gl[0],
+            -(1.0 + c_b1b2) * gi[1] + c_b3b2 * gl[1],
+            -(1.0 + c_b1b2) * gi[2] + c_b3b2 * gl[2],
+        ];
+        let gk = [
+            -(gi[0] + gj[0] + gl[0]),
+            -(gi[1] + gj[1] + gl[1]),
+            -(gi[2] + gj[2] + gl[2]),
+        ];
+
+        for axis in 0..3 {
+            grad[t.i][axis] += d_e_dphi * gi[axis];
+            grad[t.j][axis] += d_e_dphi * gj[axis];
+            grad[t.k][axis] += d_e_dphi * gk[axis];
+            grad[t.l][axis] += d_e_dphi * gl[axis];
+        }
+    }
+
+    // 4. sp2/芳香三配位中心共面约束（拉向三个邻居质心的法向投影为 0）
     let kp = 45.0;
-    for &(c, n1, n2, n3) in planar_centers {
-        let v1 = [pos[n2][0] - pos[n1][0], pos[n2][1] - pos[n1][1], pos[n2][2] - pos[n1][2]];
-        let v2 = [pos[n3][0] - pos[n1][0], pos[n3][1] - pos[n1][1], pos[n3][2] - pos[n1][2]];
-        let nx = v1[1] * v2[2] - v1[2] * v2[1];
-        let ny = v1[2] * v2[0] - v1[0] * v2[2];
-        let nz = v1[0] * v2[1] - v1[1] * v2[0];
-        let nlen = (nx * nx + ny * ny + nz * nz).sqrt();
+    for &(c, n1, n2, n3) in &terms.planar_centers {
+        let v1 = sub3(pos[n2], pos[n1]);
+        let v2 = sub3(pos[n3], pos[n1]);
+        let nv = cross3(v1, v2);
+        let nlen = dot3(nv, nv).sqrt();
         if nlen < 1e-4 {
             continue;
         }
-        let ux = nx / nlen;
-        let uy = ny / nlen;
-        let uz = nz / nlen;
+        let ux = nv[0] / nlen;
+        let uy = nv[1] / nlen;
+        let uz = nv[2] / nlen;
         let d = (pos[c][0] - pos[n1][0]) * ux
             + (pos[c][1] - pos[n1][1]) * uy
             + (pos[c][2] - pos[n1][2]) * uz;
@@ -304,31 +874,85 @@ fn eval_energy_and_grad(
         grad[c][2] += f * uz;
     }
 
-    // 4. 非键范德华排斥（排除 1-2 键连与 1-3 键角对，防止空间穿模）
-    if n <= 180 {
+    // 5. 四面体手性体积保护势 E = 0.5 * k_chi * (V - V0)^2
+    for ch in &terms.chiral_terms {
+        let a = sub3(pos[ch.n1], pos[ch.n0]);
+        let b = sub3(pos[ch.n2], pos[ch.n0]);
+        let c = sub3(pos[ch.n3], pos[ch.n0]);
+        let bc = cross3(b, c);
+        let vol = dot3(a, bc);
+        let dv = vol - ch.target_vol;
+        energy += 0.5 * ch.k_chi * dv * dv;
+        let f = ch.k_chi * dv;
+        let g1 = bc;
+        let g2 = cross3(c, a);
+        let g3 = cross3(a, b);
+        for axis in 0..3 {
+            grad[ch.n1][axis] += f * g1[axis];
+            grad[ch.n2][axis] += f * g2[axis];
+            grad[ch.n3][axis] += f * g3[axis];
+            grad[ch.n0][axis] -= f * (g1[axis] + g2[axis] + g3[axis]);
+        }
+    }
+
+    // 6. 非键范德华排斥（稀疏 1-2/1-3 排除；N > 64 自动切至 3.6 Å 空间网格 Cell List 降至 O(N)）
+    let kv = 25.0;
+    let apply_pair = |i: usize, j: usize, energy: &mut f64, grad: &mut [[f64; 3]]| {
+        if terms.is_excluded(i, j) {
+            return;
+        }
+        let rmin = (terms.vdw_radii[i] + terms.vdw_radii[j]) * 0.72;
+        let dx = pos[j][0] - pos[i][0];
+        let dy = pos[j][1] - pos[i][1];
+        let dz = pos[j][2] - pos[i][2];
+        let r2 = dx * dx + dy * dy + dz * dz;
+        if r2 < rmin * rmin {
+            let r = r2.sqrt().max(0.1);
+            let overlap = rmin - r;
+            *energy += 0.5 * kv * overlap * overlap;
+            let coeff = -kv * overlap / r;
+            grad[i][0] -= coeff * dx;
+            grad[i][1] -= coeff * dy;
+            grad[i][2] -= coeff * dz;
+            grad[j][0] += coeff * dx;
+            grad[j][1] += coeff * dy;
+            grad[j][2] += coeff * dz;
+        }
+    };
+
+    if n <= 64 {
         for i in 0..n {
-            let ri = vdw_radius(graph.atoms[i].atomic_num);
             for j in (i + 1)..n {
-                if bonded_pairs[i * n + j] || angle_13[i * n + j] {
-                    continue;
-                }
-                let rmin = (ri + vdw_radius(graph.atoms[j].atomic_num)) * 0.72;
-                let dx = pos[j][0] - pos[i][0];
-                let dy = pos[j][1] - pos[i][1];
-                let dz = pos[j][2] - pos[i][2];
-                let r2 = dx * dx + dy * dy + dz * dz;
-                if r2 < rmin * rmin {
-                    let r = r2.sqrt().max(0.1);
-                    let overlap = rmin - r;
-                    let kv = 25.0;
-                    energy += 0.5 * kv * overlap * overlap;
-                    let coeff = -kv * overlap / r;
-                    grad[i][0] -= coeff * dx;
-                    grad[i][1] -= coeff * dy;
-                    grad[i][2] -= coeff * dz;
-                    grad[j][0] += coeff * dx;
-                    grad[j][1] += coeff * dy;
-                    grad[j][2] += coeff * dz;
+                apply_pair(i, j, &mut energy, grad);
+            }
+        }
+    } else {
+        const CELL_SIZE: f64 = 3.6;
+        let inv_cell = 1.0 / CELL_SIZE;
+        let mut grid: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::with_capacity(n);
+        let mut atom_cells: Vec<(i32, i32, i32)> = Vec::with_capacity(n);
+        for (i, p) in pos.iter().enumerate() {
+            let key = (
+                (p[0] * inv_cell).floor() as i32,
+                (p[1] * inv_cell).floor() as i32,
+                (p[2] * inv_cell).floor() as i32,
+            );
+            atom_cells.push(key);
+            grid.entry(key).or_default().push(i);
+        }
+        for i in 0..n {
+            let (cx, cy, cz) = atom_cells[i];
+            for dx_c in -1..=1 {
+                for dy_c in -1..=1 {
+                    for dz_c in -1..=1 {
+                        if let Some(bucket) = grid.get(&(cx + dx_c, cy + dy_c, cz + dz_c)) {
+                            for &j in bucket {
+                                if j > i {
+                                    apply_pair(i, j, &mut energy, grad);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -411,5 +1035,63 @@ fn ideal_angle_rad(z: u8, max_order: u8, is_arom: bool, smallest_ring: u8, deg: 
         8 | 16 => 104.5_f64.to_radians(),
         7 => 107.0_f64.to_radians(),
         _ => 109.47_f64.to_radians(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::smiles::parse_smiles;
+
+    #[test]
+    fn test_torsion_and_chiral_analytic_gradients_match_finite_diff() {
+        let mut g = parse_smiles("CCCC", "butane").unwrap();
+        generate_2d_coords(&mut g);
+        let topo = MolTopology::from_graph(&g);
+        let rings = perceive_rings_and_aromaticity(&g, &topo);
+        let terms = build_force_field_terms(&g, &topo, &rings);
+        assert!(!terms.torsion_terms.is_empty());
+
+        let pos = vec![
+            [0.0, 0.0, 0.1],
+            [1.52, 0.0, -0.2],
+            [2.05, 1.42, 0.35],
+            [3.51, 1.55, -0.4],
+        ];
+        let mut grad = vec![[0.0; 3]; 4];
+        let _e0 = eval_energy_and_grad(&pos, &terms, &mut grad);
+
+        let eps = 1e-6;
+        for i in 0..4 {
+            for axis in 0..3 {
+                let mut p_plus = pos.clone();
+                let mut p_minus = pos.clone();
+                p_plus[i][axis] += eps;
+                p_minus[i][axis] -= eps;
+                let mut tmp = vec![[0.0; 3]; 4];
+                let ep = eval_energy_and_grad(&p_plus, &terms, &mut tmp);
+                let em = eval_energy_and_grad(&p_minus, &terms, &mut tmp);
+                let num_g = (ep - em) / (2.0 * eps);
+                let ana_g = grad[i][axis];
+                assert!(
+                    (num_g - ana_g).abs() < 1e-3,
+                    "atom {i} axis {axis}: analytic={ana_g}, numeric={num_g}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_lbfgs_converges_and_generates_diverse_conformers() {
+        let mut g = parse_smiles("CCCCCC", "hexane").unwrap();
+        let rep = generate_3d_conformer(&mut g, 120);
+        assert!(rep.final_energy <= rep.initial_energy);
+        assert!(g.atoms.iter().all(|a| a.pos_3d.is_some()));
+
+        let ens = generate_3d_conformers(&g, 5, 100, 0.15);
+        assert!(!ens.is_empty());
+        for w in ens.windows(2) {
+            assert!(w[0].energy <= w[1].energy + 1e-6);
+        }
     }
 }

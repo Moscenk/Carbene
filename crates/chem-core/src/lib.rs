@@ -22,6 +22,7 @@ pub mod projections;
 pub mod pub_tools;
 pub mod rings;
 pub mod smarts;
+pub mod smirks;
 pub mod smiles;
 pub mod spectroscopy;
 pub mod stereo;
@@ -37,7 +38,9 @@ pub use be_matrix::{
 };
 pub use cdxml::{export_cdxml, parse_cdxml, parse_v3000_molfile};
 pub use cip::{assign_cip_labels, compare_cip_substituents, CipConfig, CipReport, EzConfig};
-pub use conformer_3d::{generate_3d_conformer, Conformer3DReport};
+pub use conformer_3d::{
+    generate_3d_conformer, generate_3d_conformers, Conformer3DReport, ConformerEnsembleItem,
+};
 pub use coordination::{
     evaluate_18e_rule, reconcile_coordination_after_reaction, CoordinationLayer, DativeBond,
     ElectronCountReport, MultiCenterGroup, MultiCenterKind,
@@ -75,8 +78,13 @@ pub use pub_tools::{
 };
 pub use rings::{perceive_rings_and_aromaticity, RingInfo};
 pub use smarts::{
-    detect_functional_groups, find_smarts_matches, parse_smarts, smarts_match, FunctionalGroupHit,
-    SmartsPattern,
+    batch_smarts_match, detect_functional_groups, detect_functional_groups_with_ctx,
+    find_smarts_matches, find_smarts_matches_with_ctx, find_smarts_matches_with_screen,
+    parse_smarts, smarts_match, FunctionalGroupHit, MolScreeningProfile, SmartsPattern,
+};
+pub use smirks::{
+    apply_smirks, apply_smirks_str, parse_smirks, ProductTemplate, ProductTemplateAtom,
+    SmirksProductSet, SmirksTransform,
 };
 pub use smiles::{parse_smiles, to_canonical_smiles};
 pub use spectroscopy::{

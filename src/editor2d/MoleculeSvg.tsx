@@ -568,9 +568,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       ? graph.bonds.filter((b) => crossingOverBonds.has(b.id))
       : [];
   const bondBridgeHaloColor = 'var(--cb-mol-bg)';
-  // 离域体系统一渲染标准：纯实线同单键目标线宽 baseStroke，统一内切圆半径 r = a - 0.2L
+  // 离域体系统一渲染标准：纯实线同单键目标线宽 baseStroke，统一内切圆半径 r = a - 0.10L̄
   const DELOC_STROKE = baseStroke;
-  const DELOC_INSET_RATIO = 0.2;
+  const DELOC_INSET_RATIO = 0.1;
   const wrapPi = (rad: number) => {
     let x = rad;
     while (x > Math.PI) x -= 2 * Math.PI;
@@ -856,7 +856,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   /**
    * 在已补齐（或固有）的凸多边形内绘制纯实线内切正圆离域弧：
    * - 圆心角严格按 θ = 2π * k / totalEdges 对称展开；
-   * - 半径统一为内切正圆半径 r = apothem - 0.2L（彻底消除 3.5° 椭圆跳变）。
+   * - 半径统一为内切正圆半径 r = apothem - 0.10L̄（彻底消除 3.5° 椭圆跳变）。
    */
   const buildConvexPolygonDelocArc = (
     polyPts: Array<[number, number]>,
@@ -894,7 +894,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
   /**
    * 开放多折锯齿链单侧偏移路径构建：
-   * - 每个凹拐点按完整等边多边形内切圆生成完整圆弧（r = a - 0.2L̄，圆心角覆盖相邻两条完整键，如 120° 锯齿链对应 120° 完整圆弧）；
+   * - 每个凹拐点按完整等边多边形内切圆生成完整圆弧（r = a - 0.10L̄，圆心角覆盖相邻两条完整键，如 120° 锯齿链对应 120° 完整圆弧）；
    * - 相邻完整圆弧的端点之间直接以单条直线段连接（自然越过中间凸顶点，无延长切线、无外绕圆弧、无尖角折点）；
    * - 返回 SVG d、精确总长度 totalLength 及外部取代基拥挤度 crowdScore。
    */
@@ -953,7 +953,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const turn = uPrev[0] * uNext[1] - uPrev[1] * uNext[0];
       if (Math.abs(turn) < 1e-3) continue;
       if (turn * sideSign > 0) {
-        // 凹拐点：按完整等边多边形补齐，取覆盖相邻两键的完整内切圆弧（r = a - 0.2L̄）
+        // 凹拐点：按完整等边多边形补齐，取覆盖相邻两键的完整内切圆弧（r = a - 0.10L̄）
         const e1x = -uPrev[0];
         const e1y = -uPrev[1];
         const e2x = uNext[0];
@@ -1713,7 +1713,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (bond.order === 3) {
-            // 线性三键严格 100% 等长绘制，相邻线间距统一为 20% 键长（multiBondGap）
+            // 线性三键严格 100% 等长绘制，相邻线间距统一为 10% 键长（multiBondGap）
             const off = multiBondGap;
             return (
               <g>
