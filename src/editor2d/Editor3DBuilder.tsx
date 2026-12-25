@@ -1975,12 +1975,14 @@ export const Editor3DBuilder: React.FC = () => {
         )}
         {marqueeBox && (
           <div
-            className="pointer-events-none absolute z-10 border border-dashed cb-border-accent-soft cb-bg-accent-soft"
+            className="pointer-events-none absolute z-10 border border-dashed cb-border-accent-soft"
             style={{
               left: marqueeBox.x,
               top: marqueeBox.y,
               width: marqueeBox.w,
               height: marqueeBox.h,
+              // 与主画布一致：框选填充必须是半透明，不能用不透明的 cb-bg-accent-soft
+              backgroundColor: 'color-mix(in srgb, var(--cb-accent) 10%, transparent)',
             }}
           />
         )}

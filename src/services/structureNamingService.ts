@@ -272,7 +272,7 @@ export function formatIupacDisplaySuperscripts(name: string): string {
  * 规范化并去重「俗称」展示：
  * 1. 自动剥离俗称末尾与英文名或主标题重复的括号英文（如 "溴苯 (Bromobenzene)" → "溴苯"）
  * 2. 若去括号后的俗称与主标题或英文名实质相同（忽略大小写/空格），返回 undefined，彻底杜绝
- *    "俗称：溴苯 (Bromobenzene) · bromobenzene" 这类多处重复展示。
+ *    "溴苯 (Bromobenzene) · bromobenzene" 这类多处重复展示。
  */
 export function formatDistinctCommonName(
   commonName?: string | null,

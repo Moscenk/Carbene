@@ -1648,7 +1648,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                               {iupacZh}
                               {distinctCommon ? (
                                 <span className="ml-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                                  （俗称：{distinctCommon}）
+                                  （{distinctCommon}）
                                 </span>
                               ) : null}
                             </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Database, Download, FolderOpen, Globe, LayoutGrid, Maximize, Monitor, Palette, Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
+import { Check, Database, Download, FolderOpen, Globe, Languages, LayoutGrid, Maximize, Monitor, Palette, Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { formatBytesCompact } from '../kernel/computeEngineScheduler';
 import { isMobileRuntime } from '../kernel/runtimeEdition';
@@ -97,6 +97,8 @@ export const ThemeModal: React.FC = () => {
   const setCardShowMw = useWorkspaceStore((s) => s.setCardShowMw);
   const bondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
   const setBondStrokeWidth = useWorkspaceStore((s) => s.setBondStrokeWidth);
+  const nameDisplayLocale = useWorkspaceStore((s) => s.nameDisplayLocale);
+  const setNameDisplayLocale = useWorkspaceStore((s) => s.setNameDisplayLocale);
   const statusLightDurationSec = useWorkspaceStore((s) => s.statusLightDurationSec);
   const setStatusLightDurationSec = useWorkspaceStore((s) => s.setStatusLightDurationSec);
   const networkProxyMode = useWorkspaceStore((s) => s.networkProxyMode);
@@ -696,6 +698,39 @@ export const ThemeModal: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          </section>
+          {/* 物质命名默认语言 */}
+          <section className="pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Languages className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                默认语言
+              </div>
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                {nameDisplayLocale === 'en' ? 'English' : '中文'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {([
+                ['zh', '中文', '卡片主标题优先中文常用名，副标题优先中文系统/标准名；缺失时回退英文'],
+                ['en', 'English', '主标题优先英文常用名，副标题优先英文系统/标准名；缺失时回退中文'],
+              ] as const).map(([val, lbl, tip]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setNameDisplayLocale(val)}
+                  title={tip}
+                  className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                    nameDisplayLocale === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="mt-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+              左上主标题：常用名优先；左下：系统/标准名优先。缺失或重复时自动回退，无中文译名则使用英文。
             </div>
           </section>
           {/* 横竖屏布局 */}

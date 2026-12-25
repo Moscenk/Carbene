@@ -63,11 +63,11 @@ import {
   type ReactionIntermediateBlueprint,
 } from '../kernel/mechanismStageBuilder';
 import { isReactionModelReady, predictPhyschemOffline, saveTextFile } from '../kernel/kernelBridge';
+import { resolveCardNames } from '../services/cardNaming';
 import { graphToSmilesWorker } from '../services/oclWorkerClient';
 import {
   formatDistinctCommonName,
   formatIupacDisplaySuperscripts,
-  isDatabaseRegistryId,
 } from '../services/structureNamingService';
 import { computeSummary } from '../kernel/localKernel';
 import { isEffectiveNuclearEdge, isPureNuclideOrParticleGraph } from '../kernel/nuclearChemEngine';
@@ -85,14 +85,6 @@ import {
   evaluateContinuousEquilibrium,
   evaluateThermalPhaseBoundaries,
 } from '../kernel/phaseDiagramEngine';
-import {
-  ensureIonNameEn,
-  ensureIonTitleZh,
-  generateSystematicNameOffline,
-  translateIupacEnToZh,
-  verifyChineseTitleAgainstGraph,
-  verifyIupacNameAgainstGraph,
-} from '../kernel/iupacEngine';
 import {
   SANDBOX_PRESSURE_ATM_MAX,
   SANDBOX_PRESSURE_ATM_MIN,
@@ -243,6 +235,7 @@ export const InfiniteCanvas: React.FC = () => {
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
   const bondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
+  const nameDisplayLocale = useWorkspaceStore((s) => s.nameDisplayLocale);
   const setBondStrokeWidth = useWorkspaceStore((s) => s.setBondStrokeWidth);
   const cardFormulaMode = useWorkspaceStore((s) => s.cardFormulaMode);
   const cardShowHillFormula = useWorkspaceStore((s) => s.cardShowHillFormula);
@@ -5438,25 +5431,8 @@ export const InfiniteCanvas: React.FC = () => {
                       {isMultiPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
                     </button>
                       {(() => {
-                        const isPureNuclideOrParticle =
-                          node.graph.atoms.some((a) => a.atomic_num <= 0) ||
-                          (node.graph.atoms.length === 1 &&
-                            node.graph.atoms[0].isotope != null &&
-                            node.graph.atoms[0].isotope > 0);
-                        const rawCleanNodeTitle = isPureNuclideOrParticle
-                          ? node.title.trim()
-                          : stripFormulaSuffixFromTitle(node.title);
-                        const baseCleanTitle = isPureNuclideOrParticle
-                          ? rawCleanNodeTitle
-                          : !verifyChineseTitleAgainstGraph(rawCleanNodeTitle, node.graph).valid
-                            ? node.iupac_en && verifyIupacNameAgainstGraph(node.iupac_en, node.graph).valid
-                              ? translateIupacEnToZh(node.iupac_en)
-                              : generateSystematicNameOffline(node.graph).nameZh
-                            : rawCleanNodeTitle;
-                        const cleanNodeTitle =
-                          !isPureNuclideOrParticle && summary.net_charge !== 0
-                            ? ensureIonTitleZh(baseCleanTitle, summary.net_charge)
-                            : baseCleanTitle;
+                        const resolvedCardName = resolveCardNames(node, nameDisplayLocale);
+                        const cleanNodeTitle = resolvedCardName.title;
                         const distinctCommon = formatDistinctCommonName(
                           node.common_name,
                           cleanNodeTitle,
@@ -5467,7 +5443,7 @@ export const InfiniteCanvas: React.FC = () => {
                             onPointerDown={(e) => e.stopPropagation()}
                             title={[
                               cleanNodeTitle,
-                              distinctCommon ? `俗称：${distinctCommon}` : '',
+                              distinctCommon ?? '',
                               node.iupac_en ?? '',
                               node.inchikey ? `InChIKey: ${node.inchikey}` : '',
                             ]
@@ -5681,62 +5657,20 @@ export const InfiniteCanvas: React.FC = () => {
                   })()}
                 </div>
 
-                {/* 系统英文 IUPAC / 俗名副标题（所有非空物质卡片统一显示双行：名称 + 分子式） */}
+                {/* 卡片副标题（按默认语言优先常用/系统名；不再显示“俗称”前缀） */}
                 {(() => {
-                  let subtitleEn =
-                    node.iupac_en &&
-                    !/^(?:inorganic\s*species|empty)$/i.test(node.iupac_en.trim()) &&
-                    !isDatabaseRegistryId(node.iupac_en) &&
-                    (isPureNuclideOrParticle ||
-                      summary.net_charge === 0 ||
-                      verifyIupacNameAgainstGraph(node.iupac_en, node.graph).valid)
-                      ? node.iupac_en
-                      : undefined;
-                  const nodeFormula = summary.formula;
-                  if (!subtitleEn && node.graph.atoms.length > 0) {
-                    const sys = generateSystematicNameOffline(node.graph);
-                    if (
-                      sys.nameEn &&
-                      sys.nameEn !== 'Empty' &&
-                      !/^inorganic\s*species$/i.test(sys.nameEn.trim()) &&
-                      !isDatabaseRegistryId(sys.nameEn) &&
-                      sys.nameEn !== nodeFormula
-                    ) {
-                      subtitleEn = sys.nameEn;
-                    } else if (sys.nameZh && sys.nameZh !== node.title && sys.nameZh !== nodeFormula) {
-                      subtitleEn = sys.nameZh;
-                    }
-                  }
-                  if (!isPureNuclideOrParticle && summary.net_charge !== 0 && subtitleEn && !/[\u4e00-\u9fff]/.test(subtitleEn)) {
-                    subtitleEn = ensureIonNameEn(subtitleEn, summary.net_charge);
-                  }
-                  if (
-                    subtitleEn &&
-                    (subtitleEn.trim().toLowerCase() === node.title.trim().toLowerCase() ||
-                      subtitleEn.trim() === nodeFormula)
-                  ) {
-                    subtitleEn = undefined;
-                  }
-                  const formattedSubtitleEn = subtitleEn
-                    ? formatIupacDisplaySuperscripts(subtitleEn)
+                  const resolvedCardName = resolveCardNames(node, nameDisplayLocale);
+                  const formattedSubtitle = resolvedCardName.subtitle
+                    ? formatIupacDisplaySuperscripts(resolvedCardName.subtitle)
                     : undefined;
-                  const cleanCommonName = formatDistinctCommonName(
-                    node.common_name,
-                    stripFormulaSuffixFromTitle(node.title),
-                    formattedSubtitleEn
-                  );
-                  const hasSubtitle = Boolean(formattedSubtitleEn || cleanCommonName);
-                  if (!hasSubtitle) return null;
+                  if (!formattedSubtitle) return null;
                   return (
                     <div
                       onPointerDown={(e) => e.stopPropagation()}
-                      title={[cleanCommonName ? `俗称：${cleanCommonName}` : '', formattedSubtitleEn ?? '']
-                        .filter(Boolean)
-                        .join(' · ')}
+                      title={formattedSubtitle}
                       className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] leading-tight text-slate-400 break-words line-clamp-2 select-text cursor-text shrink-0"
                     >
-                      {cleanCommonName ? `俗称：${cleanCommonName}${formattedSubtitleEn ? ' · ' : ''}` : ''}
-                      {formattedSubtitleEn ?? ''}
+                      {formattedSubtitle}
                     </div>
                   );
                 })()}
@@ -5848,12 +5782,13 @@ export const InfiniteCanvas: React.FC = () => {
         {/* 矩形框选区域 */}
         {marqueeBox && (
           <div
-            className="pointer-events-none absolute border-2 cb-border-accent-soft cb-bg-accent-soft rounded-sm z-50"
+            className="pointer-events-none absolute border-2 cb-border-accent-soft rounded-sm z-50"
             style={{
               left: Math.min(marqueeBox.x0, marqueeBox.x1),
               top: Math.min(marqueeBox.y0, marqueeBox.y1),
               width: Math.abs(marqueeBox.x1 - marqueeBox.x0),
               height: Math.abs(marqueeBox.y1 - marqueeBox.y0),
+              backgroundColor: 'color-mix(in srgb, var(--cb-accent) 10%, transparent)',
             }}
           />
         )}

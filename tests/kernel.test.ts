@@ -144,6 +144,7 @@ import {
 import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
 import { applyCageLayoutToGraph, computeCageLayoutCoords, computeCageStereoBonds, detectHelicalChirality, normalizeMetalloceneGraph } from '../src/editor2d/cageLayoutTemplates';
 import { formatDistinctCommonName, isDatabaseRegistryId } from '../src/services/structureNamingService';
+import { resolveCardNames, selectCardNames } from '../src/services/cardNaming';
 import {
   CANVAS_CARD_H,
   CANVAS_CARD_W,
@@ -12746,6 +12747,74 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #166（Clar 开壳双自由基 + 富勒烯零自由基 + 8e 孤对成对 + Ir-192/Co-60 γ 光子 + 结构简式直译 + 多相态 O₂ 溶剂门控）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #167：卡片双层命名（常用名→主标题 / 系统-标准名→副标题；默认语言中/英 + 去重回退 + 防角色颠倒）
+  try {
+    const buildNode = (smi: string, title: string, iupac_en?: string, common_name?: string): any => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const [, raw] = parseV2000MolfileLocal(m.toMolfile(), 't167-' + title);
+      const g = analyzeGraphLocal(raw as any, true).graph;
+      return { id: 't167-' + title, title, x: 0, y: 0, notes: '', graph: g, iupac_en, common_name };
+    };
+    // 阿司匹林：中文默认主标题=常用名，副标题=中文标准名 乙酰水杨酸；英文默认主标题=Aspirin
+    const asp = buildNode('CC(=O)Oc1ccccc1C(=O)O', '阿司匹林', 'Aspirin', '乙酰水杨酸');
+    const aspZh = resolveCardNames(asp, 'zh');
+    const aspEn = resolveCardNames(asp, 'en');
+    if (aspZh.title !== '阿司匹林' || aspZh.subtitle !== '乙酰水杨酸') {
+      throw new Error('阿司匹林 zh 命名异常: ' + JSON.stringify(aspZh));
+    }
+    if (aspEn.title !== 'Aspirin') {
+      throw new Error('阿司匹林 en 主标题应优先英文: ' + JSON.stringify(aspEn));
+    }
+    // 金刚烷胺：不能再把中文别名当“俗称”或拼两行；中文默认主标题 金刚烷胺 / 副标题 1-氨基金刚烷
+    const ama = buildNode('NC12CC3CC(CC(C3)C1)C2', '金刚烷胺', 'Amantadine', '1-氨基金刚烷');
+    const amaZh = resolveCardNames(ama, 'zh');
+    if (amaZh.title !== '金刚烷胺' || amaZh.subtitle !== '1-氨基金刚烷') {
+      throw new Error('金刚烷胺 zh 命名异常: ' + JSON.stringify(amaZh));
+    }
+    if (amaZh.subtitle && amaZh.subtitle.includes('Amantadine')) {
+      throw new Error('副标题不应再拼接英文常用名: ' + JSON.stringify(amaZh));
+    }
+    // 防角色颠倒：主标题已回退到系统名时，副标题不得退到其它语言的常用名，只能留空或同用系统名
+    const inverted = selectCardNames(
+      { commonZh: [], commonEn: ['English common'], systematicZh: ['中文系统名'], systematicEn: [] },
+      'zh',
+      'C2H6O'
+    );
+    if (inverted.title !== '中文系统名' || inverted.subtitle !== undefined) {
+      throw new Error('出现主系统/副常用颠倒: ' + JSON.stringify(inverted));
+    }
+    // 回退去重：系统名缺失时，标题回退到中文常用名，副标题跳到英文系统名
+    const fallback = selectCardNames(
+      { commonZh: ['中文常用名'], commonEn: ['English common'], systematicZh: [], systematicEn: ['English systematic'] },
+      'zh',
+      'C2H6O'
+    );
+    if (fallback.title !== '中文常用名' || fallback.subtitle !== 'English systematic') {
+      throw new Error('去重回退异常: ' + JSON.stringify(fallback));
+    }
+    // 英文默认语言：主常用(英)→副系统(英)；没有英文系统名时副标题不会重复主标题
+    const enOnly = selectCardNames(
+      { commonZh: ['中文常用名'], commonEn: ['Ethanol'], systematicZh: ['中文系统名'], systematicEn: [] },
+      'en',
+      'C2H6O'
+    );
+    if (enOnly.title !== 'Ethanol' || enOnly.subtitle !== '中文系统名') {
+      throw new Error('英文默认回退异常: ' + JSON.stringify(enOnly));
+    }
+    results.push({
+      name: '回归测试 #167（v1.0.0 卡片命名）：常用名→主标题 / 系统-标准名→副标题、中文/英文默认语言、去重回退与防语义颠倒',
+      ok: true,
+      detail: '阿司匹林 zh=' + JSON.stringify(aspZh) + ' | 金刚烷胺 zh=' + JSON.stringify(amaZh) + ' | 防颠倒/回退/英默认全部通过',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #167（v1.0.0 卡片命名）：常用名→主标题 / 系统-标准名→副标题、中文/英文默认语言、去重回退与防语义颠倒',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

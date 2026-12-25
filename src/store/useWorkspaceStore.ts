@@ -1244,6 +1244,8 @@ export interface WorkspaceState {
   cardShowHillFormula: boolean;
   /** 是否在分子卡片底部显示分子量 MW（默认开启） */
   cardShowMw: boolean;
+  /** 物质卡片命名默认语言：zh=中文优先、en=英文优先；缺失时双向回退 */
+  nameDisplayLocale: 'zh' | 'en';
   /** 2D 分子化学键与离域大Π键统一渲染线宽（CSS px，默认 2.0，范围 1.0–5.0） */
   bondStrokeWidth: number;
   /** 顶栏状态指示灯在任务完成/成功/失败后的颜色持续时长（秒，默认 3s） */
@@ -1612,6 +1614,7 @@ export interface WorkspaceState {
   setCardFormulaMode: (mode: 'condensed' | 'molecular' | 'empirical') => void;
   setCardShowHillFormula: (show: boolean) => void;
   setCardShowMw: (show: boolean) => void;
+  setNameDisplayLocale: (locale: 'zh' | 'en') => void;
   setBondStrokeWidth: (width: number) => void;
   setStatusLightDurationSec: (sec: number) => void;
   flashStatusLight: (tone: 'success' | 'warning' | 'error', text: string) => void;
@@ -2544,6 +2547,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     } catch {
       return true;
     }
+  })(),
+  nameDisplayLocale: (() => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_name_display_locale') : null;
+      if (saved === 'zh' || saved === 'en') return saved;
+    } catch {
+      // ignore
+    }
+    return 'zh';
   })(),
   bondStrokeWidth: (() => {
     try {
@@ -7944,6 +7956,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     st.setViewportLayoutMode('auto');
     st.setCardFormulaMode('condensed');
     st.setCardShowMw(true);
+    st.setNameDisplayLocale('zh');
     st.setBondStrokeWidth(2.0);
     st.setCardShowHillFormula(false);
     st.setStatusLightDurationSec(4);
@@ -8003,6 +8016,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // ignore
     }
     set({ cardShowMw: show });
+  },
+  setNameDisplayLocale: (locale) => {
+    const normalized: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_name_display_locale', normalized);
+      }
+    } catch {
+      // ignore
+    }
+    set({ nameDisplayLocale: normalized });
   },
   setBondStrokeWidth: (width) => {
     const clamped = Math.max(1.0, Math.min(5.0, Math.round((Number(width) || 2.0) * 10) / 10));
@@ -8634,6 +8658,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       cardFormulaMode: s.cardFormulaMode,
       cardShowHillFormula: s.cardShowHillFormula,
       cardShowMw: s.cardShowMw,
+      nameDisplayLocale: s.nameDisplayLocale,
       bondStrokeWidth: s.bondStrokeWidth,
       statusLightDurationSec: s.statusLightDurationSec,
       networkProxyMode: s.networkProxyMode,
@@ -8723,6 +8748,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       if (typeof parsed.cardShowMw === 'boolean') {
         st.setCardShowMw(parsed.cardShowMw);
+      }
+      if (parsed.nameDisplayLocale === 'zh' || parsed.nameDisplayLocale === 'en') {
+        st.setNameDisplayLocale(parsed.nameDisplayLocale);
       }
       if (typeof parsed.bondStrokeWidth === 'number' && Number.isFinite(parsed.bondStrokeWidth)) {
         st.setBondStrokeWidth(parsed.bondStrokeWidth);
