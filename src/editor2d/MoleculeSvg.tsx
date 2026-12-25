@@ -918,7 +918,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       chainPts[chainPts.length - 1][1] - segUnits[lastSegIdx][1] * endTrim + segNormals[lastSegIdx][1] * dOff,
     ];
 
-    interface ZigzagArcSeg {
+    interface ConcaveArcSeg {
+      vertIdx: number;
       inX: number;
       inY: number;
       outX: number;
@@ -927,7 +928,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       sweepFlag: number;
       arcLen: number;
     }
-    const cornerArcs: ZigzagArcSeg[] = [];
+    const concaveArcs: ConcaveArcSeg[] = [];
     for (let i = 1; i < chainPts.length - 1; i++) {
       const [vx, vy] = chainPts[i];
       const uPrev = segUnits[i - 1];
@@ -937,7 +938,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const turn = uPrev[0] * uNext[1] - uPrev[1] * uNext[0];
       if (Math.abs(turn) < 1e-3) continue;
       if (turn * sideSign > 0) {
-        // 凹拐点：内切正圆弧（r = a_i - 0.2L）
+        // 凹拐点：内切正圆弧（r = a_i - 0.2L̄）；凸拐点不延长切线、不画外绕弧，由相邻圆弧端点直接直线连接
         const v1x = -uPrev[0];
         const v1y = -uPrev[1];
         const v2x = uNext[0];
@@ -954,7 +955,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const outY = vy + uNext[1] * tanBack + nNext[1] * dOff;
         const sweepFlag = turn > 0 ? 1 : 0;
         const arcAngle = Math.PI - 2 * halfA;
-        cornerArcs.push({
+        concaveArcs.push({
+          vertIdx: i,
           inX,
           inY,
           outX,
@@ -962,23 +964,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           rArc,
           sweepFlag,
           arcLen: rArc * arcAngle,
-        });
-      } else {
-        // 凸拐点：以顶点为圆心、半径 dOff = 0.2L 的外绕正圆弧（平滑衔接相邻直线段，消除尖角）
-        const inX = vx + nPrev[0] * dOff;
-        const inY = vy + nPrev[1] * dOff;
-        const outX = vx + nNext[0] * dOff;
-        const outY = vy + nNext[1] * dOff;
-        const sweepFlag = turn > 0 ? 1 : 0;
-        const arcAngle = Math.acos(Math.max(-1, Math.min(1, nPrev[0] * nNext[0] + nPrev[1] * nNext[1])));
-        cornerArcs.push({
-          inX,
-          inY,
-          outX,
-          outY,
-          rArc: dOff,
-          sweepFlag,
-          arcLen: dOff * arcAngle,
         });
       }
     }
@@ -995,14 +980,56 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       curY = ty;
     };
 
-    for (const arc of cornerArcs) {
-      pushLine(arc.inX, arc.inY);
-      totalLength += arc.arcLen;
-      d += ` A ${arc.rArc.toFixed(2)} ${arc.rArc.toFixed(2)} 0 0 ${arc.sweepFlag} ${arc.outX.toFixed(2)} ${arc.outY.toFixed(2)}`;
-      curX = arc.outX;
-      curY = arc.outY;
+    // 相邻凹圆弧端点（及首尾端）直接直线连接；仅当直连线段与中间凸拐角净距不足（< 0.12L̄）时，在凸顶点角平分线外侧 dOff 处加单点折连避让
+    const connectWithClearance = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      fromVertIdx: number,
+      toVertIdx: number
+    ) => {
+      const sdx = x2 - x1;
+      const sdy = y2 - y1;
+      const slen = Math.hypot(sdx, sdy);
+      if (slen > 1e-3) {
+        const minClearance = 0.12 * avgDisplayBondLen;
+        for (let vi = fromVertIdx + 1; vi < toVertIdx; vi++) {
+          const [cx, cy] = chainPts[vi];
+          const nPrev = segNormals[vi - 1];
+          const nNext = segNormals[vi];
+          let bx = nPrev[0] + nNext[0];
+          let by = nPrev[1] + nNext[1];
+          const bLen = Math.hypot(bx, by);
+          if (bLen < 1e-4) continue;
+          bx /= bLen;
+          by /= bLen;
+          const t = Math.max(0, Math.min(1, ((cx - x1) * sdx + (cy - y1) * sdy) / (slen * slen)));
+          const px = x1 + sdx * t;
+          const py = y1 + sdy * t;
+          const signedClear = (px - cx) * bx + (py - cy) * by;
+          if (signedClear < minClearance) {
+            pushLine(cx + bx * dOff, cy + by * dOff);
+          }
+        }
+      }
+      pushLine(x2, y2);
+    };
+
+    if (concaveArcs.length === 0) {
+      connectWithClearance(curX, curY, pEnd[0], pEnd[1], 0, chainPts.length - 1);
+    } else {
+      let prevVertIdx = 0;
+      for (const arc of concaveArcs) {
+        connectWithClearance(curX, curY, arc.inX, arc.inY, prevVertIdx, arc.vertIdx);
+        totalLength += arc.arcLen;
+        d += ` A ${arc.rArc.toFixed(2)} ${arc.rArc.toFixed(2)} 0 0 ${arc.sweepFlag} ${arc.outX.toFixed(2)} ${arc.outY.toFixed(2)}`;
+        curX = arc.outX;
+        curY = arc.outY;
+        prevVertIdx = arc.vertIdx;
+      }
+      connectWithClearance(curX, curY, pEnd[0], pEnd[1], prevVertIdx, chainPts.length - 1);
     }
-    pushLine(pEnd[0], pEnd[1]);
 
     // 统计该侧外部取代基与近邻原子拥挤度（用于对称等长锯齿链选更空旷一侧）
     const chainSet = new Set(chainIds);
@@ -2162,37 +2189,87 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })()}
 
-      {/* 3a-1b. Clar 多解迁移六隅体带箭头虚线（从起始圆圈边缘指向迁移目标环心） */}
+      {/* 3a-1b. Clar 开壳自由基红点（按最大键角空档 + 相对分子质心朝外平分线对称避键定位，零硬编码方向） */}
       {showDelocalizedPi &&
-        (delocalizedPi?.openShellClar?.radicalAtomIds ?? []).map((radAtomId, rIdx) => {
-          const radAtom = atomMap.get(radAtomId);
-          if (!radAtom) return null;
-          const [rx, ry] = radAtom.pos_2d;
-          const nbCoords = neighborMap.get(radAtomId)?.coords ?? [];
-          let ox = 0;
-          let oy = 0;
-          for (const [nxp, nyp] of nbCoords) {
-            const dx = rx - nxp;
-            const dy = ry - nyp;
-            const l = Math.hypot(dx, dy) || 1;
-            ox += dx / l;
-            oy += dy / l;
+        (delocalizedPi?.openShellClar?.radicalAtomIds ?? []).length > 0 &&
+        (() => {
+          let molCx = 0;
+          let molCy = 0;
+          for (const a of graph.atoms) {
+            molCx += a.pos_2d[0];
+            molCy += a.pos_2d[1];
           }
-          const oLen = Math.hypot(ox, oy);
-          const dirX = oLen > 1e-3 ? ox / oLen : 0;
-          const dirY = oLen > 1e-3 ? oy / oLen : -1;
-          const dist = Math.max(9.5, baseStroke * 4.5);
-          const dotX = rx + dirX * dist;
-          const dotY = ry + dirY * dist;
-          const dotCol = isDark ? '#f87171' : '#dc2626';
-          return (
-            <g key={`open-shell-rad-${rIdx}`} className="cursor-help">
-              <title>{delocalizedPi?.openShellClar?.tooltip}</title>
-              <circle cx={dotX} cy={dotY} r={Math.max(3.0, baseStroke * 1.45)} fill={dotCol} />
-              <circle cx={dotX} cy={dotY} r={8} fill="transparent" />
-            </g>
-          );
-        })}
+          if (graph.atoms.length > 0) {
+            molCx /= graph.atoms.length;
+            molCy /= graph.atoms.length;
+          }
+          return (delocalizedPi?.openShellClar?.radicalAtomIds ?? []).map((radAtomId, rIdx) => {
+            const radAtom = atomMap.get(radAtomId);
+            if (!radAtom) return null;
+            const [rx, ry] = radAtom.pos_2d;
+            const nbCoords = neighborMap.get(radAtomId)?.coords ?? [];
+            let dirX = 0;
+            let dirY = -1;
+            if (nbCoords.length === 0) {
+              const ox = rx - molCx;
+              const oy = ry - molCy;
+              const ol = Math.hypot(ox, oy);
+              if (ol > 1e-3) {
+                dirX = ox / ol;
+                dirY = oy / ol;
+              }
+            } else if (nbCoords.length === 1) {
+              const dx = rx - nbCoords[0][0];
+              const dy = ry - nbCoords[0][1];
+              const l = Math.hypot(dx, dy) || 1;
+              dirX = dx / l;
+              dirY = dy / l;
+            } else {
+              // 扫描所有相邻键形成的角空档；在并列最大空档（如 120° 等角三配位碳）中取相对分子质心最朝外的角平分线
+              const bondAngles = nbCoords
+                .map(([nxp, nyp]) => Math.atan2(nyp - ry, nxp - rx))
+                .sort((a, b) => a - b);
+              const gaps: Array<{ span: number; midAngle: number }> = [];
+              let maxSpan = -1;
+              for (let i = 0; i < bondAngles.length; i++) {
+                const a1 = bondAngles[i];
+                const a2 = i + 1 < bondAngles.length ? bondAngles[i + 1] : bondAngles[0] + 2 * Math.PI;
+                const span = a2 - a1;
+                if (span > maxSpan) maxSpan = span;
+                gaps.push({ span, midAngle: a1 + span * 0.5 });
+              }
+              const outX = rx - molCx;
+              const outY = ry - molCy;
+              const outLen = Math.hypot(outX, outY);
+              let bestAngle = gaps[0]?.midAngle ?? -Math.PI / 2;
+              let bestScore = -Infinity;
+              for (const g of gaps) {
+                if (g.span < maxSpan - 0.12) continue;
+                const ux = Math.cos(g.midAngle);
+                const uy = Math.sin(g.midAngle);
+                const outwardDot = outLen > 1e-3 ? (ux * outX + uy * outY) / outLen : -uy;
+                const score = g.span * 2.0 + outwardDot;
+                if (score > bestScore) {
+                  bestScore = score;
+                  bestAngle = g.midAngle;
+                }
+              }
+              dirX = Math.cos(bestAngle);
+              dirY = Math.sin(bestAngle);
+            }
+            const dist = Math.max(9.5, baseStroke * 4.5);
+            const dotX = rx + dirX * dist;
+            const dotY = ry + dirY * dist;
+            const dotCol = isDark ? '#f87171' : '#dc2626';
+            return (
+              <g key={`open-shell-rad-${rIdx}`} className="cursor-help">
+                <title>{delocalizedPi?.openShellClar?.tooltip}</title>
+                <circle cx={dotX} cy={dotY} r={Math.max(3.0, baseStroke * 1.45)} fill={dotCol} />
+                <circle cx={dotX} cy={dotY} r={8} fill="transparent" />
+              </g>
+            );
+          });
+        })()}
 
       {showDelocalizedPi &&
         (delocalizedPi?.clarMigrationArrows ?? []).map((mig, mIdx) => {
