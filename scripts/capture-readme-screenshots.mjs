@@ -10,8 +10,8 @@ const repoRoot = path.resolve(scriptDir, '..');
 const distDir = path.join(repoRoot, 'dist');
 const assetsDir = path.join(repoRoot, 'docs', 'assets');
 const HOST = 'localhost';
-const PORT = 4193;
-const CDP_PORT = 9243;
+const PORT = 4194;
+const CDP_PORT = 9244;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -131,7 +131,7 @@ async function main() {
   const browser = findBrowser();
   if (!browser) throw new Error('No Edge/Chrome found');
   const server = await startStaticServer();
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbene-shot-'));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbene-shot2-'));
   const proc = spawn(
     browser,
     [
@@ -188,19 +188,132 @@ async function main() {
       await sleep(350);
     };
 
-    // 确保开启大 π 键显示与孤对电子显示
-    await cdp.evalJs(`(() => {
-      const st = globalThis.__CARBENE_STORE__?.getState();
-      if (!st) return;
-      if (!st.showDelocalizedPi) st.toggleDelocalizedPi();
-      if (!st.showLonePairs) st.toggleLonePairs();
-    })()`);
-    await sleep(600);
+    const fitCanvas = async () => {
+      await cdp.evalJs(`(() => {
+        const btn = document.querySelector('button[title*="适应全部卡片到视口居中"]')
+          || document.querySelector('button[title*="自动排版画布并居中显示"]');
+        btn?.click();
+      })()`);
+      await sleep(600);
+    };
 
-    // 1. 主工作台（暖白默认路线）
+    const ensureDisplayFlags = async (opts = {}) => {
+      await cdp.evalJs(`((o) => {
+        const st = globalThis.__CARBENE_STORE__?.getState();
+        if (!st) return;
+        if (o.pi !== undefined && Boolean(st.showDelocalizedPi) !== o.pi) st.toggleDelocalizedPi();
+        if (o.lp !== undefined && Boolean(st.showLonePairs) !== o.lp) st.toggleLonePairs();
+        if (o.cip !== undefined && Boolean(st.showCipLabels) !== o.cip) st.toggleCipLabels();
+      })(${JSON.stringify(opts)})`);
+      await sleep(350);
+    };
+
+    // 工具：抓取当前画布上唯一/最后一张分子卡片的真实 MoleculeSvg
+    const captureSingleMoleculeSvg = async (query, opts = {}) => {
+      await cdp.evalJs(`(async () => {
+        const st = globalThis.__CARBENE_STORE__?.getState();
+        if (!st) throw new Error('store missing');
+        st.clearCanvas?.();
+        await st.importByNameOrSmiles(${JSON.stringify(query)});
+      })()`);
+      await ensureDisplayFlags({ pi: true, lp: opts.lp ?? true, cip: opts.cip ?? false });
+      await sleep(900);
+      const res = await cdp.evalJs(`(() => {
+        const svgs = Array.from(document.querySelectorAll('svg[preserveAspectRatio="xMidYMid meet"]'));
+        const svg = svgs[svgs.length - 1];
+        if (!svg) return { ok: false, count: 0, html: '' };
+        const primCount = svg.querySelectorAll('line, path, circle, ellipse, polygon, text').length;
+        const clone = svg.cloneNode(true);
+        const cs = getComputedStyle(document.documentElement);
+        const vars = ['--cb-mol-bg', '--cb-bond', '--cb-ink', '--cb-accent', '--cb-danger', '--cb-warn', '--cb-success'];
+        const stylePairs = vars.map((v) => v + ':' + (cs.getPropertyValue(v).trim() || '#181715')).join(';');
+        clone.setAttribute('style', 'width:100%;height:100%;display:block;' + stylePairs + ';');
+        // 去重可能存在的 SVG mask id 冲突
+        const uid = 'm' + Math.random().toString(36).slice(2, 8);
+        let html = clone.outerHTML;
+        html = html.replace(/id="deloc-cut-mask-([^"]+)"/g, 'id="deloc-cut-mask-' + uid + '-$1"');
+        html = html.replace(/url\\(#deloc-cut-mask-([^)]+)\\)/g, 'url(#deloc-cut-mask-' + uid + '-$1)');
+        return { ok: primCount >= 3, count: primCount, html };
+      })()`);
+      if (!res.ok) {
+        throw new Error(`Failed to capture molecule SVG for "${query}" (primitives=${res.count})`);
+      }
+      return res.html;
+    };
+
+    // 渲染多宫格核验展板
+    const renderBoardAndShot = async (title, subtitle, cols, rows, cards, outName) => {
+      await cdp.evalJs(`((cfg) => {
+        document.getElementById('cb-showcase-board')?.remove();
+        const overlay = document.createElement('div');
+        overlay.id = 'cb-showcase-board';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#FAF9F6;color:#181715;padding:22px 26px;font-family:"Sarasa UI SC","Microsoft YaHei",sans-serif;display:flex;flex-direction:column;gap:14px;';
+        overlay.innerHTML = \`
+          <div style="display:flex;align-items:baseline;justify-content:space-between;border-bottom:2px solid #181715;padding-bottom:9px;">
+            <div style="font-size:20px;font-weight:700;letter-spacing:-0.2px;">\${cfg.title}</div>
+            <div style="font-size:12px;font-family:monospace;color:#6E685C;">\${cfg.subtitle}</div>
+          </div>
+          <div style="flex:1;display:grid;grid-template-columns:repeat(\${cfg.cols},1fr);grid-template-rows:repeat(\${cfg.rows},1fr);gap:14px;min-height:0;">
+            \${cfg.cards.map((c) => \`
+              <div style="border:1.5px solid #181715;background:#FFFFFF;display:flex;flex-direction:column;overflow:hidden;min-height:0;">
+                <div style="background:#F3F0E8;border-bottom:1px solid #DDD6C7;padding:7px 11px;display:flex;flex-direction:column;gap:2px;shrink:0;">
+                  <div style="font-size:13.5px;font-weight:700;color:#181715;">\${c.title}</div>
+                  <div style="font-size:11px;color:#6E685C;">\${c.sub}</div>
+                </div>
+                <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:8px;min-height:0;overflow:hidden;">\${c.svgMarkup}</div>
+              </div>
+            \`).join('')}
+          </div>
+        \`;
+        document.body.appendChild(overlay);
+      })(${JSON.stringify({ title, subtitle, cols, rows, cards })})`);
+      await sleep(400);
+      await cdp.screenshot(path.join(assetsDir, outName));
+      await cdp.evalJs(`document.getElementById('cb-showcase-board')?.remove()`);
+    };
+
+    // =========================================================================
+    // 1. 先加载旗舰卡宾教学关，并居中显示！
+    // =========================================================================
+    await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.loadTeachingCanvas?.('carbene')`);
+    await ensureDisplayFlags({ pi: true, lp: true, cip: false });
+    await sleep(1200);
+    await fitCanvas();
+    const nodeCount = await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.doc?.nodes?.length || 0`);
+    if (nodeCount < 5) throw new Error(`Teaching canvas did not load (nodes=${nodeCount})`);
     await cdp.screenshot(path.join(assetsDir, 'screenshot-carbene-route.png'));
 
-    // 2. 核化学实验室（选中 Ir-192 展示 β⁻ + γ 光子产物 & 无最多 6 步）
+    // 2. Macro Lab 宏观实验（带真实反应物与深色光学器皿）
+    await cdp.evalJs(`(() => {
+      const st = globalThis.__CARBENE_STORE__?.getState();
+      const firstEdge = st?.doc?.edges?.[0];
+      const rIds = firstEdge?.reactants?.map((r) => r.node_id) || st?.doc?.nodes?.slice(0, 2).map((n) => n.id);
+      st?.setShowMacroLabModal?.(true, rIds);
+    })()`);
+    await sleep(1400);
+    const macroHasEmptyMsg = await cdp.evalJs(`document.body.innerText.includes('请先在画布中放置或框选至少 1 个反应物')`);
+    if (macroHasEmptyMsg) throw new Error('MacroLab opened with empty reactant state!');
+    await cdp.screenshot(path.join(assetsDir, 'screenshot-macro-lab.png'));
+    await closeAllModals();
+
+    // 3. 2D 节点编辑器（选中带环/典型分子）
+    await cdp.evalJs(`(() => {
+      const st = globalThis.__CARBENE_STORE__?.getState();
+      const target = st?.doc?.nodes?.find((n) => n.graph.atoms.length >= 6) || st?.doc?.nodes?.[0];
+      if (!target) throw new Error('No node for 2D editor');
+      st.setEditorViewMode?.('2d');
+      st.openNodeEditor?.(target.id);
+    })()`);
+    await sleep(900);
+    await cdp.screenshot(path.join(assetsDir, 'screenshot-node-editor-2d.png'));
+
+    // 4. 3D 立体构建器
+    await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.setEditorViewMode?.('3d')`);
+    await sleep(1500);
+    await cdp.screenshot(path.join(assetsDir, 'screenshot-node-editor-3d.png'));
+    await closeAllModals();
+
+    // 5. 核化学实验室（选中 ¹⁹²Ir，展示 γ 光子产物与完整衰变链按钮）
     await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.openNuclearModal?.(null)`);
     await sleep(700);
     await cdp.evalJs(`(() => {
@@ -208,41 +321,17 @@ async function main() {
       const irBtn = btns.find((b) => (b.textContent || '').includes('¹⁹²Ir'));
       irBtn?.click();
     })()`);
-    await sleep(500);
+    await sleep(600);
     await cdp.screenshot(path.join(assetsDir, 'screenshot-nuclear-lab.png'));
     await closeAllModals();
 
-    // 3. 2D 节点编辑器
-    await cdp.evalJs(`(() => {
-      const st = globalThis.__CARBENE_STORE__?.getState();
-      const n0 = st?.doc?.nodes?.[0];
-      if (n0) {
-        st.setEditorViewMode?.('2d');
-        st.openNodeEditor?.(n0.id);
-      }
-    })()`);
-    await sleep(800);
-    await cdp.screenshot(path.join(assetsDir, 'screenshot-node-editor-2d.png'));
-
-    // 4. 3D 立体构建器
-    await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.setEditorViewMode?.('3d')`);
-    await sleep(1200);
-    await cdp.screenshot(path.join(assetsDir, 'screenshot-node-editor-3d.png'));
-    await closeAllModals();
-
-    // 5. 设置中心
+    // 6. 设置中心（外观与排版，展示统一线宽滑块与 6 分类二字标题）
     await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.setShowThemeModal?.(true)`);
-    await sleep(600);
+    await sleep(700);
     await cdp.screenshot(path.join(assetsDir, 'screenshot-settings.png'));
     await closeAllModals();
 
-    // 6. Macro Lab 宏观实验
-    await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.setShowMacroLabModal?.(true)`);
-    await sleep(900);
-    await cdp.screenshot(path.join(assetsDir, 'screenshot-macro-lab.png'));
-    await closeAllModals();
-
-    // 7. 元素周期表（选中 Cr）
+    // 7. 元素周期表（选中 Cr 24）
     await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.setShowPeriodicModal?.(true)`);
     await sleep(600);
     await cdp.evalJs(`(() => {
@@ -250,7 +339,7 @@ async function main() {
       const cr = btns.find((b) => /\\bCr\\b/.test(b.textContent || '') && (b.textContent || '').includes('24'));
       cr?.click();
     })()`);
-    await sleep(400);
+    await sleep(450);
     await cdp.screenshot(path.join(assetsDir, 'screenshot-periodic-table.png'));
     await closeAllModals();
 
@@ -271,83 +360,116 @@ async function main() {
       const tab = btns.find((b) => (b.textContent || '').includes('机理图谱'));
       tab?.click();
     })()`);
-    await sleep(600);
+    await sleep(650);
     await cdp.evalJs(`(() => {
       const btns = Array.from(document.querySelectorAll('button'));
       const trip = btns.find((b) => (b.textContent || '').includes('三线态') || (b.textContent || '').includes('Skell'));
       trip?.click();
     })()`);
-    await sleep(600);
+    await sleep(650);
     await cdp.screenshot(path.join(assetsDir, 'screenshot-triplet-atlas.png'));
     await closeAllModals();
 
-    // 11. 2D 高配位 + 新版大 π 键 + IF7 零警告核验展板（2×4 真实新版 MoleculeSvg 渲染）
-    const showcaseItems = [
-      { title: '硫酸根 SO₄²⁻', sub: '4 配位 90° 十字 · 新版纯实线内切圆弧大 π 键', smiles: '[O-]S(=O)(=O)[O-]' },
-      { title: '硫酸钠 Na₂SO₄', sub: '离子对 · 4 配位正交十字离域', smiles: '[Na+].[Na+].[O-]S(=O)(=O)[O-]' },
-      { title: '2-溴-2-甲基丙烷', sub: '4 配位 90° 正交十字排布', smiles: 'CC(C)(C)Br' },
-      { title: '硫酸 H₂SO₄', sub: '4 配位正交十字 · 紧凑成对孤对电子', smiles: 'OS(=O)(=O)O' },
-      { title: '六氟化硫 SF₆', sub: '6 配位 60° 径向均匀排布', smiles: 'FS(F)(F)(F)(F)F' },
-      { title: '七氟化碘 IF₇', sub: '7 配位 51.4° · 14e 主族扩壳零警告', smiles: 'FI(F)(F)(F)(F)(F)F' },
-      { title: '富勒烯 C₆₀', sub: '平均键长基准 L̄ · 零红点零短双键粘连', smiles: 'C12=C3C4=C5C6=C1C7=C8C9=C1C%10=C%11C(=C29)C3=C2C3=C4C4=C5C5=C9C6=C7C6=C7C8=C1C1=C8C%10=C%10C%11=C2C2=C3C3=C4C4=C5C5=C%11C9=C6C6=C7C1=C1C8=C%10C2=C2C3=C4C3=C5C(=C%116)C1=C23' },
-      { title: '萘 (Clar 迁移箭头)', sub: '统一 2px 线宽 · 1:1 虚实比 Clar 迁移箭头', smiles: 'c1ccc2ccccc2c1' },
+    // =========================================================================
+    // 11. 2D 高配位 + 新版大 π 键 + 富勒烯 + IF₇ 零警告 2×4 展板
+    // =========================================================================
+    const coordSpecs = [
+      { title: '硫酸根 SO₄²⁻', sub: '4 配位 90° 十字 · 纯实线内切圆弧大 π 键', query: '[O-]S(=O)(=O)[O-]', lp: true },
+      { title: '硫酸钠 Na₂SO₄', sub: '离子对 · 4 配位正交十字离域', query: '[Na+].[Na+].[O-]S(=O)(=O)[O-]', lp: false },
+      { title: '2-溴-2-甲基丙烷', sub: '4 配位 90° 正交十字排布', query: 'CC(C)(C)Br', lp: false },
+      { title: '硫酸 H₂SO₄', sub: '4 配位正交十字 · 紧凑成对孤对电子', query: 'OS(=O)(=O)O', lp: true },
+      { title: '六氟化硫 SF₆', sub: '6 配位 60° 径向均匀排布', query: 'FS(F)(F)(F)(F)F', lp: false },
+      { title: '七氟化碘 IF₇', sub: '7 配位 51.4° · 14e 主族扩壳零警告', query: 'FI(F)(F)(F)(F)(F)F', lp: false },
+      { title: '富勒烯 C₆₀', sub: '平均键长基准 L̄ · 零红点零短双键粘连', query: 'C12=C3C4=C5C6=C1C7=C8C9=C1C%10=C%11C(=C29)C3=C2C3=C4C4=C5C5=C9C6=C7C6=C7C8=C1C1=C8C%10=C%10C%11=C2C2=C3C3=C4C4=C5C5=C%11C9=C6C6=C7C1=C1C8=C%10C2=C2C3=C4C3=C5C(=C%116)C1=C23', lp: false },
+      { title: '萘 (Clar 迁移箭头)', sub: '统一 2.0px 线宽 · 1:1 虚实比 Clar 箭头', query: 'c1ccc2ccccc2c1', lp: false },
     ];
-
-    const capturedCards = [];
-    for (const item of showcaseItems) {
-      await cdp.evalJs(`(async () => {
-        const st = globalThis.__CARBENE_STORE__?.getState();
-        if (!st) return;
-        st.clearCanvas?.();
-        await st.importByNameOrSmiles(${JSON.stringify(item.smiles)});
-      })()`);
-      await sleep(800);
-      const svgMarkup = await cdp.evalJs(`(() => {
-        const cards = Array.from(document.querySelectorAll('[data-node-id]'));
-        const card = cards[cards.length - 1];
-        const svg = card?.querySelector('svg');
-        if (!svg) return '';
-        const clone = svg.cloneNode(true);
-        const cs = getComputedStyle(document.documentElement);
-        const bg = cs.getPropertyValue('--cb-mol-bg').trim() || '#FFFFFF';
-        const bond = cs.getPropertyValue('--cb-bond').trim() || '#181715';
-        const ink = cs.getPropertyValue('--cb-ink').trim() || '#181715';
-        clone.setAttribute('style', 'width:100%;height:100%;--cb-mol-bg:' + bg + ';--cb-bond:' + bond + ';--cb-ink:' + ink + ';');
-        return clone.outerHTML;
-      })()`);
-      capturedCards.push({ ...item, svgMarkup });
+    const coordCards = [];
+    for (const sp of coordSpecs) {
+      const svgMarkup = await captureSingleMoleculeSvg(sp.query, { lp: sp.lp });
+      coordCards.push({ ...sp, svgMarkup });
     }
+    await renderBoardAndShot(
+      'Carbene v1.0.0 · 2D 高配位排布、新版大 π 键、富勒烯平均键长基准与 IF₇ 零警告核验',
+      '统一 2.0px 线宽 · 纯实线内切圆弧 · 1:1 Clar 迁移箭头',
+      4,
+      2,
+      coordCards,
+      'screenshot-2d-coordination-v100.png'
+    );
 
-    await cdp.evalJs(`((cards) => {
-      const overlay = document.createElement('div');
-      overlay.id = 'cb-showcase-board';
-      overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#FAF9F6;color:#181715;padding:24px 28px;font-family:"Sarasa UI SC","Microsoft YaHei",sans-serif;display:flex;flex-direction:column;gap:14px;';
-      overlay.innerHTML = \`
-        <div style="display:flex;align-items:baseline;justify-content:space-between;border-bottom:2px solid #181715;padding-bottom:10px;">
-          <div style="font-size:21px;font-weight:700;letter-spacing:-0.2px;">Carbene v1.0.0 · 2D 高配位排布、新版大 π 键、富勒烯平均键长基准与 IF₇ 零警告核验</div>
-          <div style="font-size:12px;font-family:monospace;color:#6E685C;">统一 2.0px 线宽 · 纯实线内切圆弧 · 1:1 Clar 迁移箭头</div>
-        </div>
-        <div style="flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(2,1fr);gap:14px;min-height:0;">
-          \${cards.map((c) => \`
-            <div style="border:1.5px solid #181715;background:#FFFFFF;display:flex;flex-direction:column;overflow:hidden;">
-              <div style="background:#F3F0E8;border-bottom:1px solid #DDD6C7;padding:7px 11px;display:flex;flex-direction:column;gap:2px;">
-                <div style="font-size:14px;font-weight:700;color:#181715;">\${c.title}</div>
-                <div style="font-size:11px;color:#6E685C;">\${c.sub}</div>
-              </div>
-              <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:8px;min-height:0;">\${c.svgMarkup}</div>
-            </div>
-          \`).join('')}
-        </div>
-      \`;
-      document.body.appendChild(overlay);
-    })(${JSON.stringify(capturedCards)})`);
-    await sleep(350);
-    await cdp.screenshot(path.join(assetsDir, 'screenshot-2d-coordination-v100.png'));
-    await cdp.evalJs(`document.getElementById('cb-showcase-board')?.remove()`);
+    // =========================================================================
+    // 12. 【新增】Clar 开壳自由基、大 π 键与结构简式直译新功能 2×3 展板
+    // =========================================================================
+    const clarSpecs = [
+      { title: '齐齐巴宾烃 (Chichibabin)', sub: 'Tarjan 桥边门控 · 开壳双自由基 (4→6 六隅体)', query: 'C(=C1C=CC(=C2C=CC(=C(c3ccccc3)c3ccccc3)C=C2)C=C1)(c1ccccc1)c1ccccc1', lp: false },
+      { title: '并七苯 ([7]Acene)', sub: '线性并苯 n ≥ 7 · Clar 开壳双自由基 (1→2 六隅体)', query: 'c1ccc2cc3cc4cc5cc6cc7ccccc7cc6cc5cc4cc3cc2c1', lp: false },
+      { title: '六螺烯 ([6]Helicene)', sub: '螺旋手性 (M) · 无 Halo 交叉断口 · Clar 26π', query: 'c1ccc2c(c1)ccc3c2c4c(cc3)ccc5c4c6ccccc6cc5', lp: false, cip: true },
+      { title: 'CH₂CH=CHCH=CHCH=CH₂⁺', sub: '结构简式直译 · 开放 7c-6π 锯齿离域弧', query: 'CH₂CH=CHCH=CHCH=CH₂⁺', lp: false },
+      { title: '二茂铁 Fe(η⁵-C₅H₅)₂', sub: '茂金属 η⁵ 透视夹心 · 纯实线椭圆离域', query: '[Fe+2].[cH-]1cccc1.[cH-]1cccc1', lp: false },
+      { title: '氯离子 ³⁵Cl⁻ (8e)', sub: '8e 紧凑成对孤对电子 · 自动避让左上质量数角标', query: '[35Cl-]', lp: true },
+    ];
+    const clarCards = [];
+    for (const sp of clarSpecs) {
+      const svgMarkup = await captureSingleMoleculeSvg(sp.query, { lp: sp.lp, cip: sp.cip });
+      clarCards.push({ ...sp, svgMarkup });
+    }
+    await renderBoardAndShot(
+      'Carbene v1.0.0 新特性 · Clar 开壳自由基、无 Halo 交叉断口、结构简式直译与 8e 孤对成对',
+      '第一性原理图论门控 · R/S & E/Z & P/M · 平均键长基准',
+      3,
+      2,
+      clarCards,
+      'screenshot-clar-deloc-v100.png'
+    );
 
-    // 12. 移动端竖屏模式（390×844）
-    await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.loadTeachingCanvas?.()`);
+    // =========================================================================
+    // 13. 【新增】全维立体化学 (R/S & E/Z & P/M) + 3D 离域大 π 键圆环实机图
+    // =========================================================================
+    await cdp.evalJs(`(async () => {
+      const st = globalThis.__CARBENE_STORE__?.getState();
+      st?.clearCanvas?.();
+      await st.importByNameOrSmiles('c1ccc2c(c1)ccc3c2c4c(cc3)ccc5c4c6ccccc6cc5');
+    })()`);
+    await ensureDisplayFlags({ pi: true, lp: false, cip: true });
+    await sleep(1400);
+    await fitCanvas();
     await sleep(600);
+    await cdp.screenshot(path.join(assetsDir, 'screenshot-stereo-3d-pi.png'));
+
+    // =========================================================================
+    // 14. 【新增】核化学衰变链写入画布（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ）+ 亚原子粒子独立 3D 球
+    // =========================================================================
+    await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.clearCanvas?.()`);
+    await sleep(300);
+    await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.openNuclearModal?.(null)`);
+    await sleep(600);
+    await cdp.evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      btns.find((b) => (b.textContent || '').includes('¹⁹²Ir'))?.click();
+    })()`);
+    await sleep(450);
+    await cdp.evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      btns.find((b) => (b.textContent || '').includes('将衰变链写入画布'))?.click();
+    })()`);
+    await sleep(1000);
+    // 选中反电子中微子或电子节点以在右侧展示独立 3D 亚原子粒子球
+    await cdp.evalJs(`(() => {
+      const st = globalThis.__CARBENE_STORE__?.getState();
+      const pNode = st?.doc?.nodes?.find((n) => n.graph.atoms.every((a) => a.atomic_num <= 0) && (n.title.includes('中微子') || n.title.includes('光子')));
+      if (pNode) st.selectNode?.(pNode.id);
+    })()`);
+    await sleep(900);
+    await fitCanvas();
+    await sleep(600);
+    await cdp.screenshot(path.join(assetsDir, 'screenshot-nuclear-decay-canvas.png'));
+
+    // =========================================================================
+    // 15. 移动端竖屏模式（390×844）：加载教学关 + 抽屉调至 42% + 画布居中
+    // =========================================================================
+    await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.loadTeachingCanvas?.('carbene')`);
+    await ensureDisplayFlags({ pi: true, lp: true, cip: false });
+    await sleep(900);
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 390,
       height: 844,
@@ -355,9 +477,16 @@ async function main() {
       mobile: true,
     });
     await sleep(800);
+    await cdp.evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      btns.find((b) => (b.textContent || '').trim() === '42%')?.click();
+    })()`);
+    await sleep(500);
+    await fitCanvas();
+    await sleep(600);
     await cdp.screenshot(path.join(assetsDir, 'screenshot-portrait-mobile.png'));
 
-    console.log('[capture] ALL README SCREENSHOTS UPDATED SUCCESSFULLY');
+    console.log('[capture] ALL 15 README SCREENSHOTS CAPTURED & VERIFIED NON-EMPTY');
   } finally {
     cdp?.close();
     try { proc.kill(); } catch {}

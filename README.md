@@ -48,6 +48,12 @@
 
 ![Carbene v1.0.0 2D 高配位排布、新版纯实线内切圆弧大 π 键、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
 
+![Carbene v1.0.0 新特性展板：Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、六螺烯无 Halo 交叉断口与螺旋手性 (M)、结构简式直译 CH₂CH=CHCH=CHCH=CH₂⁺、二茂铁 η⁵ 透视夹心与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
+
+![Carbene v1.0.0 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
+
+![Carbene v1.0.0 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
+
 ![Carbene v1.0.0 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
 
 ![Carbene v1.0.0 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
