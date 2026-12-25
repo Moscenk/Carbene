@@ -470,18 +470,21 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     badgeRequests
   );
 
-  // 检测三维笼状/桥环投影中的非邻接键交叉，记录每条前景键所跨越的背景键线段，
-  // 仅在精确交叉点处绘制局部窄断口护套（绝不侵入两端顶点，避免切断相邻单键连接）
+  // 检测三维笼状/桥环投影中的非邻接键交叉，记录每条前景键所跨越的背景键线段与线宽，
+  // 沿背景键自身方向在精确交点处绘制平头断口（彻底消除斜切锯齿与顶点误切）
   const crossingOverBonds = new Set<number>();
-  const crossingUnderSegmentsByOverBond = new Map<number, Array<[number, number, number, number]>>();
-  const recordCrossing = (overId: number, underSeg: [number, number, number, number]) => {
+  const crossingUnderSegmentsByOverBond = new Map<
+    number,
+    Array<{ seg: [number, number, number, number]; strokeW: number }>
+  >();
+  const recordCrossing = (overId: number, underSeg: [number, number, number, number], underStrokeW: number) => {
     crossingOverBonds.add(overId);
     let arr = crossingUnderSegmentsByOverBond.get(overId);
     if (!arr) {
       arr = [];
       crossingUnderSegmentsByOverBond.set(overId, arr);
     }
-    arr.push(underSeg);
+    arr.push({ seg: underSeg, strokeW: underStrokeW });
   };
   for (let i = 0; i < graph.bonds.length; i++) {
     const bi = graph.bonds[i];
@@ -532,20 +535,21 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           biOver = midYi >= midYj;
         }
         if (biOver) {
-          recordCrossing(bi.id, [x3, y3, x4, y4]);
+          recordCrossing(bi.id, [x3, y3, x4, y4], bj.stereo === 'Bold' ? baseStroke * 2.4 : baseStroke);
         } else {
-          recordCrossing(bj.id, [x1, y1, x2, y2]);
+          recordCrossing(bj.id, [x1, y1, x2, y2], bi.stereo === 'Bold' ? baseStroke * 2.4 : baseStroke);
         }
       }
     }
   }
-  const orderedBonds =
+  const backgroundBonds =
     crossingOverBonds.size > 0
-      ? [
-          ...graph.bonds.filter((b) => !crossingOverBonds.has(b.id)),
-          ...graph.bonds.filter((b) => crossingOverBonds.has(b.id)),
-        ]
+      ? graph.bonds.filter((b) => !crossingOverBonds.has(b.id))
       : graph.bonds;
+  const foregroundCrossingBonds =
+    crossingOverBonds.size > 0
+      ? graph.bonds.filter((b) => crossingOverBonds.has(b.id))
+      : [];
   const bondBridgeHaloColor = 'var(--cb-mol-bg)';
   // 离域体系统一渲染标准：纯实线同单键目标线宽 baseStroke，统一内切圆半径 r = a - 0.2L
   const DELOC_STROKE = baseStroke;
@@ -574,6 +578,18 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     const radius = Math.max(4, apothem - DELOC_INSET_RATIO * avgEdgeLen);
     return { cx, cy, apothem, avgEdgeLen, radius };
   };
+  const crossingClarCircles: Array<{ cx: number; cy: number; r: number; bondIdSet: Set<number> }> = [];
+  if (showDelocalizedPi && crossingOverBonds.size > 0 && delocalizedPi?.aromaticRings) {
+    for (const ring of delocalizedPi.aromaticRings) {
+      const pts = ring.atomIds
+        .map((id) => atomMap.get(id)?.pos_2d)
+        .filter((p): p is [number, number] => Boolean(p));
+      if (pts.length >= 3 && pts.length <= 7) {
+        const { cx, cy, radius } = computeRingMetrics(pts);
+        crossingClarCircles.push({ cx, cy, r: radius, bondIdSet: new Set(ring.bondIds) });
+      }
+    }
+  }
 
   /**
    * 通过二分法在以端距 D 为弦的对称圆弧上插入 missingInterior = m - 1 个顶点，
@@ -998,8 +1014,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })}
 
-      {/* 3. 化学键渲染（含单/双/三键、楔形/虚线立体键与三维桥环交叉断口护套） */}
-      {orderedBonds.map((bond) => {
+      {/* 3. 化学键渲染（分层：背景键 → 芳香环/Clar 圆圈 → 前景交叉键与同轴背景断口，确保三维层级严格正确且零锯齿） */}
+      {(() => {
+        const renderBondItem = (bond: BondEdge) => {
         const a = atomMap.get(bond.from);
         const b = atomMap.get(bond.to);
         if (!a || !b) return null;
@@ -1022,38 +1039,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const multiBondGap = 0.20 * rawLen;
         const underSegments = crossingUnderSegmentsByOverBond.get(bond.id);
 
-        // 精准局部交叉断口护套（纯解析计算，零硬编码常数）：
-        // - 护套宽 haloW = lineStrokeW + baseStroke * 2（两侧各留 1×baseStroke）；
-        // - 端点安全禁区按该端点相邻键最小夹角 θ 解析计算 d = (haloW/2 + baseStroke/2) / sin(θ)，
-        //   并以 baseStroke * 3 兜底、segLen * 0.2 封顶，彻底避免切断相邻单键。
-        const computeVertexSafeMargin = (
-          atomId: number,
-          dirX: number,
-          dirY: number,
-          haloW: number,
-          segLen: number
-        ) => {
-          const nbCoords = neighborMap.get(atomId)?.coords ?? [];
-          const centerPos = atomMap.get(atomId)?.pos_2d;
-          let minSin = 1;
-          if (centerPos && nbCoords.length > 1) {
-            for (const [nxp, nyp] of nbCoords) {
-              const vx = nxp - centerPos[0];
-              const vy = nyp - centerPos[1];
-              const vLen = Math.hypot(vx, vy);
-              if (vLen < 1e-3) continue;
-              const vux = vx / vLen;
-              const vuy = vy / vLen;
-              const dot = vux * dirX + vuy * dirY;
-              if (dot > 0.995) continue; // 跳过当前键本身
-              const sinTheta = Math.abs(vux * dirY - vuy * dirX);
-              if (sinTheta > 0.15 && sinTheta < minSin) minSin = sinTheta;
-            }
-          }
-          const analytic = (haloW * 0.5 + baseStroke * 0.5) / Math.max(0.35, minSin);
-          return Math.min(segLen * 0.2, Math.max(baseStroke * 3, analytic));
-        };
-
+        // 精准同轴交叉断口（纯解析几何，零硬编码、零锯齿、零误切前景邻键）：
+        // 1. 沿背景键 U 自身方向在交点处画平头背景色短线（宽 underStrokeW + 0.8*baseStroke），
+        //    单侧半长 halfGapU = (lineStrokeW/2 + baseStroke) / sin(α)，使断口与背景键严格垂直；
+        // 2. 对前景键跨越的背景 Clar 芳香圆圈同样沿圆弧自身切向画平头白色断口，确保前景键清晰压过背景圆圈。
         const renderLocalCrossingHalos = (
           lx1: number,
           ly1: number,
@@ -1062,47 +1051,92 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           lineStrokeW: number,
           keyPrefix: string
         ) => {
-          if (!underSegments || underSegments.length === 0) return null;
+          const isOver = crossingOverBonds.has(bond.id);
+          if (!isOver) return null;
           const ldx = lx2 - lx1;
           const ldy = ly2 - ly1;
           const segLen = Math.hypot(ldx, ldy);
-          if (segLen < baseStroke * 4) return null;
+          if (segLen < 1e-3) return null;
           const lux = ldx / segLen;
           const luy = ldy / segLen;
-          const haloW = lineStrokeW + baseStroke * 2;
-          const safeStart = computeVertexSafeMargin(bond.from, lux, luy, haloW, segLen);
-          const safeEnd = computeVertexSafeMargin(bond.to, -lux, -luy, haloW, segLen);
+          const padPerp = lineStrokeW * 0.5 + baseStroke;
           const els: React.ReactNode[] = [];
-          for (let ui = 0; ui < underSegments.length; ui++) {
-            const [ux1, uy1, ux2, uy2] = underSegments[ui];
-            const udx = ux2 - ux1;
-            const udy = uy2 - uy1;
-            const uLen = Math.hypot(udx, udy);
-            if (uLen < 1e-3) continue;
-            const denom = (lx1 - lx2) * (uy1 - uy2) - (ly1 - ly2) * (ux1 - ux2);
-            if (Math.abs(denom) < 1e-4) continue;
-            const t = ((lx1 - ux1) * (uy1 - uy2) - (ly1 - uy1) * (ux1 - ux2)) / denom;
-            const u = -((lx1 - lx2) * (ly1 - uy1) - (ly1 - ly2) * (lx1 - ux1)) / denom;
-            if (t <= 0.03 || t >= 0.97 || u <= -0.06 || u >= 1.06) continue;
-            const sinAng = Math.abs(lux * (udy / uLen) - luy * (udx / uLen));
-            const halfSpan = Math.min(segLen * 0.2, (baseStroke * 2) / Math.max(0.35, sinAng));
-            const sCross = t * segLen;
-            const s0 = Math.max(safeStart, sCross - halfSpan);
-            const s1 = Math.min(segLen - safeEnd, sCross + halfSpan);
-            if (s1 <= s0 + 0.5) continue;
-            els.push(
-              <line
-                key={`${keyPrefix}-h-${ui}`}
-                x1={lx1 + lux * s0}
-                y1={ly1 + luy * s0}
-                x2={lx1 + lux * s1}
-                y2={ly1 + luy * s1}
-                stroke={bondBridgeHaloColor}
-                strokeWidth={haloW}
-                strokeLinecap="butt"
-              />
-            );
+
+          if (underSegments && underSegments.length > 0) {
+            for (let ui = 0; ui < underSegments.length; ui++) {
+              const { seg: [ux1, uy1, ux2, uy2], strokeW: underStrokeW } = underSegments[ui];
+              const udx = ux2 - ux1;
+              const udy = uy2 - uy1;
+              const uLen = Math.hypot(udx, udy);
+              if (uLen < 1e-3) continue;
+              const denom = (lx1 - lx2) * (uy1 - uy2) - (ly1 - ly2) * (ux1 - ux2);
+              if (Math.abs(denom) < 1e-4) continue;
+              const t = ((lx1 - ux1) * (uy1 - uy2) - (ly1 - uy1) * (ux1 - ux2)) / denom;
+              const u = -((lx1 - lx2) * (ly1 - uy1) - (ly1 - ly2) * (lx1 - ux1)) / denom;
+              if (t <= 0.01 || t >= 0.99 || u <= -0.04 || u >= 1.04) continue;
+              const uux = udx / uLen;
+              const uuy = udy / uLen;
+              const sinAng = Math.abs(lux * uuy - luy * uux);
+              const halfGapU = padPerp / Math.max(0.35, sinAng);
+              const uCross = u * uLen;
+              const u0 = Math.max(0, uCross - halfGapU);
+              const u1 = Math.min(uLen, uCross + halfGapU);
+              if (u1 <= u0 + 0.5) continue;
+              els.push(
+                <line
+                  key={`${keyPrefix}-h-${ui}`}
+                  x1={ux1 + uux * u0}
+                  y1={uy1 + uuy * u0}
+                  x2={ux1 + uux * u1}
+                  y2={uy1 + uuy * u1}
+                  stroke={bondBridgeHaloColor}
+                  strokeWidth={underStrokeW + baseStroke * 0.8}
+                  strokeLinecap="butt"
+                />
+              );
+            }
           }
+
+          if (crossingClarCircles.length > 0) {
+            for (let ci = 0; ci < crossingClarCircles.length; ci++) {
+              const circ = crossingClarCircles[ci];
+              if (circ.bondIdSet.has(bond.id)) continue;
+              const rx = circ.cx - lx1;
+              const ry = circ.cy - ly1;
+              const tc = rx * lux + ry * luy;
+              const dPerp = Math.abs(rx * (-luy) + ry * lux);
+              if (dPerp >= circ.r - 0.2) continue;
+              const dt = Math.sqrt(circ.r * circ.r - dPerp * dPerp);
+              const roots = [tc - dt, tc + dt];
+              for (let ri = 0; ri < roots.length; ri++) {
+                const tk = roots[ri];
+                if (tk <= segLen * 0.01 || tk >= segLen * 0.99) continue;
+                const px = lx1 + lux * tk;
+                const py = ly1 + luy * tk;
+                const phi = Math.atan2(py - circ.cy, px - circ.cx);
+                const sinAng = Math.abs(lux * Math.cos(phi) + luy * Math.sin(phi));
+                const halfArc = padPerp / Math.max(0.35, sinAng);
+                const dPhi = Math.min(Math.PI * 0.45, halfArc / Math.max(4, circ.r));
+                const a0 = phi - dPhi;
+                const a1 = phi + dPhi;
+                const sx = circ.cx + circ.r * Math.cos(a0);
+                const sy = circ.cy + circ.r * Math.sin(a0);
+                const ex = circ.cx + circ.r * Math.cos(a1);
+                const ey = circ.cy + circ.r * Math.sin(a1);
+                els.push(
+                  <path
+                    key={`${keyPrefix}-ch-${ci}-${ri}`}
+                    d={`M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${circ.r.toFixed(2)} ${circ.r.toFixed(2)} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`}
+                    fill="none"
+                    stroke={bondBridgeHaloColor}
+                    strokeWidth={DELOC_STROKE + baseStroke * 0.8}
+                    strokeLinecap="butt"
+                  />
+                );
+              }
+            }
+          }
+
           return els.length > 0 ? <>{els}</> : null;
         };
 
@@ -1656,137 +1690,143 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             )}
           </g>
         );
-      })}
+        };
 
-      {/* 3a. 芳香环与 Clar 六隅体内切纯实线圆环（统一标准：r = a - 0.2L，360°，线宽 = 单键 2.2px） */}
-      {showDelocalizedPi &&
-        (delocalizedPi?.aromaticRings ?? []).map((ring, rIdx) => {
-          const pts = ring.atomIds
-            .map((id) => atomMap.get(id)?.pos_2d)
-            .filter((p): p is [number, number] => Boolean(p));
-          if (pts.length < 3) return null;
-          const { cx, cy, apothem, avgEdgeLen, radius } = computeRingMetrics(pts);
-          // 检验 2D 环多边形是否为严格凸多边形
-          let isConvex = true;
-          let sign = 0;
-          for (let i = 0; i < pts.length; i++) {
-            const p0 = pts[i];
-            const p1 = pts[(i + 1) % pts.length];
-            const p2 = pts[(i + 2) % pts.length];
-            const cross = (p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]);
-            if (Math.abs(cross) > 1e-3) {
-              const s = cross > 0 ? 1 : -1;
-              if (sign === 0) sign = s;
-              else if (sign !== s) {
-                isConvex = false;
-                break;
-              }
-            }
-          }
-          // 凹环或 ≥8 元稠环外周（如薁/大轮烯）：内缩 0.2L 纯实线多边形
-          if (!isConvex || pts.length > 7) {
-            const targetInset = Math.min(apothem * 0.45, DELOC_INSET_RATIO * avgEdgeLen);
-            const insetPts = pts
-              .map(([x, y]) => {
-                const vx = cx - x;
-                const vy = cy - y;
-                const len = Math.hypot(vx, vy) || 1;
-                const shrink = Math.min(len * 0.35, targetInset);
-                return `${(x + (vx / len) * shrink).toFixed(1)},${(y + (vy / len) * shrink).toFixed(1)}`;
-              })
-              .join(' ');
-            return (
-              <g key={`aromatic-ring-${rIdx}`}>
-                <title>{ring.tooltip}</title>
-                <polygon
-                  points={insetPts}
-                  fill="none"
-                  stroke="var(--cb-bond)"
-                  strokeWidth={DELOC_STROKE}
-                  strokeLinejoin="round"
-                />
-                <polygon points={insetPts} fill="none" stroke="transparent" strokeWidth={9} />
-              </g>
-            );
-          }
-          // 3–7 元凸环：透视压缩环按 r/apothem 同比例绘制椭圆，常规环绘制内切圆
-          let sxx = 0;
-          let syy = 0;
-          let sxy = 0;
-          for (const [x, y] of pts) {
-            const dx = x - cx;
-            const dy = y - cy;
-            sxx += dx * dx;
-            syy += dy * dy;
-            sxy += dx * dy;
-          }
-          sxx /= pts.length;
-          syy /= pts.length;
-          sxy /= pts.length;
-          const trace = sxx + syy;
-          const disc = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy));
-          const eig1 = Math.max(1e-4, (trace + disc) * 0.5);
-          const eig2 = Math.max(1e-4, (trace - disc) * 0.5);
-          const aspectRatio = Math.sqrt(eig1 / eig2);
+        return (
+          <>
+            {backgroundBonds.map(renderBondItem)}
 
-          if (aspectRatio > 1.18) {
-            const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-            const cosT = Math.cos(theta);
-            const sinT = Math.sin(theta);
-            const a0 = Math.sqrt(eig1);
-            const b0 = Math.sqrt(eig2);
-            const normPts = pts.map(([x, y]) => {
-              const dx = x - cx;
-              const dy = y - cy;
-              const u = dx * cosT + dy * sinT;
-              const v = -dx * sinT + dy * cosT;
-              return [u / a0, v / b0] as [number, number];
-            });
-            let minScale = Infinity;
-            for (let i = 0; i < normPts.length; i++) {
-              const [x1, y1] = normPts[i];
-              const [x2, y2] = normPts[(i + 1) % normPts.length];
-              const edgeLen = Math.hypot(x2 - x1, y2 - y1) || 1;
-              const dist = Math.abs((x2 - x1) * y1 - x1 * (y2 - y1)) / edgeLen;
-              if (dist < minScale) minScale = dist;
-            }
-            const ratio = apothem > 1e-3 ? Math.max(0.35, radius / apothem) : 0.72;
-            const scale = Number.isFinite(minScale) ? minScale * ratio : ratio;
-            const rx = Math.max(4, a0 * scale);
-            const ry = Math.max(3, b0 * scale);
-            const deg = (theta * 180) / Math.PI;
-            return (
-              <g key={`aromatic-ring-${rIdx}`} transform={`rotate(${deg.toFixed(2)} ${cx.toFixed(2)} ${cy.toFixed(2)})`}>
-                <title>{ring.tooltip}</title>
-                <ellipse
-                  cx={cx}
-                  cy={cy}
-                  rx={rx}
-                  ry={ry}
-                  fill="none"
-                  stroke="var(--cb-bond)"
-                  strokeWidth={DELOC_STROKE}
-                />
-                <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="transparent" strokeWidth={9} />
-              </g>
-            );
-          }
+            {/* 3a. 芳香环与 Clar 六隅体内切纯实线圆环（绘制于前景交叉键之前，保证背景圆圈位于前景键之下） */}
+            {showDelocalizedPi &&
+              (delocalizedPi?.aromaticRings ?? []).map((ring, rIdx) => {
+                const pts = ring.atomIds
+                  .map((id) => atomMap.get(id)?.pos_2d)
+                  .filter((p): p is [number, number] => Boolean(p));
+                if (pts.length < 3) return null;
+                const { cx, cy, apothem, avgEdgeLen, radius } = computeRingMetrics(pts);
+                let isConvex = true;
+                let sign = 0;
+                for (let i = 0; i < pts.length; i++) {
+                  const p0 = pts[i];
+                  const p1 = pts[(i + 1) % pts.length];
+                  const p2 = pts[(i + 2) % pts.length];
+                  const cross = (p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]);
+                  if (Math.abs(cross) > 1e-3) {
+                    const s = cross > 0 ? 1 : -1;
+                    if (sign === 0) sign = s;
+                    else if (sign !== s) {
+                      isConvex = false;
+                      break;
+                    }
+                  }
+                }
+                if (!isConvex || pts.length > 7) {
+                  const targetInset = Math.min(apothem * 0.45, DELOC_INSET_RATIO * avgEdgeLen);
+                  const insetPts = pts
+                    .map(([x, y]) => {
+                      const vx = cx - x;
+                      const vy = cy - y;
+                      const len = Math.hypot(vx, vy) || 1;
+                      const shrink = Math.min(len * 0.35, targetInset);
+                      return `${(x + (vx / len) * shrink).toFixed(1)},${(y + (vy / len) * shrink).toFixed(1)}`;
+                    })
+                    .join(' ');
+                  return (
+                    <g key={`aromatic-ring-${rIdx}`}>
+                      <title>{ring.tooltip}</title>
+                      <polygon
+                        points={insetPts}
+                        fill="none"
+                        stroke="var(--cb-bond)"
+                        strokeWidth={DELOC_STROKE}
+                        strokeLinejoin="round"
+                      />
+                      <polygon points={insetPts} fill="none" stroke="transparent" strokeWidth={9} />
+                    </g>
+                  );
+                }
+                let sxx = 0;
+                let syy = 0;
+                let sxy = 0;
+                for (const [x, y] of pts) {
+                  const dx = x - cx;
+                  const dy = y - cy;
+                  sxx += dx * dx;
+                  syy += dy * dy;
+                  sxy += dx * dy;
+                }
+                sxx /= pts.length;
+                syy /= pts.length;
+                sxy /= pts.length;
+                const trace = sxx + syy;
+                const disc = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy));
+                const eig1 = Math.max(1e-4, (trace + disc) * 0.5);
+                const eig2 = Math.max(1e-4, (trace - disc) * 0.5);
+                const aspectRatio = Math.sqrt(eig1 / eig2);
 
-          return (
-            <g key={`aromatic-ring-${rIdx}`}>
-              <title>{ring.tooltip}</title>
-              <circle
-                cx={cx}
-                cy={cy}
-                r={radius}
-                fill="none"
-                stroke="var(--cb-bond)"
-                strokeWidth={DELOC_STROKE}
-              />
-              <circle cx={cx} cy={cy} r={radius} fill="none" stroke="transparent" strokeWidth={9} />
-            </g>
-          );
-        })}
+                if (aspectRatio > 1.18) {
+                  const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+                  const cosT = Math.cos(theta);
+                  const sinT = Math.sin(theta);
+                  const a0 = Math.sqrt(eig1);
+                  const b0 = Math.sqrt(eig2);
+                  const normPts = pts.map(([x, y]) => {
+                    const dx = x - cx;
+                    const dy = y - cy;
+                    const u = dx * cosT + dy * sinT;
+                    const v = -dx * sinT + dy * cosT;
+                    return [u / a0, v / b0] as [number, number];
+                  });
+                  let minScale = Infinity;
+                  for (let i = 0; i < normPts.length; i++) {
+                    const [x1, y1] = normPts[i];
+                    const [x2, y2] = normPts[(i + 1) % normPts.length];
+                    const edgeLen = Math.hypot(x2 - x1, y2 - y1) || 1;
+                    const dist = Math.abs((x2 - x1) * y1 - x1 * (y2 - y1)) / edgeLen;
+                    if (dist < minScale) minScale = dist;
+                  }
+                  const ratio = apothem > 1e-3 ? Math.max(0.35, radius / apothem) : 0.72;
+                  const scale = Number.isFinite(minScale) ? minScale * ratio : ratio;
+                  const rx = Math.max(4, a0 * scale);
+                  const ry = Math.max(3, b0 * scale);
+                  const deg = (theta * 180) / Math.PI;
+                  return (
+                    <g key={`aromatic-ring-${rIdx}`} transform={`rotate(${deg.toFixed(2)} ${cx.toFixed(2)} ${cy.toFixed(2)})`}>
+                      <title>{ring.tooltip}</title>
+                      <ellipse
+                        cx={cx}
+                        cy={cy}
+                        rx={rx}
+                        ry={ry}
+                        fill="none"
+                        stroke="var(--cb-bond)"
+                        strokeWidth={DELOC_STROKE}
+                      />
+                      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="transparent" strokeWidth={9} />
+                    </g>
+                  );
+                }
+
+                return (
+                  <g key={`aromatic-ring-${rIdx}`}>
+                    <title>{ring.tooltip}</title>
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={radius}
+                      fill="none"
+                      stroke="var(--cb-bond)"
+                      strokeWidth={DELOC_STROKE}
+                    />
+                    <circle cx={cx} cy={cy} r={radius} fill="none" stroke="transparent" strokeWidth={9} />
+                  </g>
+                );
+              })}
+
+            {foregroundCrossingBonds.map(renderBondItem)}
+          </>
+        );
+      })()}
 
       {/* 3a-1b. Clar 多解迁移六隅体带箭头虚线（从起始圆圈边缘指向迁移目标环心） */}
       {showDelocalizedPi &&
