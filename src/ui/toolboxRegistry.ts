@@ -1,6 +1,6 @@
 /**
  * 声明式化学工具箱注册表（高内聚低耦合）：
- * - 按 4 大化学领域组织 11 个工具（去除旧版重复的量子入口，新增「核化学与核素实验室」）；
+ * - 按 4 大化学领域组织 11 个工具（去除旧版重复的量子入口，新增「核化学实验室」）；
  * - 统一声明与当前画布的联动方式、快捷键提示与图标语义，供 TopToolbar 与 CommandPalette 复用。
  */
 
@@ -73,7 +73,7 @@ export const TOOLBOX_GROUPS: ToolboxGroupSpec[] = [
     id: 'physical_nuclear',
     label: '物理、材料与核化学',
     tools: [
-      { id: 'nuclear', label: '核化学与核素实验室', shortDesc: '衰变链/Bateman · Q值 · 同位素标记', icon: 'Radiation', accentClass: 'text-amber-400', canvasLinked: true, linkBadge: '双向' },
+      { id: 'nuclear', label: '核化学实验室', shortDesc: '衰变链/Bateman · Q值 · 同位素标记', icon: 'Radiation', accentClass: 'text-amber-400', canvasLinked: true, linkBadge: '双向' },
       { id: 'phase', label: '热力学与相图', shortDesc: 'T–x/P–x · Pourbaix · ΔG/动力学', icon: 'TrendingUp', accentClass: 'text-amber-400', canvasLinked: true, linkBadge: '联动' },
       { id: 'crystal', label: '晶体与结构', shortDesc: '.cif 超胞 · 粉末 XRD · 写入画布', icon: 'Box', accentClass: 'text-sky-400', canvasLinked: true, linkBadge: '双向' },
     ],

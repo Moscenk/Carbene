@@ -12663,29 +12663,62 @@ async function runAsyncArchitectureTests() {
       throw new Error(`applyDelocalizedPiToSdf should normalize aromatic bonds to 1, got: ${bondLinesAfter.join(' | ')}`);
     }
 
-    // 6. 富勒烯 C60 与氢化富勒烯衍生物绝不能误报开壳自由基或平面苯环圆圈
+    // 6. 富勒烯 C60（60 碳 90 键标准截角二十面体）与缺键/氢化富勒烯绝不可被开壳分支 (A)/(B)/(C) 误判出自由基
     const c60Smiles =
-      'c12c3c4c5c1c6c7c8c2c9c%10c3c%11c%12c4c%13c%14c5c%15c6c%16c%17c7c%18c%19c8c%20c9c%21c%22c%10c%23c%11c%24c%25c%12c%26c%13c%27c%28c%14c%29c%15c%30c%16c%31c%32c%17c%33c%18c%34c%35c%19c%36c%20c%37c%21c%38c%39c%22c%40c%23c%41c%24c%42c%43c%25c%44c%26c%45c%27c%46c%47c%28c%48c%29c%49c%30c%50c%31c%51c%32c%52c%33c%53c%34c%54c%35c%55c%36c%56c%37c%57c%38c%58c%39c%59c%40c%60c%41c%42c%60c%43c%44c%45c%46c%47c%48c%49c%50c%51c%52c%53c%54c%55c%56c%57c%58c%59';
+      'C12=C3C4=C5C6=C1C7=C8C9=C1C%10=C%11C(=C29)C3=C2C3=C4C4=C5C5=C9C6=C7C6=C7C8=C1C1=C8C%10=C%10C%11=C2C2=C3C3=C4C4=C5C5=C%11C9=C6C6=C7C1=C1C8=C%10C2=C2C3=C4C3=C5C(=C%116)C1=C23';
     const c60Graph = parseSmilesV08(c60Smiles);
+    if (c60Graph.atoms.length !== 60 || c60Graph.bonds.length !== 90) {
+      throw new Error(`Invalid C60 graph: atoms=${c60Graph.atoms.length} bonds=${c60Graph.bonds.length}`);
+    }
     const c60Res = analyzeDelocalizedPiSystems(c60Graph);
     if (c60Res.openShellClar || c60Res.aromaticRings.length !== 0) {
       throw new Error(`C60 fullerene should have 0 radicals & 0 planar rings, got openShell=${JSON.stringify(c60Res.openShellClar)} rings=${c60Res.aromaticRings.length}`);
     }
-    // 氢化/缺键富勒烯（移除 1 根键形成局部 2 配位碳）同样不可误报开壳自由基
     const c60Partial = { ...c60Graph, bonds: c60Graph.bonds.slice(0, -1) };
     const c60PartialRes = analyzeDelocalizedPiSystems(c60Partial);
     if (c60PartialRes.openShellClar) {
       throw new Error(`Hydrogenated/partial fullerene should not report open-shell radical, got ${JSON.stringify(c60PartialRes.openShellClar)}`);
     }
 
+    // 7. 孤对电子 4 对 (8e) / 2 对 (4e) 必须两两紧凑成对（对间距离 > 2x 对内距离）
+    const { computeLonePairDots } = await import('../src/editor2d/geometry');
+    const clIonDots = computeLonePairDots(
+      { id: 1, atomic_num: 17, formal_charge: -1, lone_pairs: 4, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0], pos_3d: null, isotope: 35 },
+      [],
+      18,
+      'none'
+    );
+    if (clIonDots.length !== 8) throw new Error(`Cl- should have 8 lone-pair dots, got ${clIonDots.length}`);
+    const intraDist = Math.hypot(clIonDots[0][0] - clIonDots[1][0], clIonDots[0][1] - clIonDots[1][1]);
+    const interDist = Math.hypot(clIonDots[1][0] - clIonDots[2][0], clIonDots[1][1] - clIonDots[2][1]);
+    if (interDist < intraDist * 2.2) {
+      throw new Error(`8e lone pairs not paired cleanly: intra=${intraDist.toFixed(2)}, inter=${interDist.toFixed(2)}`);
+    }
+
+    // 8. Ir-192 / Co-60 衰变链与 γ 光子作为产物发射
+    const { traceDecayChain } = await import('../src/kernel/nuclearChemEngine');
+    const irTrace = traceDecayChain(77, 192, 10);
+    if (
+      irTrace.steps.length !== 1 ||
+      irTrace.steps[0].daughter.z !== 78 ||
+      !irTrace.steps[0].emitted.some((e) => e.particleKind === 'gamma')
+    ) {
+      throw new Error(`Ir-192 decay should emit Pt-192 + e- + anti-nu + gamma, got ${JSON.stringify(irTrace.steps[0]?.emitted)}`);
+    }
+    const coTrace = traceDecayChain(27, 60, 10);
+    const coGamma = coTrace.steps[0]?.emitted.find((e) => e.particleKind === 'gamma');
+    if (!coGamma || coGamma.coeff !== 2) {
+      throw new Error(`Co-60 decay should emit 2 gamma photons, got ${JSON.stringify(coGamma)}`);
+    }
+
     results.push({
-      name: '回归测试 #166（Clar 开壳双自由基预言 + 富勒烯零自由基门控 + 自定义一键芳香化 + 3D SDF 离域去双键交替）',
+      name: '回归测试 #166（Clar 开壳双自由基 + 富勒烯零自由基 + 8e 孤对成对 + Ir-192/Co-60 γ 光子产物 + 3D SDF 离域）',
       ok: true,
-      detail: `Chichibabin=4->6(+2) | Heptacene=1->2(+1) | Perylene=closed(2) | ExtPerylene=2->5(+3) | C60/partial=0rad | CustomΠ6^6 & 3DSDF=OK`,
+      detail: `Chichibabin=4->6 | Heptacene=1->2 | Perylene=2 | ExtPerylene=2->5 | C60=0rad | 8e(intra=${intraDist.toFixed(1)},inter=${interDist.toFixed(1)}) | Ir192+γ & Co60+2γ=OK`,
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #166（Clar 开壳双自由基预言 + 富勒烯零自由基门控 + 自定义一键芳香化 + 3D SDF 离域去双键交替）',
+      name: '回归测试 #166（Clar 开壳双自由基 + 富勒烯零自由基 + 8e 孤对成对 + Ir-192/Co-60 γ 光子产物 + 3D SDF 离域）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

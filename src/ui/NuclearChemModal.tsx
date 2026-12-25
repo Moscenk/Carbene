@@ -207,7 +207,7 @@ export const NuclearChemModal: React.FC = () => {
       data-layer="modal"
       role="dialog"
       aria-modal="true"
-      aria-label="核化学与核素实验室"
+      aria-label="核化学实验室"
       className="fixed inset-0 z-[130] flex items-center justify-center bg-black/50 p-3"
       onClick={() => setShowNuclearModal(false)}
     >
@@ -219,7 +219,7 @@ export const NuclearChemModal: React.FC = () => {
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Radiation className="w-4 h-4 cb-text-warn shrink-0" />
-            <h2 className="text-sm font-semibold truncate">核化学与核素实验室</h2>
+            <h2 className="text-sm font-semibold truncate">核化学实验室</h2>
             <span className="text-[10px] font-mono px-1.5 py-0.5 border border-slate-700 text-slate-400 hidden sm:inline">
               AME2020 + Bethe–Weizsäcker SEMF · 独立核子/电荷守恒
             </span>
@@ -303,7 +303,7 @@ export const NuclearChemModal: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap gap-1">
-                  {[[92, 238], [90, 232], [88, 226], [38, 90], [6, 14], [9, 18], [42, 99], [53, 131]].map(([z, a]) => (
+                  {[[92, 238], [90, 232], [88, 226], [77, 192], [27, 60], [55, 137], [38, 90], [6, 14], [9, 18], [42, 99], [53, 131]].map(([z, a]) => (
                     <button
                       key={`${z}:${a}`}
                       type="button"
@@ -322,7 +322,7 @@ export const NuclearChemModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    const net = buildDecayChainCanvasNetwork(parentZ, parentA, Math.min(maxDecaySteps, 6));
+                    const net = buildDecayChainCanvasNetwork(parentZ, parentA, maxDecaySteps);
                     appendReactionNetworkToCanvas(
                       net.nodes,
                       net.edges,
@@ -333,7 +333,7 @@ export const NuclearChemModal: React.FC = () => {
                   className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[var(--cb-ink,#181715)] text-[var(--cb-panel,#ffffff)] hover:opacity-90"
                 >
                   <Radiation className="w-3.5 h-3.5" />
-                  将衰变链写入画布（最多 6 步）
+                  将衰变链写入画布
                 </button>
               </div>
 

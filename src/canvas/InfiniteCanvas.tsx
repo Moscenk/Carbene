@@ -4503,34 +4503,6 @@ export const InfiniteCanvas: React.FC = () => {
                       <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
                     </g>
                   );
-                })() : arrowKind === 'nuclear' ? (() => {
-                  const isHoriz = Math.abs(pyMid - effectiveRyMid) <= 1.5;
-                  const midX = Math.round((leftJuncX + rightJuncX) / 2);
-                  const dirShift = pyMid > effectiveRyMid ? 2.6 : -2.6;
-                  const hitD = isHoriz
-                    ? `M ${leftJuncX} ${effectiveRyMid} H ${rightJuncX}`
-                    : `M ${leftJuncX} ${effectiveRyMid} H ${midX} V ${pyMid} H ${rightJuncX}`;
-                  const topD = isHoriz
-                    ? `M ${leftJuncX} ${effectiveRyMid - 2.6} H ${rightJuncX - 6}`
-                    : `M ${leftJuncX} ${effectiveRyMid - 2.6} H ${midX + dirShift} V ${pyMid - 2.6} H ${rightJuncX - 6}`;
-                  const botD = isHoriz
-                    ? `M ${leftJuncX} ${effectiveRyMid + 2.6} H ${rightJuncX - 6}`
-                    : `M ${leftJuncX} ${effectiveRyMid + 2.6} H ${midX - dirShift} V ${pyMid + 2.6} H ${rightJuncX - 6}`;
-                  return (
-                    <g
-                      style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setOpenEdgeId(edge.id);
-                      }}
-                    >
-                      <path d={hitD} fill="none" stroke="transparent" strokeWidth={20} />
-                      <path d={topD} fill="none" stroke={strokeCol} strokeWidth={2.2} />
-                      <path d={botD} fill="none" stroke={strokeCol} strokeWidth={2.2} />
-                      <path d={`M ${rightJuncX - 10} ${pyMid - 8} L ${rightJuncX + 3} ${pyMid} L ${rightJuncX - 10} ${pyMid + 8} Z`} fill={strokeCol} />
-                    </g>
-                  );
                 })() : (
                   <g
                     style={{ pointerEvents: 'stroke', cursor: 'pointer' }}

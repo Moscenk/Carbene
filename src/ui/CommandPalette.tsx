@@ -192,7 +192,7 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'open-nuclear-lab',
         category: '化学实验室',
-        label: '打开核化学与核素实验室（衰变链/Bateman · Q 值 · 核素图 · 画布同位素标记）',
+        label: '打开核化学实验室（衰变链/Bateman · Q 值 · 核素图 · 画布同位素标记）',
         keywords: 'nuclear decay bateman fission fusion isotope q-value segre 核化学 核反应 衰变 同位素 裂变 聚变',
         run: () => openNuclearModal(null),
       },

@@ -2076,6 +2076,49 @@ export function computeLonePairDots(
   else if (hPlacement === 'bottom') occAngles.push(Math.PI / 2);
   else if (hPlacement === 'left') occAngles.push(-Math.PI);
   else if (hPlacement === 'right') occAngles.push(0);
+  // 若存在左上角质量数角标（isotope），将左上角方向 (-135°) 计入占用扇区，防止孤对电子与质量数重叠
+  const hasIsotopeLabel = atom.isotope != null && atom.isotope > 0;
+  if (hasIsotopeLabel && occAngles.length > 0) {
+    occAngles.push(-0.75 * Math.PI);
+  }
+
+  const effectiveRadius =
+    hPlacement === 'left' || hPlacement === 'right' ? Math.min(radius, 16.0) : radius;
+  // 同一孤对内的两颗电子紧凑成对（半距 2.55，对内张角约 16°），避免 4e/6e/8e 时对间距离小于对内距离造成拆散误导
+  const pairHalfSep = 2.55;
+  const dotHalfAng = Math.atan2(pairHalfSep, Math.max(8, effectiveRadius));
+
+  const dots: Array<[number, number]> = [];
+  const evalGroupDots = (ang: number, isPair: boolean): Array<[number, number]> => {
+    const cx = x + Math.cos(ang) * effectiveRadius;
+    const cy = y + Math.sin(ang) * effectiveRadius;
+    if (!isPair) return [[cx, cy]];
+    const tx = -Math.sin(ang) * pairHalfSep;
+    const ty = Math.cos(ang) * pairHalfSep;
+    return [
+      [cx + tx, cy + ty],
+      [cx - tx, cy - ty],
+    ];
+  };
+
+  // 无成键单原子（如 Cl⁻、F⁻、Ne、Ar、O²⁻、N³⁻、核素单原子等）：按经典路易斯对称方位两两成对排布，
+  // 4 对电子严格落于上/右/下/左 4 个正交方位（与左上角 -135° 质量数天然错开 45°），绝不挤成一排误拆为单电子。
+  if (occAngles.length === 0) {
+    const cardinalAngles: number[] =
+      totalGroups === 1
+        ? [-Math.PI / 2]
+        : totalGroups === 2
+          ? [-Math.PI / 2, Math.PI / 2]
+          : totalGroups === 3
+            ? [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]
+            : [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+    for (let g = 0; g < totalGroups; g++) {
+      const ang = cardinalAngles[g] ?? (-Math.PI / 2 + (g * 2 * Math.PI) / totalGroups);
+      const isPair = g < atom.lone_pairs;
+      dots.push(...evalGroupDots(ang, isPair));
+    }
+    return dots;
+  }
 
   let openAngle = -Math.PI / 2;
   let gapSpan = 2 * Math.PI;
@@ -2098,30 +2141,20 @@ export function computeLonePairDots(
     }
   }
 
-  const effectiveRadius =
-    hPlacement === 'left' || hPlacement === 'right' ? Math.min(radius, 15.5) : radius;
-  const dotHalfAng = Math.atan2(3.4, Math.max(8, effectiveRadius));
-  const minMargin = hPlacement === 'left' || hPlacement === 'right' ? 0.68 : 0.56;
-  const maxSafeSpread = Math.max(0.24, gapSpan - 2 * (minMargin + dotHalfAng));
-  const spread =
+  const minMargin = hPlacement === 'left' || hPlacement === 'right' ? 0.52 : 0.44;
+  const maxSafeSpread = Math.max(0.32, gapSpan - 2 * (minMargin + dotHalfAng));
+  // 保证相邻孤对的中心夹角显著大于对内电子张角（至少 3 倍以上），使 2/3/4 对孤对电子清晰呈现两两成对
+  const idealSpread =
     totalGroups === 1
       ? 0
       : totalGroups === 2
-        ? Math.min(hPlacement === 'left' || hPlacement === 'right' ? Math.PI * 0.34 : Math.PI * 0.48, maxSafeSpread)
-        : Math.min(Math.PI * 0.62, maxSafeSpread);
-
-  const dots: Array<[number, number]> = [];
-  const evalGroupDots = (ang: number, isPair: boolean): Array<[number, number]> => {
-    const cx = x + Math.cos(ang) * effectiveRadius;
-    const cy = y + Math.sin(ang) * effectiveRadius;
-    if (!isPair) return [[cx, cy]];
-    const tx = -Math.sin(ang) * 3.4;
-    const ty = Math.cos(ang) * 3.4;
-    return [
-      [cx + tx, cy + ty],
-      [cx - tx, cy - ty],
-    ];
-  };
+        ? hPlacement === 'left' || hPlacement === 'right'
+          ? Math.PI * 0.46
+          : Math.PI * 0.56
+        : totalGroups === 3
+          ? Math.PI * 0.88
+          : Math.PI * 1.18;
+  const spread = Math.min(idealSpread, maxSafeSpread);
   const minBondClearance = (pts: Array<[number, number]>): number => {
     if (neighborCoords.length === 0) return Infinity;
     let m = Infinity;

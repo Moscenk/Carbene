@@ -10566,6 +10566,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
+    // 亚原子粒子（中微子 νₑ/ν̄ₑ、电子 e⁻、正电子 e⁺、γ 光子、中子 n、质子 p⁺，atomic_num <= 0）：
+    // 绝不导出伪碳 V2000 或送入 OCL 加氢生成 3D（防止中微子连出 4 个 H 原子），由 Mol3DViewer 渲染专属独立粒子球。
+    if (target.graph.atoms.every((a) => a.atomic_num <= 0)) {
+      set({
+        active3DSdf: '',
+        active3DSource: null,
+        active3DError: null,
+        is3DLoading: false,
+      });
+      return;
+    }
+
     // 若该节点已存在完整含氢 3D SDF（L3 GFN2-xTB / Web-UFF 持久化），直接展示最高精度构象
     if (target.graph.sdf_3d && target.graph.sdf_3d.includes('V2000')) {
       set({
@@ -11982,6 +11994,9 @@ async function runNodesOptimizationQueue(
             Math.max(1, curState.computeSettings.maxConcurrency),
             taskMethod
           );
+          if (target.graph.atoms.every((a) => a.atomic_num <= 0)) {
+            continue;
+          }
           const hasImplicitH = target.graph.atoms.some((a) => (a.implicit_h ?? 0) > 0);
           const expectedAtomCount =
             target.graph.atoms.length +

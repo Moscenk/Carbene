@@ -206,10 +206,8 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     adj.get(b.to)?.push({ to: b.from, bond: b });
   }
 
-  // 识别封闭三维多面体碳笼（如 C60/C70 等富勒烯家族及其氢化/取代衍生物）：
-  // 1) 连通重原子 >= 20 且全部重原子度 >= 3（标准富勒烯 C60/C70/C20）；
-  // 2) 或 >= 85% 重原子度 >= 3 且含 5 元环（氢化/取代/缺键富勒烯衍生物）。
-  // 富勒烯是曲率显著的三维球面笼体系，双键主要局域于 6-6 稠合边，2D 规范画法保留 Kekulé 双键而不画平面苯环圆圈或自由基。
+  // 识别封闭三维多面体碳笼（如 C60/C70 等富勒烯家族：连通重原子 >= 20 且全部重原子度 >= 3、无边界 CH 原子）：
+  // 富勒烯是曲率显著的三维球面笼体系，双键主要局域于 6-6 稠合边，2D 规范画法保留 Kekulé 双键而不画平面苯环圆圈。
   const hasFiveMemberedRingInComp = (compSet: Set<number>): boolean => {
     for (const start of compSet) {
       const n1s = (adj.get(start) ?? []).filter((e) => compSet.has(e.to));
@@ -251,15 +249,11 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
         }
       }
       if (comp.length >= 20) {
-        let deg3PlusCount = 0;
-        for (const id of comp) {
+        const allDeg3Plus = comp.every((id) => {
           const deg = (adj.get(id) ?? []).filter((e) => (atomMap.get(e.to)?.atomic_num ?? 0) > 1).length;
-          if (deg >= 3) deg3PlusCount += 1;
-        }
-        const allDeg3Plus = deg3PlusCount === comp.length;
-        const mostlyDeg3Cage =
-          deg3PlusCount / comp.length >= 0.85 && hasFiveMemberedRingInComp(new Set(comp));
-        if (allDeg3Plus || mostlyDeg3Cage) {
+          return deg >= 3;
+        });
+        if (allDeg3Plus) {
           for (const id of comp) closedPolyhedralCageAtomIds.add(id);
         }
       }
@@ -654,10 +648,12 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
       }
     }
 
-    // --- Clar 开壳双自由基 / 多自由基判定（纯图论，零硬编码分子名） ---
+    // --- Clar 开壳双自由基 / 多自由基判定（严格物理化学门控，防止在闭壳分子上滥用） ---
+    // 总闸：分子本身必须是中性偶电子闭壳图（不已有显式自由基）
+    const graphAlreadyHasRadicals = graph.atoms.some((a) => (a.radical_electrons || 0) > 0);
     // (A) 线性并苯 [n]acene（n >= 7：并七苯/并八苯为双自由基 2 六隅体，并十四/十五苯为四自由基 3 六隅体）
     let handledOpenShell = false;
-    if (candidates.length >= 7 && maxClarCount === 1) {
+    if (!graphAlreadyHasRadicals && candidates.length >= 7 && maxClarCount === 1 && !hasFiveMemberedRingInComp(compAtomSet)) {
       const ends = candidates
         .map((_, i) => i)
         .filter((i) => candAdj[i].length === 1);
@@ -787,8 +783,9 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
 
     // (B) 通用稠环芳烃开壳双自由基（如延伸苝 2→5 六隅体、Zethrene 等，要求 ΔC >= 2）
-    // 严格化学前提：仅适用于平面苯系二分图稠环芳烃（整个分量自身必须为二分图、全图不含与分量相连的五元环、且非封闭 3D 笼）
+    // 严格化学前提：仅适用于中性闭壳平面苯系二分图稠环芳烃（无五元环、有外围边缘碳、两自由基位点不直接相邻）
     const isWholeComponentBipartite =
+      !graphAlreadyHasRadicals &&
       findBipartiteMaxMatching(compOnePiAtoms, compEdges) !== null &&
       !hasFiveMemberedRingInComp(compAtomSet) &&
       candidates.some((c) => c.outerScore > 0);
@@ -816,6 +813,9 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
           if (remVertices.length < 2) return;
           const res = findBipartiteMaxMatching(remVertices, compEdges);
           if (!res || res.unmatched.length !== 2) return;
+          // 两个自由基位点不得直接相连（若相邻则可直接成双键闭壳）
+          const [rA, rB] = res.unmatched;
+          if ((adj.get(rA) ?? []).some((e) => e.to === rB)) return;
           if (
             !bestOpen ||
             openCurr.length > bestOpen.indices.length ||
@@ -1034,13 +1034,47 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
   }
 
-  // --- (C) 非稠合对醌型共轭链开壳双自由基（如齐齐巴宾烃 Chichibabin / Müller 烃：>=2 个对醌环连成共轭链） ---
-  if (!openShellClar) {
+  // --- (C) 非稠合对醌型共轭链开壳双自由基（如齐齐巴宾烃 Chichibabin / Müller 烃：>=2 个孤立对醌环经非环双键串联） ---
+  // 严格图论门控（Tarjan 桥边判定）：
+  // 1. 对醌环的 2 根环外对位 C=C 双键必须全是非环桥键（cut-edge，断之则分子断开），彻底杜绝稠环/富勒烯笼被误扫；
+  // 2. 对醌环本身必须是非稠合 6 元独立环（环上 4 个非连接碳的所有环外键也必须是桥键，不参与任何其他环）；
+  // 3. 两个末端自由基碳必须互异、互不相邻，且本身不在任何环内（如 Ph₂C•）。
+  if (!openShellClar && !graph.atoms.some((a) => (a.radical_electrons || 0) > 0)) {
+    // Tarjan 算法求全图所有桥边（非环键）O(V + E)
+    const bridgeBondIds = new Set<number>();
+    {
+      const disc = new Map<number, number>();
+      const low = new Map<number, number>();
+      let timer = 0;
+      const dfs = (u: number, parentBondId: number) => {
+        timer += 1;
+        disc.set(u, timer);
+        low.set(u, timer);
+        for (const e of adj.get(u) ?? []) {
+          if (e.bond.id === parentBondId) continue;
+          if (!disc.has(e.to)) {
+            dfs(e.to, e.bond.id);
+            low.set(u, Math.min(low.get(u)!, low.get(e.to)!));
+            if (low.get(e.to)! > disc.get(u)!) {
+              bridgeBondIds.add(e.bond.id);
+            }
+          } else {
+            low.set(u, Math.min(low.get(u)!, disc.get(e.to)!));
+          }
+        }
+      };
+      for (const a of graph.atoms) {
+        if (!disc.has(a.id)) dfs(a.id, -1);
+      }
+    }
+    const isAtomInAnyRing = (atomId: number) =>
+      (adj.get(atomId) ?? []).some((e) => !bridgeBondIds.has(e.bond.id));
+
     const selectedAtomSets = finalSelectedRings.map((r) => new Set(r.atomIds));
     const isAlreadySelected = (ringIds: number[]) =>
       selectedAtomSets.some((s) => s.size === ringIds.length && ringIds.every((id) => s.has(id)));
 
-    // 收集所有非芳香 6 元全碳环中的对醌环（环内恰好 2 根双键 + 2 个对位环外 C=C 双键）
+    // 收集所有非稠合 6 元全碳对醌环（环内恰好 2 根双键 + 2 个对位环外非环桥双键）
     interface QuinonoidRing {
       atomIds: number[];
       bondIds: number[];
@@ -1051,14 +1085,16 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     const seenRingKey = new Set<string>();
     for (const a of graph.atoms) {
       if (a.atomic_num !== 6) continue;
-      // 仅从带环外双键的碳出发做深度 6 简单环查找（快速定位对醌环）
+      // 必须至少带 1 根环外桥双键，才可能是非稠合对醌环的连接碳
       const nbrs = adj.get(a.id) ?? [];
       if (nbrs.length !== 3) continue;
+      if (!nbrs.some((e) => e.bond.order === 2 && bridgeBondIds.has(e.bond.id))) continue;
       const stack: Array<{ path: number[]; bonds: number[] }> = [{ path: [a.id], bonds: [] }];
       while (stack.length > 0) {
         const cur = stack.pop()!;
         const last = cur.path[cur.path.length - 1];
         for (const e of adj.get(last) ?? []) {
+          if (bridgeBondIds.has(e.bond.id)) continue;
           if (cur.path.length === 6 && e.to === a.id) {
             const key = [...cur.path].sort((x, y) => x - y).join(',');
             if (seenRingKey.has(key)) continue;
@@ -1068,12 +1104,23 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
             if (isAlreadySelected(ringAtomIds)) continue;
             if (!ringAtomIds.every((id) => atomMap.get(id)?.atomic_num === 6)) continue;
             const ringSet = new Set(ringAtomIds);
+            const ringBondSet = new Set(ringBondIds);
+            // 严格要求非稠合独立环：环上每个碳在环外的所有键都必须是桥键（不与任何其他环共边/共点）
+            const isIsolatedRing = ringAtomIds.every((ra) =>
+              (adj.get(ra) ?? []).every((re) => ringBondSet.has(re.bond.id) || bridgeBondIds.has(re.bond.id))
+            );
+            if (!isIsolatedRing) continue;
             const endoDoubles = ringBondIds.filter((bid) => bondById.get(bid)?.order === 2).length;
             if (endoDoubles !== 2) continue;
             const exoLinks: Array<{ ringAtom: number; exoAtom: number; bondId: number }> = [];
             for (const ra of ringAtomIds) {
               for (const re of adj.get(ra) ?? []) {
-                if (!ringSet.has(re.to) && re.bond.order === 2 && atomMap.get(re.to)?.atomic_num === 6) {
+                if (
+                  !ringSet.has(re.to) &&
+                  re.bond.order === 2 &&
+                  bridgeBondIds.has(re.bond.id) &&
+                  atomMap.get(re.to)?.atomic_num === 6
+                ) {
                   exoLinks.push({ ringAtom: ra, exoAtom: re.to, bondId: re.bond.id });
                 }
               }
@@ -1132,7 +1179,13 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
             }
           }
         }
-        if (terminalRadicals.length === 2) {
+        if (
+          terminalRadicals.length === 2 &&
+          terminalRadicals[0] !== terminalRadicals[1] &&
+          !isAtomInAnyRing(terminalRadicals[0]) &&
+          !isAtomInAnyRing(terminalRadicals[1]) &&
+          !(adj.get(terminalRadicals[0]) ?? []).some((e) => e.to === terminalRadicals[1])
+        ) {
           const closedCount = finalSelectedRings.length;
           for (const ci of comp) {
             const qr = quinonoidRings[ci];

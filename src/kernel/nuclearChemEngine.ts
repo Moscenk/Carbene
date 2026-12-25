@@ -132,6 +132,8 @@ export interface CuratedNuclide {
   halfLifeText: string;
   mode: DecayMode;
   daughter?: [number, number]; // [Z', A']
+  /** 伴随该衰变道退激发射的特征 γ 光子数（如 ⁶⁰Co 释放 2γ，¹³⁷Cs / ¹⁹²Ir / ¹³¹I 释放 1γ） */
+  gammaCount?: number;
   category?: string;
   particleKind?: NuclearParticleKind;
 }
@@ -151,6 +153,7 @@ export interface NuclideInfo {
   mode: DecayMode;
   modeLabelZh: string;
   daughter: [number, number] | null;
+  gammaCount?: number;
   source: 'AME2020' | 'SEMF';
   category?: string;
 }
@@ -203,7 +206,7 @@ export function decayModeLabelZh(mode: DecayMode): string {
     case 'beta_minus': return 'β⁻ 衰变';
     case 'beta_plus': return 'β⁺ 衰变';
     case 'ec': return '电子俘获 (EC)';
-    case 'it': return '同质异能跃迁 (IT)';
+    case 'it': return 'γ 衰变 (同质异能跃迁 IT)';
     case 'sf': return '自发裂变 (SF)';
     case 'n': return '中子发射';
     case 'p': return '质子发射';
@@ -252,9 +255,9 @@ export const CURATED_NUCLIDES: CuratedNuclide[] = [
   { z: 8, a: 18, symbol: 'O', massU: 17.999160, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '示踪' },
   { z: 9, a: 18, symbol: 'F', massU: 18.000938, halfLifeSec: 109.77 * SEC_MIN, halfLifeText: '109.8 min', mode: 'beta_plus', daughter: [8, 18], category: 'PET显像' },
   { z: 9, a: 19, symbol: 'F', massU: 18.998403, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
-  { z: 11, a: 22, symbol: 'Na', massU: 21.994437, halfLifeSec: 2.602 * SEC_YR, halfLifeText: '2.60 y', mode: 'beta_plus', daughter: [10, 22], category: '正电子源' },
+  { z: 11, a: 22, symbol: 'Na', massU: 21.994437, halfLifeSec: 2.602 * SEC_YR, halfLifeText: '2.60 y', mode: 'beta_plus', daughter: [10, 22], gammaCount: 1, category: '正电子/γ源' },
   { z: 11, a: 23, symbol: 'Na', massU: 22.989769, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
-  { z: 11, a: 24, symbol: 'Na', massU: 23.990963, halfLifeSec: 14.96 * SEC_HR, halfLifeText: '15.0 h', mode: 'beta_minus', daughter: [12, 24], category: '示踪' },
+  { z: 11, a: 24, symbol: 'Na', massU: 23.990963, halfLifeSec: 14.96 * SEC_HR, halfLifeText: '15.0 h', mode: 'beta_minus', daughter: [12, 24], gammaCount: 2, category: '示踪/γ源' },
   { z: 12, a: 24, symbol: 'Mg', massU: 23.985042, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
   { z: 10, a: 22, symbol: 'Ne', massU: 21.991385, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
   { z: 13, a: 27, symbol: 'Al', massU: 26.981539, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
@@ -272,11 +275,13 @@ export const CURATED_NUCLIDES: CuratedNuclide[] = [
   { z: 20, a: 40, symbol: 'Ca', massU: 39.962591, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '幻数稳定' },
   { z: 26, a: 56, symbol: 'Fe', massU: 55.934936, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '结合能峰值' },
   { z: 27, a: 59, symbol: 'Co', massU: 58.933194, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
-  { z: 27, a: 60, symbol: 'Co', massU: 59.933816, halfLifeSec: 5.271 * SEC_YR, halfLifeText: '5.27 y', mode: 'beta_minus', daughter: [28, 60], category: '放射源' },
+  { z: 27, a: 60, symbol: 'Co', massU: 59.933816, halfLifeSec: 5.271 * SEC_YR, halfLifeText: '5.27 y', mode: 'beta_minus', daughter: [28, 60], gammaCount: 2, category: '工业/放疗 γ 源' },
   { z: 28, a: 60, symbol: 'Ni', massU: 59.930786, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
   { z: 28, a: 62, symbol: 'Ni', massU: 61.928345, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '最高B/A' },
   { z: 29, a: 63, symbol: 'Cu', massU: 62.929598, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
   { z: 30, a: 64, symbol: 'Zn', massU: 63.929142, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
+  { z: 31, a: 68, symbol: 'Ga', massU: 67.927980, halfLifeSec: 67.71 * SEC_MIN, halfLifeText: '67.7 min', mode: 'beta_plus', daughter: [30, 68], category: 'PET显像' },
+  { z: 30, a: 68, symbol: 'Zn', massU: 67.924844, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
 
   // 经典裂变产物与核医学同位素
   { z: 36, a: 92, symbol: 'Kr', massU: 91.926156, halfLifeSec: 1.84, halfLifeText: '1.84 s', mode: 'beta_minus', daughter: [37, 92], category: '裂变产物' },
@@ -287,25 +292,32 @@ export const CURATED_NUCLIDES: CuratedNuclide[] = [
   { z: 39, a: 92, symbol: 'Y', massU: 91.908949, halfLifeSec: 3.54 * SEC_HR, halfLifeText: '3.54 h', mode: 'beta_minus', daughter: [40, 92], category: '裂变产物' },
   { z: 40, a: 90, symbol: 'Zr', massU: 89.904698, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '幻数稳定' },
   { z: 40, a: 92, symbol: 'Zr', massU: 91.905041, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
-  { z: 42, a: 99, symbol: 'Mo', massU: 98.907711, halfLifeSec: 65.94 * SEC_HR, halfLifeText: '65.9 h', mode: 'beta_minus', daughter: [43, 99], category: '核医学母核' },
+  { z: 42, a: 99, symbol: 'Mo', massU: 98.907711, halfLifeSec: 65.94 * SEC_HR, halfLifeText: '65.9 h', mode: 'beta_minus', daughter: [43, 99], gammaCount: 1, category: '核医学母核' },
   { z: 43, a: 99, symbol: 'Tc', massU: 98.906254, halfLifeSec: 2.11e5 * SEC_YR, halfLifeText: '211 ky', mode: 'beta_minus', daughter: [44, 99], category: '核医学/裂变' },
   { z: 44, a: 99, symbol: 'Ru', massU: 98.905939, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
-  { z: 53, a: 125, symbol: 'I', massU: 124.904630, halfLifeSec: 59.4 * SEC_DAY, halfLifeText: '59.4 d', mode: 'ec', daughter: [52, 125], category: '医疗/示踪' },
+  { z: 53, a: 125, symbol: 'I', massU: 124.904630, halfLifeSec: 59.4 * SEC_DAY, halfLifeText: '59.4 d', mode: 'ec', daughter: [52, 125], gammaCount: 1, category: '医疗/示踪' },
   { z: 52, a: 125, symbol: 'Te', massU: 124.904431, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
   { z: 53, a: 127, symbol: 'I', massU: 126.904472, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
-  { z: 53, a: 131, symbol: 'I', massU: 130.906125, halfLifeSec: 8.025 * SEC_DAY, halfLifeText: '8.03 d', mode: 'beta_minus', daughter: [54, 131], category: '核医学/裂变' },
+  { z: 53, a: 131, symbol: 'I', massU: 130.906125, halfLifeSec: 8.025 * SEC_DAY, halfLifeText: '8.03 d', mode: 'beta_minus', daughter: [54, 131], gammaCount: 1, category: '核医学/裂变' },
   { z: 54, a: 131, symbol: 'Xe', massU: 130.905082, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
-  { z: 54, a: 135, symbol: 'Xe', massU: 134.907227, halfLifeSec: 9.14 * SEC_HR, halfLifeText: '9.14 h', mode: 'beta_minus', daughter: [55, 135], category: '反应堆毒物' },
+  { z: 54, a: 135, symbol: 'Xe', massU: 134.907227, halfLifeSec: 9.14 * SEC_HR, halfLifeText: '9.14 h', mode: 'beta_minus', daughter: [55, 135], gammaCount: 1, category: '反应堆毒物' },
   { z: 55, a: 135, symbol: 'Cs', massU: 134.905977, halfLifeSec: 2.3e6 * SEC_YR, halfLifeText: '2.3 My', mode: 'beta_minus', daughter: [56, 135], category: '裂变产物' },
   { z: 56, a: 135, symbol: 'Ba', massU: 134.905689, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
-  { z: 55, a: 137, symbol: 'Cs', massU: 136.907090, halfLifeSec: 30.08 * SEC_YR, halfLifeText: '30.1 y', mode: 'beta_minus', daughter: [56, 137], category: '裂变产物' },
+  { z: 55, a: 137, symbol: 'Cs', massU: 136.907090, halfLifeSec: 30.08 * SEC_YR, halfLifeText: '30.1 y', mode: 'beta_minus', daughter: [56, 137], gammaCount: 1, category: '裂变/γ 源' },
   { z: 56, a: 137, symbol: 'Ba', massU: 136.905827, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
   { z: 56, a: 141, symbol: 'Ba', massU: 140.914411, halfLifeSec: 18.27 * SEC_MIN, halfLifeText: '18.3 min', mode: 'beta_minus', daughter: [57, 141], category: '裂变产物' },
   { z: 57, a: 141, symbol: 'La', massU: 140.910962, halfLifeSec: 3.92 * SEC_HR, halfLifeText: '3.92 h', mode: 'beta_minus', daughter: [58, 141], category: '裂变产物' },
-  { z: 58, a: 141, symbol: 'Ce', massU: 140.908276, halfLifeSec: 32.51 * SEC_DAY, halfLifeText: '32.5 d', mode: 'beta_minus', daughter: [59, 141], category: '裂变产物' },
+  { z: 58, a: 141, symbol: 'Ce', massU: 140.908276, halfLifeSec: 32.51 * SEC_DAY, halfLifeText: '32.5 d', mode: 'beta_minus', daughter: [59, 141], gammaCount: 1, category: '裂变产物' },
   { z: 59, a: 141, symbol: 'Pr', massU: 140.907653, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
   { z: 56, a: 144, symbol: 'Ba', massU: 143.922953, halfLifeSec: 11.5, halfLifeText: '11.5 s', mode: 'beta_minus', daughter: [57, 144], category: '裂变产物' },
-  { z: 79, a: 198, symbol: 'Au', massU: 197.968242, halfLifeSec: 2.694 * SEC_DAY, halfLifeText: '2.69 d', mode: 'beta_minus', daughter: [80, 198], category: '示踪/医疗' },
+  { z: 71, a: 177, symbol: 'Lu', massU: 176.943758, halfLifeSec: 6.647 * SEC_DAY, halfLifeText: '6.65 d', mode: 'beta_minus', daughter: [72, 177], gammaCount: 1, category: '核医学靶向治疗' },
+  { z: 72, a: 177, symbol: 'Hf', massU: 176.943221, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
+  { z: 76, a: 192, symbol: 'Os', massU: 191.961481, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
+  { z: 77, a: 191, symbol: 'Ir', massU: 190.960594, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
+  { z: 77, a: 192, symbol: 'Ir', massU: 191.962605, halfLifeSec: 73.827 * SEC_DAY, halfLifeText: '73.8 d', mode: 'beta_minus', daughter: [78, 192], gammaCount: 1, category: '工业探伤/近距离放疗 γ 源' },
+  { z: 77, a: 193, symbol: 'Ir', massU: 192.962926, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
+  { z: 78, a: 192, symbol: 'Pt', massU: 191.961038, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
+  { z: 79, a: 198, symbol: 'Au', massU: 197.968242, halfLifeSec: 2.694 * SEC_DAY, halfLifeText: '2.69 d', mode: 'beta_minus', daughter: [80, 198], gammaCount: 1, category: '示踪/医疗' },
   { z: 80, a: 198, symbol: 'Hg', massU: 197.966769, halfLifeSec: null, halfLifeText: '稳定', mode: 'stable', category: '稳定' },
 
   // ²³⁸U → ²⁰⁶Pb 完整铀系衰变链（14 步）
@@ -349,7 +361,7 @@ export const CURATED_NUCLIDES: CuratedNuclide[] = [
   { z: 93, a: 239, symbol: 'Np', massU: 239.052939, halfLifeSec: 2.356 * SEC_DAY, halfLifeText: '2.36 d', mode: 'beta_minus', daughter: [94, 239], category: '增殖链' },
   { z: 94, a: 238, symbol: 'Pu', massU: 238.049560, halfLifeSec: 87.7 * SEC_YR, halfLifeText: '87.7 y', mode: 'alpha', daughter: [92, 234], category: 'RTG热源' },
   { z: 94, a: 239, symbol: 'Pu', massU: 239.052163, halfLifeSec: 2.411e4 * SEC_YR, halfLifeText: '24.1 ky', mode: 'alpha', daughter: [92, 235], category: '易裂变核' },
-  { z: 95, a: 241, symbol: 'Am', massU: 241.056829, halfLifeSec: 432.2 * SEC_YR, halfLifeText: '432 y', mode: 'alpha', daughter: [93, 237], category: '烟感/α源' },
+  { z: 95, a: 241, symbol: 'Am', massU: 241.056829, halfLifeSec: 432.2 * SEC_YR, halfLifeText: '432 y', mode: 'alpha', daughter: [93, 237], gammaCount: 1, category: '烟感/α·γ源' },
   { z: 93, a: 237, symbol: 'Np', massU: 237.048173, halfLifeSec: 2.144e6 * SEC_YR, halfLifeText: '2.14 My', mode: 'alpha', daughter: [91, 233], category: '镎系' },
   { z: 98, a: 252, symbol: 'Cf', massU: 252.081626, halfLifeSec: 2.645 * SEC_YR, halfLifeText: '2.65 y', mode: 'alpha', daughter: [96, 248], category: '自发裂变源' },
 ];
@@ -480,6 +492,7 @@ export function getNuclideInfo(z: number, a: number): NuclideInfo {
     mode,
     modeLabelZh: decayModeLabelZh(mode),
     daughter,
+    gammaCount: hit?.gammaCount,
     source: hit ? 'AME2020' : 'SEMF',
     category: hit?.category,
   };
@@ -660,59 +673,97 @@ export const NUCLEAR_REACTION_PRESETS: NuclearReactionPreset[] = [
     reactants: [{ z: 3, a: 6, coeff: 1 }, { z: 0, a: 1, coeff: 1 }],
     products: [{ z: 1, a: 3, coeff: 1 }, { z: 2, a: 4, coeff: 1 }],
   },
+  {
+    id: 'tc99m_gamma',
+    nameZh: '⁹⁹ᵐTc 伽马衰变 (同质异能跃迁 IT · 140.5 keV)',
+    category: 'decay',
+    summary: '临床 SPECT 核医学最核心的纯 γ 放射源（t½ = 6.01 h），激发态退激直接释放 140.5 keV γ 光子。',
+    reactants: [{ z: 43, a: 99, coeff: 1, label: '⁹⁹ᵐTc' }],
+    products: [{ z: 43, a: 99, coeff: 1 }, { z: 0, a: 0, coeff: 1, particleKind: 'gamma' }],
+  },
+  {
+    id: 'ir192_decay',
+    nameZh: '¹⁹²Ir β⁻/γ 衰变 (工业探伤 / 近距离放疗源)',
+    category: 'decay',
+    summary: '工业无损 γ 探伤与肿瘤近距离放疗主力核素（t½ = 73.8 d），β⁻ 衰变至 ¹⁹²Pt* 后退激发射特征 γ 光子。',
+    reactants: [{ z: 77, a: 192, coeff: 1 }],
+    products: [
+      { z: 78, a: 192, coeff: 1 },
+      { z: -1, a: 0, coeff: 1, particleKind: 'electron' },
+      { z: 0, a: 0, coeff: 1, particleKind: 'antineutrino' },
+      { z: 0, a: 0, coeff: 1, particleKind: 'gamma' },
+    ],
+  },
+  {
+    id: 'co60_decay',
+    nameZh: '⁶⁰Co β⁻/2γ 衰变 (γ 刀 / 辐照源)',
+    category: 'decay',
+    summary: '经 β⁻ 衰变至激发态 ⁶⁰Ni*，级联释放 1.173 MeV 与 1.332 MeV 两颗特征 γ 光子。',
+    reactants: [{ z: 27, a: 60, coeff: 1 }],
+    products: [
+      { z: 28, a: 60, coeff: 1 },
+      { z: -1, a: 0, coeff: 1, particleKind: 'electron' },
+      { z: 0, a: 0, coeff: 1, particleKind: 'antineutrino' },
+      { z: 0, a: 0, coeff: 2, particleKind: 'gamma' },
+    ],
+  },
 ];
 
-/** 统一根据衰变模式生成完整的反应物附加粒子（如 EC 轨道电子）与生成物发射粒子（含中子/质子/电子/正电子/光子/中微子/反中微子） */
-export function getDecayReactionParticipants(mode: DecayMode): {
+/** 统一根据衰变模式生成完整的反应物附加粒子（如 EC 轨道电子）与生成物发射粒子（含中子/质子/电子/正电子/γ 光子/中微子/反中微子） */
+export function getDecayReactionParticipants(mode: DecayMode, gammaCount = 0): {
   absorbed: NuclearTerm[];
   emitted: NuclearTerm[];
 } {
+  const withGamma = (emitted: NuclearTerm[]): NuclearTerm[] =>
+    gammaCount > 0 && mode !== 'it'
+      ? [...emitted, { z: 0, a: 0, coeff: gammaCount, particleKind: 'gamma' }]
+      : emitted;
   switch (mode) {
     case 'alpha':
       return {
         absorbed: [],
-        emitted: [{ z: 2, a: 4, coeff: 1 }],
+        emitted: withGamma([{ z: 2, a: 4, coeff: 1 }]),
       };
     case 'beta_minus':
       return {
         absorbed: [],
-        emitted: [
+        emitted: withGamma([
           { z: -1, a: 0, coeff: 1, particleKind: 'electron' },
           { z: 0, a: 0, coeff: 1, particleKind: 'antineutrino' },
-        ],
+        ]),
       };
     case 'beta_plus':
       return {
         absorbed: [],
-        emitted: [
+        emitted: withGamma([
           { z: 1, a: 0, coeff: 1, particleKind: 'positron' },
           { z: 0, a: 0, coeff: 1, particleKind: 'neutrino' },
-        ],
+        ]),
       };
     case 'ec':
       return {
         absorbed: [{ z: -1, a: 0, coeff: 1, particleKind: 'electron' }],
-        emitted: [{ z: 0, a: 0, coeff: 1, particleKind: 'neutrino' }],
+        emitted: withGamma([{ z: 0, a: 0, coeff: 1, particleKind: 'neutrino' }]),
       };
     case 'it':
       return {
         absorbed: [],
-        emitted: [{ z: 0, a: 0, coeff: 1, particleKind: 'gamma' }],
+        emitted: [{ z: 0, a: 0, coeff: Math.max(1, gammaCount || 1), particleKind: 'gamma' }],
       };
     case 'n':
       return {
         absorbed: [],
-        emitted: [{ z: 0, a: 1, coeff: 1, particleKind: 'neutron' }],
+        emitted: withGamma([{ z: 0, a: 1, coeff: 1, particleKind: 'neutron' }]),
       };
     case 'p':
       return {
         absorbed: [],
-        emitted: [{ z: 1, a: 1, coeff: 1, particleKind: 'proton' }],
+        emitted: withGamma([{ z: 1, a: 1, coeff: 1, particleKind: 'proton' }]),
       };
     case 'sf':
       return {
         absorbed: [],
-        emitted: [{ z: 0, a: 1, coeff: 2, particleKind: 'neutron' }],
+        emitted: withGamma([{ z: 0, a: 1, coeff: 2, particleKind: 'neutron' }]),
       };
     case 'stable':
     default:
@@ -743,7 +794,7 @@ export function traceDecayChain(z: number, a: number, maxSteps = 16): { chain: N
     if (info.mode === 'stable' || !info.daughter || i === maxSteps) break;
     const [dz, da] = info.daughter;
     if (visited.has(`${dz}:${da}`)) break;
-    const { absorbed, emitted } = getDecayReactionParticipants(info.mode);
+    const { absorbed, emitted } = getDecayReactionParticipants(info.mode, info.gammaCount ?? 0);
     const daughterInfo = getNuclideInfo(dz, da);
     const ev = evaluateNuclearReaction(
       [{ z: curZ, a: curA, coeff: 1 }, ...absorbed],
@@ -928,8 +979,8 @@ export function buildNuclideCanvasNode(
   };
 }
 
-/** 生成衰变链画布网络（含完整反应物/生成物粒子节点、核反应专属箭头与 Q 值元数据） */
-export function buildDecayChainCanvasNetwork(z: number, a: number, maxSteps = 6): { nodes: CanvasNode[]; edges: ReactionEdge[] } {
+/** 生成衰变链画布网络（含完整反应物/生成物粒子与 γ 光子节点、核反应箭头与 Q 值元数据） */
+export function buildDecayChainCanvasNetwork(z: number, a: number, maxSteps = 16): { nodes: CanvasNode[]; edges: ReactionEdge[] } {
   const { chain, steps } = traceDecayChain(z, a, maxSteps);
   const nodes: CanvasNode[] = [];
   const edges: ReactionEdge[] = [];

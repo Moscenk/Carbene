@@ -1,4 +1,5 @@
 import { buildHuckelMoCubeWorker } from '../services/quantumWorkerClient';
+import { resolveSubatomicParticleInfo } from '../kernel/nuclearChemEngine';
 import { applyDelocalizedPiToSdf, renderDelocalizedPi3DOverlay } from './delocalizedPi3D';
 import { resolveTheme } from '../theme/themes';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -972,6 +973,58 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         viewer.rotate(-20, 'x');
         viewer.rotate(24, 'y');
         viewer.zoom(0.84);
+      }
+      viewer.render();
+      return;
+    }
+
+    // 亚原子粒子专属 3D 渲染（中微子 / 电子 / 正电子 / γ 光子 / 中子 / 质子）：无化学键、无伪氢原子
+    if (
+      activeNode?.graph &&
+      activeNode.graph.atoms.length > 0 &&
+      activeNode.graph.atoms.every((a) => a.atomic_num <= 0)
+    ) {
+      const pAtom = activeNode.graph.atoms[0];
+      const pInfo = resolveSubatomicParticleInfo(pAtom, pAtom.formal_charge, activeNode.title);
+      const colorByKind: Record<string, string> = {
+        electron: '#38bdf8',
+        positron: '#fb7185',
+        proton: '#ef4444',
+        neutron: '#94a3b8',
+        gamma: '#f59e0b',
+        neutrino: '#22d3ee',
+        antineutrino: '#a855f7',
+      };
+      const pCol = colorByKind[pInfo.kind] ?? '#38bdf8';
+      const isMassless = pInfo.kind === 'gamma' || pInfo.kind === 'neutrino' || pInfo.kind === 'antineutrino';
+      viewer.addSphere({
+        center: { x: 0, y: 0, z: 0 },
+        radius: isMassless ? 0.55 : 0.72,
+        color: pCol,
+        opacity: isMassless ? 0.65 : 0.92,
+      });
+      if (isMassless) {
+        viewer.addSphere({
+          center: { x: 0, y: 0, z: 0 },
+          radius: 0.92,
+          color: pCol,
+          opacity: 0.22,
+        });
+      }
+      viewer.addLabel(pInfo.symbol, {
+        position: { x: 0, y: 1.15, z: 0 },
+        fontSize: 16,
+        fontColor: isDarkTheme ? '#f8fafc' : '#0f172a',
+        backgroundColor: isDarkTheme ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.85)',
+        backgroundOpacity: 0.85,
+        borderThickness: 0,
+        inFront: true,
+      });
+      const pKey = `particle:${activeNode.id}:${pInfo.kind}`;
+      if (lastFramedKeyRef.current !== pKey) {
+        lastFramedKeyRef.current = pKey;
+        viewer.zoomTo();
+        viewer.zoom(0.55);
       }
       viewer.render();
       return;
