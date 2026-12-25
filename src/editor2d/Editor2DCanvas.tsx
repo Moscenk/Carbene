@@ -394,7 +394,7 @@ export const Editor2DCanvas: React.FC = () => {
       return;
     }
     const pts = targetAtoms.map((a) => displayPosMap.get(a.id) ?? a.pos_2d);
-    const fitPad = 46 + Math.max(0, spacingScale - 1) * 24;
+    const fitPad = 46;
     const minX = Math.min(...pts.map((p) => p[0])) - fitPad;
     const maxX = Math.max(...pts.map((p) => p[0])) + fitPad;
     const minY = Math.min(...pts.map((p) => p[1])) - fitPad;

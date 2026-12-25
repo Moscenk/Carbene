@@ -6,8 +6,8 @@ import { compactLongChain2DLayout, refineEmbeddedBridgedRings } from './cageLayo
 
 export const BOND_LEN = 64;
 
-/** 出版级 2D 化学结构式统一字体（IUPAC 2008 / ACS 1996）与 Arial Regular 客观字形度量 */
-export const ARIAL_FONT_FAMILY = "Arial, Helvetica, 'Liberation Sans', sans-serif";
+/** 全站 2D 化学结构式统一字体（更纱黑体 Sarasa UI SC）与客观字形度量 */
+export const ARIAL_FONT_FAMILY = "var(--cb-font-sans, 'Sarasa UI SC', sans-serif)";
 export const BASE_ATOM_FONT_SIZE = 14;
 export const BASE_SUB_FONT_SIZE = 9;
 /** Arial Regular CapHeight / unitsPerEm = 1467 / 2048 ≈ 0.72 */

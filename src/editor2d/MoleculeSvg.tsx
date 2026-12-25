@@ -135,13 +135,23 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   );
   const safeRenderScale = Math.max(0.05, Math.min(3.5, renderScale ?? 1));
   // 「粗细倍率」：标准 1.0× = 1.0 px 标准键宽，范围 0.5×–2.0×。
-  // 骨架坐标与键长恒定不变；全图面统一 Arial 常规字重 400（IUPAC 2008 / ACS 1996），
-  // 仅按倍率等比缩放字号（主符号与水平/垂直 H 统一 14s，下标与质量数统一 9s），
-  // 键端裁剪包围盒、隐式氢、孤对电子、电荷与避碰角标全部由 Arial 客观度量与 p = 0.24F 联动外移避让。
-  const typeScale = Math.max(0.5, Math.min(2.0, typographyScale ?? 1));
-  const tm = getAtomTypographyMetrics(typeScale);
-  const scaledFontSize = (base: number) => Number((base * typeScale).toFixed(2));
+  // 所有元素（骨架键长、原子字号 14/9、孤对电子、电荷徽章、CIP/HBA 角标）严格保持 1.0× 基准大小不变；
+  // 仅改变化学键线宽与文字标注描边粗细：全图统一更纱黑体 400 字重，0.5× 时描边为 0px，随倍率线性增至 2.0× 的 1.5px（小字按字号等比防糊）。
+  const typeScale = Math.max(0.5, Math.min(2.0, typographyScale ?? bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1));
+  const tm = getAtomTypographyMetrics(1);
   const ATOM_FONT_WEIGHT = 400;
+  const rawTextStroke = Math.max(0, typeScale - 0.5); // 0.5x -> 0px, 1.0x -> 0.5px, 2.0x -> 1.5px
+  const textThickStroke = (color: string, fontSize = tm.F) => {
+    const sw = Number((rawTextStroke * (fontSize / tm.F)).toFixed(2));
+    return sw > 0
+      ? {
+          stroke: color,
+          strokeWidth: sw,
+          strokeLinejoin: 'round' as const,
+          paintOrder: 'stroke fill' as const,
+        }
+      : {};
+  };
   // 目标线宽是卡片/画布上的 CSS 像素：按当前视口缩放反算至 viewBox 单位。
   const baseStroke = targetStrokePx / safeRenderScale;
   const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
@@ -401,7 +411,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       nb.coords,
       nb.orders,
       showSkeletonCarbon || forceShowThisCarbon,
-      typeScale
+      1
     );
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
@@ -418,7 +428,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               : a;
         lonePairsByAtom.set(
           a.id,
-          computeLonePairDots(effectiveAtom, nb.coords, undefined, layout.hPlacement, typeScale, layout.symWidth)
+          computeLonePairDots(effectiveAtom, nb.coords, undefined, layout.hPlacement, 1, layout.symWidth)
         );
       }
     }
@@ -507,7 +517,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     labelLayouts,
     lonePairsByAtom,
     badgeRequests,
-    typeScale
+    1
   );
 
   // 检测三维笼状/桥环投影中的非邻接键交叉，记录每条前景键所跨越的背景键线段与线宽，
@@ -1852,6 +1862,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     fontSize={tm.F_sub}
                     fontWeight={ATOM_FONT_WEIGHT}
                     fontStyle="italic"
+                    {...textThickStroke(isDark ? '#e0e7ff' : '#3730a3', tm.F_sub)}
                   >
                     {bTxt}
                   </text>
@@ -2514,6 +2525,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               fontSize={tm.F_sub}
               fontWeight={ATOM_FONT_WEIGHT}
               fontStyle="italic"
+              {...textThickStroke(isDark ? '#f3e8ff' : '#6b21a8', tm.F_sub)}
             >
               {hTxt}
             </text>
@@ -2570,10 +2582,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   fill={atomColor}
                   fontSize={tm.F}
                   fontWeight={ATOM_FONT_WEIGHT}
+                  {...textThickStroke(atomColor, tm.F)}
                 >
                   H
                   {hCount > 1 && (
-                    <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT}>
+                    <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT} {...textThickStroke(atomColor, tm.F_sub)}>
                       {hCount}
                     </tspan>
                   )}
@@ -2601,10 +2614,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   fill={atomColor}
                   fontSize={tm.F}
                   fontWeight={ATOM_FONT_WEIGHT}
+                  {...textThickStroke(atomColor, tm.F)}
                 >
                   H
                   {hCount > 1 && (
-                    <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT}>
+                    <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT} {...textThickStroke(atomColor, tm.F_sub)}>
                       {hCount}
                     </tspan>
                   )}
@@ -2632,10 +2646,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill={atomColor}
                 fontSize={tm.F}
                 fontWeight={ATOM_FONT_WEIGHT}
+                {...textThickStroke(atomColor, tm.F)}
               >
                 H
                 {hCount > 1 && (
-                  <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT}>
+                  <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT} {...textThickStroke(atomColor, tm.F_sub)}>
                     {hCount}
                   </tspan>
                 )}
@@ -2726,13 +2741,14 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill={atomColor}
                 fontSize={tm.F}
                 fontWeight={ATOM_FONT_WEIGHT}
+                {...textThickStroke(atomColor, tm.F)}
                 className="pointer-events-none"
               >
                 {label.symbol}
               </text>
             )}
 
-            {/* 核素质量数左上标（如 ¹⁴C、²³⁵U、¹⁸O、²H，统一字号 9s） */}
+            {/* 核素质量数左上标（如 ¹⁴C、²³⁵U、¹⁸O、²H，统一字号 9） */}
             {label.visible && atom.isotope != null && atom.isotope > 0 && (
               <text
                 x={x - symHalfW - tm.pad * 0.5}
@@ -2741,6 +2757,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill={atomColor}
                 fontSize={tm.F_sub}
                 fontWeight={ATOM_FONT_WEIGHT}
+                {...textThickStroke(atomColor, tm.F_sub)}
                 className="pointer-events-none"
               >
                 {atom.isotope}
@@ -2849,7 +2866,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     r={chargeR}
                     fill={isPos ? '#0284c7' : '#e11d48'}
                     stroke="#0b1120"
-                    strokeWidth={Math.max(0.8, baseStroke * 0.9)}
+                    strokeWidth={1.1}
                   />
                   <text
                     y={tm.F_sub * 0.36}
@@ -2857,6 +2874,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     fill="#ffffff"
                     fontSize={isFrac ? tm.F_sub * 0.85 : tm.F_sub}
                     fontWeight={ATOM_FONT_WEIGHT}
+                    {...textThickStroke('#ffffff', isFrac ? tm.F_sub * 0.85 : tm.F_sub)}
                   >
                     {badgeTxt}
                   </text>
@@ -2917,29 +2935,32 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               })()}
 
             {/* HBD/HBA 角标（统一 2D 避碰布局 + 明暗高对比度） */}
-            {(isHbd || isHba) && hbdPos && (
-              <text
-                x={hbdPos.x}
-                y={hbdPos.y + tm.F_sub * 0.36}
-                textAnchor="middle"
-                fill={
-                  isHbd
-                    ? isDark ? '#34d399' : '#0f766e'
-                    : isDark ? '#c084fc' : '#7e22ce'
-                }
-                fontSize={tm.F_sub}
-                fontWeight={ATOM_FONT_WEIGHT}
-                className="pointer-events-none"
-              >
-                {isHbd && isHba ? 'D/A' : isHbd ? 'HBD' : 'HBA'}
-              </text>
-            )}
+            {(isHbd || isHba) && hbdPos && (() => {
+              const hbdCol = isHbd
+                ? isDark ? '#34d399' : '#0f766e'
+                : isDark ? '#c084fc' : '#7e22ce';
+              return (
+                <text
+                  x={hbdPos.x}
+                  y={hbdPos.y + tm.F_sub * 0.36}
+                  textAnchor="middle"
+                  fill={hbdCol}
+                  fontSize={tm.F_sub}
+                  fontWeight={ATOM_FONT_WEIGHT}
+                  {...textThickStroke(hbdCol, tm.F_sub)}
+                  className="pointer-events-none"
+                >
+                  {isHbd && isHba ? 'D/A' : isHbd ? 'HBD' : 'HBA'}
+                </text>
+              );
+            })()}
 
             {/* CIP 手性构型 (R)/(S) 角标（统一 2D 避碰布局） */}
             {atomCip && cipPos && (() => {
               const cTxt = `(${atomCip})`;
               const cW = measureArialTextWidth(cTxt, tm.F_sub) + tm.pad * 1.6;
               const cH = tm.F_sub + tm.pad * 1.2;
+              const cCol = isDark ? '#f3e8ff' : '#6b21a8';
               return (
                 <g transform={`translate(${cipPos.x}, ${cipPos.y})`} className="pointer-events-none">
                   <rect
@@ -2955,10 +2976,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   <text
                     y={tm.F_sub * 0.36}
                     textAnchor="middle"
-                    fill={isDark ? '#f3e8ff' : '#6b21a8'}
+                    fill={cCol}
                     fontSize={tm.F_sub}
                     fontWeight={ATOM_FONT_WEIGHT}
                     fontStyle="italic"
+                    {...textThickStroke(cCol, tm.F_sub)}
                   >
                     {cTxt}
                   </text>
@@ -2975,6 +2997,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill="#64748b"
                 fontSize={tm.F_sub}
                 fontWeight={ATOM_FONT_WEIGHT}
+                {...textThickStroke('#64748b', tm.F_sub)}
                 className="pointer-events-none"
               >
                 #{atom.id}
@@ -2985,22 +3008,23 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {atom.atomic_num <= 0 && (() => {
               const pInfo = resolveSubatomicParticleInfo(atom);
               const col = 'var(--cb-bond)';
-              const subF = scaledFontSize(22);
+              const subF = 22;
               const subCap = subF * 0.36;
               if (pInfo.kind === 'electron' || pInfo.kind === 'positron') {
                 const sign = pInfo.kind === 'electron' ? '−' : '+';
                 return (
                   <g className="pointer-events-none">
                     <text
-                      x={x - 2 * typeScale}
+                      x={x - 2}
                       y={y + subCap}
                       textAnchor="middle"
                       fill={col}
                       fontSize={subF}
                       fontWeight={ATOM_FONT_WEIGHT}
+                      {...textThickStroke(col, subF)}
                     >
                       e
-                      <tspan dy={-9 * typeScale} dx={typeScale} fontSize={tm.F} fontWeight={ATOM_FONT_WEIGHT}>
+                      <tspan dy={-9} dx={1} fontSize={tm.F} fontWeight={ATOM_FONT_WEIGHT} {...textThickStroke(col, tm.F)}>
                         {sign}
                       </tspan>
                     </text>
@@ -3011,15 +3035,16 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 return (
                   <g className="pointer-events-none">
                     <text
-                      x={x - 2 * typeScale}
+                      x={x - 2}
                       y={y + subCap}
                       textAnchor="middle"
                       fill={col}
                       fontSize={subF}
                       fontWeight={ATOM_FONT_WEIGHT}
+                      {...textThickStroke(col, subF)}
                     >
                       p
-                      <tspan dy={-9 * typeScale} dx={typeScale} fontSize={tm.F} fontWeight={ATOM_FONT_WEIGHT}>
+                      <tspan dy={-9} dx={1} fontSize={tm.F} fontWeight={ATOM_FONT_WEIGHT} {...textThickStroke(col, tm.F)}>
                         +
                       </tspan>
                     </text>
@@ -3031,25 +3056,26 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   <g className="pointer-events-none">
                     {pInfo.kind === 'antineutrino' && (
                       <line
-                        x1={x - 9 * typeScale}
-                        y1={y - 9.5 * typeScale}
-                        x2={x + 4 * typeScale}
-                        y2={y - 9.5 * typeScale}
+                        x1={x - 9}
+                        y1={y - 9.5}
+                        x2={x + 4}
+                        y2={y - 9.5}
                         stroke={col}
                         strokeWidth={baseStroke}
                         strokeLinecap="round"
                       />
                     )}
                     <text
-                      x={x - 2 * typeScale}
+                      x={x - 2}
                       y={y + subCap}
                       textAnchor="middle"
                       fill={col}
                       fontSize={subF}
                       fontWeight={ATOM_FONT_WEIGHT}
+                      {...textThickStroke(col, subF)}
                     >
                       ν
-                      <tspan dy={4 * typeScale} dx={typeScale} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT}>
+                      <tspan dy={4} dx={1} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT} {...textThickStroke(col, tm.F_sub)}>
                         e
                       </tspan>
                     </text>
@@ -3065,6 +3091,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   fill={col}
                   fontSize={subF}
                   fontWeight={ATOM_FONT_WEIGHT}
+                  {...textThickStroke(col, subF)}
                   className="pointer-events-none"
                 >
                   {pInfo.symbol}
@@ -3078,6 +3105,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               const isRg = Boolean(atom.r_group_label);
               const pillW = Math.max(tm.F * 1.7, measureArialTextWidth(tag, tm.F) + tm.pad * 2.5);
               const pillH = tm.H_cap + tm.pad * 2;
+              const tagCol = isRg ? '#a855f7' : '#0d9488';
               return (
                 <g className="pointer-events-none">
                   <rect
@@ -3087,16 +3115,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     height={pillH}
                     rx={tm.pad * 1.4}
                     fill="var(--cb-mol-bg)"
-                    stroke={isRg ? '#a855f7' : '#0d9488'}
+                    stroke={tagCol}
                     strokeWidth={1.3}
                   />
                   <text
                     x={x}
                     y={y + tm.H_cap / 2}
                     textAnchor="middle"
-                    fill={isRg ? '#a855f7' : '#0d9488'}
+                    fill={tagCol}
                     fontSize={tm.F}
                     fontWeight={ATOM_FONT_WEIGHT}
+                    {...textThickStroke(tagCol, tm.F)}
                   >
                     {tag}
                   </text>
@@ -3293,6 +3322,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill="var(--cb-bond)"
                 fontSize={tm.F}
                 fontWeight={ATOM_FONT_WEIGHT}
+                {...textThickStroke('var(--cb-bond)', tm.F)}
               >
                 {topRightLabel}
               </text>

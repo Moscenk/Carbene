@@ -140,8 +140,8 @@ function computeGraphViewBox(
     minY = Math.min(minY, a.pos_2d[1]);
     maxY = Math.max(maxY, a.pos_2d[1]);
   }
-  // 骨架坐标与键长保持恒定；仅随粗细倍率对外圈留白做适当增补，防止外移避让后的放大字母/角标被卡片边界裁切。
-  const spread = Math.max(0.5, Math.min(2.0, spacingScale || 1));
+  // 骨架与元素大小恒定不变（粗细倍率仅调整键宽与文字描边粗细），viewBox 留白保持稳定。
+  void spacingScale;
 
   // 原子坐标之外，元素符号标签、隐式氢、电荷与多原子离子/中间体方括号会溢出边界，留足内边距避免被裁；
   // 大分子额外预留底部余量，避免与卡片右下角「已优化/优化中」角标重叠。
@@ -155,12 +155,9 @@ function computeGraphViewBox(
     (node.kind === 'intermediate' ||
       node.kind === 'transition_state' ||
       (netCharge !== 0 && totalAtoms >= 2));
-  const spreadPad = Math.max(0, spread - 1);
-  const pad = (hasBrackets ? 64 : 56) + Math.round(spreadPad * 24);
-  const rightExtra =
-    (hasBrackets && (netCharge !== 0 || node.kind === 'transition_state') ? 22 : 0) +
-    Math.round(spreadPad * 12);
-  const bottomPad = (displayGraph.atoms.length >= 40 ? 22 : 0) + Math.round(spreadPad * 8);
+  const pad = hasBrackets ? 64 : 56;
+  const rightExtra = hasBrackets && (netCharge !== 0 || node.kind === 'transition_state') ? 22 : 0;
+  const bottomPad = displayGraph.atoms.length >= 40 ? 22 : 0;
   const contentW = Math.max(120, maxX - minX + pad * 2 + rightExtra);
   const contentH = Math.max(90, maxY - minY + pad * 2 + bottomPad);
 
