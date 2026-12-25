@@ -3870,7 +3870,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           } catch {
             analyzedGraph = cloned;
           }
-          if (!hasSpecialDrawingFeatures && analyzedGraph.atoms.length >= 3) {
+          if (!hasSpecialDrawingFeatures && analyzedGraph.atoms.length >= 2) {
             try {
               const cleaned = await clean2DGraphWorker(analyzedGraph);
               analyzedGraph.atoms.forEach((a) => {

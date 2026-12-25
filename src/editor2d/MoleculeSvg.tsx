@@ -6,6 +6,7 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { getThemedElementColor, resolveTheme } from '../theme/themes';
 import type { AtomNode, BondEdge, ChemGraph, CurvedArrowOp } from '../kernel/types';
 import {
+  ARIAL_FONT_FAMILY,
   chargeToHeatmapColor,
   clipBondEndpoints,
   computeArrowEndpoints,
@@ -17,7 +18,9 @@ import {
   expandGraphHydrogensForDisplay,
   fukuiToHeatmapColor,
   getAtomPos,
+  getAtomTypographyMetrics,
   getMetalLonePairPolicy,
+  measureArialTextWidth,
   resolveAtomDisplayFlags,
   buildForceShowCarbonSet,
   type AtomLabelLayout,
@@ -36,7 +39,7 @@ interface MoleculeSvgProps {
   customAtomDisplay?: CustomAtomDisplayOptions;
   renderScale?: number;
   bondStrokeWidth?: number;
-  /** 画布/节点编辑器传入的粗细倍率：父级分组已按该倍率缩放键距与字形几何，这里只负责字重与线宽反算 */
+  /** 画布/节点编辑器传入的粗细倍率：骨架尺寸恒定不变，仅等比缩放字号并让附属元素外移避让 */
   typographyScale?: number;
   isNuclearContext?: boolean;
   bracketMode?: 'none' | 'auto' | 'intermediate' | 'transition_state';
@@ -132,32 +135,15 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   );
   const safeRenderScale = Math.max(0.05, Math.min(3.5, renderScale ?? 1));
   // 「粗细倍率」：标准 1.0× = 1.0 px 标准键宽，范围 0.5×–2.0×。
-  // 1.0× 基准字重遵循 IUPAC 2008 / ACS 1996 降回常规体 400（Regular）；
-  // 因内置 Sarasa UI SC 仅含 Regular (100–500) 与 SemiBold (600–900) 两档静态字形，
-  // 0.5×–1.0× 保持 400 常规体随字号缩放自然变细；1.0×–2.0× 采用「1.35× 切真 SemiBold 600 + paintOrder="stroke fill" 平滑同色微描边」实现全程线性连续变粗。
+  // 骨架坐标与键长恒定不变；全图面统一 Arial 常规字重 400（IUPAC 2008 / ACS 1996），
+  // 仅按倍率等比缩放字号（主符号与水平/垂直 H 统一 14s，下标与质量数统一 9s），
+  // 键端裁剪包围盒、隐式氢、孤对电子、电荷与避碰角标全部由 Arial 客观度量与 p = 0.24F 联动外移避让。
   const typeScale = Math.max(0.5, Math.min(2.0, typographyScale ?? 1));
-  const scaledFontSize = (base: number) => base;
-  const scaledFontWeight = (base: number) => {
-    const normalizedBase = base >= 650 ? 400 : base;
-    return typeScale >= 1.35 ? Math.max(600, normalizedBase) : normalizedBase;
-  };
-  const textThickStrokeWidth =
-    typeScale <= 1.0
-      ? 0
-      : typeScale < 1.35
-        ? Number(((typeScale - 1.0) * 0.95).toFixed(2))
-        : Number((0.12 + (typeScale - 1.35) * 0.85).toFixed(2));
-  const textThickStroke = (color: string) =>
-    textThickStrokeWidth > 0
-      ? {
-          stroke: color,
-          strokeWidth: textThickStrokeWidth,
-          strokeLinejoin: 'round' as const,
-          paintOrder: 'stroke fill' as const,
-        }
-      : {};
-  // 目标线宽是卡片/画布上的 CSS 像素：父级分组与当前缩放都会放大线宽，需同时反算，避免线宽被平方放大。
-  const baseStroke = targetStrokePx / (safeRenderScale * typeScale);
+  const tm = getAtomTypographyMetrics(typeScale);
+  const scaledFontSize = (base: number) => Number((base * typeScale).toFixed(2));
+  const ATOM_FONT_WEIGHT = 400;
+  // 目标线宽是卡片/画布上的 CSS 像素：按当前视口缩放反算至 viewBox 单位。
+  const baseStroke = targetStrokePx / safeRenderScale;
   const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
   const effectiveCustomAtomDisplay = customAtomDisplayProp ?? storeCustomAtomDisplay;
   const { showSkeletonCarbon } = resolveAtomDisplayFlags(
@@ -414,7 +400,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       layoutAtom,
       nb.coords,
       nb.orders,
-      showSkeletonCarbon || forceShowThisCarbon
+      showSkeletonCarbon || forceShowThisCarbon,
+      typeScale
     );
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
@@ -429,49 +416,64 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             : equalizedLp !== undefined
               ? { ...a, lone_pairs: equalizedLp }
               : a;
-        lonePairsByAtom.set(a.id, computeLonePairDots(effectiveAtom, nb.coords, 18, layout.hPlacement));
+        lonePairsByAtom.set(
+          a.id,
+          computeLonePairDots(effectiveAtom, nb.coords, undefined, layout.hPlacement, typeScale, layout.symWidth)
+        );
       }
     }
+    const atomCircumR = layout.visible
+      ? Math.hypot(layout.symWidth / 2, tm.H_cap / 2)
+      : tm.pad;
     if (
       a.atomic_num > 0 &&
       !isMetalloceneMember &&
       (a.formal_charge !== 0 || delocSharedChargeMap.has(a.id))
     ) {
       const sharedInfo = delocSharedChargeMap.get(a.id);
+      const isFrac = Boolean(sharedInfo && sharedInfo.text.length >= 3);
+      const chargeR = isFrac ? tm.F_sub * 0.92 : tm.F_sub * 0.78;
       badgeRequests.push({
         atomId: a.id,
         kind: 'charge',
-        width: sharedInfo && sharedInfo.text.length >= 3 ? 19 : 15,
-        height: 15,
-        baseRadius: 17,
+        width: chargeR * 2,
+        height: chargeR * 2,
+        baseRadius: atomCircumR + tm.pad + chargeR,
         preferAngle: -Math.PI / 4,
       });
     }
     if (showCipLabels && cipAtomMap.has(a.id)) {
+      const cipTxt = `(${cipAtomMap.get(a.id)})`;
+      const cipW = measureArialTextWidth(cipTxt, tm.F_sub) + tm.pad * 1.6;
+      const cipH = tm.F_sub + tm.pad * 1.2;
       badgeRequests.push({
         atomId: a.id,
         kind: 'cip',
-        width: 22,
-        height: 14,
-        baseRadius: 21,
+        width: cipW,
+        height: cipH,
+        baseRadius: atomCircumR + tm.pad + Math.hypot(cipW / 2, cipH / 2),
       });
     }
     if (showHbdHbaBadges && (hbdSet.has(a.id) || hbaSet.has(a.id))) {
+      const hbdW = measureArialTextWidth('HBD', tm.F_sub) + tm.pad;
+      const hbdH = tm.F_sub * 1.15;
       badgeRequests.push({
         atomId: a.id,
         kind: 'hbdHba',
-        width: 22,
-        height: 11,
-        baseRadius: 22,
+        width: hbdW,
+        height: hbdH,
+        baseRadius: atomCircumR + tm.pad + Math.hypot(hbdW / 2, hbdH / 2),
       });
     }
     if (showAtomIds) {
+      const idW = measureArialTextWidth(`#${a.id}`, tm.F_sub) + tm.pad;
+      const idH = tm.F_sub * 1.15;
       badgeRequests.push({
         atomId: a.id,
         kind: 'atomId',
-        width: 18,
-        height: 10,
-        baseRadius: 20,
+        width: idW,
+        height: idH,
+        baseRadius: atomCircumR + tm.pad + Math.hypot(idW / 2, idH / 2),
         preferAngle: Math.PI / 4,
       });
     }
@@ -487,12 +489,15 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       (displayFukui.isUniform ? graph.atoms.length <= 2 : fRel >= 0.22);
     if (shouldShowChargeBadge || shouldShowFukuiBadge) {
       const lbl = labelLayouts.get(a.id);
+      const pqW = measureArialTextWidth('+0.00', tm.F_sub) + tm.pad;
+      const pqH = tm.F_sub * 1.2;
       badgeRequests.push({
         atomId: a.id,
         kind: 'partialCharge',
-        width: 30,
-        height: 11,
-        baseRadius: lbl?.hPlacement === 'bottom' ? 32 : 24,
+        width: pqW,
+        height: pqH,
+        baseRadius:
+          (lbl?.hPlacement === 'bottom' ? tm.H_cap * 1.5 + tm.pad * 2 : atomCircumR + tm.pad) + pqH * 0.7,
         preferAngle: Math.PI / 2,
       });
     }
@@ -501,7 +506,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     graph,
     labelLayouts,
     lonePairsByAtom,
-    badgeRequests
+    badgeRequests,
+    typeScale
   );
 
   // 检测三维笼状/桥环投影中的非邻接键交叉，记录每条前景键所跨越的背景键线段与线宽，
@@ -1133,7 +1139,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   };
 
   return (
-    <g>
+    <g fontFamily={ARIAL_FONT_FAMILY}>
       {hasDelocCrossingMask && (
         <defs>
           <mask
@@ -1822,30 +1828,36 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           >
             {delocalizedTooltip && <title>{delocalizedTooltip}</title>}
             {renderLines()}
-            {bondCip && (
-              <g transform={`translate(${mx + nx * 13}, ${my + ny * 13})`} className="pointer-events-none">
-                <rect
-                  x={-11}
-                  y={-7.5}
-                  width={22}
-                  height={14}
-                  rx={4}
-                  fill={isDark ? '#312e81' : '#eef2ff'}
-                  stroke={isDark ? '#818cf8' : '#4f46e5'}
-                  strokeWidth={0.9}
-                />
-                <text
-                  y={3}
-                  textAnchor="middle"
-                  fill={isDark ? '#e0e7ff' : '#3730a3'}
-                  fontSize={scaledFontSize(9.5)}
-                  fontWeight={scaledFontWeight(700)}
-                  fontStyle="italic"
-                >
-                  ({bondCip})
-                </text>
-              </g>
-            )}
+            {bondCip && (() => {
+              const bTxt = `(${bondCip})`;
+              const bW = measureArialTextWidth(bTxt, tm.F_sub) + tm.pad * 1.6;
+              const bH = tm.F_sub + tm.pad * 1.2;
+              const bOff = multiBondGap * 0.5 + bH * 0.5 + tm.pad;
+              return (
+                <g transform={`translate(${mx + nx * bOff}, ${my + ny * bOff})`} className="pointer-events-none">
+                  <rect
+                    x={-bW / 2}
+                    y={-bH / 2}
+                    width={bW}
+                    height={bH}
+                    rx={tm.pad}
+                    fill={isDark ? '#312e81' : '#eef2ff'}
+                    stroke={isDark ? '#818cf8' : '#4f46e5'}
+                    strokeWidth={0.9}
+                  />
+                  <text
+                    y={tm.F_sub * 0.36}
+                    textAnchor="middle"
+                    fill={isDark ? '#e0e7ff' : '#3730a3'}
+                    fontSize={tm.F_sub}
+                    fontWeight={ATOM_FONT_WEIGHT}
+                    fontStyle="italic"
+                  >
+                    {bTxt}
+                  </text>
+                </g>
+              );
+            })()}
             {/* 隐形宽命中条 + 悬停键中点指示圆（供弯箭头拾取或升键级） */}
             {interactive && (
               <>
@@ -2475,34 +2487,39 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       })}
 
       {/* 3.5 螺旋手性 (P)/(M) 标注（合并至 CIP R/S 开关，置于螺旋内腔中央） */}
-      {showCipLabels && helicalChirality && (
-        <g
-          transform={`translate(${helicalChirality.center[0].toFixed(2)}, ${helicalChirality.center[1].toFixed(2)})`}
-          className="cursor-help"
-        >
-          <title>{helicalChirality.tooltip}</title>
-          <rect
-            x={-13}
-            y={-8.5}
-            width={26}
-            height={16}
-            rx={4}
-            fill={isDark ? '#4c1d95' : '#f3e8ff'}
-            stroke={isDark ? '#c084fc' : '#7e22ce'}
-            strokeWidth={1.0}
-          />
-          <text
-            y={3.5}
-            textAnchor="middle"
-            fill={isDark ? '#f3e8ff' : '#6b21a8'}
-            fontSize={scaledFontSize(10.5)}
-            fontWeight={scaledFontWeight(700)}
-            fontStyle="italic"
+      {showCipLabels && helicalChirality && (() => {
+        const hTxt = `(${helicalChirality.label})`;
+        const hW = measureArialTextWidth(hTxt, tm.F_sub) + tm.pad * 2;
+        const hH = tm.F_sub + tm.pad * 1.4;
+        return (
+          <g
+            transform={`translate(${helicalChirality.center[0].toFixed(2)}, ${helicalChirality.center[1].toFixed(2)})`}
+            className="cursor-help"
           >
-            ({helicalChirality.label})
-          </text>
-        </g>
-      )}
+            <title>{helicalChirality.tooltip}</title>
+            <rect
+              x={-hW / 2}
+              y={-hH / 2}
+              width={hW}
+              height={hH}
+              rx={tm.pad}
+              fill={isDark ? '#4c1d95' : '#f3e8ff'}
+              stroke={isDark ? '#c084fc' : '#7e22ce'}
+              strokeWidth={1.0}
+            />
+            <text
+              y={tm.F_sub * 0.36}
+              textAnchor="middle"
+              fill={isDark ? '#f3e8ff' : '#6b21a8'}
+              fontSize={tm.F_sub}
+              fontWeight={ATOM_FONT_WEIGHT}
+              fontStyle="italic"
+            >
+              {hTxt}
+            </text>
+          </g>
+        );
+      })()}
 
       {/* 4. 原子节点（重原子精准居中锚定 + 碳链杂原子垂直堆叠 H + 化学下标 + 孤对电子/电荷） */}
       {graph.atoms.map((atom, idx) => {
@@ -2521,8 +2538,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const isHba = showHbdHbaBadges && hbaSet.has(atom.id);
         const atomColor = getThemedElementColor(atom.atomic_num, elem.color, isDark);
 
-        const symHalfW = Math.max(5.5, label.symbol.length * 4.6);
-        const hSubW = label.implicitH > 1 ? 6 : 0;
+        const symHalfW = label.symWidth / 2;
+        const hCharW = measureArialTextWidth('H', tm.F);
+        const hSubW = label.implicitH > 1 ? measureArialTextWidth(String(label.implicitH), tm.F_sub) : 0;
+        const hTotalW = hCharW + hSubW;
         const chargePos = badgePlacements.get(`${atom.id}:charge`);
         const hbdPos = badgePlacements.get(`${atom.id}:hbdHba`);
         const cipPos = badgePlacements.get(`${atom.id}:cip`);
@@ -2532,30 +2551,29 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           if (!label.visible || label.implicitH <= 0 || label.hPlacement === 'none') return null;
           const hCount = label.implicitH;
           if (label.hPlacement === 'right') {
-            const hx = x + symHalfW + 0.5;
+            const hx = x + symHalfW;
             return (
               <g className="pointer-events-none">
                 <rect
-                  x={hx - 1}
-                  y={y - 8}
-                  width={11 + hSubW}
-                  height={16}
-                  rx={3}
+                  x={hx - tm.pad * 0.25}
+                  y={y - tm.H_cap / 2 - tm.pad * 0.5}
+                  width={hTotalW + tm.pad * 0.5}
+                  height={tm.H_cap + tm.pad}
+                  rx={tm.pad}
                   fill="var(--cb-mol-bg)"
                   fillOpacity={0.9}
                 />
                 <text
                   x={hx}
-                  y={y + 5}
+                  y={y + tm.H_cap / 2}
                   textAnchor="start"
                   fill={atomColor}
-                  fontSize={scaledFontSize(14)}
-                  fontWeight={scaledFontWeight(700)}
-                  {...textThickStroke(atomColor)}
+                  fontSize={tm.F}
+                  fontWeight={ATOM_FONT_WEIGHT}
                 >
                   H
                   {hCount > 1 && (
-                    <tspan dy="3.5" fontSize={scaledFontSize(10)} fontWeight={scaledFontWeight(700)}>
+                    <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT}>
                       {hCount}
                     </tspan>
                   )}
@@ -2564,30 +2582,29 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             );
           }
           if (label.hPlacement === 'left') {
-            const hx = x - symHalfW - 0.5;
+            const hx = x - symHalfW;
             return (
               <g className="pointer-events-none">
                 <rect
-                  x={hx - (10 + hSubW)}
-                  y={y - 8}
-                  width={11 + hSubW}
-                  height={16}
-                  rx={3}
+                  x={hx - hTotalW - tm.pad * 0.25}
+                  y={y - tm.H_cap / 2 - tm.pad * 0.5}
+                  width={hTotalW + tm.pad * 0.5}
+                  height={tm.H_cap + tm.pad}
+                  rx={tm.pad}
                   fill="var(--cb-mol-bg)"
                   fillOpacity={0.9}
                 />
                 <text
                   x={hx}
-                  y={y + 5}
+                  y={y + tm.H_cap / 2}
                   textAnchor="end"
                   fill={atomColor}
-                  fontSize={scaledFontSize(14)}
-                  fontWeight={scaledFontWeight(700)}
-                  {...textThickStroke(atomColor)}
+                  fontSize={tm.F}
+                  fontWeight={ATOM_FONT_WEIGHT}
                 >
                   H
                   {hCount > 1 && (
-                    <tspan dy="3.5" fontSize={scaledFontSize(10)} fontWeight={scaledFontWeight(700)}>
+                    <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT}>
                       {hCount}
                     </tspan>
                   )}
@@ -2595,31 +2612,30 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </g>
             );
           }
-          // 碳链/环内杂原子：H 垂直堆叠于重原子正上方或正下方（IUPAC / ChemDraw 教材标准）
-          const hy = label.hPlacement === 'top' ? y - 14.5 : y + 14.5;
+          // 碳链/环内杂原子：H 垂直堆叠于重原子正上方或正下方，统一主字号 F 与间隙 p = 0.24F
+          const hy = label.hPlacement === 'top' ? y - (tm.H_cap + tm.pad) : y + (tm.H_cap + tm.pad);
           return (
             <g className="pointer-events-none">
               <rect
-                x={x - (6 + hSubW * 0.5)}
-                y={hy - 7.5}
-                width={12 + hSubW}
-                height={15}
-                rx={3}
+                x={x - hTotalW / 2 - tm.pad * 0.25}
+                y={hy - tm.H_cap / 2 - tm.pad * 0.5}
+                width={hTotalW + tm.pad * 0.5}
+                height={tm.H_cap + tm.pad}
+                rx={tm.pad}
                 fill="var(--cb-mol-bg)"
                 fillOpacity={0.9}
               />
               <text
                 x={x}
-                y={hy + 4.8}
+                y={hy + tm.H_cap / 2}
                 textAnchor="middle"
                 fill={atomColor}
-                fontSize={scaledFontSize(13.5)}
-                fontWeight={scaledFontWeight(700)}
-                {...textThickStroke(atomColor)}
+                fontSize={tm.F}
+                fontWeight={ATOM_FONT_WEIGHT}
               >
                 H
                 {hCount > 1 && (
-                  <tspan dy="3.2" fontSize={scaledFontSize(9.5)} fontWeight={scaledFontWeight(700)}>
+                  <tspan dy={tm.H_cap / 2} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT}>
                     {hCount}
                   </tspan>
                 )}
@@ -2690,11 +2706,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {/* 重原子紧致背景底衬（避免背景网格点干扰字母） */}
             {label.visible && (
               <rect
-                x={x - symHalfW - 2}
-                y={y - 8.5}
-                width={symHalfW * 2 + 4}
-                height={17}
-                rx={3.5}
+                x={x - symHalfW - tm.pad * 0.5}
+                y={y - tm.H_cap / 2 - tm.pad * 0.5}
+                width={label.symWidth + tm.pad}
+                height={tm.H_cap + tm.pad}
+                rx={tm.pad}
                 fill="var(--cb-mol-bg)"
                 fillOpacity={0.92}
                 className="pointer-events-none"
@@ -2705,29 +2721,26 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {label.visible && (
               <text
                 x={x}
-                y={y + 5}
+                y={y + tm.H_cap / 2}
                 textAnchor="middle"
                 fill={atomColor}
-                fontSize={scaledFontSize(14)}
-                fontWeight={scaledFontWeight(700)}
-                {...textThickStroke(atomColor)}
+                fontSize={tm.F}
+                fontWeight={ATOM_FONT_WEIGHT}
                 className="pointer-events-none"
               >
                 {label.symbol}
               </text>
             )}
 
-            {/* 核素质量数左上标（如 ¹⁴C、²³⁵U、¹⁸O、²H） */}
+            {/* 核素质量数左上标（如 ¹⁴C、²³⁵U、¹⁸O、²H，统一字号 9s） */}
             {label.visible && atom.isotope != null && atom.isotope > 0 && (
               <text
-                x={x - symHalfW - 0.8}
-                y={y - 3.5}
+                x={x - symHalfW - tm.pad * 0.5}
+                y={y - tm.H_cap / 2}
                 textAnchor="end"
                 fill={atomColor}
-                fontSize={scaledFontSize(9)}
-                fontWeight={scaledFontWeight(700)}
-                fontFamily="var(--cb-font-mono, monospace)"
-                {...textThickStroke(atomColor)}
+                fontSize={tm.F_sub}
+                fontWeight={ATOM_FONT_WEIGHT}
                 className="pointer-events-none"
               >
                 {atom.isotope}
@@ -2772,17 +2785,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   : `${label.symbol} 为零价金属单质${cfg ? `（基态价层 ${cfg}）` : ''}：价电子在金属晶格中离域形成电子海/能带，不局域在单个原子周围，因此不以路易斯孤对电子点绘制。`;
                 // 若右上角被形式电荷圆标占用，则自动改放到左上角紧贴元素符号外侧（不碰撞字母也不被挡住）
                 const upperRightBlocked = Boolean(
-                  showFormalCharges && chargeText && chargePos && chargePos.x > x && chargePos.y < y + 3
+                  showFormalCharges && chargeText && chargePos && chargePos.x > x && chargePos.y < y + tm.pad
                 );
-                const mx = upperRightBlocked ? x - symHalfW - 1.2 : x + symHalfW + 1.2;
-                const my = y - 2.4;
+                const mx = upperRightBlocked ? x - symHalfW - tm.pad * 0.4 : x + symHalfW + tm.pad * 0.4;
+                const my = y - tm.H_cap * 0.25;
                 return (
                   <g className="cursor-help">
                     <title>{tip}</title>
                     <circle
-                      cx={upperRightBlocked ? mx - 2.5 : mx + 2.5}
-                      cy={my - 2.5}
-                      r={5}
+                      cx={upperRightBlocked ? mx - tm.pad : mx + tm.pad}
+                      cy={my - tm.pad}
+                      r={tm.F_sub * 0.55}
                       fill="transparent"
                     />
                     <text
@@ -2790,8 +2803,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       y={my}
                       textAnchor={upperRightBlocked ? 'end' : 'start'}
                       fill="var(--cb-accent)"
-                      fontSize={scaledFontSize(10.5)}
-                      fontWeight={scaledFontWeight(700)}
+                      fontSize={tm.F_sub}
+                      fontWeight={ATOM_FONT_WEIGHT}
                     >
                       *
                     </text>
@@ -2802,7 +2815,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {/* 隐式氢（智能左/右/上/下排布 + 规范下标） */}
             {renderHydrogenPart()}
 
-            {/* 孤对电子点对 / 自由基单点 */}
+            {/* 孤对电子点对 / 自由基单点（半径 r_dot = 0.12F，随字号外接圆同步外移避让） */}
             {lpDots.map(([dx, dy], dIdx) => {
               const hasRelocatedRadical =
                 delocRadicalCenterIds.has(atom.id) ||
@@ -2812,7 +2825,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   key={`lp-${atom.id}-${dIdx}`}
                   cx={dx}
                   cy={dy}
-                  r={2.1}
+                  r={tm.lpDotRadius}
                   fill={hasRelocatedRadical && dIdx === lpDots.length - 1 ? '#d97706' : 'var(--cb-accent)'}
                   className="pointer-events-none"
                 />
@@ -2829,20 +2842,21 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               const isPos = sharedInfo ? sharedInfo.isPositive : atom.formal_charge > 0;
               if (!badgeTxt || !chargePos) return null;
               const isFrac = badgeTxt.length >= 3;
+              const chargeR = isFrac ? tm.F_sub * 0.92 : tm.F_sub * 0.78;
               return (
                 <g transform={`translate(${chargePos.x}, ${chargePos.y})`} className="pointer-events-none">
                   <circle
-                    r={isFrac ? 9 : 7.5}
+                    r={chargeR}
                     fill={isPos ? '#0284c7' : '#e11d48'}
                     stroke="#0b1120"
-                    strokeWidth={1.2}
+                    strokeWidth={Math.max(0.8, baseStroke * 0.9)}
                   />
                   <text
-                    y={3.2}
+                    y={tm.F_sub * 0.36}
                     textAnchor="middle"
                     fill="#ffffff"
-                    fontSize={scaledFontSize(isFrac ? 8.2 : 10)}
-                    fontWeight={scaledFontWeight(700)}
+                    fontSize={isFrac ? tm.F_sub * 0.85 : tm.F_sub}
+                    fontWeight={ATOM_FONT_WEIGHT}
                   >
                     {badgeTxt}
                   </text>
@@ -2854,16 +2868,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {activeHeatmapMode === 'gasteiger' && typeof partialQ === 'number' && (() => {
               const partialPos = badgePlacements.get(`${atom.id}:partialCharge`);
               const px = partialPos ? partialPos.x : x;
-              const py = partialPos ? partialPos.y + 3 : (label.hPlacement === 'bottom' ? y + 34 : y + 24);
+              const py = partialPos
+                ? partialPos.y + tm.F_sub * 0.36
+                : y + (label.hPlacement === 'bottom' ? tm.H_cap * 2 + tm.pad * 2 : tm.H_cap + tm.pad * 1.5);
               return (
                 <text
                   x={px}
                   y={py}
                   textAnchor="middle"
                   fill={partialQ < 0 ? (isDark ? '#fca5a5' : '#e11d48') : (isDark ? '#7dd3fc' : '#0284c7')}
-                  fontSize={scaledFontSize(9.5)}
-                  fontWeight={scaledFontWeight(400)}
-                  fontFamily="ui-monospace, monospace"
+                  fontSize={tm.F_sub}
+                  fontWeight={ATOM_FONT_WEIGHT}
                   className="pointer-events-none"
                 >
                   {partialQ >= 0 ? `+${partialQ.toFixed(2)}` : partialQ.toFixed(2)}
@@ -2879,7 +2894,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 if (displayFukui.isUniform ? graph.atoms.length > 2 : fRel < 0.22) return null;
                 const partialPos = badgePlacements.get(`${atom.id}:partialCharge`);
                 const px = partialPos ? partialPos.x : x;
-                const py = partialPos ? partialPos.y + 3 : (label.hPlacement === 'bottom' ? y + 34 : y + 24);
+                const py = partialPos
+                  ? partialPos.y + tm.F_sub * 0.36
+                  : y + (label.hPlacement === 'bottom' ? tm.H_cap * 2 + tm.pad * 2 : tm.H_cap + tm.pad * 1.5);
                 const fColor =
                   activeHeatmapMode === 'fukui-nuc'
                     ? isDark ? '#fda4af' : '#be123c'
@@ -2890,9 +2907,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     y={py}
                     textAnchor="middle"
                     fill={fColor}
-                    fontSize={scaledFontSize(9.5)}
-                    fontWeight={scaledFontWeight(600)}
-                    fontFamily="ui-monospace, monospace"
+                    fontSize={tm.F_sub}
+                    fontWeight={ATOM_FONT_WEIGHT}
                     className="pointer-events-none"
                   >
                     {fVal.toFixed(2)}
@@ -2904,15 +2920,15 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {(isHbd || isHba) && hbdPos && (
               <text
                 x={hbdPos.x}
-                y={hbdPos.y + 3}
+                y={hbdPos.y + tm.F_sub * 0.36}
                 textAnchor="middle"
                 fill={
                   isHbd
                     ? isDark ? '#34d399' : '#0f766e'
                     : isDark ? '#c084fc' : '#7e22ce'
                 }
-                fontSize={scaledFontSize(8.5)}
-                fontWeight={scaledFontWeight(700)}
+                fontSize={tm.F_sub}
+                fontWeight={ATOM_FONT_WEIGHT}
                 className="pointer-events-none"
               >
                 {isHbd && isHba ? 'D/A' : isHbd ? 'HBD' : 'HBA'}
@@ -2920,41 +2936,45 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             )}
 
             {/* CIP 手性构型 (R)/(S) 角标（统一 2D 避碰布局） */}
-            {atomCip && cipPos && (
-              <g transform={`translate(${cipPos.x}, ${cipPos.y})`} className="pointer-events-none">
-                <rect
-                  x={-11}
-                  y={-7.5}
-                  width={22}
-                  height={14}
-                  rx={4}
-                  fill={isDark ? '#4c1d95' : '#f3e8ff'}
-                  stroke={isDark ? '#c084fc' : '#7e22ce'}
-                  strokeWidth={0.9}
-                />
-                <text
-                  y={3}
-                  textAnchor="middle"
-                  fill={isDark ? '#f3e8ff' : '#6b21a8'}
-                  fontSize={scaledFontSize(9.5)}
-                  fontWeight={scaledFontWeight(700)}
-                  fontStyle="italic"
-                >
-                  ({atomCip})
-                </text>
-              </g>
-            )}
+            {atomCip && cipPos && (() => {
+              const cTxt = `(${atomCip})`;
+              const cW = measureArialTextWidth(cTxt, tm.F_sub) + tm.pad * 1.6;
+              const cH = tm.F_sub + tm.pad * 1.2;
+              return (
+                <g transform={`translate(${cipPos.x}, ${cipPos.y})`} className="pointer-events-none">
+                  <rect
+                    x={-cW / 2}
+                    y={-cH / 2}
+                    width={cW}
+                    height={cH}
+                    rx={tm.pad}
+                    fill={isDark ? '#4c1d95' : '#f3e8ff'}
+                    stroke={isDark ? '#c084fc' : '#7e22ce'}
+                    strokeWidth={0.9}
+                  />
+                  <text
+                    y={tm.F_sub * 0.36}
+                    textAnchor="middle"
+                    fill={isDark ? '#f3e8ff' : '#6b21a8'}
+                    fontSize={tm.F_sub}
+                    fontWeight={ATOM_FONT_WEIGHT}
+                    fontStyle="italic"
+                  >
+                    {cTxt}
+                  </text>
+                </g>
+              );
+            })()}
 
             {/* 可选原子编号（统一 2D 避碰布局） */}
             {showAtomIds && atomIdPos && (
               <text
                 x={atomIdPos.x}
-                y={atomIdPos.y + 3}
+                y={atomIdPos.y + tm.F_sub * 0.36}
                 textAnchor="middle"
                 fill="#64748b"
-                fontSize={scaledFontSize(9)}
-                fontWeight={scaledFontWeight(400)}
-                fontFamily="ui-monospace, monospace"
+                fontSize={tm.F_sub}
+                fontWeight={ATOM_FONT_WEIGHT}
                 className="pointer-events-none"
               >
                 #{atom.id}
@@ -2965,20 +2985,22 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {atom.atomic_num <= 0 && (() => {
               const pInfo = resolveSubatomicParticleInfo(atom);
               const col = 'var(--cb-bond)';
+              const subF = scaledFontSize(22);
+              const subCap = subF * 0.36;
               if (pInfo.kind === 'electron' || pInfo.kind === 'positron') {
                 const sign = pInfo.kind === 'electron' ? '−' : '+';
                 return (
                   <g className="pointer-events-none">
                     <text
-                      x={x - 2}
-                      y={y + 7}
+                      x={x - 2 * typeScale}
+                      y={y + subCap}
                       textAnchor="middle"
                       fill={col}
-                      fontSize={scaledFontSize(22)}
-                      fontWeight={scaledFontWeight(700)}
+                      fontSize={subF}
+                      fontWeight={ATOM_FONT_WEIGHT}
                     >
                       e
-                      <tspan dy="-9" dx="1" fontSize={scaledFontSize(14)} fontWeight={scaledFontWeight(700)}>
+                      <tspan dy={-9 * typeScale} dx={typeScale} fontSize={tm.F} fontWeight={ATOM_FONT_WEIGHT}>
                         {sign}
                       </tspan>
                     </text>
@@ -2989,15 +3011,15 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 return (
                   <g className="pointer-events-none">
                     <text
-                      x={x - 2}
-                      y={y + 7}
+                      x={x - 2 * typeScale}
+                      y={y + subCap}
                       textAnchor="middle"
                       fill={col}
-                      fontSize={scaledFontSize(22)}
-                      fontWeight={scaledFontWeight(700)}
+                      fontSize={subF}
+                      fontWeight={ATOM_FONT_WEIGHT}
                     >
                       p
-                      <tspan dy="-9" dx="1" fontSize={scaledFontSize(14)} fontWeight={scaledFontWeight(700)}>
+                      <tspan dy={-9 * typeScale} dx={typeScale} fontSize={tm.F} fontWeight={ATOM_FONT_WEIGHT}>
                         +
                       </tspan>
                     </text>
@@ -3009,25 +3031,25 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   <g className="pointer-events-none">
                     {pInfo.kind === 'antineutrino' && (
                       <line
-                        x1={x - 9}
-                        y1={y - 9.5}
-                        x2={x + 4}
-                        y2={y - 9.5}
+                        x1={x - 9 * typeScale}
+                        y1={y - 9.5 * typeScale}
+                        x2={x + 4 * typeScale}
+                        y2={y - 9.5 * typeScale}
                         stroke={col}
-                        strokeWidth={1.8}
+                        strokeWidth={baseStroke}
                         strokeLinecap="round"
                       />
                     )}
                     <text
-                      x={x - 2}
-                      y={y + 7}
+                      x={x - 2 * typeScale}
+                      y={y + subCap}
                       textAnchor="middle"
                       fill={col}
-                      fontSize={scaledFontSize(22)}
-                      fontWeight={scaledFontWeight(700)}
+                      fontSize={subF}
+                      fontWeight={ATOM_FONT_WEIGHT}
                     >
                       ν
-                      <tspan dy="4" dx="1" fontSize={scaledFontSize(12)} fontWeight={scaledFontWeight(700)}>
+                      <tspan dy={4 * typeScale} dx={typeScale} fontSize={tm.F_sub} fontWeight={ATOM_FONT_WEIGHT}>
                         e
                       </tspan>
                     </text>
@@ -3038,11 +3060,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               return (
                 <text
                   x={x}
-                  y={y + 7}
+                  y={y + subCap}
                   textAnchor="middle"
                   fill={col}
-                  fontSize={scaledFontSize(22)}
-                  fontWeight={scaledFontWeight(700)}
+                  fontSize={subF}
+                  fontWeight={ATOM_FONT_WEIGHT}
                   className="pointer-events-none"
                 >
                   {pInfo.symbol}
@@ -3054,26 +3076,27 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {atom.atomic_num > 0 && (atom.r_group_label || atom.superatom_label) && (() => {
               const tag = atom.r_group_label || atom.superatom_label || '';
               const isRg = Boolean(atom.r_group_label);
-              const pillW = Math.max(24, tag.length * 8.2 + 8);
+              const pillW = Math.max(tm.F * 1.7, measureArialTextWidth(tag, tm.F) + tm.pad * 2.5);
+              const pillH = tm.H_cap + tm.pad * 2;
               return (
                 <g className="pointer-events-none">
                   <rect
                     x={x - pillW / 2}
-                    y={y - 10}
+                    y={y - pillH / 2}
                     width={pillW}
-                    height={20}
-                    rx={5}
+                    height={pillH}
+                    rx={tm.pad * 1.4}
                     fill="var(--cb-mol-bg)"
                     stroke={isRg ? '#a855f7' : '#0d9488'}
                     strokeWidth={1.3}
                   />
                   <text
                     x={x}
-                    y={y + 4.5}
+                    y={y + tm.H_cap / 2}
                     textAnchor="middle"
                     fill={isRg ? '#a855f7' : '#0d9488'}
-                    fontSize={scaledFontSize(12.5)}
-                    fontWeight={scaledFontWeight(700)}
+                    fontSize={tm.F}
+                    fontWeight={ATOM_FONT_WEIGHT}
                   >
                     {tag}
                   </text>
@@ -3084,13 +3107,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {/* 原子-原子映射编号 (:1, :2, ...) */}
             {atom.atom_map_num !== undefined && (
               <text
-                x={x + 12}
-                y={y - 9}
+                x={x + symHalfW + tm.pad}
+                y={y - tm.H_cap / 2 - tm.pad * 0.5}
                 textAnchor="start"
                 fill="#0284c7"
-                fontSize={scaledFontSize(9.5)}
-                fontWeight={scaledFontWeight(700)}
-                fontFamily="ui-monospace, monospace"
+                fontSize={tm.F_sub}
+                fontWeight={ATOM_FONT_WEIGHT}
                 className="pointer-events-none"
               >
                 :{atom.atom_map_num}
@@ -3100,8 +3122,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {/* 增强立体化学基团标注 (abs / or1 / and1) */}
             {atom.enhanced_stereo && (
               <text
-                x={x - 10}
-                y={y + 18}
+                x={x - symHalfW - tm.pad}
+                y={y + tm.H_cap / 2 + tm.pad * 2}
                 textAnchor="middle"
                 fill={
                   atom.enhanced_stereo.kind === 'ABS'
@@ -3110,10 +3132,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       ? '#f59e0b'
                       : '#a855f7'
                 }
-                fontSize={scaledFontSize(9)}
-                fontWeight={scaledFontWeight(700)}
+                fontSize={tm.F_sub}
+                fontWeight={ATOM_FONT_WEIGHT}
                 fontStyle="italic"
-                fontFamily="ui-monospace, monospace"
                 className="pointer-events-none"
               >
                 {atom.enhanced_stereo.kind === 'ABS'
@@ -3152,11 +3173,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               strokeWidth={baseStroke}
             />
             <text
-              x={maxX + 4}
-              y={maxY + 3}
+              x={maxX + tm.pad}
+              y={maxY + tm.pad}
               fill="#6366f1"
-              fontSize={scaledFontSize(12)}
-              fontWeight={scaledFontWeight(700)}
+              fontSize={tm.F}
+              fontWeight={ATOM_FONT_WEIGHT}
               fontStyle="italic"
             >
               {sg.label}
@@ -3192,40 +3213,41 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           const [ax, ay] = a.pos_2d;
           const lbl = labelLayouts.get(a.id);
           if (lbl?.visible) {
-            const halfW = Math.max(6, lbl.symbol.length * 4.8);
-            expand(ax, ay, halfW + 2, 9);
+            expand(ax, ay, lbl.boxHalfW, lbl.boxHalfH);
             if (lbl.implicitH > 0) {
-              const hExtra = lbl.implicitH > 1 ? 15 : 10;
-              if (lbl.hPlacement === 'right') expand(ax + halfW + hExtra, ay, 2, 9);
-              else if (lbl.hPlacement === 'left') expand(ax - halfW - hExtra, ay, 2, 9);
-              else if (lbl.hPlacement === 'top') expand(ax, ay - 16, 8, 6);
-              else if (lbl.hPlacement === 'bottom') expand(ax, ay + 16, 8, 6);
+              const hw =
+                measureArialTextWidth('H', tm.F) +
+                (lbl.implicitH > 1 ? measureArialTextWidth(String(lbl.implicitH), tm.F_sub) : 0);
+              if (lbl.hPlacement === 'right') expand(ax + lbl.symWidth / 2 + hw, ay, tm.pad, lbl.boxHalfH);
+              else if (lbl.hPlacement === 'left') expand(ax - lbl.symWidth / 2 - hw, ay, tm.pad, lbl.boxHalfH);
+              else if (lbl.hPlacement === 'top') expand(ax, ay - (tm.H_cap + tm.pad), hw / 2 + tm.pad, tm.H_cap / 2 + tm.pad);
+              else if (lbl.hPlacement === 'bottom') expand(ax, ay + (tm.H_cap + tm.pad), hw / 2 + tm.pad, tm.H_cap / 2 + tm.pad);
             }
           } else {
-            expand(ax, ay, 3, 3);
+            expand(ax, ay, tm.pad, tm.pad);
           }
           if (showLonePairs) {
             for (const [dx, dy] of lonePairsByAtom.get(a.id) ?? []) {
-              expand(dx, dy, 3, 3);
+              expand(dx, dy, tm.lpDotRadius + tm.pad * 0.5, tm.lpDotRadius + tm.pad * 0.5);
             }
           }
           if (showFormalCharges) {
             const cp = badgePlacements.get(`${a.id}:charge`);
-            if (cp) expand(cp.x, cp.y, 10, 9);
+            if (cp) expand(cp.x, cp.y, tm.F_sub, tm.F_sub);
           }
           if (showHbdHbaBadges) {
             const hp = badgePlacements.get(`${a.id}:hbdHba`);
-            if (hp) expand(hp.x, hp.y, 12, 6);
+            if (hp) expand(hp.x, hp.y, tm.F_sub * 1.4, tm.F_sub * 0.7);
           }
           if (showCipLabels) {
             const cipP = badgePlacements.get(`${a.id}:cip`);
-            if (cipP) expand(cipP.x, cipP.y, 12, 8);
+            if (cipP) expand(cipP.x, cipP.y, tm.F_sub * 1.4, tm.F_sub * 0.9);
           }
         }
         if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
 
-        const padX = 11;
-        const padY = 9;
+        const padX = tm.pad * 2.5;
+        const padY = tm.pad * 2;
         const bx1 = minX - padX;
         const bx2 = maxX + padX;
         const by1 = minY - padY;
@@ -3265,13 +3287,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             />
             {topRightLabel && (
               <text
-                x={(bx2 + 4).toFixed(2)}
-                y={(by1 + 6).toFixed(2)}
+                x={(bx2 + tm.pad).toFixed(2)}
+                y={(by1 + tm.H_cap / 2).toFixed(2)}
                 textAnchor="start"
                 fill="var(--cb-bond)"
-                fontSize={scaledFontSize(14)}
-                fontWeight={scaledFontWeight(700)}
-                fontFamily="ui-sans-serif, system-ui, sans-serif"
+                fontSize={tm.F}
+                fontWeight={ATOM_FONT_WEIGHT}
               >
                 {topRightLabel}
               </text>

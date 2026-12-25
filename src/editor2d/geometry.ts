@@ -6,6 +6,45 @@ import { compactLongChain2DLayout, refineEmbeddedBridgedRings } from './cageLayo
 
 export const BOND_LEN = 64;
 
+/** 出版级 2D 化学结构式统一字体（IUPAC 2008 / ACS 1996）与 Arial Regular 客观字形度量 */
+export const ARIAL_FONT_FAMILY = "Arial, Helvetica, 'Liberation Sans', sans-serif";
+export const BASE_ATOM_FONT_SIZE = 14;
+export const BASE_SUB_FONT_SIZE = 9;
+/** Arial Regular CapHeight / unitsPerEm = 1467 / 2048 ≈ 0.72 */
+export const ARIAL_CAP_HEIGHT_RATIO = 0.72;
+/** 文字外缘呼吸间隙 p = 0.24 F */
+export const LABEL_PAD_RATIO = 0.24;
+
+const ARIAL_CHAR_WIDTH_RATIO: Record<string, number> = {
+  A: 0.67, B: 0.67, C: 0.72, D: 0.72, E: 0.67, F: 0.61, G: 0.78, H: 0.72, I: 0.28,
+  J: 0.50, K: 0.67, L: 0.56, M: 0.83, N: 0.72, O: 0.78, P: 0.67, Q: 0.78, R: 0.72,
+  S: 0.67, T: 0.61, U: 0.72, V: 0.67, W: 0.94, X: 0.67, Y: 0.67, Z: 0.61,
+  a: 0.56, b: 0.56, c: 0.50, d: 0.56, e: 0.56, f: 0.28, g: 0.56, h: 0.56, i: 0.22,
+  j: 0.22, k: 0.50, l: 0.22, m: 0.83, n: 0.56, o: 0.56, p: 0.56, q: 0.56, r: 0.33,
+  s: 0.50, t: 0.28, u: 0.56, v: 0.50, w: 0.72, x: 0.50, y: 0.50, z: 0.50,
+  '0': 0.56, '1': 0.56, '2': 0.56, '3': 0.56, '4': 0.56, '5': 0.56, '6': 0.56, '7': 0.56, '8': 0.56, '9': 0.56,
+  '+': 0.58, '-': 0.33, '−': 0.58, '·': 0.28, '.': 0.28, ':': 0.28, '(': 0.33, ')': 0.33, '/': 0.28, '#': 0.56, '‡': 0.56, '*': 0.39,
+};
+
+export function measureArialTextWidth(text: string, fontSize: number): number {
+  let ratioSum = 0;
+  for (const ch of text) {
+    ratioSum += ARIAL_CHAR_WIDTH_RATIO[ch] ?? (ch >= 'A' && ch <= 'Z' ? 0.67 : 0.56);
+  }
+  return ratioSum * fontSize;
+}
+
+export function getAtomTypographyMetrics(scale = 1) {
+  const s = Math.max(0.5, Math.min(2.0, Number.isFinite(scale) ? scale : 1));
+  const F = BASE_ATOM_FONT_SIZE * s;
+  const F_sub = BASE_SUB_FONT_SIZE * s;
+  const H_cap = ARIAL_CAP_HEIGHT_RATIO * F;
+  const pad = LABEL_PAD_RATIO * F;
+  const lpDotRadius = 0.12 * F;
+  const lpPairHalfSep = 1.5 * lpDotRadius;
+  return { scale: s, F, F_sub, H_cap, pad, lpDotRadius, lpPairHalfSep };
+}
+
 export function snapToStepDeg(
   x0: number,
   y0: number,
@@ -85,9 +124,13 @@ export interface AtomLabelLayout {
   symbol: string;
   implicitH: number;
   hPlacement: HydrogenPlacement;
+  /** Exact Arial advance width of the heavy-atom symbol at current scale */
+  symWidth: number;
   /** Tight half-width / half-height of the heavy-atom box centered at (x, y) for bond clipping */
   boxHalfW: number;
   boxHalfH: number;
+  /** Typography scale used to derive this layout */
+  labelScale: number;
   /** Full text string (for backward compatibility / accessibility) */
   text: string;
   hOnLeft: boolean;
@@ -217,16 +260,20 @@ export function computeAtomLabelLayout(
   atom: AtomNode,
   neighborCoords: Array<[number, number]>,
   neighborBondOrders?: number[],
-  showSkeletonCarbon = false
+  showSkeletonCarbon = false,
+  labelScale = 1
 ): AtomLabelLayout {
+  const m = getAtomTypographyMetrics(labelScale);
   if (atom.atomic_num <= 0) {
     return {
       visible: false,
       symbol: '',
       implicitH: 0,
       hPlacement: 'none',
+      symWidth: 0,
       boxHalfW: 0,
       boxHalfH: 0,
+      labelScale: m.scale,
       text: '',
       hOnLeft: false,
     };
@@ -254,15 +301,18 @@ export function computeAtomLabelLayout(
       symbol: sym,
       implicitH: atom.implicit_h,
       hPlacement: 'none',
+      symWidth: 0,
       boxHalfW: 0,
       boxHalfH: 0,
+      labelScale: m.scale,
       text: '',
       hOnLeft: false,
     };
   }
 
-  const boxHalfW = Math.max(8.5, sym.length * 4.8 + 4.0);
-  const boxHalfH = 9.5;
+  const symWidth = measureArialTextWidth(sym, m.F);
+  const boxHalfW = symWidth / 2 + m.pad;
+  const boxHalfH = m.H_cap / 2 + m.pad;
   const impH = atom.implicit_h;
 
   if (impH <= 0) {
@@ -271,8 +321,10 @@ export function computeAtomLabelLayout(
       symbol: sym,
       implicitH: 0,
       hPlacement: 'none',
+      symWidth,
       boxHalfW,
       boxHalfH,
+      labelScale: m.scale,
       text: sym,
       hOnLeft: false,
     };
@@ -318,8 +370,10 @@ export function computeAtomLabelLayout(
     symbol: sym,
     implicitH: impH,
     hPlacement,
+    symWidth,
     boxHalfW,
     boxHalfH,
+    labelScale: m.scale,
     text: hOnLeft ? `${hStr}${sym}` : `${sym}${hStr}`,
     hOnLeft,
   };
@@ -1448,7 +1502,7 @@ export function clipBondEndpoints(
     const tx = Math.abs(dirX) > 1e-4 ? layout.boxHalfW / Math.abs(dirX) : Infinity;
     const ty = Math.abs(dirY) > 1e-4 ? layout.boxHalfH / Math.abs(dirY) : Infinity;
     const d = Math.min(tx, ty);
-    return Math.min(d, rawLen * 0.42);
+    return Math.min(d, rawLen * 0.5);
   };
 
   const trimA = rayBoxExit(startLayout, ux, uy);
@@ -2131,8 +2185,10 @@ export function getMetalLonePairPolicy(
 export function computeLonePairDots(
   atom: AtomNode,
   neighborCoords: Array<[number, number]>,
-  radius = 18,
-  hPlacement: HydrogenPlacement = 'none'
+  radius?: number,
+  hPlacement: HydrogenPlacement = 'none',
+  labelScale = 1,
+  symWidthOverride?: number
 ): Array<[number, number]> {
   if (atom.atomic_num <= 0) {
     return [];
@@ -2164,11 +2220,18 @@ export function computeLonePairDots(
     occAngles.push(-0.75 * Math.PI);
   }
 
+  const m = getAtomTypographyMetrics(labelScale);
+  const sym = elementByNum(atom.atomic_num).symbol;
+  const symWidth = symWidthOverride ?? measureArialTextWidth(sym, m.F);
+  // 文字外接圆半径 + 呼吸间隙 p + 孤对点半径 r_dot；若外部显式传入 radius 则按兼容值乘 scale
+  const circumRadius = Math.hypot(symWidth / 2, m.H_cap / 2);
   const effectiveRadius =
-    hPlacement === 'left' || hPlacement === 'right' ? Math.min(radius, 16.0) : radius;
-  // 同一孤对内的两颗电子紧凑成对（半距 2.55，对内张角约 16°），避免 4e/6e/8e 时对间距离小于对内距离造成拆散误导
-  const pairHalfSep = 2.55;
-  const dotHalfAng = Math.atan2(pairHalfSep, Math.max(8, effectiveRadius));
+    radius !== undefined
+      ? radius * m.scale
+      : circumRadius + m.pad + m.lpDotRadius;
+  // 同一孤对内的两颗电子中心距 = 3 * r_dot（两圆净缝 = r_dot），半距 = 1.5 * r_dot
+  const pairHalfSep = m.lpPairHalfSep;
+  const dotHalfAng = Math.atan2(pairHalfSep, Math.max(m.F * 0.5, effectiveRadius));
 
   const dots: Array<[number, number]> = [];
   const evalGroupDots = (ang: number, isPair: boolean): Array<[number, number]> => {

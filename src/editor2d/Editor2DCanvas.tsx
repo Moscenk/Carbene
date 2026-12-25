@@ -335,23 +335,8 @@ export const Editor2DCanvas: React.FC = () => {
     return map;
   }, [displayGraph, graph.atoms]);
   const getAtomDisplayPos = (a: AtomNode): [number, number] => displayPosMap.get(a.id) ?? a.pos_2d;
-  // 绘图参数·粗细倍率：仅影响画布/节点编辑器的分子图面；键中心距、字号、形式电荷、孤对电子与全部标注按同一倍率缩放
+  // 绘图参数·粗细倍率：骨架尺寸与键长恒定不变，仅改键粗细、字号与附属避让元素
   const spacingScale = Math.max(0.5, Math.min(2.0, bondStrokeWidth));
-  const spacingCenter = React.useMemo<[number, number]>(() => {
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const a of graph.atoms) {
-      minX = Math.min(minX, a.pos_2d[0]);
-      maxX = Math.max(maxX, a.pos_2d[0]);
-      minY = Math.min(minY, a.pos_2d[1]);
-      maxY = Math.max(maxY, a.pos_2d[1]);
-    }
-    if (!Number.isFinite(minX)) return [0, 0];
-    return [(minX + maxX) / 2, (minY + maxY) / 2];
-  }, [graph.atoms]);
-  const spacingTransform =
-    Math.abs(spacingScale - 1) < 1e-3
-      ? undefined
-      : `translate(${spacingCenter[0]} ${spacingCenter[1]}) scale(${spacingScale}) translate(${-spacingCenter[0]} ${-spacingCenter[1]})`;
 
   // 2D 节点编辑器视口平移 / 缩放 / 网格 / 导航模式（与无限画布体验完全一致）
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -408,11 +393,8 @@ export const Editor2DCanvas: React.FC = () => {
       setPan({ x: Math.round(rect.width / 2), y: Math.round(rect.height / 2) });
       return;
     }
-    const [scx, scy] = spacingCenter;
-    const pts = targetAtoms
-      .map((a) => displayPosMap.get(a.id) ?? a.pos_2d)
-      .map(([px, py]) => [scx + (px - scx) * spacingScale, scy + (py - scy) * spacingScale] as [number, number]);
-    const fitPad = 46 * Math.max(1, spacingScale);
+    const pts = targetAtoms.map((a) => displayPosMap.get(a.id) ?? a.pos_2d);
+    const fitPad = 46 + Math.max(0, spacingScale - 1) * 24;
     const minX = Math.min(...pts.map((p) => p[0])) - fitPad;
     const maxX = Math.max(...pts.map((p) => p[0])) + fitPad;
     const minY = Math.min(...pts.map((p) => p[1])) - fitPad;
@@ -518,13 +500,7 @@ export const Editor2DCanvas: React.FC = () => {
     const svg = svgRef.current;
     if (!svg) return [0, 0];
     const rect = svg.getBoundingClientRect();
-    const layerX = (e.clientX - rect.left - pan.x) / zoom;
-    const layerY = (e.clientY - rect.top - pan.y) / zoom;
-    if (Math.abs(spacingScale - 1) < 1e-3) return [layerX, layerY];
-    return [
-      spacingCenter[0] + (layerX - spacingCenter[0]) / spacingScale,
-      spacingCenter[1] + (layerY - spacingCenter[1]) / spacingScale,
-    ];
+    return [(e.clientX - rect.left - pan.x) / zoom, (e.clientY - rect.top - pan.y) / zoom];
   };
 
   const handleSvgWheel = (e: React.WheelEvent<SVGSVGElement>) => {
@@ -2379,7 +2355,6 @@ export const Editor2DCanvas: React.FC = () => {
           }}
         >
           <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-            <g transform={spacingTransform}>
             <MoleculeSvg
               graph={graph}
               typographyScale={spacingScale}
@@ -2490,7 +2465,6 @@ export const Editor2DCanvas: React.FC = () => {
               </g>
             );
           })()}
-            </g>
           </g>
         </svg>
 

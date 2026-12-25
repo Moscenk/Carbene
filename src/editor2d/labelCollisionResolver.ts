@@ -12,6 +12,8 @@ import {
   clipBondEndpoints,
   computeAtomLabelLayout,
   computeLonePairDots,
+  getAtomTypographyMetrics,
+  measureArialTextWidth,
   type AtomLabelLayout,
 } from './geometry';
 
@@ -117,21 +119,30 @@ function computeAtomCoreRect(
   layout: AtomLabelLayout
 ): Rect2D | null {
   if (!layout.visible) return null;
+  const m = getAtomTypographyMetrics(layout.labelScale);
   let minX = x - layout.boxHalfW;
   let maxX = x + layout.boxHalfW;
   let minY = y - layout.boxHalfH;
   let maxY = y + layout.boxHalfH;
 
   if (layout.implicitH > 0 && layout.hPlacement !== 'none') {
-    const hSubW = layout.implicitH > 1 ? 6 : 0;
+    const hW = measureArialTextWidth('H', m.F);
+    const subW = layout.implicitH > 1 ? measureArialTextWidth(String(layout.implicitH), m.F_sub) : 0;
+    const hTotalW = hW + subW;
     if (layout.hPlacement === 'right') {
-      maxX += 11 + hSubW;
+      maxX = Math.max(maxX, x + layout.symWidth / 2 + hTotalW + m.pad);
     } else if (layout.hPlacement === 'left') {
-      minX -= 11 + hSubW;
+      minX = Math.min(minX, x - layout.symWidth / 2 - hTotalW - m.pad);
     } else if (layout.hPlacement === 'top') {
-      minY -= 14;
+      const hy = y - (m.H_cap + m.pad);
+      minY = Math.min(minY, hy - m.H_cap / 2 - m.pad);
+      minX = Math.min(minX, x - hTotalW / 2 - m.pad);
+      maxX = Math.max(maxX, x + hTotalW / 2 + m.pad);
     } else if (layout.hPlacement === 'bottom') {
-      maxY += 15;
+      const hy = y + (m.H_cap + m.pad);
+      maxY = Math.max(maxY, hy + m.H_cap / 2 + m.pad);
+      minX = Math.min(minX, x - hTotalW / 2 - m.pad);
+      maxX = Math.max(maxX, x + hTotalW / 2 + m.pad);
     }
   }
   return { minX, minY, maxX, maxY };
@@ -167,10 +178,12 @@ export function resolveMoleculeBadgePlacements(
   graph: ChemGraph,
   labelLayouts: Map<number, AtomLabelLayout>,
   lonePairsByAtom: Map<number, Array<[number, number]>>,
-  requests: AtomBadgeRequest[]
+  requests: AtomBadgeRequest[],
+  labelScale = 1
 ): Map<string, ResolvedBadgePlacement> {
   const result = new Map<string, ResolvedBadgePlacement>();
   if (requests.length === 0 || graph.atoms.length === 0) return result;
+  const m = getAtomTypographyMetrics(labelScale);
 
   const atomMap = new Map(graph.atoms.map((a) => [a.id, a]));
   const bondAnglesByAtom = new Map<number, number[]>();
@@ -212,8 +225,9 @@ export function resolveMoleculeBadgePlacements(
     }
     const lps = lonePairsByAtom.get(a.id);
     if (lps) {
+      const lpBox = m.lpDotRadius * 2 + m.pad * 0.5;
       for (const [lx, ly] of lps) {
-        occupiedRects.push(makeCenteredRect(lx, ly, 5, 5));
+        occupiedRects.push(makeCenteredRect(lx, ly, lpBox, lpBox));
       }
     }
   }
@@ -245,12 +259,13 @@ export function resolveMoleculeBadgePlacements(
       ...sweepAngles,
     ];
 
+    const step = m.pad * 1.5;
     const radii = [
       req.baseRadius,
-      req.baseRadius + 5,
-      req.baseRadius + 11,
-      req.baseRadius + 18,
-      req.baseRadius + 26,
+      req.baseRadius + step,
+      req.baseRadius + step * 2.2,
+      req.baseRadius + step * 3.6,
+      req.baseRadius + step * 5.2,
     ];
 
     let chosen: { x: number; y: number; box: Rect2D; score: number } | null = null;
@@ -264,11 +279,11 @@ export function resolveMoleculeBadgePlacements(
         const cy = Math.round((ay + Math.sin(ang) * r) * 10) / 10;
         const box = makeCenteredRect(cx, cy, req.width, req.height);
 
-        // 严格检测与所有化学键线段是否碰撞（留 2.2px 视觉呼吸缝）
+        // 严格检测与所有化学键线段是否碰撞
         let hitsBond = false;
         let minSegDist = 999;
         for (const seg of segments) {
-          if (segmentIntersectsRect(seg, box, 2.2)) {
+          if (segmentIntersectsRect(seg, box, m.pad * 0.65)) {
             hitsBond = true;
             break;
           }
@@ -280,7 +295,7 @@ export function resolveMoleculeBadgePlacements(
         // 严格检测与所有原子标签盒、孤对电子、已放角标是否重叠
         let hitsRect = false;
         for (const occ of occupiedRects) {
-          if (rectsOverlap(box, occ, 1.8)) {
+          if (rectsOverlap(box, occ, m.pad * 0.5)) {
             hitsRect = true;
             break;
           }
@@ -312,7 +327,7 @@ export function resolveMoleculeBadgePlacements(
     // 极端致密结构兜底（理论上半径 +26 几乎总能找到空位）
     if (!chosen) {
       const ang = gapBisectors[0] ?? -Math.PI / 4;
-      const r = req.baseRadius + 30;
+      const r = req.baseRadius + step * 6;
       const cx = Math.round((ax + Math.cos(ang) * r) * 10) / 10;
       const cy = Math.round((ay + Math.sin(ang) * r) * 10) / 10;
       chosen = { x: cx, y: cy, box: makeCenteredRect(cx, cy, req.width, req.height), score: -1 };
@@ -371,7 +386,7 @@ export function auditMoleculeBadgeCollisions(
     if (showLonePairs) {
       lonePairsByAtom.set(
         atom.id,
-        computeLonePairDots(atom, info.coords, 18, layout.hPlacement)
+        computeLonePairDots(atom, info.coords, undefined, layout.hPlacement, layout.labelScale, layout.symWidth)
       );
     }
     if (atom.formal_charge !== 0) {

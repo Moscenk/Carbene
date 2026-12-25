@@ -140,26 +140,8 @@ function computeGraphViewBox(
     minY = Math.min(minY, a.pos_2d[1]);
     maxY = Math.max(maxY, a.pos_2d[1]);
   }
-  // 与画布卡片父级 <g transform> 一致：以原始 graph 原子包围盒中心为轴心，按粗细倍率放大键中心距与标注
+  // 骨架坐标与键长保持恒定；仅随粗细倍率对外圈留白做适当增补，防止外移避让后的放大字母/角标被卡片边界裁切。
   const spread = Math.max(0.5, Math.min(2.0, spacingScale || 1));
-  let rawMinX = Infinity,
-    rawMaxX = -Infinity,
-    rawMinY = Infinity,
-    rawMaxY = -Infinity;
-  for (const a of node.graph.atoms) {
-    rawMinX = Math.min(rawMinX, a.pos_2d[0]);
-    rawMaxX = Math.max(rawMaxX, a.pos_2d[0]);
-    rawMinY = Math.min(rawMinY, a.pos_2d[1]);
-    rawMaxY = Math.max(rawMaxY, a.pos_2d[1]);
-  }
-  const centerX = Number.isFinite(rawMinX) ? (rawMinX + rawMaxX) / 2 : (minX + maxX) / 2;
-  const centerY = Number.isFinite(rawMinY) ? (rawMinY + rawMaxY) / 2 : (minY + maxY) / 2;
-  if (Math.abs(spread - 1) > 1e-3) {
-    minX = centerX + (minX - centerX) * spread;
-    maxX = centerX + (maxX - centerX) * spread;
-    minY = centerY + (minY - centerY) * spread;
-    maxY = centerY + (maxY - centerY) * spread;
-  }
 
   // 原子坐标之外，元素符号标签、隐式氢、电荷与多原子离子/中间体方括号会溢出边界，留足内边距避免被裁；
   // 大分子额外预留底部余量，避免与卡片右下角「已优化/优化中」角标重叠。
@@ -174,11 +156,11 @@ function computeGraphViewBox(
       node.kind === 'transition_state' ||
       (netCharge !== 0 && totalAtoms >= 2));
   const spreadPad = Math.max(0, spread - 1);
-  const pad = (hasBrackets ? 64 : 56) + Math.round(spreadPad * 14);
+  const pad = (hasBrackets ? 64 : 56) + Math.round(spreadPad * 24);
   const rightExtra =
     (hasBrackets && (netCharge !== 0 || node.kind === 'transition_state') ? 22 : 0) +
-    Math.round(spreadPad * 8);
-  const bottomPad = (displayGraph.atoms.length >= 40 ? 22 : 0) + Math.round(spreadPad * 6);
+    Math.round(spreadPad * 12);
+  const bottomPad = (displayGraph.atoms.length >= 40 ? 22 : 0) + Math.round(spreadPad * 8);
   const contentW = Math.max(120, maxX - minX + pad * 2 + rightExtra);
   const contentH = Math.max(90, maxY - minY + pad * 2 + bottomPad);
 
@@ -195,22 +177,6 @@ function computeGraphViewBox(
   const cx = (minX + maxX) / 2 + rightExtra / 2;
   const cy = (minY + maxY) / 2 + bottomPad / 2;
   return `${(cx - w / 2).toFixed(0)} ${(cy - h / 2).toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`;
-}
-
-/** 画布卡片内分子图的统一缩放变换：倍率 n 时键中心距、字号、电荷、孤对与全部标注同步放大 n 倍 */
-function computeGraphSpacingTransform(graph: CanvasNode['graph'], scale: number): string | undefined {
-  const n = Math.max(0.5, Math.min(2.0, scale || 1));
-  if (Math.abs(n - 1) < 1e-3 || !graph || graph.atoms.length === 0) return undefined;
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const a of graph.atoms) {
-    minX = Math.min(minX, a.pos_2d[0]);
-    maxX = Math.max(maxX, a.pos_2d[0]);
-    minY = Math.min(minY, a.pos_2d[1]);
-    maxY = Math.max(maxY, a.pos_2d[1]);
-  }
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-  return `translate(${cx} ${cy}) scale(${n}) translate(${-cx} ${-cy})`;
 }
 
 /**
@@ -5159,17 +5125,15 @@ export const InfiniteCanvas: React.FC = () => {
                                   preserveAspectRatio="xMidYMid meet"
                                   className="w-full h-full"
                                 >
-                                  <g transform={computeGraphSpacingTransform(card.graph, canvasSpacingScale)}>
-                                    <MoleculeSvg
-                                      graph={card.graph}
-                                      renderScale={computeViewBoxRenderScale(intVb, 246, 138)}
-                                      typographyScale={canvasSpacingScale}
-                                      bracketMode={intKind}
-                                      showLonePairs={showLonePairs}
-                                      showFormalCharges={showFormalCharges}
-                                      showDelocalizedPi={showDelocalizedPi}
-                                    />
-                                  </g>
+                                  <MoleculeSvg
+                                    graph={card.graph}
+                                    renderScale={computeViewBoxRenderScale(intVb, 246, 138)}
+                                    typographyScale={canvasSpacingScale}
+                                    bracketMode={intKind}
+                                    showLonePairs={showLonePairs}
+                                    showFormalCharges={showFormalCharges}
+                                    showDelocalizedPi={showDelocalizedPi}
+                                  />
                                 </svg>
                               );
                             })()}
@@ -5287,18 +5251,16 @@ export const InfiniteCanvas: React.FC = () => {
                         preserveAspectRatio="xMidYMid meet"
                         className="w-full h-full"
                       >
-                        <g transform={computeGraphSpacingTransform(n.graph, canvasSpacingScale)}>
-                          <MoleculeSvg
-                            graph={n.graph}
-                            renderScale={computeViewBoxRenderScale(srcVb, 297, 168)}
-                            typographyScale={canvasSpacingScale}
-                            showLonePairs={showLonePairs}
-                            showFormalCharges={showFormalCharges}
-                            showDelocalizedPi={showDelocalizedPi}
-                            showGasteigerHeatmap={heatmapMode !== 'none'}
-                            heatmapMode={heatmapMode}
-                          />
-                        </g>
+                        <MoleculeSvg
+                          graph={n.graph}
+                          renderScale={computeViewBoxRenderScale(srcVb, 297, 168)}
+                          typographyScale={canvasSpacingScale}
+                          showLonePairs={showLonePairs}
+                          showFormalCharges={showFormalCharges}
+                          showDelocalizedPi={showDelocalizedPi}
+                          showGasteigerHeatmap={heatmapMode !== 'none'}
+                          heatmapMode={heatmapMode}
+                        />
                       </svg>
                     );
                   })()}
@@ -5716,25 +5678,23 @@ export const InfiniteCanvas: React.FC = () => {
                         preserveAspectRatio="xMidYMid meet"
                         className="w-full h-full"
                       >
-                        <g transform={computeGraphSpacingTransform(node.graph, canvasSpacingScale)}>
-                          <MoleculeSvg
-                            graph={node.graph}
-                            renderScale={computeViewBoxRenderScale(cardVb, 297, 168)}
-                            typographyScale={canvasSpacingScale}
-                            isNuclearContext={isNuclearNode}
-                            bracketMode={isTs ? 'transition_state' : isIntermediate ? 'intermediate' : 'auto'}
-                            showLonePairs={showLonePairs}
-                            showFormalCharges={showFormalCharges}
-                            showDelocalizedPi={showDelocalizedPi}
-                            showGasteigerHeatmap={heatmapMode !== 'none'}
-                            heatmapMode={heatmapMode}
-                            showHbdHbaBadges={showHbdHbaBadges}
-                            showCipLabels={showCipLabels}
-                            cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
-                            cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
-                            highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
-                          />
-                        </g>
+                        <MoleculeSvg
+                          graph={node.graph}
+                          renderScale={computeViewBoxRenderScale(cardVb, 297, 168)}
+                          typographyScale={canvasSpacingScale}
+                          isNuclearContext={isNuclearNode}
+                          bracketMode={isTs ? 'transition_state' : isIntermediate ? 'intermediate' : 'auto'}
+                          showLonePairs={showLonePairs}
+                          showFormalCharges={showFormalCharges}
+                          showDelocalizedPi={showDelocalizedPi}
+                          showGasteigerHeatmap={heatmapMode !== 'none'}
+                          heatmapMode={heatmapMode}
+                          showHbdHbaBadges={showHbdHbaBadges}
+                          showCipLabels={showCipLabels}
+                          cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
+                          cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
+                          highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
+                        />
                       </svg>
                     );
                   })()}
