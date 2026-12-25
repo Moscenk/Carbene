@@ -124,8 +124,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const storeCustomAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const storeBondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
   const targetStrokePx = Math.max(
-    0.0,
-    Math.min(2.0, bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1.0)
+    0.5,
+    Math.min(2.5, bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1.0)
   );
   const safeRenderScale = Math.max(0.05, Math.min(3.5, renderScale ?? 1));
   // 目标线宽是卡片/画布上的 CSS 像素：换算到 viewBox 单位时必须按当前缩放反算，
@@ -379,7 +379,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       (isMetalloceneMember || isDelocChargedCarbon) && a.atomic_num === 6
         ? { ...a, formal_charge: 0, lone_pairs: 0, radical_electrons: 0 }
         : a;
-    const forceShowThisCarbon = isDelocChargedCarbon ? false : forceCarbonIds.has(a.id);
+    const forceShowThisCarbon =
+      isDelocChargedCarbon || (isMetalloceneMember && a.atomic_num === 6)
+        ? false
+        : forceCarbonIds.has(a.id);
     const layout = computeAtomLabelLayout(
       layoutAtom,
       nb.coords,
@@ -552,9 +555,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           biOver = midYi >= midYj;
         }
         if (biOver) {
-          recordCrossing(bi.id, [x3, y3, x4, y4], bj.stereo === 'Bold' ? baseStroke * 2.4 : baseStroke);
+          recordCrossing(bi.id, [x3, y3, x4, y4], bj.stereo === 'Bold' ? baseStroke * 2.0 : baseStroke);
         } else {
-          recordCrossing(bj.id, [x1, y1, x2, y2], bi.stereo === 'Bold' ? baseStroke * 2.4 : baseStroke);
+          recordCrossing(bj.id, [x1, y1, x2, y2], bi.stereo === 'Bold' ? baseStroke * 2.0 : baseStroke);
         }
       }
     }
@@ -568,9 +571,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       ? graph.bonds.filter((b) => crossingOverBonds.has(b.id))
       : [];
   const bondBridgeHaloColor = 'var(--cb-mol-bg)';
-  // 离域体系统一渲染标准：纯实线同单键目标线宽 baseStroke，统一内切圆半径 r = a - 0.10L̄
+  // 离域体系统一渲染标准：纯实线同单键目标线宽 baseStroke，1.0px 标准态间距为 0.10L̄，随线宽等比联动（0.5–2.5px -> 0.05–0.25L̄）
   const DELOC_STROKE = baseStroke;
-  const DELOC_INSET_RATIO = 0.1;
+  const DELOC_INSET_RATIO = 0.1 * targetStrokePx;
   const wrapPi = (rad: number) => {
     let x = rad;
     while (x > Math.PI) x -= 2 * Math.PI;
@@ -648,16 +651,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const isDelocCurvePiBond = Boolean(delocalizedPi?.acyclicBondMap.get(bond.id));
       const mainW =
         bond.stereo === 'Bold'
-          ? baseStroke * 2.4
+          ? baseStroke * 2.0
           : bond.order === 1 && (bond.stereo === 'Wedge' || bond.stereo === 'HollowWedge')
             ? Math.max(5.0, baseStroke * 2.4)
             : baseStroke;
 
       if (effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond) {
-        const layout = computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap);
+        const effMultiBondGap = bond.stereo === 'Bold' ? multiBondGap + baseStroke * 0.5 : multiBondGap;
+        const layout = computeDoubleBondLayout(graph, bond, nx, ny, effMultiBondGap);
         if (layout.mode === 'inner' || bond.stereo === 'Bold') {
           foregroundMaskSegments.push({ x1, y1, x2, y2, strokeW: mainW });
-          const gap = multiBondGap * (layout.mode === 'inner' ? layout.side : 1);
+          const gap = effMultiBondGap * (layout.mode === 'inner' ? layout.side : 1);
           let ix1 = layoutA?.visible ? x1 + nx * gap : rawX1 + rawDx * layout.trimStart + nx * gap;
           let iy1 = layoutA?.visible ? y1 + ny * gap : rawY1 + rawDy * layout.trimStart + ny * gap;
           let ix2 = layoutB?.visible ? x2 + nx * gap : rawX2 - rawDx * layout.trimEnd + nx * gap;
@@ -1280,8 +1284,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         };
 
         // 依据精确内角平分线公式计算内侧双键副线端点：L_inner / L = 1 - 2k * cot(θ/2)
-        const computeInnerDoubleEndpoints = (layout: { side: 1 | -1; trimStart: number; trimEnd: number }) => {
-          const gap = multiBondGap * layout.side;
+        const computeInnerDoubleEndpoints = (
+          layout: { side: 1 | -1; trimStart: number; trimEnd: number },
+          gapOverride?: number
+        ) => {
+          const gap = (gapOverride ?? multiBondGap) * layout.side;
           let ix1 = layoutA?.visible ? x1 + nx * gap : rawX1 + rawDx * layout.trimStart + nx * gap;
           let iy1 = layoutA?.visible ? y1 + ny * gap : rawY1 + rawDy * layout.trimStart + ny * gap;
           let ix2 = layoutB?.visible ? x2 + nx * gap : rawX2 - rawDx * layout.trimEnd + nx * gap;
@@ -1563,18 +1570,22 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               ? computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap)
               : null;
 
-          // 前景粗键 Bold：同时支持单键、芳环单线渲染与双键（如六螺烯前景终环、立体桥环），并统一接入局部交叉断口护套
+          // 前景粗键 Bold（线宽 2.0× baseStroke，单侧多 0.5× baseStroke）：同时支持单键、芳环单线渲染与双键（如六螺烯前景终环、立体桥环），并统一接入局部交叉断口护套
           if (bond.stereo === 'Bold') {
             if (effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond) {
-              const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap);
-              const { ix1, iy1, ix2, iy2 } = computeInnerDoubleEndpoints({
-                side: layout.mode === 'inner' ? layout.side : 1,
-                trimStart: layout.trimStart,
-                trimEnd: layout.trimEnd,
-              });
+              const boldDoubleGap = multiBondGap + baseStroke * 0.5;
+              const layout = computeDoubleBondLayout(graph, bond, nx, ny, boldDoubleGap);
+              const { ix1, iy1, ix2, iy2 } = computeInnerDoubleEndpoints(
+                {
+                  side: layout.mode === 'inner' ? layout.side : 1,
+                  trimStart: layout.trimStart,
+                  trimEnd: layout.trimEnd,
+                },
+                boldDoubleGap
+              );
               return (
                 <g>
-                  {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke * 2.4, 'bold2-main')}
+                  {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke * 2.0, 'bold2-main')}
                   {renderLocalCrossingHalos(ix1, iy1, ix2, iy2, baseStroke, 'bold2-in')}
                   <line
                     x1={x1}
@@ -1582,7 +1593,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     x2={x2}
                     y2={y2}
                     stroke={strokeColor}
-                    strokeWidth={baseStroke * 2.4}
+                    strokeWidth={baseStroke * 2.0}
                     strokeLinecap="round"
                   />
                   <line
@@ -1599,14 +1610,14 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             }
             return (
               <g>
-                {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke * 2.4, 'bold1')}
+                {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke * 2.0, 'bold1')}
                 <line
                   x1={x1}
                   y1={y1}
                   x2={x2}
                   y2={y2}
                   stroke={strokeColor}
-                  strokeWidth={baseStroke * 2.4}
+                  strokeWidth={baseStroke * 2.0}
                   strokeLinecap="round"
                 />
               </g>

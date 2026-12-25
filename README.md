@@ -58,7 +58,7 @@
 
 ![Carbene v1.0.1 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
 
-![Carbene v1.0.1 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.0–2.0 px 统一线宽滑块与默认语言设置）](docs/assets/screenshot-settings.png)
+![Carbene v1.0.1 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5–2.5 px 统一线宽滑块与默认语言设置）](docs/assets/screenshot-settings.png)
 
 ![Carbene v1.0.1 6 标签页浅色图文说明书：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
 
@@ -88,8 +88,8 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **纯 Rust SMIRKS 反应变换引擎（新增 `smirks.rs`）**：支持 `reactants >> products` 多组分模板、原子映射成键/断键/改键级/改电荷、旁观基团保留、未映射离去基自动清理、隐式氢重算与 Canonical SMILES 去重（同时支撑正向反应与逆合成断键）。
   - **WASM 复用上下文（`chem-core-wasm`）**：新增 **`WasmMolContext`** 长生命周期句柄（单次构图复用拓扑、SSSR 与位掩码）及 `generate_3d_conformers_json`、`apply_smirks_json`、`batch_smarts_match_json` 导出。
 - **2D 出版级排版与默认线宽精修**：
-  - 全分子多键间距与离域大 $\Pi$ 键内切圆/圆弧缩进统一收紧为 **`0.10L̄`**（居中双键距轴 $\pm 5\%\bar{L}$、内偏双键与三键相邻线距 $10\%\bar{L}$、大 $\Pi$ 内切圆 $r = a - 0.10\bar{L}$），比例更利落精致。
-  - 统一线宽默认值调整为 **`1.0 px`**，左下角「外观显示」与设置中心滑块范围调整为 **`0.0–2.0 px`**（配合 `0.10L̄` 紧凑间距在卡片缩略与放大视图下均保持清晰锐利）。
+  - 全分子多键间距与离域大 $\Pi$ 键内切圆/圆弧缩进在 `1.0 px` 标准态统一收紧为 **`0.10L̄`**，并随线宽滑块（`0.5–2.5 px`）等比联动缩放（`0.05L̄–0.25L̄`）；前景粗键 `Bold` 线宽调整为 `2.0×` 并同步补偿内侧双键净缝。
+  - 统一线宽默认值调整为 **`1.0 px`**，左下角「外观显示」与设置中心滑块范围调整为 **`0.5–2.5 px`**（配合线宽联动间距在卡片缩略与放大视图下均保持清晰锐利）。
   - 开放锯齿离域链保留完整内切圆弧、相邻弧端直线直连；修复纯 2D 下六螺烯前景终环 3 粗键层级与 `cb-deloc-cut-*` 平行裁剪断口；应用内说明书扩充至 **6 标签页图文版**（新增「2. 图面显示与渲染规则」双 SVG 图解）。
 
 ### v1.0.0 正式版新特性亮点（13 组件「整栏 + 页签」工作区 · 单栏自适应零空隙 · 通用分批异构枚举 · 高区分度语义配色 · Macro Lab 重绘 · AI `ChemMarkdown`）
@@ -545,8 +545,8 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - **Faster SMARTS & New Pure-Rust SMIRKS (`smarts.rs`, `smirks.rs`)**: adds `:n` atom mapping, `u128` element screening bitmasks, MRV-ordered DFS, `OnceLock` cached functional-group library, batch matching, and a full pure-Rust **SMIRKS reaction/retrosynthesis transform engine** with spectator preservation and Canonical SMILES deduplication.
   - **Reusable WASM Handle (`chem-core-wasm`)**: exposes `WasmMolContext` along with `generate_3d_conformers_json`, `apply_smirks_json`, and `batch_smarts_match_json`.
 - **Crisper 2D Typography (`0.10L̄` Spacing & `1.0 px` Default Stroke)**:
-  - Tightens molecule-wide multi-bond spacing and delocalized $\Pi$ ring/arc inset uniformly to **`0.10L̄`** (`r = a − 0.10L̄`) for sharper double/triple bonds and cleaner Clar/zigzag arcs.
-  - Sets default unified stroke width to **`1.0 px`** and narrows the Appearance/Settings slider to **`0.0–2.0 px`** for fine publication control.
+  - Tightens molecule-wide multi-bond spacing and delocalized $\Pi$ ring/arc inset to **`0.10L̄`** at the default `1.0 px` stroke, scaling linearly with the stroke slider (`0.5–2.5 px` → `0.05L̄–0.25L̄`), with `2.0×` Bold foreground strokes and compensated inner double-bond spacing.
+  - Sets default unified stroke width to **`1.0 px`** and refines the Appearance/Settings slider to **`0.5–2.5 px`** for crisp publication control.
   - Upgrades the in-app manual to **6 tabs** with a dedicated **Display & Rendering Rules** tab and dual SVG diagrams, and fixes pure-2D `[6]helicene` bold foreground ring z-ordering & `cb-deloc-cut-*` parallel mask cutouts.
 
 ### What's New in v1.0.0

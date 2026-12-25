@@ -1247,7 +1247,7 @@ export interface WorkspaceState {
   cardShowMw: boolean;
   /** 物质卡片命名默认语言：zh=中文优先、en=英文优先；缺失时双向回退 */
   nameDisplayLocale: 'zh' | 'en';
-  /** 2D 分子化学键与离域大Π键统一渲染线宽（CSS px，默认 1.0，范围 0.0–2.0） */
+  /** 2D 分子化学键与离域大Π键统一渲染线宽（CSS px，默认 1.0，范围 0.5–2.5） */
   bondStrokeWidth: number;
   /** 顶栏状态指示灯在任务完成/成功/失败后的颜色持续时长（秒，默认 3s） */
   statusLightDurationSec: number;
@@ -2562,7 +2562,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_bond_stroke_width_v2') : null;
       const n = raw !== null && raw !== '' ? Number(raw) : NaN;
-      if (Number.isFinite(n) && n >= 0 && n <= 2) return Math.round(n * 10) / 10;
+      if (Number.isFinite(n) && n >= 0.5 && n <= 2.5) return Math.round(n * 10) / 10;
     } catch {
       // ignore
     }
@@ -8048,7 +8048,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setBondStrokeWidth: (width) => {
     const parsed = Number(width);
     const val = Number.isFinite(parsed) ? parsed : 1.0;
-    const clamped = Math.max(0.0, Math.min(2.0, Math.round(val * 10) / 10));
+    const clamped = Math.max(0.5, Math.min(2.5, Math.round(val * 10) / 10));
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('carbene_bond_stroke_width_v2', String(clamped));

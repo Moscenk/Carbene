@@ -1199,14 +1199,53 @@ async function captureAllClips(edgeBin) {
       });
     }
 
+    // --- 02b: Real Live Stereo (M) + 3D Aromatic Pi + Condensed Formula + Stroke Slider ---
+    if (shouldCapture('02b_stereo_pi_live')) {
+      await closeAllOverlays(cdp);
+      await ensureSlots(cdp, ['多功能查看器']);
+      await cdp.evalVal(`(() => {
+        const st = globalThis.__CARBENE_STORE__?.getState();
+        st?.clearCanvas?.();
+        if (st && !st.showDelocalizedPi) st.toggleDelocalizedPi();
+        if (st && !st.showCipLabels) st.toggleCipLabels();
+      })()`);
+      await sleep(350);
+      await cdp.evalVal(`(async () => {
+        const st = globalThis.__CARBENE_STORE__?.getState();
+        await st.importByNameOrSmiles('c1ccc2c(c1)ccc3c2c4c(cc3)ccc5c4c6ccccc6cc5');
+      })()`);
+      await sleep(900);
+      await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
+      await cdp.evalVal(`document.querySelector('button[title*="适应全部卡片到视口居中"]')?.click()`);
+      await sleep(700);
+      await setCursorImmediate(cdp, 620, 420);
+      await recordClip(cdp, '02b_stereo_pi_live', 7.2, async (ctx) => {
+        await ctx.waitUntilVirtual(800);
+        // Open bottom-left 外观显示 menu to show 1.0px stroke slider & stereo/pi toggles
+        await glideAndClickText(cdp, '外观显示', { scope: 'document', ms: 260, hoverPause: 60 });
+        await ctx.waitUntilVirtual(2600);
+        // Close 外观显示 menu
+        await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
+        await ctx.waitUntilVirtual(3200);
+        // Import condensed formula CH₂CH=CHCH=CHCH=CH₂⁺ live to canvas
+        await cdp.evalVal(`(async () => {
+          const st = globalThis.__CARBENE_STORE__?.getState();
+          await st.importByNameOrSmiles('CH₂CH=CHCH=CHCH=CH₂⁺');
+        })()`);
+        await sleep(700);
+        await cdp.evalVal(`document.querySelector('button[title*="适应全部卡片到视口居中"]')?.click()`);
+        await ctx.waitUntilVirtual(6900);
+      });
+    }
+
     // --- 08a: Visible Toolbox -> Nuclear Chemistry Lab (²²⁶Ra + Segrè Nuclide Chart) ---
     if (shouldCapture('08a_nuclear')) {
       await closeAllOverlays(cdp);
       await setCursorImmediate(cdp, 880, 380);
-      await recordClip(cdp, '08a_nuclear', 2.9, async (ctx) => {
-        await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 130, hoverPause: 25 });
+      await recordClip(cdp, '08a_nuclear', 4.5, async (ctx) => {
+        await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 160, hoverPause: 35 });
         await waitForButtonText(cdp, '核化学', { timeoutMs: 1200 });
-        await glideAndClickText(cdp, '核化学', { ms: 120, hoverPause: 25 });
+        await glideAndClickText(cdp, '核化学', { ms: 150, hoverPause: 35 });
         await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
         await waitForButtonText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1500 });
         const raOk = await glideAndClickFn(cdp, `
@@ -1217,11 +1256,49 @@ async function captureAllClips(edgeBin) {
             const t = (b.textContent || '').trim();
             return (t.includes('226') || t.includes('²²⁶')) && t.includes('Ra');
           }) || null;
-        `, { ms: 120, hoverPause: 25 });
-        await sleep(220);
-        const segreOk = await glideAndClickText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')`, ms: 130, hoverPause: 25 });
+        `, { ms: 160, hoverPause: 40 });
+        await sleep(450);
+        const segreOk = await glideAndClickText(cdp, '核素图与结合能曲线', { scope: `document.querySelector('[role="dialog"]')`, ms: 180, hoverPause: 40 });
         console.log('  [08a nuclear]', JSON.stringify({ raOk, segreOk }));
-        await ctx.waitUntilVirtual(2750);
+        await ctx.waitUntilVirtual(4300);
+      });
+    }
+
+    // --- 08a2: Live ¹⁹²Ir Decay Chain -> Write to Canvas + Subatomic 3D Particle ---
+    if (shouldCapture('08a2_nuclear_canvas_live')) {
+      await closeAllOverlays(cdp);
+      await ensureSlots(cdp, ['多功能查看器']);
+      await cdp.evalVal(`globalThis.__CARBENE_STORE__?.getState()?.clearCanvas?.()`);
+      await cdp.evalVal(`globalThis.__CARBENE_STORE__?.getState()?.openNuclearModal?.(null)`);
+      await sleep(550);
+      await setCursorImmediate(cdp, 680, 360);
+      await recordClip(cdp, '08a2_nuclear_canvas_live', 7.0, async (ctx) => {
+        await ctx.waitUntilVirtual(300);
+        // Click ¹⁹²Ir button inside nuclear modal
+        await glideAndClickFn(cdp, `
+          const dlg = document.querySelector('[role="dialog"]');
+          if (!dlg) return null;
+          return Array.from(dlg.querySelectorAll('button')).find(b => b.offsetParent !== null && (b.textContent || '').includes('¹⁹²Ir')) || null;
+        `, { ms: 220, hoverPause: 60 });
+        await sleep(500);
+        // Click 写入画布 / 一键写入画布
+        await glideAndClickFn(cdp, `
+          const dlg = document.querySelector('[role="dialog"]');
+          if (!dlg) return null;
+          return Array.from(dlg.querySelectorAll('button')).find(b => b.offsetParent !== null && (b.textContent || '').includes('写入画布')) || null;
+        `, { ms: 240, hoverPause: 60 });
+        await sleep(900);
+        await cdp.evalVal(`document.querySelector('button[title*="适应全部卡片到视口居中"]')?.click()`);
+        await sleep(500);
+        // Click γ or e⁻ card on canvas to show clean subatomic 3D sphere in right1
+        await cdp.evalVal(`(() => {
+          const st = globalThis.__CARBENE_STORE__?.getState();
+          const nodes = st?.doc?.nodes || [];
+          const gamma = nodes.find(n => (n.title || '').includes('γ') || (n.title || '').includes('光子')) || nodes[nodes.length - 1];
+          if (gamma) st.setActiveNode?.(gamma.id);
+        })()`);
+        await cdp.evalVal(`document.querySelector('[data-dock-slot="right1"] [data-slot-tab="3d"]')?.click()`);
+        await ctx.waitUntilVirtual(6800);
       });
     }
 
@@ -1229,17 +1306,45 @@ async function captureAllClips(edgeBin) {
     if (shouldCapture('08b_periodic')) {
       await closeAllOverlays(cdp);
       await setCursorImmediate(cdp, 880, 380);
-      await recordClip(cdp, '08b_periodic', 2.9, async (ctx) => {
-        const tbOk = await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 130, hoverPause: 25 });
+      await recordClip(cdp, '08b_periodic', 4.5, async (ctx) => {
+        const tbOk = await glideAndClickText(cdp, '工具箱', { exact: true, scope: `document.querySelector('header')`, ms: 160, hoverPause: 35 });
         await waitForButtonText(cdp, '元素周期表', { timeoutMs: 1200 });
         const ptOk = await glideAndClickFn(cdp, `
           return Array.from(document.querySelectorAll('.cb-bauhaus-card button, body button')).find(b => b.offsetParent !== null && (b.textContent || '').includes('元素周期表')) || null;
-        `, { ms: 120, hoverPause: 30 });
+        `, { ms: 160, hoverPause: 35 });
         await cdp.evalVal(`document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))`);
         await waitForButtonText(cdp, '电负性', { scope: `document.querySelector('[role="dialog"]')`, timeoutMs: 1600 });
-        const enOk = await glideAndClickText(cdp, '电负性', { scope: `document.querySelector('[role="dialog"]')`, ms: 130, hoverPause: 30 });
+        const enOk = await glideAndClickText(cdp, '电负性', { scope: `document.querySelector('[role="dialog"]')`, ms: 180, hoverPause: 40 });
+        await sleep(400);
+        // Click Cr(24) to show orbital detail
+        await glideAndClickFn(cdp, `
+          const dlg = document.querySelector('[role="dialog"]');
+          if (!dlg) return null;
+          return Array.from(dlg.querySelectorAll('button')).find(b => /\\bCr\\b/.test(b.textContent || '') && (b.textContent || '').includes('24')) || null;
+        `, { ms: 220, hoverPause: 50 });
         console.log('  [08b periodic]', JSON.stringify({ tbOk, ptOk, enOk }));
-        await ctx.waitUntilVirtual(2750);
+        await ctx.waitUntilVirtual(4300);
+      });
+    }
+
+    // --- 09b: Live 6-Tab Illustrated Manual Tour ---
+    if (shouldCapture('09b_manual_live')) {
+      await closeAllOverlays(cdp);
+      await ensureFlagship(cdp);
+      await sleep(300);
+      await setCursorImmediate(cdp, 360, 840);
+      await recordClip(cdp, '09b_manual_live', 6.4, async (ctx) => {
+        await ctx.waitUntilVirtual(200);
+        await glideAndClickFn(cdp, `
+          return Array.from(document.querySelectorAll('button')).find(b => b.offsetParent !== null && ((b.title || '').includes('说明书') || (b.textContent || '').trim() === '说明书')) || null;
+        `, { ms: 240, hoverPause: 50 });
+        await sleep(500);
+        await glideAndClickText(cdp, '2. 图面显示与渲染规则', { scope: `document.querySelector('[role="dialog"]')`, ms: 240, hoverPause: 60 });
+        await ctx.waitUntilVirtual(3200);
+        await glideAndClickText(cdp, '4. 专业实验室与核化学', { scope: `document.querySelector('[role="dialog"]')`, ms: 240, hoverPause: 60 });
+        await ctx.waitUntilVirtual(4800);
+        await glideAndClickText(cdp, '6. 快捷键速查', { scope: `document.querySelector('[role="dialog"]')`, ms: 220, hoverPause: 60 });
+        await ctx.waitUntilVirtual(6200);
       });
     }
 
@@ -1648,23 +1753,22 @@ async function drawBoardShowcase(scene, localT) {
   ctx.restore();
   const img = await loadBoardImage(scene.image || '');
   if (!img) return;
-  const enter = easeOutQuint(Math.min(1, localT / 0.42));
-  const zoomT = Math.min(1, localT / Math.max(0.2, scene.durationSec));
-  const availW = 1760, availH = 920;
-  const fit = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
-  const scale = fit * (1.0 + 0.035 * zoomT);
+  const enter = easeOutQuint(Math.min(1, localT / 0.28));
+  const availW = FR.w, availH = FR.h;
+  // 严格 1:1 适配框内，零放大、零缩放动画、绝不溢出遮挡顶栏标题
+  const scale = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
   const dw = img.naturalWidth * scale;
   const dh = img.naturalHeight * scale;
-  const dx = (W - dw) / 2;
-  const dy = 118 + (availH - dh) / 2;
+  const dx = FR.x + (availW - dw) / 2;
+  const dy = FR.y + (availH - dh) / 2;
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(FR.x, FR.y, FR.w, FR.h);
+  ctx.clip();
   ctx.globalAlpha = enter;
-  ctx.translate(W / 2, dy + dh / 2);
-  ctx.scale(0.985 + 0.015 * enter, 0.985 + 0.015 * enter);
-  ctx.translate(-W / 2, -(dy + dh / 2));
   ctx.shadowColor = dark ? 'rgba(0,0,0,0.62)' : 'rgba(24,23,21,0.16)';
-  ctx.shadowBlur = 28;
-  ctx.shadowOffsetY = 10;
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(dx, dy, dw, dh);
   ctx.shadowColor = 'transparent';
