@@ -6909,7 +6909,7 @@ export const InfiniteCanvas: React.FC = () => {
                   { label: '孤对电子', checked: showLonePairs, onToggle: toggleLonePairs },
                   { label: '形式电荷 (+/−)', checked: showFormalCharges, onToggle: toggleFormalCharges },
                   { label: '大 π 键与芳香性', checked: showDelocalizedPi, onToggle: toggleDelocalizedPi },
-                  { label: '手性标注 (R/S · P/M)', checked: showCipLabels, onToggle: toggleCipLabels },
+                  { label: '手性标注 (R/S & E/Z & P/M)', checked: showCipLabels, onToggle: toggleCipLabels },
                   { label: '氢键标注 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
                 ].map((item) => (
                   <button

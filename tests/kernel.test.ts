@@ -12663,14 +12663,29 @@ async function runAsyncArchitectureTests() {
       throw new Error(`applyDelocalizedPiToSdf should normalize aromatic bonds to 1, got: ${bondLinesAfter.join(' | ')}`);
     }
 
+    // 6. 富勒烯 C60 与氢化富勒烯衍生物绝不能误报开壳自由基或平面苯环圆圈
+    const c60Smiles =
+      'c12c3c4c5c1c6c7c8c2c9c%10c3c%11c%12c4c%13c%14c5c%15c6c%16c%17c7c%18c%19c8c%20c9c%21c%22c%10c%23c%11c%24c%25c%12c%26c%13c%27c%28c%14c%29c%15c%30c%16c%31c%32c%17c%33c%18c%34c%35c%19c%36c%20c%37c%21c%38c%39c%22c%40c%23c%41c%24c%42c%43c%25c%44c%26c%45c%27c%46c%47c%28c%48c%29c%49c%30c%50c%31c%51c%32c%52c%33c%53c%34c%54c%35c%55c%36c%56c%37c%57c%38c%58c%39c%59c%40c%60c%41c%42c%60c%43c%44c%45c%46c%47c%48c%49c%50c%51c%52c%53c%54c%55c%56c%57c%58c%59';
+    const c60Graph = parseSmilesV08(c60Smiles);
+    const c60Res = analyzeDelocalizedPiSystems(c60Graph);
+    if (c60Res.openShellClar || c60Res.aromaticRings.length !== 0) {
+      throw new Error(`C60 fullerene should have 0 radicals & 0 planar rings, got openShell=${JSON.stringify(c60Res.openShellClar)} rings=${c60Res.aromaticRings.length}`);
+    }
+    // 氢化/缺键富勒烯（移除 1 根键形成局部 2 配位碳）同样不可误报开壳自由基
+    const c60Partial = { ...c60Graph, bonds: c60Graph.bonds.slice(0, -1) };
+    const c60PartialRes = analyzeDelocalizedPiSystems(c60Partial);
+    if (c60PartialRes.openShellClar) {
+      throw new Error(`Hydrogenated/partial fullerene should not report open-shell radical, got ${JSON.stringify(c60PartialRes.openShellClar)}`);
+    }
+
     results.push({
-      name: '回归测试 #166（Clar 开壳双自由基预言 + 自定义一键芳香化 + 3D SDF 离域去双键交替）',
+      name: '回归测试 #166（Clar 开壳双自由基预言 + 富勒烯零自由基门控 + 自定义一键芳香化 + 3D SDF 离域去双键交替）',
       ok: true,
-      detail: `Chichibabin=4->6(+2) | Heptacene=1->2(+1) | Perylene=closed(2) | ExtPerylene=2->5(+3) | CustomΠ6^6 & 3DSDF=OK`,
+      detail: `Chichibabin=4->6(+2) | Heptacene=1->2(+1) | Perylene=closed(2) | ExtPerylene=2->5(+3) | C60/partial=0rad | CustomΠ6^6 & 3DSDF=OK`,
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #166（Clar 开壳双自由基预言 + 自定义一键芳香化 + 3D SDF 离域去双键交替）',
+      name: '回归测试 #166（Clar 开壳双自由基预言 + 富勒烯零自由基门控 + 自定义一键芳香化 + 3D SDF 离域去双键交替）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

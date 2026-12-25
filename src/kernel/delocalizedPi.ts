@@ -206,8 +206,30 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     adj.get(b.to)?.push({ to: b.from, bond: b });
   }
 
-  // 识别封闭三维多面体碳笼（如 C60/C70 等富勒烯家族：连通重原子 >= 20 且全部重原子度 >= 3、无边界 CH 原子）：
-  // 富勒烯是曲率显著的三维球面笼体系，双键主要局域于 6-6 稠合边，2D 规范画法保留 Kekulé 双键而不画平面苯环虚线圆圈。
+  // 识别封闭三维多面体碳笼（如 C60/C70 等富勒烯家族及其氢化/取代衍生物）：
+  // 1) 连通重原子 >= 20 且全部重原子度 >= 3（标准富勒烯 C60/C70/C20）；
+  // 2) 或 >= 85% 重原子度 >= 3 且含 5 元环（氢化/取代/缺键富勒烯衍生物）。
+  // 富勒烯是曲率显著的三维球面笼体系，双键主要局域于 6-6 稠合边，2D 规范画法保留 Kekulé 双键而不画平面苯环圆圈或自由基。
+  const hasFiveMemberedRingInComp = (compSet: Set<number>): boolean => {
+    for (const start of compSet) {
+      const n1s = (adj.get(start) ?? []).filter((e) => compSet.has(e.to));
+      for (const e1 of n1s) {
+        for (const e2 of adj.get(e1.to) ?? []) {
+          if (e2.to === start || !compSet.has(e2.to)) continue;
+          for (const e3 of adj.get(e2.to) ?? []) {
+            if (e3.to === e1.to || e3.to === start || !compSet.has(e3.to)) continue;
+            for (const e4 of adj.get(e3.to) ?? []) {
+              if (e4.to === e2.to || e4.to === e1.to || e4.to === start || !compSet.has(e4.to)) continue;
+              if ((adj.get(e4.to) ?? []).some((e5) => e5.to === start)) {
+                return true;
+              }
+            }
+          }
+        }
+      }
+    }
+    return false;
+  };
   const closedPolyhedralCageAtomIds = new Set<number>();
   {
     const heavyIds = graph.atoms.filter((a) => a.atomic_num !== 1).map((a) => a.id);
@@ -229,11 +251,15 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
         }
       }
       if (comp.length >= 20) {
-        const allDeg3Plus = comp.every((id) => {
+        let deg3PlusCount = 0;
+        for (const id of comp) {
           const deg = (adj.get(id) ?? []).filter((e) => (atomMap.get(e.to)?.atomic_num ?? 0) > 1).length;
-          return deg >= 3;
-        });
-        if (allDeg3Plus) {
+          if (deg >= 3) deg3PlusCount += 1;
+        }
+        const allDeg3Plus = deg3PlusCount === comp.length;
+        const mostlyDeg3Cage =
+          deg3PlusCount / comp.length >= 0.85 && hasFiveMemberedRingInComp(new Set(comp));
+        if (allDeg3Plus || mostlyDeg3Cage) {
           for (const id of comp) closedPolyhedralCageAtomIds.add(id);
         }
       }
@@ -761,7 +787,12 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
 
     // (B) 通用稠环芳烃开壳双自由基（如延伸苝 2→5 六隅体、Zethrene 等，要求 ΔC >= 2）
-    if (!handledOpenShell && candidates.length >= 6 && candidates.length <= 18) {
+    // 严格化学前提：仅适用于平面苯系二分图稠环芳烃（整个分量自身必须为二分图、全图不含与分量相连的五元环、且非封闭 3D 笼）
+    const isWholeComponentBipartite =
+      findBipartiteMaxMatching(compOnePiAtoms, compEdges) !== null &&
+      !hasFiveMemberedRingInComp(compAtomSet) &&
+      candidates.some((c) => c.outerScore > 0);
+    if (!handledOpenShell && isWholeComponentBipartite && candidates.length >= 6 && candidates.length <= 18) {
       let bestOpen: {
         indices: number[];
         matchedBonds: Set<number>;

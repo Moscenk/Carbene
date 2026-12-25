@@ -1242,7 +1242,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                 }`}
               >
                 <Eye className="w-3 h-3" />
-                2D (R/S · P/M) 标注 {showCipLabels ? '开' : '关'}
+                2D (R/S & E/Z & P/M) 标注 {showCipLabels ? '开' : '关'}
               </button>
             </div>
             {cipAtomEntries.length === 0 && cipBondEntries.length === 0 ? (

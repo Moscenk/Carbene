@@ -116,6 +116,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   onBondPointerEnter,
   onBondPointerLeave,
 }) => {
+  const rawUid = React.useId();
+  const delocCrossingMaskId = `cb-deloc-cut-${rawUid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
   const storeHydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
@@ -578,18 +580,91 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     const radius = Math.max(4, apothem - DELOC_INSET_RATIO * avgEdgeLen);
     return { cx, cy, apothem, avgEdgeLen, radius };
   };
-  const crossingClarCircles: Array<{ cx: number; cy: number; r: number; bondIdSet: Set<number> }> = [];
-  if (showDelocalizedPi && crossingOverBonds.size > 0 && delocalizedPi?.aromaticRings) {
-    for (const ring of delocalizedPi.aromaticRings) {
-      const pts = ring.atomIds
-        .map((id) => atomMap.get(id)?.pos_2d)
-        .filter((p): p is [number, number] => Boolean(p));
-      if (pts.length >= 3 && pts.length <= 7) {
-        const { cx, cy, radius } = computeRingMetrics(pts);
-        crossingClarCircles.push({ cx, cy, r: radius, bondIdSet: new Set(ring.bondIds) });
+
+  // 为前景交叉键构建精确 SVG <mask> 裁剪线段列表：
+  // 统一作用于所有背景离域图形（Clar 圆环 / 椭圆 / 多边形 / 星型弧 / V形弧 / 开放锯齿链），
+  // 断口两侧严格平行于前景键，垂直留白恒为 baseStroke / 2，零斜切、零圆弧法向锯齿。
+  const foregroundMaskSegments: Array<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    strokeW: number;
+  }> = [];
+  if (showDelocalizedPi && foregroundCrossingBonds.length > 0) {
+    for (const bond of foregroundCrossingBonds) {
+      const a = atomMap.get(bond.from);
+      const b = atomMap.get(bond.to);
+      if (!a || !b) continue;
+      const [rawX1, rawY1] = a.pos_2d;
+      const [rawX2, rawY2] = b.pos_2d;
+      const rawDx = rawX2 - rawX1;
+      const rawDy = rawY2 - rawY1;
+      const rawLen = Math.hypot(rawDx, rawDy) || 1;
+      const nx = -rawDy / rawLen;
+      const ny = rawDx / rawLen;
+      const layoutA = labelLayouts.get(bond.from) ?? null;
+      const layoutB = labelLayouts.get(bond.to) ?? null;
+      const { x1, y1, x2, y2, dx, dy } = clipBondEndpoints(rawX1, rawY1, rawX2, rawY2, layoutA, layoutB);
+      const multiBondGap = 0.20 * rawLen;
+      const isAromaticPiBond = Boolean(delocalizedPi?.aromaticBondIds.has(bond.id));
+      const clarOverrideOrder = delocalizedPi?.clarBondOrderOverrides.get(bond.id);
+      const effectiveOrder = clarOverrideOrder ?? bond.order;
+      const isDelocCurvePiBond = Boolean(delocalizedPi?.acyclicBondMap.get(bond.id));
+      const mainW =
+        bond.stereo === 'Bold'
+          ? baseStroke * 2.4
+          : bond.order === 1 && (bond.stereo === 'Wedge' || bond.stereo === 'HollowWedge')
+            ? Math.max(5.0, baseStroke * 2.4)
+            : baseStroke;
+
+      if (effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond) {
+        const layout = computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap);
+        if (layout.mode === 'inner' || bond.stereo === 'Bold') {
+          foregroundMaskSegments.push({ x1, y1, x2, y2, strokeW: mainW });
+          const gap = multiBondGap * (layout.mode === 'inner' ? layout.side : 1);
+          let ix1 = layoutA?.visible ? x1 + nx * gap : rawX1 + rawDx * layout.trimStart + nx * gap;
+          let iy1 = layoutA?.visible ? y1 + ny * gap : rawY1 + rawDy * layout.trimStart + ny * gap;
+          let ix2 = layoutB?.visible ? x2 + nx * gap : rawX2 - rawDx * layout.trimEnd + nx * gap;
+          let iy2 = layoutB?.visible ? y2 + ny * gap : rawY2 - rawDy * layout.trimEnd + ny * gap;
+          const proj = (ix2 - ix1) * (rawDx / rawLen) + (iy2 - iy1) * (rawDy / rawLen);
+          if (proj < 2) {
+            ix1 = x1 + dx * 0.12 + nx * gap;
+            iy1 = y1 + dy * 0.12 + ny * gap;
+            ix2 = x1 + dx * 0.88 + nx * gap;
+            iy2 = y1 + dy * 0.88 + ny * gap;
+          }
+          foregroundMaskSegments.push({ x1: ix1, y1: iy1, x2: ix2, y2: iy2, strokeW: baseStroke });
+        } else {
+          const { line1, line2 } = computeCenteredDoubleBondLines(
+            graph,
+            bond,
+            x1,
+            y1,
+            x2,
+            y2,
+            layoutA,
+            layoutB,
+            multiBondGap * 0.5
+          );
+          foregroundMaskSegments.push(
+            { x1: line1[0], y1: line1[1], x2: line1[2], y2: line1[3], strokeW: baseStroke },
+            { x1: line2[0], y1: line2[1], x2: line2[2], y2: line2[3], strokeW: baseStroke }
+          );
+        }
+      } else if (bond.order === 3) {
+        const off = multiBondGap;
+        foregroundMaskSegments.push(
+          { x1, y1, x2, y2, strokeW: baseStroke },
+          { x1: x1 + nx * off, y1: y1 + ny * off, x2: x2 + nx * off, y2: y2 + ny * off, strokeW: baseStroke },
+          { x1: x1 - nx * off, y1: y1 - ny * off, x2: x2 - nx * off, y2: y2 - ny * off, strokeW: baseStroke }
+        );
+      } else {
+        foregroundMaskSegments.push({ x1, y1, x2, y2, strokeW: mainW });
       }
     }
   }
+  const hasDelocCrossingMask = foregroundMaskSegments.length > 0;
 
   /**
    * 通过二分法在以端距 D 为弦的对称圆弧上插入 missingInterior = m - 1 个顶点，
@@ -956,6 +1031,32 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
   return (
     <g>
+      {hasDelocCrossingMask && (
+        <defs>
+          <mask
+            id={delocCrossingMaskId}
+            maskUnits="userSpaceOnUse"
+            x={-20000}
+            y={-20000}
+            width={40000}
+            height={40000}
+          >
+            <rect x={-20000} y={-20000} width={40000} height={40000} fill="white" />
+            {foregroundMaskSegments.map((seg, idx) => (
+              <line
+                key={`deloc-cut-${idx}`}
+                x1={seg.x1}
+                y1={seg.y1}
+                x2={seg.x2}
+                y2={seg.y2}
+                stroke="black"
+                strokeWidth={seg.strokeW + baseStroke}
+                strokeLinecap="butt"
+              />
+            ))}
+          </mask>
+        </defs>
+      )}
       {/* 1. 电子密度 / 福井指数热图底层光晕 */}
       {activeHeatmapMode !== 'none' && (() => {
         return graph.atoms.map((atom, idx) => {
@@ -1102,46 +1203,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   fill={bondBridgeHaloColor}
                 />
               );
-            }
-          }
-
-          if (crossingClarCircles.length > 0) {
-            for (let ci = 0; ci < crossingClarCircles.length; ci++) {
-              const circ = crossingClarCircles[ci];
-              if (circ.bondIdSet.has(bond.id)) continue;
-              const rx = circ.cx - lx1;
-              const ry = circ.cy - ly1;
-              const tc = rx * lux + ry * luy;
-              const dPerp = Math.abs(rx * (-luy) + ry * lux);
-              if (dPerp >= circ.r - 0.2) continue;
-              const dt = Math.sqrt(circ.r * circ.r - dPerp * dPerp);
-              const roots = [tc - dt, tc + dt];
-              for (let ri = 0; ri < roots.length; ri++) {
-                const tk = roots[ri];
-                if (tk <= segLen * 0.01 || tk >= segLen * 0.99) continue;
-                const px = lx1 + lux * tk;
-                const py = ly1 + luy * tk;
-                const phi = Math.atan2(py - circ.cy, px - circ.cx);
-                const sinAng = Math.abs(lux * Math.cos(phi) + luy * Math.sin(phi));
-                const halfArc = padL / Math.max(0.35, sinAng);
-                const dPhi = Math.min(Math.PI * 0.45, halfArc / Math.max(4, circ.r));
-                const a0 = phi - dPhi;
-                const a1 = phi + dPhi;
-                const sx = circ.cx + circ.r * Math.cos(a0);
-                const sy = circ.cy + circ.r * Math.sin(a0);
-                const ex = circ.cx + circ.r * Math.cos(a1);
-                const ey = circ.cy + circ.r * Math.sin(a1);
-                els.push(
-                  <path
-                    key={`${keyPrefix}-ch-${ci}-${ri}`}
-                    d={`M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${circ.r.toFixed(2)} ${circ.r.toFixed(2)} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`}
-                    fill="none"
-                    stroke={bondBridgeHaloColor}
-                    strokeWidth={DELOC_STROKE + 1.0}
-                    strokeLinecap="butt"
-                  />
-                );
-              }
             }
           }
 
@@ -1707,9 +1768,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           <>
             {backgroundBonds.map(renderBondItem)}
 
-            {/* 3a. 芳香环与 Clar 六隅体内切纯实线圆环（绘制于前景交叉键之前，保证背景圆圈位于前景键之下） */}
-            {showDelocalizedPi &&
-              (delocalizedPi?.aromaticRings ?? []).map((ring, rIdx) => {
+            {/* 3a. 全部背景离域大 π 键（芳香环/Clar 圆环/椭圆/多边形 + 环内部分离域/不完整环/V形/星型/开放锯齿链），统一经 SVG <mask> 按前景键平行方向精确裁剪 baseStroke/2 */}
+            {showDelocalizedPi && (
+              <g mask={hasDelocCrossingMask ? `url(#${delocCrossingMaskId})` : undefined}>
+                {(delocalizedPi?.aromaticRings ?? []).map((ring, rIdx) => {
                 const pts = ring.atomIds
                   .map((id) => atomMap.get(id)?.pos_2d)
                   .filter((p): p is [number, number] => Boolean(p));
@@ -1834,6 +1896,248 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 );
               })}
 
+                {/* 3a-2. 环内部分离域 / 不完整环 / V 型 / 星型（统一等边凸多边形补齐：正多边形内切圆弧，非正内切椭圆弧，圆心角=2π×共轭键数/总边数）与开放锯齿链（同步受前景交叉键 <mask> 裁剪） */}
+                {(delocalizedPi?.acyclicGroups ?? []).map((grp, gIdx) => {
+                  // Case C：≥3 端基星型离域离子（CO₃²⁻、NO₃⁻、SO₄²⁻、PO₄³⁻、RSO₃⁻ 等）
+                  if (!grp.orderedAtomIds || grp.orderedAtomIds.length < 3) {
+                    const center = atomMap.get(grp.centerAtomId);
+                    const termIds = grp.chargeAtomIds ?? grp.atomIds.filter((id) => id !== grp.centerAtomId);
+                    if (!center || termIds.length < 3) return null;
+                    const [cx, cy] = center.pos_2d;
+                    const termItems: Array<{ id: number; ang: number; pos: [number, number] }> = [];
+                    for (const tid of termIds) {
+                      const tp = atomMap.get(tid)?.pos_2d;
+                      if (!tp) continue;
+                      const dx = tp[0] - cx;
+                      const dy = tp[1] - cy;
+                      if (Math.hypot(dx, dy) < 1e-2) continue;
+                      termItems.push({ id: tid, ang: Math.atan2(dy, dx), pos: tp });
+                    }
+                    if (termItems.length < 3) return null;
+                    termItems.sort((a, b) => a.ang - b.ang);
+
+                    const termIdSet = new Set(termIds);
+                    const otherAngles: number[] = [];
+                    for (const b of graph.bonds) {
+                      const nbId = b.from === center.id ? b.to : b.to === center.id ? b.from : -1;
+                      if (nbId === -1 || termIdSet.has(nbId)) continue;
+                      const np = atomMap.get(nbId)?.pos_2d;
+                      if (!np) continue;
+                      otherAngles.push(Math.atan2(np[1] - cy, np[0] - cx));
+                    }
+                    const normPos = (a: number) => {
+                      let x = a % (2 * Math.PI);
+                      if (x < 0) x += 2 * Math.PI;
+                      return x;
+                    };
+
+                    const arcs: Array<{ d: string }> = [];
+                    for (let i = 0; i < termItems.length; i++) {
+                      const t1 = termItems[i];
+                      const t2 = termItems[(i + 1) % termItems.length];
+                      const span =
+                        i + 1 < termItems.length ? t2.ang - t1.ang : t2.ang + 2 * Math.PI - t1.ang;
+                      if (span <= 0.35 || span >= Math.PI * 1.05) continue;
+                      const blockedByOther = otherAngles.some((oa) => {
+                        const rel = normPos(oa - t1.ang);
+                        return rel > 0.08 && rel < span - 0.08;
+                      });
+                      if (blockedByOther) continue;
+                      const sectorPts: Array<[number, number]> = [t1.pos, center.pos_2d, t2.pos];
+                      const comp = completeOpenChainToEquilateralPolygon(sectorPts);
+                      if (!comp) continue;
+                      const arc = buildConvexPolygonDelocArc(
+                        comp.polyPts ?? sectorPts,
+                        sectorPts,
+                        2,
+                        comp.totalEdges,
+                        comp.isRegular && comp.cx !== undefined && comp.cy !== undefined && comp.apothem !== undefined
+                          ? { cx: comp.cx, cy: comp.cy, apothem: comp.apothem, avgEdgeLen: comp.avgEdgeLen }
+                          : undefined
+                      );
+                      if (arc) arcs.push(arc);
+                    }
+                    if (arcs.length === 0) return null;
+
+                    return (
+                      <g key={`star-deloc-arcs-${gIdx}`}>
+                        <title>{grp.tooltip}</title>
+                        {arcs.map((arc, aIdx) => (
+                          <g key={aIdx}>
+                            <path
+                              d={arc.d}
+                              fill="none"
+                              stroke="var(--cb-bond)"
+                              strokeWidth={DELOC_STROKE}
+                              strokeLinecap="round"
+                            />
+                            <path d={arc.d} fill="none" stroke="transparent" strokeWidth={8} />
+                          </g>
+                        ))}
+                      </g>
+                    );
+                  }
+
+                  const chainIds = grp.orderedAtomIds;
+                  const chainPts = chainIds
+                    .map((id) => atomMap.get(id)?.pos_2d)
+                    .filter((p): p is [number, number] => Boolean(p));
+                  if (chainPts.length !== chainIds.length) return null;
+
+                  // Case A：完整嵌入 5–8 元环内的部分离域体系（如 Wheland σ-络合物）或闭合奇元自由基环（如孤立 C5H5•）
+                  if (grp.ringAtomIds && grp.ringAtomIds.length >= 5) {
+                    const ringPts = grp.ringAtomIds
+                      .map((id) => atomMap.get(id)?.pos_2d)
+                      .filter((p): p is [number, number] => Boolean(p));
+                    if (ringPts.length < 5) return null;
+                    if (grp.bondIds.length >= grp.ringAtomIds.length) {
+                      const { cx, cy, radius } = computeRingMetrics(ringPts);
+                      return (
+                        <g key={`closed-odd-deloc-ring-${gIdx}`}>
+                          <title>{grp.tooltip}</title>
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={radius}
+                            fill="none"
+                            stroke="var(--cb-bond)"
+                            strokeWidth={DELOC_STROKE}
+                          />
+                          <circle cx={cx} cy={cy} r={radius} fill="none" stroke="transparent" strokeWidth={9} />
+                        </g>
+                      );
+                    }
+                    const arc = buildConvexPolygonDelocArc(
+                      ringPts,
+                      chainPts,
+                      grp.bondIds.length,
+                      grp.ringAtomIds.length
+                    );
+                    if (!arc) return null;
+                    return (
+                      <g key={`partial-deloc-arc-${gIdx}`}>
+                        <title>{grp.tooltip}</title>
+                        <path
+                          d={arc.d}
+                          fill="none"
+                          stroke="var(--cb-bond)"
+                          strokeWidth={DELOC_STROKE}
+                          strokeLinecap="round"
+                        />
+                        <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
+                      </g>
+                    );
+                  }
+
+                  // Case B1：非环 V 型共轭（3 原子 2 键：RCOO⁻、NO₂⁻、O₃、SO₂、烯丙基等）
+                  if (chainPts.length === 3) {
+                    const comp = completeOpenChainToEquilateralPolygon(chainPts);
+                    if (!comp) return null;
+                    const arc = buildConvexPolygonDelocArc(
+                      comp.polyPts ?? chainPts,
+                      chainPts,
+                      2,
+                      comp.totalEdges,
+                      comp.isRegular && comp.cx !== undefined && comp.cy !== undefined && comp.apothem !== undefined
+                        ? { cx: comp.cx, cy: comp.cy, apothem: comp.apothem, avgEdgeLen: comp.avgEdgeLen }
+                        : undefined
+                    );
+                    if (!arc) return null;
+                    return (
+                      <g key={`acyclic-v-arc-${gIdx}`}>
+                        <title>{grp.tooltip}</title>
+                        <path
+                          d={arc.d}
+                          fill="none"
+                          stroke="var(--cb-bond)"
+                          strokeWidth={DELOC_STROKE}
+                          strokeLinecap="round"
+                        />
+                        <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
+                      </g>
+                    );
+                  }
+
+                  // Case B2：≥4 原子开放链：先检查所有内转角是否同向（同向 = 不完整凸环 → 等边凸多边形补齐；正负交替 = 开放锯齿链 → 选最长/最空旷侧纯圆弧+延长切线）
+                  let turnSign = 0;
+                  let isAllSameTurn = true;
+                  for (let i = 1; i < chainPts.length - 1; i++) {
+                    const u1x = chainPts[i][0] - chainPts[i - 1][0];
+                    const u1y = chainPts[i][1] - chainPts[i - 1][1];
+                    const u2x = chainPts[i + 1][0] - chainPts[i][0];
+                    const u2y = chainPts[i + 1][1] - chainPts[i][1];
+                    const l1 = Math.hypot(u1x, u1y) || 1;
+                    const l2 = Math.hypot(u2x, u2y) || 1;
+                    const cross = (u1x * u2y - u1y * u2x) / (l1 * l2);
+                    if (Math.abs(cross) > 0.03) {
+                      const s = cross > 0 ? 1 : -1;
+                      if (turnSign === 0) turnSign = s;
+                      else if (turnSign !== s) {
+                        isAllSameTurn = false;
+                        break;
+                      }
+                    }
+                  }
+
+                  if (isAllSameTurn && turnSign !== 0) {
+                    const comp = completeOpenChainToEquilateralPolygon(chainPts);
+                    if (comp) {
+                      const arc = buildConvexPolygonDelocArc(
+                        comp.polyPts ?? chainPts,
+                        chainPts,
+                        chainPts.length - 1,
+                        comp.totalEdges,
+                        comp.isRegular && comp.cx !== undefined && comp.cy !== undefined && comp.apothem !== undefined
+                          ? { cx: comp.cx, cy: comp.cy, apothem: comp.apothem, avgEdgeLen: comp.avgEdgeLen }
+                          : undefined
+                      );
+                      if (arc) {
+                        return (
+                          <g key={`incomplete-ring-arc-${gIdx}`}>
+                            <title>{grp.tooltip}</title>
+                            <path
+                              d={arc.d}
+                              fill="none"
+                              stroke="var(--cb-bond)"
+                              strokeWidth={DELOC_STROKE}
+                              strokeLinecap="round"
+                            />
+                            <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
+                          </g>
+                        );
+                      }
+                    }
+                  }
+
+                  const candPos = buildZigzagDelocPath(chainIds, chainPts, 1);
+                  const candNeg = buildZigzagDelocPath(chainIds, chainPts, -1);
+                  const best =
+                    Math.abs(candPos.totalLength - candNeg.totalLength) > 0.5
+                      ? candPos.totalLength >= candNeg.totalLength
+                        ? candPos
+                        : candNeg
+                      : candPos.crowdScore <= candNeg.crowdScore
+                        ? candPos
+                        : candNeg;
+
+                  return (
+                    <g key={`acyclic-deloc-curve-${gIdx}`}>
+                      <title>{grp.tooltip}</title>
+                      <path
+                        d={best.d}
+                        fill="none"
+                        stroke="var(--cb-bond)"
+                        strokeWidth={DELOC_STROKE}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path d={best.d} fill="none" stroke="transparent" strokeWidth={9} />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
             {foregroundCrossingBonds.map(renderBondItem)}
           </>
         );
@@ -1933,250 +2237,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               />
               <polygon points={headPts} fill="var(--cb-bond)" />
               <path d={d} fill="none" stroke="transparent" strokeWidth={9} />
-            </g>
-          );
-        })}
-
-      {/* 3a-2. 环内部分离域 / 不完整环 / V 型 / 星型（统一等边凸多边形补齐：正多边形内切圆弧，非正内切椭圆弧，圆心角=2π×共轭键数/总边数）与开放锯齿链（最长侧/最空旷侧纯圆弧+延长切线） */}
-      {showDelocalizedPi &&
-        (delocalizedPi?.acyclicGroups ?? []).map((grp, gIdx) => {
-          // Case C：≥3 端基星型离域离子（CO₃²⁻、NO₃⁻、SO₄²⁻、PO₄³⁻、RSO₃⁻ 等）
-          // 对每对未被非离域取代基阻挡的相邻离域键 [t1, C, t2] 统一走等边凸多边形补齐（内切正圆弧或内切椭圆弧），移除旧双曲线与 * 脚注
-          if (!grp.orderedAtomIds || grp.orderedAtomIds.length < 3) {
-            const center = atomMap.get(grp.centerAtomId);
-            const termIds = grp.chargeAtomIds ?? grp.atomIds.filter((id) => id !== grp.centerAtomId);
-            if (!center || termIds.length < 3) return null;
-            const [cx, cy] = center.pos_2d;
-            const termItems: Array<{ id: number; ang: number; pos: [number, number] }> = [];
-            for (const tid of termIds) {
-              const tp = atomMap.get(tid)?.pos_2d;
-              if (!tp) continue;
-              const dx = tp[0] - cx;
-              const dy = tp[1] - cy;
-              if (Math.hypot(dx, dy) < 1e-2) continue;
-              termItems.push({ id: tid, ang: Math.atan2(dy, dx), pos: tp });
-            }
-            if (termItems.length < 3) return null;
-            termItems.sort((a, b) => a.ang - b.ang);
-
-            const termIdSet = new Set(termIds);
-            const otherAngles: number[] = [];
-            for (const b of graph.bonds) {
-              const nbId = b.from === center.id ? b.to : b.to === center.id ? b.from : -1;
-              if (nbId === -1 || termIdSet.has(nbId)) continue;
-              const np = atomMap.get(nbId)?.pos_2d;
-              if (!np) continue;
-              otherAngles.push(Math.atan2(np[1] - cy, np[0] - cx));
-            }
-            const normPos = (a: number) => {
-              let x = a % (2 * Math.PI);
-              if (x < 0) x += 2 * Math.PI;
-              return x;
-            };
-
-            const arcs: Array<{ d: string }> = [];
-            for (let i = 0; i < termItems.length; i++) {
-              const t1 = termItems[i];
-              const t2 = termItems[(i + 1) % termItems.length];
-              const span =
-                i + 1 < termItems.length ? t2.ang - t1.ang : t2.ang + 2 * Math.PI - t1.ang;
-              if (span <= 0.35 || span >= Math.PI * 1.05) continue;
-              const blockedByOther = otherAngles.some((oa) => {
-                const rel = normPos(oa - t1.ang);
-                return rel > 0.08 && rel < span - 0.08;
-              });
-              if (blockedByOther) continue;
-              const sectorPts: Array<[number, number]> = [t1.pos, center.pos_2d, t2.pos];
-              const comp = completeOpenChainToEquilateralPolygon(sectorPts);
-              if (!comp) continue;
-              const arc = buildConvexPolygonDelocArc(
-                comp.polyPts ?? sectorPts,
-                sectorPts,
-                2,
-                comp.totalEdges,
-                comp.isRegular && comp.cx !== undefined && comp.cy !== undefined && comp.apothem !== undefined
-                  ? { cx: comp.cx, cy: comp.cy, apothem: comp.apothem, avgEdgeLen: comp.avgEdgeLen }
-                  : undefined
-              );
-              if (arc) arcs.push(arc);
-            }
-            if (arcs.length === 0) return null;
-
-            return (
-              <g key={`star-deloc-arcs-${gIdx}`}>
-                <title>{grp.tooltip}</title>
-                {arcs.map((arc, aIdx) => (
-                  <g key={aIdx}>
-                    <path
-                      d={arc.d}
-                      fill="none"
-                      stroke="var(--cb-bond)"
-                      strokeWidth={DELOC_STROKE}
-                      strokeLinecap="round"
-                    />
-                    <path d={arc.d} fill="none" stroke="transparent" strokeWidth={8} />
-                  </g>
-                ))}
-              </g>
-            );
-          }
-
-          const chainIds = grp.orderedAtomIds;
-          const chainPts = chainIds
-            .map((id) => atomMap.get(id)?.pos_2d)
-            .filter((p): p is [number, number] => Boolean(p));
-          if (chainPts.length !== chainIds.length) return null;
-
-          // Case A：完整嵌入 5–8 元环内的部分离域体系（如 Wheland σ-络合物）或闭合奇元自由基环（如孤立 C5H5•）
-          if (grp.ringAtomIds && grp.ringAtomIds.length >= 5) {
-            const ringPts = grp.ringAtomIds
-              .map((id) => atomMap.get(id)?.pos_2d)
-              .filter((p): p is [number, number] => Boolean(p));
-            if (ringPts.length < 5) return null;
-            if (grp.bondIds.length >= grp.ringAtomIds.length) {
-              const { cx, cy, radius } = computeRingMetrics(ringPts);
-              return (
-                <g key={`closed-odd-deloc-ring-${gIdx}`}>
-                  <title>{grp.tooltip}</title>
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={radius}
-                    fill="none"
-                    stroke="var(--cb-bond)"
-                    strokeWidth={DELOC_STROKE}
-                  />
-                  <circle cx={cx} cy={cy} r={radius} fill="none" stroke="transparent" strokeWidth={9} />
-                </g>
-              );
-            }
-            const arc = buildConvexPolygonDelocArc(
-              ringPts,
-              chainPts,
-              grp.bondIds.length,
-              grp.ringAtomIds.length
-            );
-            if (!arc) return null;
-            return (
-              <g key={`partial-deloc-arc-${gIdx}`}>
-                <title>{grp.tooltip}</title>
-                <path
-                  d={arc.d}
-                  fill="none"
-                  stroke="var(--cb-bond)"
-                  strokeWidth={DELOC_STROKE}
-                  strokeLinecap="round"
-                />
-                <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
-              </g>
-            );
-          }
-
-          // Case B1：非环 V 型共轭（3 原子 2 键：RCOO⁻、NO₂⁻、O₃、SO₂、烯丙基等）
-          if (chainPts.length === 3) {
-            const comp = completeOpenChainToEquilateralPolygon(chainPts);
-            if (!comp) return null;
-            const arc = buildConvexPolygonDelocArc(
-              comp.polyPts ?? chainPts,
-              chainPts,
-              2,
-              comp.totalEdges,
-              comp.isRegular && comp.cx !== undefined && comp.cy !== undefined && comp.apothem !== undefined
-                ? { cx: comp.cx, cy: comp.cy, apothem: comp.apothem, avgEdgeLen: comp.avgEdgeLen }
-                : undefined
-            );
-            if (!arc) return null;
-            return (
-              <g key={`acyclic-v-arc-${gIdx}`}>
-                <title>{grp.tooltip}</title>
-                <path
-                  d={arc.d}
-                  fill="none"
-                  stroke="var(--cb-bond)"
-                  strokeWidth={DELOC_STROKE}
-                  strokeLinecap="round"
-                />
-                <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
-              </g>
-            );
-          }
-
-          // Case B2：≥4 原子开放链：先检查所有内转角是否同向（同向 = 不完整凸环 → 等边凸多边形补齐；正负交替 = 开放锯齿链 → 选最长/最空旷侧纯圆弧+延长切线）
-          let turnSign = 0;
-          let isAllSameTurn = true;
-          for (let i = 1; i < chainPts.length - 1; i++) {
-            const u1x = chainPts[i][0] - chainPts[i - 1][0];
-            const u1y = chainPts[i][1] - chainPts[i - 1][1];
-            const u2x = chainPts[i + 1][0] - chainPts[i][0];
-            const u2y = chainPts[i + 1][1] - chainPts[i][1];
-            const l1 = Math.hypot(u1x, u1y) || 1;
-            const l2 = Math.hypot(u2x, u2y) || 1;
-            const cross = (u1x * u2y - u1y * u2x) / (l1 * l2);
-            if (Math.abs(cross) > 0.03) {
-              const s = cross > 0 ? 1 : -1;
-              if (turnSign === 0) turnSign = s;
-              else if (turnSign !== s) {
-                isAllSameTurn = false;
-                break;
-              }
-            }
-          }
-
-          if (isAllSameTurn && turnSign !== 0) {
-            const comp = completeOpenChainToEquilateralPolygon(chainPts);
-            if (comp) {
-              const arc = buildConvexPolygonDelocArc(
-                comp.polyPts ?? chainPts,
-                chainPts,
-                chainPts.length - 1,
-                comp.totalEdges,
-                comp.isRegular && comp.cx !== undefined && comp.cy !== undefined && comp.apothem !== undefined
-                  ? { cx: comp.cx, cy: comp.cy, apothem: comp.apothem, avgEdgeLen: comp.avgEdgeLen }
-                  : undefined
-              );
-              if (arc) {
-                return (
-                  <g key={`incomplete-ring-arc-${gIdx}`}>
-                    <title>{grp.tooltip}</title>
-                    <path
-                      d={arc.d}
-                      fill="none"
-                      stroke="var(--cb-bond)"
-                      strokeWidth={DELOC_STROKE}
-                      strokeLinecap="round"
-                    />
-                    <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
-                  </g>
-                );
-              }
-            }
-          }
-
-          // 开放多折锯齿链（如戊二烯基、庚三烯基）：分别生成两侧纯圆弧+延长切线路径，
-          // 优先选总长度更长的一侧；若完全对称等长，则优先选外部取代基更少、更空旷的一侧。
-          const candPos = buildZigzagDelocPath(chainIds, chainPts, 1);
-          const candNeg = buildZigzagDelocPath(chainIds, chainPts, -1);
-          const best =
-            Math.abs(candPos.totalLength - candNeg.totalLength) > 0.5
-              ? candPos.totalLength >= candNeg.totalLength
-                ? candPos
-                : candNeg
-              : candPos.crowdScore <= candNeg.crowdScore
-                ? candPos
-                : candNeg;
-
-          return (
-            <g key={`acyclic-deloc-curve-${gIdx}`}>
-              <title>{grp.tooltip}</title>
-              <path
-                d={best.d}
-                fill="none"
-                stroke="var(--cb-bond)"
-                strokeWidth={DELOC_STROKE}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path d={best.d} fill="none" stroke="transparent" strokeWidth={9} />
             </g>
           );
         })}
