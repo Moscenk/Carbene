@@ -1910,6 +1910,18 @@ export function refineOclMolecule2DLayout(
 
   const parityVerifier = (cand: Record<number, [number, number]>): boolean => {
     try {
+      // 2D 重排候选不得把两个重原子挤到几乎同一点：14px 以下会触发健康面板「2D 原子重叠」，
+      // 也会让结构式符号互相遮挡。宁可保留 OCL 原始布局，也不能输出看似“优化”实则塌陷的候选。
+      const heavyIds = atoms.filter((a) => a.atomic_num > 1).map((a) => a.id);
+      for (let hi = 0; hi < heavyIds.length; hi++) {
+        const p1 = cand[heavyIds[hi]];
+        if (!p1) continue;
+        for (let hj = hi + 1; hj < heavyIds.length; hj++) {
+          const p2 = cand[heavyIds[hj]];
+          if (!p2) continue;
+          if (Math.hypot(p1[0] - p2[0], p1[1] - p2[1]) < 14) return false;
+        }
+      }
       const testMol = mol.getCompactCopy();
       for (let i = 0; i < n; i++) {
         const p = cand[i + 1];

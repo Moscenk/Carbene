@@ -33,6 +33,8 @@ jobs:
             is_macos: false
 
     runs-on: ${{ matrix.platform }}
+    # macOS 公共 runner 偶发排队超时会被 GitHub 取消；让 macOS 作为可选矩阵分支，避免阻塞 Windows/Linux 发布
+    continue-on-error: ${{ matrix.is_macos }}
 
     steps:
       - name: Checkout

@@ -49,14 +49,14 @@ const CUSTOM_FIELD_GROUPS: Array<{
   {
     title: '画布卡片与反应箭头',
     fields: [
-      { key: 'nodeBorderCatalyst', label: '催化剂边框', desc: '催化剂/原位活化卡片边框' },
-      { key: 'nodeBorderSolventConflict', label: '溶剂冲突边框', desc: '高危不相容预警卡片边框' },
-      { key: 'nodeBorderIntermediate', label: '中间体边框', desc: '反应中间体虚线卡片边框' },
-      { key: 'nodeBorderTransitionState', label: '过渡态边框', desc: 'TS‡ 过渡态卡片边框' },
-      { key: 'nodeBorderPhoton', label: '光波卡边框', desc: '光化学激发光源卡片边框' },
-      { key: 'arrowDefault', label: '化学反应与卡片边框', desc: '化学反应箭头与未选中常规分子卡片边框的统一蓝色' },
-      { key: 'arrowActive', label: '选中状态色', desc: '选中分子卡片、选中/待重算反应箭头的高亮色' },
-      { key: 'arrowNuclear', label: '核反应与核素边框', desc: '核反应双线箭头、支线及参与核反应卡片边框的统一红色' },
+      { key: 'nodeBorderCatalyst', label: '催化剂卡片与催化箭头', desc: '催化剂/原位活化卡片边框、催化激活/再生箭头及箭头头部的统一颜色' },
+      { key: 'nodeBorderSolventConflict', label: '溶剂冲突卡片与冲突箭头', desc: '高危不相容预警卡片边框及对应反应箭头的统一颜色' },
+      { key: 'nodeBorderIntermediate', label: '中间体卡片与标注', desc: '反应中间体虚线卡片边框、连接符与中间体标注的统一颜色' },
+      { key: 'nodeBorderTransitionState', label: '过渡态卡片与 TS 标注', desc: 'TS‡ 过渡态卡片边框与 TS1‡/TS2‡ 标注的统一颜色' },
+      { key: 'nodeBorderPhoton', label: '光波卡与光化学标记', desc: '光化学激发光源卡片边框与 hν 标记的统一颜色' },
+      { key: 'arrowDefault', label: '常规卡片与反应箭头', desc: '未选中常规物质卡片边框与常规反应箭头必须完全相同的统一色' },
+      { key: 'arrowActive', label: '选中状态色', desc: '所有被选中的物质卡片（含催化剂/中间体/TS/核素等）与反应箭头统一高亮色' },
+      { key: 'arrowNuclear', label: '核反应卡片与核反应箭头', desc: '核反应双线箭头、支线及参与核反应卡片边框的统一红色' },
     ],
   },
   {

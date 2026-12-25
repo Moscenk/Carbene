@@ -1,15 +1,31 @@
 {
   "title": "Carbene v1.0.0 — 开源本地化学工作台实机宣传片（60s）",
-  "resolution": { "width": 1920, "height": 1080 },
-  "viewport": { "width": 1760, "height": 920 },
-  "frameRect": { "x": 80, "y": 118, "w": 1760, "h": 920 },
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "viewport": {
+    "width": 1760,
+    "height": 920
+  },
+  "frameRect": {
+    "x": 80,
+    "y": 118,
+    "w": 1760,
+    "h": 920
+  },
   "fps": 30,
   "audio": {
     "file": "bgm.mp3",
     "bpm": 122,
     "delaySec": 1.09,
-    "durationSec": 60.0,
-    "dropTimesSec": [9.09, 24.83, 40.57, 55.79]
+    "durationSec": 60,
+    "dropTimesSec": [
+      2.6,
+      11.4,
+      33.53,
+      62.19
+    ]
   },
   "brand": {
     "name": "Carbene",
@@ -22,11 +38,25 @@
   },
   "scenes": [
     {
-      "id": "00_prologue",
-      "kind": "kinetic_intro",
-      "durationSec": 2.4,
-      "actLabel": "INTRO",
+      "id": "02_auto_predict",
+      "kind": "live_clip",
+      "durationSec": 7,
+      "actLabel": "ACT 01 · 核心推演",
+      "statBadge": "Stage 1+2 自动推演",
+      "titleZh": "选定反应物一键自动推演 · 热力学与产物实时生成",
+      "subtitleZh": "多选反应物点击「自动推演」· 100% 原子与电荷守恒 · 自动写入产物并给出 ΔG / ΔG‡",
       "accentToken": "#C8231B"
+    },
+    {
+      "id": "01a_boards_cards",
+      "kind": "board_showcase",
+      "durationSec": 4.4,
+      "actLabel": "ACT 01 · 物质与渲染",
+      "statBadge": "1.0.0 渲染规则",
+      "titleZh": "物质卡片墙：C₆₀ / IF₇ / SF₆ / SO₄²⁻ / 萘 Clar",
+      "subtitleZh": "平均键长基准 0.20L̄ · 统一线宽 · 离域内切圆与 Clar 迁移箭头",
+      "image": "screenshot-2d-coordination-v100.png",
+      "accentToken": "#1446A0"
     },
     {
       "id": "01_kb_quick_add",
@@ -37,16 +67,6 @@
       "titleZh": "56.7 万离线物质库 · 多维筛选秒速上画布",
       "subtitleZh": "顶栏速搜 + 左下角物质面板：4 大领域 / 7 类角色 / 中文物态与 GHS 标签一键导入",
       "accentToken": "#1446A0"
-    },
-    {
-      "id": "02_auto_predict",
-      "kind": "live_clip",
-      "durationSec": 7.0,
-      "actLabel": "ACT 01 · 核心推演",
-      "statBadge": "Stage 1+2 自动推演",
-      "titleZh": "选定反应物一键自动推演 · 热力学与产物实时生成",
-      "subtitleZh": "多选反应物点击「自动推演」· 100% 原子与电荷守恒 · 自动写入产物并给出 ΔG / ΔG‡",
-      "accentToken": "#C8231B"
     },
     {
       "id": "03_editor_2d_3d",
@@ -61,7 +81,7 @@
     {
       "id": "04_3d_traj_smooth",
       "kind": "live_clip",
-      "durationSec": 4.0,
+      "durationSec": 4,
       "actLabel": "ACT 01 · 3D 动画",
       "statBadge": "60 帧丝滑反应路径",
       "titleZh": "3D 反应路径动画与 ESP 静电势表面",
@@ -129,9 +149,20 @@
       "accentToken": "#6D28D9"
     },
     {
+      "id": "09b_boards_clar",
+      "kind": "board_showcase",
+      "durationSec": 4.4,
+      "actLabel": "ACT 03 · Clar / 3D π",
+      "statBadge": "Clar 26π · P/M",
+      "titleZh": "Clar 开壳双自由基 · 六螺烯 P/M · 结构简式直译",
+      "subtitleZh": "开壳预言 · [6]helicene 26π（3 圈 + 4 双键）· CH₂CH=CH…⁺ 直译",
+      "image": "screenshot-clar-deloc-v100.png",
+      "accentToken": "#C8231B"
+    },
+    {
       "id": "10_layout_dark",
       "kind": "live_clip",
-      "durationSec": 5.0,
+      "durationSec": 5,
       "actLabel": "ACT 03 · 布局与主题",
       "statBadge": "13 组件零空隙 · 6 套主题",
       "titleZh": "单栏 / 多栏自适应零空隙 · 暗夜主题瞬切",

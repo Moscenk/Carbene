@@ -87,6 +87,7 @@ import {
   formatNuclideLabel,
   getNuclideEnglishName,
   isEffectiveNuclearEdge,
+  isPureNuclideOrParticleGraph,
   resolveSubatomicParticleInfo,
 } from '../kernel/nuclearChemEngine';
 import {
@@ -3305,8 +3306,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         x: n.x + 36,
         y: n.y + 36,
         graph: g,
-        // 类型与生命周期正常化：复制溶剂副反应卡片或临时催化剂卡片时自动转为常规反应物卡片
+        // 类型与生命周期正常化：复制非标准卡片时自动转为常规反应物卡片（核素/亚原子粒子保持核反应着色）
         node_role: 'normal',
+        kind: undefined,
+        intermediate_of_edge_id: undefined,
         solvent_conflict_meta: undefined,
       };
     });
@@ -3335,14 +3338,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
     }
     const isMarkedNode = (n: (typeof doc.nodes)[number]) =>
-      Boolean((n.node_role && n.node_role !== 'normal') || catalystNodeIdSet.has(n.id));
+      // 核素 / 亚原子粒子卡片不是「待清除标记」的异常卡：它们保持核反应红，不提供转蓝入口
+      !isPureNuclideOrParticleGraph(n.graph) &&
+      Boolean(
+        (n.node_role && n.node_role !== 'normal') ||
+          catalystNodeIdSet.has(n.id) ||
+          n.kind === 'intermediate' ||
+          n.kind === 'transition_state'
+      );
     const targets = doc.nodes.filter((n) => idSet.has(n.id) && isMarkedNode(n));
     if (targets.length === 0) return;
     const nextUndo = [...undoStack.slice(-(get().undoLimit - 1)), doc];
     const cleanTitleOf = (t: string) => t.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim();
     const nextNodes = doc.nodes.map((n) =>
       idSet.has(n.id) && isMarkedNode(n)
-        ? { ...n, title: cleanTitleOf(n.title), node_role: 'normal' as const, solvent_conflict_meta: undefined }
+        ? {
+            ...n,
+            title: cleanTitleOf(n.title),
+            node_role: 'normal' as const,
+            kind: undefined,
+            intermediate_of_edge_id: undefined,
+            solvent_conflict_meta: undefined,
+          }
         : n
     );
     const nextEdges = doc.edges.map((e) => {

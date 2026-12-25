@@ -420,10 +420,17 @@ async function exitEditorIfNeeded(cdp) {
 }
 
 async function ensureFlagship(cdp) {
-  const ok = await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length >= 5`);
-  if (!ok) {
-    await clickText(cdp, '旗舰教学关');
-    await sleep(1600);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length >= 5`)) return;
+    await cdp.evalVal(`(() => {
+      const b = Array.from(document.querySelectorAll('button')).find(x => (x.textContent || '').includes('旗舰教学关'));
+      if (b) { b.click(); return true; }
+      return false;
+    })()`);
+    for (let w = 0; w < 24; w++) {
+      await sleep(300);
+      if (await cdp.evalVal(`document.querySelectorAll('main div.cursor-grab').length >= 5`)) return;
+    }
   }
 }
 
@@ -1012,23 +1019,23 @@ async function captureAllClips(edgeBin) {
       await setCursorImmediate(cdp, 260, 420);
 
       await recordClip(cdp, '02_auto_predict', 7.0, async (ctx) => {
-        await ctx.waitUntilVirtual(200);
+        await ctx.waitUntilVirtual(120);
         // Multi-select card 1 checkbox
         const c1 = await glideAndClickFn(cdp, `
           const btns = Array.from(document.querySelectorAll('main button[title*="多选加入反应推演"]'));
           return btns[0] || null;
-        `, { ms: 260, hoverPause: 60 });
-        await ctx.waitUntilVirtual(850);
+        `, { ms: 170, hoverPause: 30 });
+        await ctx.waitUntilVirtual(380);
         // Multi-select card 2 checkbox
         const c2 = await glideAndClickFn(cdp, `
           const btns = Array.from(document.querySelectorAll('main button[title*="多选加入反应推演"]'));
           return btns[1] || null;
-        `, { ms: 260, hoverPause: 60 });
+        `, { ms: 170, hoverPause: 30 });
         console.log('  [02 multi-select]', { c1, c2 });
-        await ctx.waitUntilVirtual(1550);
+        await ctx.waitUntilVirtual(760);
 
         // Click HERO button 「自动推演」 on floating selection bar!
-        const predOk = await glideAndClickText(cdp, '自动推演', { scope: `document.querySelector('main')`, ms: 300, hoverPause: 90 });
+        const predOk = await glideAndClickText(cdp, '自动推演', { scope: `document.querySelector('main')`, ms: 190, hoverPause: 45 });
         console.log('  [02 auto predict click]', predOk);
         await ctx.waitUntilVirtual(3200);
 
@@ -1589,6 +1596,87 @@ function drawClosing(scene, localT, globalT) {
   ctx.restore();
 }
 
+const boardImageCache = new Map();
+async function loadBoardImage(file) {
+  if (boardImageCache.has(file)) return boardImageCache.get(file);
+  const im = new Image();
+  im.src = './boards/' + file;
+  try { await im.decode(); } catch { return null; }
+  boardImageCache.set(file, im);
+  return im;
+}
+
+async function drawBoardShowcase(scene, localT) {
+  const dark = Boolean(scene.dark);
+  ctx.fillStyle = dark ? '#0F1115' : '#FAF9F6';
+  ctx.fillRect(0, 0, W, H);
+  drawGrid(dark);
+  ctx.fillStyle = scene.accentToken || '#C8231B';
+  ctx.fillRect(0, 0, W, 6);
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.globalAlpha = easeOutQuint(Math.min(1, localT / 0.35));
+  ctx.fillStyle = dark ? '#FFFFFF' : '#181715';
+  ctx.font = '800 36px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(scene.titleZh || '', 80, 64);
+  ctx.fillStyle = dark ? '#A6A29A' : '#5E5A52';
+  ctx.font = '500 19px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(scene.subtitleZh || '', 80, 96);
+  const pillText = scene.actLabel || '';
+  ctx.font = '700 17px "Sarasa UI SC", monospace';
+  const pw = Math.ceil(ctx.measureText(pillText).width) + 34;
+  const pillX = 80 + 1760 - pw;
+  ctx.fillStyle = dark ? '#171B24' : '#FFFFFF';
+  ctx.fillRect(pillX, 36, pw, 38);
+  ctx.strokeStyle = scene.accentToken || '#181715';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(pillX, 36, pw, 38);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = dark ? '#FFFFFF' : '#181715';
+  ctx.fillText(pillText, pillX + pw / 2, 61);
+  if (scene.statBadge) {
+    const statText = scene.statBadge;
+    ctx.font = '700 16px "Sarasa UI SC", monospace';
+    const sw = Math.ceil(ctx.measureText(statText).width) + 28;
+    const sx = pillX - sw - 12;
+    ctx.fillStyle = scene.accentToken || '#181715';
+    ctx.fillRect(sx, 36, sw, 38);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(statText, sx + sw / 2, 61);
+  }
+  ctx.restore();
+  const img = await loadBoardImage(scene.image || '');
+  if (!img) return;
+  const enter = easeOutQuint(Math.min(1, localT / 0.42));
+  const zoomT = Math.min(1, localT / Math.max(0.2, scene.durationSec));
+  const availW = 1760, availH = 920;
+  const fit = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
+  const scale = fit * (1.0 + 0.035 * zoomT);
+  const dw = img.naturalWidth * scale;
+  const dh = img.naturalHeight * scale;
+  const dx = (W - dw) / 2;
+  const dy = 118 + (availH - dh) / 2;
+  ctx.save();
+  ctx.globalAlpha = enter;
+  ctx.translate(W / 2, dy + dh / 2);
+  ctx.scale(0.985 + 0.015 * enter, 0.985 + 0.015 * enter);
+  ctx.translate(-W / 2, -(dy + dh / 2));
+  ctx.shadowColor = dark ? 'rgba(0,0,0,0.62)' : 'rgba(24,23,21,0.16)';
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(dx, dy, dw, dh);
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.strokeStyle = dark ? '#2D3442' : '#CFCBC0';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(dx, dy, dw, dh);
+  ctx.restore();
+}
+
 async function renderAt(tSec) {
   const globalT = Math.max(0, Math.min(totalSec, tSec));
   let idx = timeline.findIndex((s) => globalT >= s.start && globalT < s.end);
@@ -1597,9 +1685,11 @@ async function renderAt(tSec) {
   const localT = globalT - scene.start;
 
   if (scene.kind === 'kinetic_intro') {
-    drawPrologue(localT);
+    drawPrologue(localT * (2.4 / Math.max(0.2, scene.durationSec)));
   } else if (scene.kind === 'kinetic_metrics') {
     drawMetrics(scene, localT);
+  } else if (scene.kind === 'board_showcase') {
+    await drawBoardShowcase(scene, localT);
   } else if (scene.kind === 'closing_card') {
     drawClosing(scene, localT, globalT);
   } else {
@@ -1794,8 +1884,8 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
   const ffArgs = ['-y', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-framerate', String(FPS), '-i', '-'];
   if (hasBgm) ffArgs.push('-i', bgmFile);
   ffArgs.push(
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '17',
-    '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx265', '-preset', 'medium', '-crf', '22',
+    '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-x265-params', 'log-level=error',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
   );
   if (hasBgm) {

@@ -73,7 +73,8 @@ export function resolveSemanticNodeBorders(theme: ThemePalette): {
   photon: string;
 } {
   return {
-    normal: theme.nodeBorderNormal || theme.arrowDefault || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
+    // 常规卡片边框与常规反应箭头必须使用同一个颜色源；旧的 nodeBorderNormal 个性化值不再单独覆盖箭头色
+    normal: theme.arrowDefault || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
     catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#2DD4BF' : '#0D9488'),
     solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#FB7185' : '#DC2626'),
     intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#FB923C' : '#EA580C'),

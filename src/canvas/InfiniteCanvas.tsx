@@ -4160,12 +4160,15 @@ export const InfiniteCanvas: React.FC = () => {
             const isNuclearEdge = isEffectiveNuclearEdge(edge, nodeMap);
             const isEdgeOpen = openEdgeId === edge.id;
             const isDirty = Boolean(edge.stoich_dirty);
-            const strokeCol =
-              isDirty || isEdgeOpen
-                ? 'var(--cb-arrow-active)'
-                : isNuclearEdge
-                  ? 'var(--cb-arrow-nuclear)'
-                  : 'var(--cb-arrow-default)';
+            const hasSolventConflictNode = [...rNodes, ...pNodes].some(
+              (n) => n.node_role === 'solvent_conflict'
+            );
+            const semanticEdgeCol = isNuclearEdge
+              ? 'var(--cb-arrow-nuclear)'
+              : hasSolventConflictNode
+                ? 'var(--cb-node-border-solvent-conflict)'
+                : 'var(--cb-arrow-default)';
+            const strokeCol = isDirty || isEdgeOpen ? 'var(--cb-arrow-active)' : semanticEdgeCol;
             const strokeDash = isDirty ? '6 4' : undefined;
             const sw = isEdgeOpen ? 3.0 : 2.2;
             const markerEnd = isDirty || isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
@@ -4340,7 +4343,9 @@ export const InfiniteCanvas: React.FC = () => {
                   const intHalfW = 125;
                   const cardLeftX = cardMx - intHalfW;
                   const cardRightX = cardMx + intHalfW;
-                  const tsLabelFill = 'var(--cb-node-border-intermediate)';
+                  const tsLabelFill = isDirty || isEdgeOpen
+                    ? 'var(--cb-arrow-active)'
+                    : 'var(--cb-node-border-ts)';
 
                   if (intCardCount >= 2) {
                     const topCardCy = cardMy - 128;
@@ -4565,7 +4570,10 @@ export const InfiniteCanvas: React.FC = () => {
                   const leftEndX = Math.round(mx - halfSpan);
                   const rightStartX = Math.round(mx + halfSpan);
                   const rightEndX = Math.round(cx + halfSpan);
-                  const catColor = 'var(--cb-node-border-catalyst)';
+                  const catColor =
+                    isDirty || isEdgeOpen
+                      ? 'var(--cb-arrow-active)'
+                      : 'var(--cb-node-border-catalyst)';
                   const renderCatMidArrow = (x0: number, y0: number, x1: number, y1: number) => {
                     if (Math.hypot(x1 - x0, y1 - y0) < 18) return null;
                     const ax = (x0 + x1) / 2;
@@ -4730,6 +4738,9 @@ export const InfiniteCanvas: React.FC = () => {
           const edgeThermo = edgeThermoById[edge.id];
           const edgeInts = edgeIntermediatesMap.get(edge.id) ?? [];
           const hasIntermediates = edgeInts.length > 0;
+          const hasSolventConflictNode = [...rNodes, ...pNodes].some(
+            (n) => n.node_role === 'solvent_conflict'
+          );
           const isExpandedInt = Boolean(expandedIntermediateShifts[edge.id]) && hasIntermediates;
           const primaryInt = edgeInts[0];
           const intCardCount = primaryInt?.counterionGraph ? 2 : 1;
@@ -4791,11 +4802,13 @@ export const InfiniteCanvas: React.FC = () => {
                       borderColor: 'var(--cb-arrow-active)',
                       boxShadow: '0 0 0 2px color-mix(in srgb, var(--cb-arrow-active) 30%, transparent)',
                     }
-                  : isEffectiveNuclearEdge(edge, nodeMap) && !isEdgeDropHover
-                    ? {
-                        borderColor: 'var(--cb-arrow-nuclear)',
-                      }
-                    : {}),
+                  : isEdgeDropHover
+                    ? {}
+                    : hasSolventConflictNode
+                      ? { borderColor: 'var(--cb-node-border-solvent-conflict)' }
+                      : isEffectiveNuclearEdge(edge, nodeMap)
+                        ? { borderColor: 'var(--cb-arrow-nuclear)' }
+                        : {}),
               }}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -5050,7 +5063,10 @@ export const InfiniteCanvas: React.FC = () => {
                             width: intW,
                             height: intH,
                             ...(inspectedIntermediate?.id === `int-${edge.id}-${card.key}`
-                              ? {}
+                              ? {
+                                  borderColor: 'var(--cb-arrow-active)',
+                                  boxShadow: '0 0 0 2px color-mix(in srgb, var(--cb-arrow-active) 55%, transparent)',
+                                }
                               : { borderColor: 'var(--cb-node-border-intermediate)' }),
                           }}
                           onClick={(e) => {
@@ -5065,7 +5081,7 @@ export const InfiniteCanvas: React.FC = () => {
                           title="点击在右侧多功能查看器中查看该中间体的 3D / 波谱 / 量子轨道 / 物化性质"
                           className={`rounded-xl bg-slate-900/95 border-2 border-dashed shadow-xl flex flex-col overflow-hidden cursor-pointer transition-all ${
                             inspectedIntermediate?.id === `int-${edge.id}-${card.key}`
-                              ? 'cb-border-accent-soft ring-2 cb-ring-accent'
+                              ? ''
                               : 'hover:cb-border-accent-soft'
                           }`}
                         >
@@ -5248,10 +5264,12 @@ export const InfiniteCanvas: React.FC = () => {
         {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签） */}
         {(() => {
           const nuclearNodeIds = new Set<string>();
+          const chemicalNodeIds = new Set<string>();
           for (const e of doc.edges) {
-            if (!isEffectiveNuclearEdge(e, nodeMap)) continue;
-            for (const r of e.reactants) nuclearNodeIds.add(r.node_id);
-            for (const p of e.products) nuclearNodeIds.add(p.node_id);
+            const isNuclearEdge = isEffectiveNuclearEdge(e, nodeMap);
+            const bucket = isNuclearEdge ? nuclearNodeIds : chemicalNodeIds;
+            for (const r of e.reactants) bucket.add(r.node_id);
+            for (const p of e.products) bucket.add(p.node_id);
           }
           return doc.nodes
             .filter((node) => !(reagentFeedDisplayMode === 'off' && node.node_role === 'reagent_source'))
@@ -5266,6 +5284,11 @@ export const InfiniteCanvas: React.FC = () => {
             node.node_role === 'ephemeral_catalyst';
           const isPureNuclideOrParticle = isPureNuclideOrParticleGraph(node.graph);
           const isNuclearNode = nuclearNodeIds.has(node.id) || isPureNuclideOrParticle;
+          // 上下文着色：核素/粒子卡进入普通化学反应时临时跟随化学色（蓝），脱离后恢复核反应红；
+          // 普通化学物质参与核反应时临时变为核反应红；特殊卡片（中间体/TS/催化剂/溶剂冲突）保留自身语义色。
+          const inNuclearReaction = nuclearNodeIds.has(node.id);
+          const inChemicalReaction = chemicalNodeIds.has(node.id);
+          const isNuclearStyled = isPureNuclideOrParticle ? !inChemicalReaction : inNuclearReaction;
           const summary = computeSummary(node.graph);
           const isDraggingThis = draggingNodeId === node.id;
           const cardDrop =
@@ -5278,11 +5301,9 @@ export const InfiniteCanvas: React.FC = () => {
                 ? 'var(--cb-node-border-intermediate)'
                 : isCatalystNode
                   ? 'var(--cb-node-border-catalyst)'
-                  : isSelected
-                    ? 'var(--cb-arrow-active)'
-                    : isNuclearNode
-                      ? 'var(--cb-arrow-nuclear)'
-                      : 'var(--cb-node-border-normal)';
+                  : isNuclearStyled
+                    ? 'var(--cb-arrow-nuclear)'
+                    : 'var(--cb-node-border-normal)';
           const selectionShadow = cardDrop
             ? undefined
             : isMultiPicked && selectedNodeIds.length >= 2
@@ -5302,9 +5323,10 @@ export const InfiniteCanvas: React.FC = () => {
                 width: CARD_W,
                 height: CARD_H,
                 zIndex: isDraggingThis ? 40 : cardDrop ? 30 : 10,
+                // 选中色对任何卡片类型都优先于语义边框色（催化剂/中间体/TS/溶剂冲突/核素均适用）
                 borderColor: cardDrop
                   ? undefined
-                  : isMultiPicked && selectedNodeIds.length >= 2 && !isSolventConflict && !isTs && !isIntermediate && !isCatalystNode
+                  : isSelected
                     ? 'var(--cb-arrow-active)'
                     : semanticBorderColor,
                 boxShadow: selectionShadow,
@@ -5851,11 +5873,16 @@ export const InfiniteCanvas: React.FC = () => {
             catalystNodeIdSet.add(c.node_id);
           }
         }
-        const allSelectedMarked =
-          selectedNodesForBar.length > 0 &&
-          selectedNodesForBar.every((n) =>
-            Boolean((n.node_role && n.node_role !== 'normal') || catalystNodeIdSet.has(n.id))
+        const isMarkedNonStandard = (n: (typeof selectedNodesForBar)[number]) =>
+          !isPureNuclideOrParticleGraph(n.graph) &&
+          Boolean(
+            (n.node_role && n.node_role !== 'normal') ||
+              catalystNodeIdSet.has(n.id) ||
+              n.kind === 'intermediate' ||
+              n.kind === 'transition_state'
           );
+        const allSelectedMarked =
+          selectedNodesForBar.length > 0 && selectedNodesForBar.every(isMarkedNonStandard);
         const openEdgeConflictNode =
           isEdgeSelectionMode && selectedEdge
             ? selectedEdge.reactants
@@ -7191,7 +7218,13 @@ export const InfiniteCanvas: React.FC = () => {
           const bottomAllMarked =
             bottomSelNodes.length > 0 &&
             bottomSelNodes.every((n) =>
-              Boolean((n.node_role && n.node_role !== 'normal') || bottomCatalystNodeIdSet.has(n.id))
+              !isPureNuclideOrParticleGraph(n.graph) &&
+              Boolean(
+                (n.node_role && n.node_role !== 'normal') ||
+                  bottomCatalystNodeIdSet.has(n.id) ||
+                  n.kind === 'intermediate' ||
+                  n.kind === 'transition_state'
+              )
             );
           const bottomSolventConflictNode =
             isBottomEdgeMode && selectedEdge
