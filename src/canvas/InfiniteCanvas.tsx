@@ -392,7 +392,7 @@ export const InfiniteCanvas: React.FC = () => {
   const [editingZoom, setEditingZoom] = useState(false);
   const [zoomDraft, setZoomDraft] = useState('95');
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
-  const [manualTab, setManualTab] = useState<'nav' | 'reaction' | 'labs' | 'workspace' | 'shortcuts'>('nav');
+  const [manualTab, setManualTab] = useState<'nav' | 'rendering' | 'reaction' | 'labs' | 'workspace' | 'shortcuts'>('nav');
   const [showDisplayMenu, setShowDisplayMenu] = useState(false);
   const [displayMenuPos, setDisplayMenuPos] = useState<{ bottom: number; left: number } | null>(null);
   const displayBtnRef = useRef<HTMLButtonElement>(null);
@@ -7614,7 +7614,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <HelpCircle className="w-4 h-4 cb-text-accent" />
                 <h2 className="text-sm font-semibold text-slate-100">使用说明书</h2>
                 <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-                  v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-rc.1'}
+                  v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0'}
                 </span>
               </div>
               <button
@@ -7632,10 +7632,11 @@ export const InfiniteCanvas: React.FC = () => {
               {(
                 [
                   { id: 'nav', label: '1. 画布导航与操控' },
-                  { id: 'reaction', label: '2. 分子与反应推演' },
-                  { id: 'labs', label: '3. 专业实验室与工具' },
-                  { id: 'workspace', label: '4. 组件、外观与多端' },
-                  { id: 'shortcuts', label: '5. 快捷键速查' },
+                  { id: 'rendering', label: '2. 图面显示与渲染规则' },
+                  { id: 'reaction', label: '3. 分子与反应推演' },
+                  { id: 'labs', label: '4. 专业实验室与核化学' },
+                  { id: 'workspace', label: '5. 组件、外观与多端' },
+                  { id: 'shortcuts', label: '6. 快捷键速查' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -7764,6 +7765,110 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               )}
 
+              {manualTab === 'rendering' && (
+                <div className="space-y-4">
+                  {/* 图解区：大 π 键/锯齿链/Clar 与 无 Halo 断口/孤对避让 */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col items-center">
+                      <div className="w-full text-[11px] font-semibold cb-text-accent mb-2">
+                        图解：离域大 π 键、开放锯齿链直连与 Clar 规则
+                      </div>
+                      <svg viewBox="0 0 280 148" className="w-full max-w-[280px] h-auto" aria-label="大π键与Clar渲染规则示意图">
+                        <rect x="4" y="4" width="272" height="140" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
+                        {/* 左上：萘 Clar 迁移箭头（1:1 虚实比） */}
+                        <polygon points="32,36 52,24 72,36 72,58 52,70 32,58" fill="none" stroke="#181715" strokeWidth="2" strokeLinejoin="round" />
+                        <polygon points="72,36 92,24 112,36 112,58 92,70 72,58" fill="none" stroke="#181715" strokeWidth="2" strokeLinejoin="round" />
+                        <circle cx="52" cy="47" r="11.5" fill="none" stroke="#181715" strokeWidth="2" />
+                        <line x1="65" y1="47" x2="90" y2="47" stroke="#181715" strokeWidth="2" strokeDasharray="3.6 3.6" strokeLinecap="butt" />
+                        <polygon points="90,43.5 97,47 90,50.5" fill="#181715" />
+                        <text x="72" y="86" textAnchor="middle" fill="#475569" fontSize="8.5" fontWeight="600">纯实线内切圆 + 1:1 Clar 迁移箭头</text>
+
+                        {/* 右上：开壳自由基红点外向对称避键 */}
+                        <line x1="178" y1="48" x2="156" y2="35" stroke="#181715" strokeWidth="2" strokeLinecap="round" />
+                        <line x1="178" y1="48" x2="200" y2="35" stroke="#181715" strokeWidth="2" strokeLinecap="round" />
+                        <line x1="178" y1="48" x2="178" y2="73" stroke="#181715" strokeWidth="2" strokeLinecap="round" />
+                        <circle cx="178" cy="36" r="3.4" fill="#dc2626" />
+                        <line x1="238" y1="48" x2="216" y2="61" stroke="#181715" strokeWidth="2" strokeLinecap="round" />
+                        <line x1="238" y1="48" x2="260" y2="61" stroke="#181715" strokeWidth="2" strokeLinecap="round" />
+                        <line x1="238" y1="48" x2="238" y2="23" stroke="#181715" strokeWidth="2" strokeLinecap="round" />
+                        <circle cx="238" cy="60" r="3.4" fill="#dc2626" />
+                        <text x="208" y="86" textAnchor="middle" fill="#b91c1c" fontSize="8.5" fontWeight="600">开壳双自由基 · 外向对称避键</text>
+
+                        {/* 下半：开放锯齿链完整内切圆弧 + 直线段直连 */}
+                        <line x1="14" y1="95" x2="266" y2="95" stroke="#e2e8f0" strokeWidth="1" />
+                        <polyline points="32,126 62,109 92,126 122,109 152,126 182,109 212,126" fill="none" stroke="#181715" strokeWidth="2" strokeLinejoin="round" />
+                        <path d="M 48 111 A 14 14 0 0 1 76 111 L 108 111 A 14 14 0 0 1 136 111 L 168 111 A 14 14 0 0 1 196 111" fill="none" stroke="#1446A0" strokeWidth="2" strokeLinecap="round" />
+                        <text x="140" y="139" textAnchor="middle" fill="#1446A0" fontSize="8.5" fontWeight="600">开放锯齿离域链：完整内切圆弧 + 相邻弧端直线直连</text>
+                      </svg>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col items-center">
+                      <div className="w-full text-[11px] font-semibold cb-text-success mb-2">
+                        图解：无 Halo 平行交叉断口、紧凑孤对与超价门控
+                      </div>
+                      <svg viewBox="0 0 280 148" className="w-full max-w-[280px] h-auto" aria-label="交叉断口与孤对电子规则示意图">
+                        <rect x="4" y="4" width="272" height="140" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
+                        {/* 左：无 Halo 平行交叉断口 */}
+                        <line x1="24" y1="68" x2="51" y2="47" stroke="#181715" strokeWidth="2.4" strokeLinecap="butt" />
+                        <line x1="63" y1="38" x2="90" y2="17" stroke="#181715" strokeWidth="2.4" strokeLinecap="butt" />
+                        <line x1="28" y1="20" x2="86" y2="66" stroke="#181715" strokeWidth="2.4" strokeLinecap="round" />
+                        <text x="57" y="84" textAnchor="middle" fill="#047857" fontSize="8.5" fontWeight="600">无 Halo 平行断口 (s/2)</text>
+
+                        {/* 中：35Cl- 8e 紧凑成对避让质量数 */}
+                        <text x="131" y="34" fill="#181715" fontSize="8.5" fontWeight="700">35</text>
+                        <text x="148" y="49" textAnchor="middle" fill="#059669" fontSize="15" fontWeight="700">Cl</text>
+                        <circle cx="144" cy="27" r="1.8" fill="#1d4ed8" />
+                        <circle cx="152" cy="27" r="1.8" fill="#1d4ed8" />
+                        <circle cx="144" cy="59" r="1.8" fill="#1d4ed8" />
+                        <circle cx="152" cy="59" r="1.8" fill="#1d4ed8" />
+                        <circle cx="164" cy="40" r="1.8" fill="#1d4ed8" />
+                        <circle cx="164" cy="48" r="1.8" fill="#1d4ed8" />
+                        <circle cx="132" cy="48" r="1.8" fill="#1d4ed8" />
+                        <circle cx="136" cy="54" r="1.8" fill="#1d4ed8" />
+                        <text x="148" y="84" textAnchor="middle" fill="#1d4ed8" fontSize="8.5" fontWeight="600">8e 紧凑成对避质量数</text>
+
+                        {/* 右：全维立体标注 R/S & E/Z & P/M */}
+                        <rect x="196" y="20" width="66" height="48" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
+                        <text x="229" y="39" textAnchor="middle" fill="#b45309" fontSize="11" fontWeight="700">(R) · (E)</text>
+                        <text x="229" y="57" textAnchor="middle" fill="#7c3aed" fontSize="11" fontWeight="700">(P) / (M)</text>
+                        <text x="229" y="84" textAnchor="middle" fill="#6d28d9" fontSize="8.5" fontWeight="600">全维立体同步标注</text>
+
+                        {/* 底栏：平均键长基准说明 */}
+                        <line x1="14" y1="95" x2="266" y2="95" stroke="#e2e8f0" strokeWidth="1" />
+                        <text x="140" y="114" textAnchor="middle" fill="#181715" fontSize="9" fontWeight="600">
+                          全分子平均显示键长基准 L̄：多键间距 = 0.20 L̄ · 内切圆半径 r = a − 0.20 L̄
+                        </text>
+                        <text x="140" y="131" textAnchor="middle" fill="#475569" fontSize="8.3">
+                          富勒烯 C₆₀ 零短双键粘连 · 主族扩壳阈值（卤素 14e / 稀有气体 16e–18e）确保 IF₇ 零误报
+                        </text>
+                      </svg>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                      <div className="font-semibold cb-text-accent">离域大 π 键与 Clar 芳香性引擎</div>
+                      <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（半径 <span className="font-mono text-slate-100">r = a − 0.20L̄</span>），并可通过底部「外观显示」或设置中心 <strong>统一线宽（1.0–4.0 px）</strong> 联动缩放。</li>
+                        <li>• <strong>开放锯齿离域链</strong>：如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>，每个凹拐点保留完整内切圆弧，相邻圆弧端点直接以单条直线段连接，无延长切线与多余折角。</li>
+                        <li>• <strong>Clar 迁移箭头与开壳双自由基</strong>：稠环多解迁移以严格 <strong>1:1 虚实比</strong>带箭头虚线表示；基于 Tarjan 桥边与苯系二分图第一性原理识别齐齐巴宾烃、并七苯（n ≥ 7）等开壳双自由基，红点沿相对分子质心最朝外的最大键角平分线对称放置，富勒烯零误报。</li>
+                        <li>• <strong>2D / 3D 一键芳香化 (Π)</strong>：在 2D/3D 编辑器中框选多条共轭键并点击「一键芳香化(Π)」，可手动构建自定义大 π 键并自动同步至 3D 视口芳香圆环。</li>
+                      </ul>
+                    </div>
+
+                    <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                      <div className="font-semibold cb-text-success">几何排版、立体标注与价态诊断规则</div>
+                      <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                        <li>• <strong>平均显示键长基准（L̄）</strong>：所有双键/三键间距统一按全分子平均显示键长 <span className="font-mono text-slate-100">0.20L̄</span> 计算，确保富勒烯 Schlegel 投影内外圈双键均匀清晰、零粘连。</li>
+                        <li>• <strong>无 Halo 平行交叉断口</strong>：三维立体交叉键与背景离域弧采用 SVG 平行裁剪遮罩，单侧垂直留白恒为 <span className="font-mono text-slate-100">baseStroke / 2</span>，彻底消除白边与斜切锯齿。</li>
+                        <li>• <strong>紧凑孤对电子与金属 * 脚注</strong>：4e/6e/8e 孤对电子两两紧凑成对排布并自动避让左上角质量数角标；过渡金属配合物在开启孤对显示时以紧致 <span className="font-mono text-slate-100">*</span> 提示 d 电子与配位环境。</li>
+                        <li>• <strong>全维立体标注与主族超价门控</strong>：无互斥同时标注四面体手性 <strong>R/S</strong>、双键几何 <strong>E/Z</strong> 与螺烯螺旋手性 <strong>P/M</strong>；第 3+ 周期主族超价阈值支持卤素 <strong>14e</strong>（如 <span className="font-mono text-slate-100">IF₇</span>）与稀有气体 <strong>16e/18e</strong>，消除闭壳超价误报。</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {manualTab === 'reaction' && (
                 <div className="space-y-4">
                   {/* 图解区：碰撞自动推演 vs 端口拉线建步骤（浅色清晰图解） */}
@@ -7830,6 +7935,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>量子与波谱计算</strong>：内置休克尔分子轨道（HMO/FMO）、杂化与 VSEPR 分析（自动识别单原子离子、端基原子及含氧酸根/羧酸根共振等价）、氢原子波函数、¹H/¹³C NMR 与 IR/HRMS 预测、无机晶体场（CFT）及热力学/酸碱滴定计算。</li>
                         <li>• <strong>多功能查看器（3D 与物性）</strong>：实时生成 MMFF94s 3D 构象、VdW/ESP 表面、分子轨道叠加；桌面端支持调用本地 GFN2-xTB / GFN-FF 几何优化与福井指数计算。</li>
+                        <li>• <strong>核化学实验室</strong>：内置 AME2020/SEMF 核素库与解析 Bateman 动力学曲线，支持不限步数的完整多步衰变链（含 <strong>¹⁹²Ir</strong> 等工业/医学源与真实 <strong>γ 光子</strong> 产物卡片）、简洁红色单线核反应箭头，以及 <strong>e⁻ / ν̄ₑ / γ</strong> 无伪氢独立 3D 亚原子粒子球。</li>
                         <li>• <strong>晶体、相图与异构体</strong>：支持常见晶体晶胞 3D 浏览、单/双组分相图交互、同分异构体生成与逆合成多步路线规划。</li>
                       </ul>
                     </div>
@@ -7890,9 +7996,9 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
                       <div className="font-semibold cb-text-accent">顶栏搜索、收藏夹、组件与外观</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                        <li>• <strong>搜索与收藏夹</strong>：顶栏输入关键词检索（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
+                        <li>• <strong>搜索、结构简式直译与收藏夹</strong>：顶栏输入中文名、CAS、SMILES 或带上下标与电荷的结构简式（如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>）即可毫秒解析上画布（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
                         <li>• <strong>独立「组件」开关</strong>：随时显隐多功能查看器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
-                        <li>• <strong>左下角「外观显示」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、孤对电子、手性 R/S、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
+                        <li>• <strong>左下角「外观显示」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、统一线宽（1.0–4.0 px）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
                       </ul>
                     </div>
 

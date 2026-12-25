@@ -331,6 +331,26 @@ async function main() {
     await cdp.screenshot(path.join(assetsDir, 'screenshot-settings.png'));
     await closeAllModals();
 
+    // 6b. 使用说明书（打开并切换至「2. 图面显示与渲染规则」标签页）
+    await cdp.evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      const mBtn = btns.find((b) => (b.title || '').includes('说明书') || (b.textContent || '').trim() === '说明书');
+      mBtn?.click();
+    })()`);
+    await sleep(500);
+    await cdp.evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      const rTab = btns.find((b) => (b.textContent || '').includes('图面显示与渲染规则'));
+      rTab?.click();
+    })()`);
+    await sleep(500);
+    await cdp.screenshot(path.join(assetsDir, 'screenshot-manual.png'));
+    await cdp.evalJs(`(() => {
+      const closeBtn = document.querySelector('button[title="关闭（Esc）"]');
+      closeBtn?.click();
+    })()`);
+    await sleep(300);
+
     // 7. 元素周期表（选中 Cr 24）
     await cdp.evalJs(`globalThis.__CARBENE_STORE__?.getState()?.setShowPeriodicModal?.(true)`);
     await sleep(600);

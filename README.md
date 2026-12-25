@@ -60,7 +60,7 @@
 
 ![Carbene v1.0.0 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统](docs/assets/screenshot-settings.png)
 
-![Carbene 5 标签页浅色图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
+![Carbene 6 标签页浅色图文说明书：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
 
 <p align="center">
   <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
