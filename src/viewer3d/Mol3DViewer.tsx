@@ -435,6 +435,19 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       }
     : doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
+  const subatomicParticleInfo = React.useMemo(() => {
+    if (
+      activeNode?.graph &&
+      activeNode.graph.atoms.length > 0 &&
+      activeNode.graph.atoms.every((a) => a.atomic_num <= 0)
+    ) {
+      const pAtom = activeNode.graph.atoms[0];
+      return resolveSubatomicParticleInfo(pAtom, pAtom.formal_charge, activeNode.title);
+    }
+    return null;
+  }, [activeNode?.graph, activeNode?.title]);
+  const isSubatomicParticleNode = Boolean(subatomicParticleInfo);
+
   useEffect(() => {
     if (customCubeData || !active3DSdf || !activeNode?.graph || orbitalOverlay3D === 'none') {
       setWorkerHuckelCube(null);
@@ -978,14 +991,9 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       return;
     }
 
-    // 亚原子粒子专属 3D 渲染（中微子 / 电子 / 正电子 / γ 光子 / 中子 / 质子）：无化学键、无伪氢原子
-    if (
-      activeNode?.graph &&
-      activeNode.graph.atoms.length > 0 &&
-      activeNode.graph.atoms.every((a) => a.atomic_num <= 0)
-    ) {
-      const pAtom = activeNode.graph.atoms[0];
-      const pInfo = resolveSubatomicParticleInfo(pAtom, pAtom.formal_charge, activeNode.title);
+    // 亚原子粒子专属 3D 渲染（中微子 / 电子 / 正电子 / γ 光子 / 中子 / 质子）：无化学键、无伪氢原子、无空态遮挡
+    if (subatomicParticleInfo && activeNode) {
+      const pInfo = subatomicParticleInfo;
       const colorByKind: Record<string, string> = {
         electron: '#38bdf8',
         positron: '#fb7185',
@@ -1001,30 +1009,21 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         center: { x: 0, y: 0, z: 0 },
         radius: isMassless ? 0.55 : 0.72,
         color: pCol,
-        opacity: isMassless ? 0.65 : 0.92,
+        opacity: isMassless ? 0.72 : 0.94,
       });
       if (isMassless) {
         viewer.addSphere({
           center: { x: 0, y: 0, z: 0 },
-          radius: 0.92,
+          radius: 0.95,
           color: pCol,
           opacity: 0.22,
         });
       }
-      viewer.addLabel(pInfo.symbol, {
-        position: { x: 0, y: 1.15, z: 0 },
-        fontSize: 16,
-        fontColor: isDarkTheme ? '#f8fafc' : '#0f172a',
-        backgroundColor: isDarkTheme ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.85)',
-        backgroundOpacity: 0.85,
-        borderThickness: 0,
-        inFront: true,
-      });
       const pKey = `particle:${activeNode.id}:${pInfo.kind}`;
       if (lastFramedKeyRef.current !== pKey) {
         lastFramedKeyRef.current = pKey;
         viewer.zoomTo();
-        viewer.zoom(0.55);
+        viewer.zoom(0.46);
       }
       viewer.render();
       return;
@@ -1862,7 +1861,17 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             生成 3D 构象…
           </div>
         )}
-        {!activeTrajectory && !active3DSdf && !is3DLoading && active3DError && (
+        {!activeTrajectory && isSubatomicParticleNode && subatomicParticleInfo && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-2 px-2.5 py-1 border border-[var(--cb-border)] bg-[var(--cb-surface)]/92 text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink)] shadow-sm">
+            <span className="font-mono font-bold text-sm">{subatomicParticleInfo.symbol}</span>
+            <span className="font-medium">{subatomicParticleInfo.nameZh}</span>
+            <span className="text-[var(--cb-ink-muted)] font-mono">
+              {subatomicParticleInfo.nameEn}
+              {subatomicParticleInfo.massU > 0 ? ` · ${subatomicParticleInfo.massU.toFixed(6)} u` : ' · 静质量 0'}
+            </span>
+          </div>
+        )}
+        {!activeTrajectory && !active3DSdf && !isSubatomicParticleNode && !is3DLoading && active3DError && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center text-slate-400 text-xs gap-2">
             <Atom className="w-8 h-8 opacity-50 cb-text-warn" />
             <div className="font-medium text-slate-200">
@@ -1873,7 +1882,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             </div>
           </div>
         )}
-        {!activeTrajectory && !active3DSdf && !is3DLoading && !active3DError && (
+        {!activeTrajectory && !active3DSdf && !isSubatomicParticleNode && !is3DLoading && !active3DError && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-500 text-xs">
             <Atom className="w-8 h-8 mb-2 opacity-50" />
             选中任意分子节点实时计算 3D 构象

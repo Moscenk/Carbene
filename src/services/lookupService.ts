@@ -4,6 +4,270 @@ import { searchKbSqlite } from '../kernel/kernelBridge';
 import { ensureExtendedSubstancesLoaded, getAllSubstances } from '../kernel/substanceEncyclopedia';
 import { getAllStructureTemplates } from '../kernel/templateLibrary';
 
+const UNICODE_SUB_MAP: Record<string, string> = {
+  '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+  '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+};
+const UNICODE_SUP_MAP: Record<string, string> = {
+  '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+  '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+  '⁺': '+', '⁻': '-',
+};
+
+function normalizeUnicodeFormula(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[₀-₉]/g, (c) => UNICODE_SUB_MAP[c] ?? c)
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]/g, (c) => UNICODE_SUP_MAP[c] ?? c)
+    .replace(/[−–—]/g, '-')
+    .replace(/≡/g, '#');
+}
+
+/**
+ * 确定性结构简式（Condensed Structural Formula）转标准 SMILES：
+ * 支持含 Unicode 上下标与端基/全局电荷的有机结构简式，如：
+ * - CH₂CH=CHCH=CHCH=CH₂⁺ -> [CH2+]C=CC=CC=C
+ * - CH2=CH-CH2+ -> C=C[CH2+]
+ * - CH3CH2OH -> CCO
+ * - CH3COOH / CH3COO- -> CC(=O)O / CC(=O)[O-]
+ * - (CH3)2CHOH -> CC(C)O
+ */
+export function parseCondensedFormulaToSmiles(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /\s/.test(trimmed) || /[\u4e00-\u9fff]/.test(trimmed)) return null;
+
+  // 优先在规整前剥离 Unicode 上标电荷（避免将 CH₂⁺ 中下标 ₂ 误吞进电荷）
+  let preBody = trimmed;
+  let overallCharge = 0;
+  const uniSupTail = preBody.match(/^(.*?)([⁰¹²³⁴⁵⁶⁷⁸⁹]*[⁺⁻])$/);
+  if (uniSupTail && uniSupTail[1].length > 0 && !uniSupTail[1].endsWith('[')) {
+    preBody = uniSupTail[1];
+    const chgNorm = normalizeUnicodeFormula(uniSupTail[2]);
+    const sign = chgNorm.includes('-') ? -1 : 1;
+    const mag = parseInt(chgNorm.replace(/[+-]/g, ''), 10) || 1;
+    overallCharge = sign * mag;
+  }
+
+  const norm = normalizeUnicodeFormula(preBody);
+  if (!norm) return null;
+  if (!/(?:C|N|O|S|P|Si|B)H\d?/.test(norm)) return null;
+  if (!/^[A-Za-z0-9=#[()\]+\-^]+$/.test(norm)) return null;
+
+  let body = norm;
+  if (overallCharge === 0) {
+    const bracketed = body.match(/^\[(.+)\]([0-9]*[+-]|[+-][0-9]*)$/);
+    if (bracketed) {
+      body = bracketed[1];
+      const chgStr = bracketed[2];
+      const sign = chgStr.includes('-') ? -1 : 1;
+      const mag = parseInt(chgStr.replace(/[+-]/g, ''), 10) || 1;
+      overallCharge = sign * mag;
+    } else {
+      const caretChg = body.match(/^(.*?)\^([0-9]*[+-]|[+-][0-9]*)$/);
+      if (caretChg && caretChg[1].length > 0) {
+        body = caretChg[1];
+        const chgStr = caretChg[2];
+        const sign = chgStr.includes('-') ? -1 : 1;
+        const mag = parseInt(chgStr.replace(/[+-]/g, ''), 10) || 1;
+        overallCharge = sign * mag;
+      } else {
+        // 仅剥离纯符号末端电荷（如 CH2=CH-CH2+、CH3COO-、++ / --），绝不吞噬前面 H2 等原子下标数字
+        const tailSign = body.match(/^(.*?)(\+{1,3}|-{1,3})$/);
+        if (tailSign && tailSign[1].length > 0 && !tailSign[1].endsWith('[')) {
+          body = tailSign[1];
+          const chgStr = tailSign[2];
+          overallCharge = chgStr[0] === '-' ? -chgStr.length : chgStr.length;
+        }
+      }
+    }
+  }
+
+  let expanded = body
+    .replace(/COOH(?=$|[)\-])/, 'C(=O)OH')
+    .replace(/COO(?=$|[)\-])/, 'C(=O)O')
+    .replace(/CHO(?=$|[)\-])/, 'C(=O)H')
+    .replace(/CONH2(?=$|[)\-])/, 'C(=O)NH2')
+    .replace(/CN(?=$|[)\-])/, 'C#N');
+
+  const leadRepeat = expanded.match(/^(\([^()]+\))(\d*)([A-Z][a-z]?H?\d?)(.*)$/);
+  if (leadRepeat) {
+    const grp = leadRepeat[1];
+    const cnt = Math.max(1, Math.min(4, parseInt(leadRepeat[2] || '1', 10)));
+    const host = leadRepeat[3];
+    const rest = leadRepeat[4];
+    expanded = `${host}${grp.repeat(cnt)}${rest}`;
+  }
+  expanded = expanded.replace(/(\([^()]+\))(\d+)/g, (_, g: string, n: string) =>
+    g.repeat(Math.max(1, Math.min(6, parseInt(n, 10))))
+  );
+
+  interface CfAtom {
+    id: number;
+    sym: string;
+    hCount: number;
+    charge: number;
+  }
+  interface CfBond {
+    u: number;
+    v: number;
+    order: 1 | 2 | 3;
+  }
+  const atoms: CfAtom[] = [];
+  const bonds: CfBond[] = [];
+  const branchStack: number[] = [];
+  let prevAtom = -1;
+  let pendingOrder: 1 | 2 | 3 = 1;
+  let pos = 0;
+
+  const TWO_LETTER = /^(Cl|Br|Si|Na|Li|Mg|Ca|Fe|Cu|Zn|Al|Se)/;
+  const ONE_LETTER = /^([CNOSPFIBH])/;
+
+  while (pos < expanded.length) {
+    const ch = expanded[pos];
+    if (ch === '=') {
+      pendingOrder = 2;
+      pos += 1;
+      continue;
+    }
+    if (ch === '#') {
+      pendingOrder = 3;
+      pos += 1;
+      continue;
+    }
+    if (ch === '-') {
+      pendingOrder = 1;
+      pos += 1;
+      continue;
+    }
+    if (ch === '(') {
+      if (prevAtom < 0) return null;
+      branchStack.push(prevAtom);
+      pos += 1;
+      continue;
+    }
+    if (ch === ')') {
+      if (branchStack.length === 0) return null;
+      prevAtom = branchStack.pop()!;
+      pendingOrder = 1;
+      pos += 1;
+      continue;
+    }
+
+    const rest = expanded.slice(pos);
+    const m2 = rest.match(TWO_LETTER);
+    const m1 = !m2 ? rest.match(ONE_LETTER) : null;
+    const sym = m2 ? m2[1] : m1 ? m1[1] : null;
+    if (!sym) return null;
+    pos += sym.length;
+
+    if (sym === 'H') {
+      const mNum = expanded.slice(pos).match(/^(\d+)/);
+      const cnt = mNum ? parseInt(mNum[1], 10) : 1;
+      if (mNum) pos += mNum[1].length;
+      if (prevAtom >= 0) {
+        atoms[prevAtom].hCount += cnt;
+      } else {
+        return null;
+      }
+      pendingOrder = 1;
+      continue;
+    }
+
+    let hCount = 0;
+    const hMatch = expanded.slice(pos).match(/^H(\d?)/);
+    if (hMatch) {
+      hCount = hMatch[1] ? parseInt(hMatch[1], 10) : 1;
+      pos += hMatch[0].length;
+    }
+
+    let atomCharge = 0;
+    if (expanded[pos] === '+') {
+      atomCharge = 1;
+      pos += 1;
+    }
+
+    const id = atoms.length;
+    atoms.push({ id, sym, hCount, charge: atomCharge });
+    if (prevAtom >= 0) {
+      bonds.push({ u: prevAtom, v: id, order: pendingOrder });
+    }
+    prevAtom = id;
+    pendingOrder = 1;
+  }
+
+  if (atoms.length < 2 || branchStack.length !== 0) return null;
+
+  const bondOrderSum = new Array<number>(atoms.length).fill(0);
+  for (const b of bonds) {
+    bondOrderSum[b.u] += b.order;
+    bondOrderSum[b.v] += b.order;
+  }
+  const DEFAULT_VALENCE: Record<string, number> = {
+    C: 4, Si: 4, N: 3, P: 3, O: 2, S: 2, Se: 2, B: 3, F: 1, Cl: 1, Br: 1, I: 1,
+  };
+
+  if (overallCharge !== 0) {
+    const matchesChargeValence = (a: CfAtom, q: number): boolean => {
+      const v0 = DEFAULT_VALENCE[a.sym];
+      if (!v0) return false;
+      const v = bondOrderSum[a.id] + a.hCount;
+      if (q > 0) {
+        return a.sym === 'C' ? v === v0 - q : v === v0 + q || v === v0 - q;
+      }
+      return v === v0 + q;
+    };
+    const last = atoms[atoms.length - 1];
+    if (last.charge === 0 && matchesChargeValence(last, overallCharge)) {
+      last.charge = overallCharge;
+    } else {
+      const candidate = atoms.find((a) => a.charge === 0 && matchesChargeValence(a, overallCharge));
+      if (candidate) {
+        candidate.charge = overallCharge;
+      } else {
+        last.charge += overallCharge;
+      }
+    }
+  }
+
+  const children = new Map<number, Array<{ to: number; order: 1 | 2 | 3 }>>();
+  for (let i = 0; i < atoms.length; i++) children.set(i, []);
+  for (const b of bonds) {
+    children.get(b.u)!.push({ to: b.v, order: b.order });
+  }
+  const formatAtom = (a: CfAtom): string => {
+    const v0 = DEFAULT_VALENCE[a.sym];
+    const v = bondOrderSum[a.id] + a.hCount;
+    const needsBracket = a.charge !== 0 || (v0 !== undefined && v !== v0);
+    if (!needsBracket) return a.sym;
+    const hStr = a.hCount === 0 ? '' : a.hCount === 1 ? 'H' : `H${a.hCount}`;
+    const cStr =
+      a.charge === 0
+        ? ''
+        : a.charge === 1
+          ? '+'
+          : a.charge === -1
+            ? '-'
+            : a.charge > 1
+              ? `+${a.charge}`
+              : `${a.charge}`;
+    return `[${a.sym}${hStr}${cStr}]`;
+  };
+  const emit = (u: number): string => {
+    let out = formatAtom(atoms[u]);
+    const chs = children.get(u) ?? [];
+    for (let i = 0; i < chs.length; i++) {
+      const { to, order } = chs[i];
+      const bSym = order === 2 ? '=' : order === 3 ? '#' : '';
+      const sub = `${bSym}${emit(to)}`;
+      out += i < chs.length - 1 ? `(${sub})` : sub;
+    }
+    return out;
+  };
+
+  const smiles = emit(0);
+  return smiles.length >= 2 ? smiles : null;
+}
+
 /**
  * 确定性名称转结构查库链（严格按优先级执行，零幻觉）：
  * 1. 生物大分子序列快捷指令（pep:AGFV / dna:ATGC / rna:AUGC）
@@ -168,34 +432,45 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     };
   }
 
-  // 1.5 纯本地 SMILES 快速识别（避免将 c1ccccc1、CNC(=O)C 等直接发往外网触发 CORS/404）
-  const looksLikeSmiles =
-    !/\s/.test(q) &&
-    /^[A-Za-z0-9@+\-[\]()\\/#=%.]+$/.test(q) &&
-    (/[=#()[\]@\\/]/.test(q) ||
-      /[a-zA-Z]\d/.test(q) ||
-      /^(?:[BCNOPSFI]|Cl|Br)+$/.test(q));
-  if (looksLikeSmiles) {
+  // 1.4 确定性结构简式解析（支持含 Unicode 上下标与整体电荷的有机结构简式，如 CH₂CH=CHCH=CHCH=CH₂⁺、CH3CH2OH、CH3COO⁻）
+  const condensedSmiles = parseCondensedFormulaToSmiles(q);
+  if (condensedSmiles) {
     return {
       name: q,
-      smiles: q,
+      smiles: condensedSmiles,
       source: 'local-dict',
       verified: true,
     };
   }
 
-  // 1.8 桌面端本地 SQLite FTS5 万级/五十万级离线库（严格 Tier 0 优先 → Tier 1 兜底）
+  // 1.5 纯本地 SMILES 快速识别（先规整 Unicode 上下标/电荷，避免将 c1ccccc1、CNC(=O)C 等误送入数据库模糊搜索）
+  const normQ = normalizeUnicodeFormula(q);
+  const looksLikeSmiles =
+    !/\s/.test(normQ) &&
+    /^[A-Za-z0-9@+\-[\]()\\/#=%.]+$/.test(normQ) &&
+    (/[=#()[\]@\\/]/.test(normQ) ||
+      /[a-zA-Z]\d/.test(normQ) ||
+      /^(?:[BCNOPSFI]|Cl|Br)+$/.test(normQ));
+  if (looksLikeSmiles) {
+    return {
+      name: q,
+      smiles: normQ,
+      source: 'local-dict',
+      verified: true,
+    };
+  }
+
+  // 1.8 桌面端本地 SQLite FTS5 万级/五十万级离线库（严格精确匹配 CAS / 中英文名 / 别名，严禁任意模糊词条兜底）
   try {
-    const sqlHits = await searchKbSqlite(q, undefined, 5, 'tier0_first');
-    const exactSql =
-      sqlHits.find(
-        (r) =>
-          r.smiles &&
-          (r.cas.toLowerCase() === lower ||
-            r.nameZh.toLowerCase() === lower ||
-            r.nameEn.toLowerCase() === lower ||
-            r.aliases.some((a) => a.toLowerCase() === lower))
-      ) ?? sqlHits.find((r) => Boolean(r.smiles));
+    const sqlHits = await searchKbSqlite(q, undefined, 8, 'tier0_first');
+    const exactSql = sqlHits.find(
+      (r) =>
+        r.smiles &&
+        (r.cas.toLowerCase() === lower ||
+          r.nameZh.toLowerCase() === lower ||
+          r.nameEn.toLowerCase() === lower ||
+          r.aliases.some((a) => a.toLowerCase() === lower))
+    );
     if (exactSql && exactSql.smiles) {
       return {
         name: exactSql.nameZh || exactSql.nameEn || q,

@@ -904,7 +904,7 @@ function computePolyhedralSchlegelCoords(
   for (const id of heavyIds) {
     const [x, y] = coords.get(id)!;
     const r = Math.hypot(x, y);
-    const scale = r > 1e-6 ? (Math.pow(r, 0.42) / r) * radiusPx : 0;
+    const scale = r > 1e-6 ? (Math.pow(r, 0.55) / r) * radiusPx : 0;
     out[id] = [
       Math.round((310 + x * scale) * 100) / 100,
       Math.round((240 + y * scale) * 100) / 100,

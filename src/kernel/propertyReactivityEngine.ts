@@ -2141,6 +2141,8 @@ export function recommendOptimalSolvent(
   const hasGrignard = profiles.some((p) => p.isGrignardReagent);
   const hasHalide = profiles.some((p) => p.waterSensitiveHalide);
   const hasStrongOxidant = profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
+  const hasDioxygen = profiles.some((p) => p.isDioxygen || p.formula === 'O2');
+  const hasOzone = profiles.some((p) => p.formula === 'O3');
   const hasOrganoAlHydrideOnly =
     hasHydride &&
     nodes.some(
@@ -2188,12 +2190,15 @@ export function recommendOptimalSolvent(
   if (hasCyanideOrSulfide && hasStrongAcid) {
     safetyWarnings.push('氰化物/硫化物遇酸会快速逸出剧毒气体 HCN / H₂S');
   }
-  if (hasStrongOxidant) {
+  if (hasStrongOxidant || hasDioxygen || hasOzone) {
     avoidSet.add('anhydrous_thf');
     avoidSet.add('protic_alcohol');
     avoidSet.add('dmso');
     avoidSet.add('dmf');
     avoidSet.add('toluene');
+    if (hasDioxygen || hasOzone) {
+      safetyWarnings.push('含氧气/臭氧体系严禁使用甲苯、THF、醇类或 DMSO/DMF 等易燃/易过氧化有机溶剂');
+    }
   }
   if (hasHydride || hasGrignard || hasHalide) {
     avoidSet.add('water');
@@ -2312,9 +2317,29 @@ export function recommendOptimalSolvent(
   );
   const waterBpAtP = boilingPointAtPressureK(SOLVENT_PHYS_PROPS.water, pressureAtm);
   const isHighTempAboveWaterBp = tempK >= waterBpAtP;
+  // 多相态（气-液 / 气相）烃类与氧气反应（如三环庚烷 + O₂、烷烃/环烷烃/芳烃燃烧或本体氧化）：
+  // 不含液相离子盐/酸碱/水相试剂时，直接按无溶剂（气相/本体多相）处理，严禁推荐甲苯等易燃有机溶剂
+  if (
+    hasDioxygen &&
+    hasOrganicSubstrate &&
+    !hasIonicSalt &&
+    !hasStrongAcid &&
+    !hasOxidizingMineralAcid &&
+    !hasWaterNode &&
+    (hasAlkane || hasAromatic || isHighTempAboveWaterBp)
+  ) {
+    return makeRec(
+      'neat',
+      '无溶剂（气-液/气相本体）',
+      '烃类/有机底物与气态 O₂ 属于气-液或气相多相燃烧/本体氧化体系，无需额外液相溶剂，且严禁加入甲苯、THF、醇类等易燃溶剂',
+      ['toluene', 'anhydrous_thf', 'protic_alcohol', 'dmso', 'dmf'],
+      []
+    );
+  }
   if (
     (!hasOrganicSubstrate && (hasPermanentGas || isHighTempAboveWaterBp)) ||
-    (hasPermanentGas && hasSolidMetalOrOxide && (isHighTempAboveWaterBp || !hasOrganicSubstrate))
+    (hasPermanentGas && hasSolidMetalOrOxide && (isHighTempAboveWaterBp || !hasOrganicSubstrate)) ||
+    (hasPermanentGas && hasAlkane && !hasIonicSalt && !hasStrongAcid && isHighTempAboveWaterBp)
   ) {
     return makeRec(
       'neat',

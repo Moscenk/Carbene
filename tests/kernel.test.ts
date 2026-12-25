@@ -12711,14 +12711,41 @@ async function runAsyncArchitectureTests() {
       throw new Error(`Co-60 decay should emit 2 gamma photons, got ${JSON.stringify(coGamma)}`);
     }
 
+    // 9. 结构简式直译（支持 Unicode 上下标与端基/全局电荷）：CH₂CH=CHCH=CHCH=CH₂⁺ -> [CH2+]C=CC=CC=C（严禁误落 SQLite 模糊词条）
+    const { parseCondensedFormulaToSmiles } = await import('../src/services/lookupService');
+    const heptaCatSmi = parseCondensedFormulaToSmiles('CH₂CH=CHCH=CHCH=CH₂⁺');
+    if (heptaCatSmi !== '[CH2+]C=CC=CC=C') {
+      throw new Error(`Condensed formula CH₂CH=CHCH=CHCH=CH₂⁺ failed: got ${String(heptaCatSmi)}`);
+    }
+    const allylCatSmi = parseCondensedFormulaToSmiles('CH2=CH-CH2+');
+    if (allylCatSmi !== 'C=C[CH2+]') {
+      throw new Error(`Condensed formula CH2=CH-CH2+ failed: got ${String(allylCatSmi)}`);
+    }
+    const acetateSmi = parseCondensedFormulaToSmiles('CH₃COO⁻');
+    if (acetateSmi !== 'CC(=O)[O-]') {
+      throw new Error(`Condensed formula CH₃COO⁻ failed: got ${String(acetateSmi)}`);
+    }
+
+    // 10. 多相态溶剂推荐门控：三环庚烷 + O₂ 必须推荐无溶剂（气-液/气相本体），严禁推荐甲苯
+    const { recommendOptimalSolvent } = await import('../src/kernel/propertyReactivityEngine');
+    const tricycloheptaneGraph = parseSmilesV08('C12CC3C1C(C2)C3');
+    const o2Graph = parseSmilesV08('O=O');
+    const triO2Rec = recommendOptimalSolvent([
+      { id: 'n-tri', title: '三环庚烷', x: 0, y: 0, graph: tricycloheptaneGraph },
+      { id: 'n-o2', title: '氧气', x: 0, y: 0, graph: o2Graph },
+    ]);
+    if (triO2Rec.solvent !== 'neat' || !triO2Rec.avoidSolvents.includes('toluene')) {
+      throw new Error(`Tricycloheptane + O2 should recommend neat & avoid toluene, got solvent=${triO2Rec.solvent}, avoid=${JSON.stringify(triO2Rec.avoidSolvents)}`);
+    }
+
     results.push({
-      name: '回归测试 #166（Clar 开壳双自由基 + 富勒烯零自由基 + 8e 孤对成对 + Ir-192/Co-60 γ 光子产物 + 3D SDF 离域）',
+      name: '回归测试 #166（Clar 开壳双自由基 + 富勒烯零自由基 + 8e 孤对成对 + Ir-192/Co-60 γ 光子 + 结构简式直译 + 多相态 O₂ 溶剂门控）',
       ok: true,
-      detail: `Chichibabin=4->6 | Heptacene=1->2 | Perylene=2 | ExtPerylene=2->5 | C60=0rad | 8e(intra=${intraDist.toFixed(1)},inter=${interDist.toFixed(1)}) | Ir192+γ & Co60+2γ=OK`,
+      detail: `Chichibabin=4->6 | Heptacene=1->2 | Perylene=2 | ExtPerylene=2->5 | C60=0rad | 8e=paired | Ir192+γ & Co60+2γ | Condensed=${heptaCatSmi} | Tri+O2=neat`,
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #166（Clar 开壳双自由基 + 富勒烯零自由基 + 8e 孤对成对 + Ir-192/Co-60 γ 光子产物 + 3D SDF 离域）',
+      name: '回归测试 #166（Clar 开壳双自由基 + 富勒烯零自由基 + 8e 孤对成对 + Ir-192/Co-60 γ 光子 + 结构简式直译 + 多相态 O₂ 溶剂门控）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

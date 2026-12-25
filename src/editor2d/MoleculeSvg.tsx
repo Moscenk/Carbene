@@ -581,6 +581,29 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     return { cx, cy, apothem, avgEdgeLen, radius };
   };
 
+  // 计算当前分子图的中位键长，用于多重键间距的几何上下界保护：
+  // - 下限 baseStroke * 2.15：确保透视压缩短双键（如富勒烯 Schlegel 投影内圈辐射键）仍有清晰白缝，绝不粘连成“粗键”；
+  // - 上限 0.20 * typicalBondLen * 1.25：防止投影外圈超长边把双键副线推飞进相邻环；
+  // - 常规等边分子严格维持 0.20 * rawLen 规范。
+  const typicalBondLen = (() => {
+    const lens: number[] = [];
+    for (const b of graph.bonds) {
+      const a1 = atomMap.get(b.from);
+      const a2 = atomMap.get(b.to);
+      if (!a1 || !a2) continue;
+      const l = Math.hypot(a2.pos_2d[0] - a1.pos_2d[0], a2.pos_2d[1] - a1.pos_2d[1]);
+      if (l > 1) lens.push(l);
+    }
+    if (lens.length === 0) return 56;
+    lens.sort((x, y) => x - y);
+    return lens[Math.floor(lens.length / 2)];
+  })();
+  const computeMultiBondGap = (rawLen: number) => {
+    const minGap = baseStroke * 2.15;
+    const maxGap = Math.max(minGap + 0.5, 0.20 * typicalBondLen * 1.25);
+    return Math.max(minGap, Math.min(maxGap, 0.20 * rawLen));
+  };
+
   // 为前景交叉键构建精确 SVG <mask> 裁剪线段列表：
   // 统一作用于所有背景离域图形（Clar 圆环 / 椭圆 / 多边形 / 星型弧 / V形弧 / 开放锯齿链），
   // 断口两侧严格平行于前景键，垂直留白恒为 baseStroke / 2，零斜切、零圆弧法向锯齿。
@@ -606,7 +629,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const layoutA = labelLayouts.get(bond.from) ?? null;
       const layoutB = labelLayouts.get(bond.to) ?? null;
       const { x1, y1, x2, y2, dx, dy } = clipBondEndpoints(rawX1, rawY1, rawX2, rawY2, layoutA, layoutB);
-      const multiBondGap = 0.20 * rawLen;
+      const multiBondGap = computeMultiBondGap(rawLen);
       const isAromaticPiBond = Boolean(delocalizedPi?.aromaticBondIds.has(bond.id));
       const clarOverrideOrder = delocalizedPi?.clarBondOrderOverrides.get(bond.id);
       const effectiveOrder = clarOverrideOrder ?? bond.order;
@@ -1137,7 +1160,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
         const isHovered = hoveredBondId === bond.id;
         const strokeColor = isHovered ? 'var(--cb-accent)' : 'var(--cb-bond)';
-        const multiBondGap = 0.20 * rawLen;
+        const multiBondGap = computeMultiBondGap(rawLen);
         const underSegments = crossingUnderSegmentsByOverBond.get(bond.id);
 
         // 精准无 Halo 交叉断口（精确平行四边形交集，零硬编码、零锯齿、零误切）：

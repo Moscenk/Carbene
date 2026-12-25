@@ -42,7 +42,7 @@
 
 ![Carbene v1.0.0 现代简洁架构：二层整栏页签工作区、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
-![Carbene v1.0.0 核化学与核素实验室：AME2020/SEMF 衰变链、解析 Bateman 动力学曲线、Q 值/阈值配平与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
+![Carbene v1.0.0 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
 ![Carbene v1.0.0 暖白工作台：对称极简顶栏、三图标布局切换、二层整栏+页签工作区与左侧竖排底栏（自适应零死白）](docs/assets/screenshot-carbene-route.png)
 
@@ -125,9 +125,14 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 修复 **Stein–Brown (1994)** 沸点分段公式倒置导致大分子出现 `-30000 °C` 估算异常的根因，升级熔点为 **Yalkowsky UPPER** 热力学方程（图拓扑柔性度 `Φ` + WL 旋转对称数 `σ`），并接入 **Eyring/Arrhenius 单分子热分解门控 `Td`**（沸腾前热分解自动标定 `bpC = null`）；
   - 全量移除硬编码估算兜底：纯单质直查元素周期表实测 `mpK/bpK`，离子盐改用 **Kapustinskii–Jenkins–Glasser** 晶格能与 Pauling 电负性离子度判据（区分共价 `TiCl₄` 与真实离子盐），修复知识库温度解析误抓 `分解放 N2` / `2M` 的缺陷，并合并 `macroLabEngine` 重复溶剂沸点表至 `SOLVENT_DESCRIPTORS`；
   - 将 `Physchem-GNN` ONNX 升级为 **7 输出双头（新增 `mpC`，融合 50 条精编 + 172 条离线库实测数据联合掩码训练，Bp MAE 13.5 °C / Mp MAE 20.4 °C）**，并在 Rust、Web ONNX 与主画布接入适用域（AD）门控 L2 异步缓存融合。
-- **核化学与核素实验室（画布深度联动 · `nuclearChemEngine.ts` · `NuclearChemModal.tsx`）**：
-  - 严格保持化学反应元素守恒门控不变，独立引入 `AtomNode.isotope`（Rust `chem-core` SMILES `[14C]`/`[235U]`/`[D]`/`[T]` 往返序列化）、`ReactionArrowKind::Nuclear` 双线紫/琥珀色核反应箭头与精确同位素质量计算；
-  - 内置 ~110 种 **IAEA AME2020 / NUBASE2020** 关键核素 + **Bethe–Weizsäcker SEMF** 连续外推，覆盖衰变链追踪、解析 **Bateman** 方程（严格总核数守恒）、核反应 `A/Z` 配平与 `Q` 值/吸热阈值 `Eth`、Segrè 核素图与 $B/A$ 结合能曲线，并支持画布分子同位素上标标记（强制显式碳标签）与一键分子内 `β⁻/α` 嬗变写回画布。
+- **核化学实验室（画布深度联动 · `nuclearChemEngine.ts` · `NuclearChemModal.tsx`）**：
+  - 严格保持化学反应元素守恒门控不变，独立引入 `AtomNode.isotope`（Rust `chem-core` SMILES `[14C]`/`[235U]`/`[D]`/`[T]` 往返序列化）、简洁单线红色核反应箭头与精确同位素质量计算；
+  - 内置 **IAEA AME2020 / NUBASE2020** 关键核素（含 `¹⁹²Ir`、`⁶⁰Co`、`¹³⁷Cs`、`⁹⁹ᵐTc`、`⁶⁸Ga`、`¹⁷⁷Lu` 等工业/放疗/核医学核素）+ **Bethe–Weizsäcker SEMF** 连续外推，解除步数限制完整写入衰变链，并将退激 **`γ` 光子**、中微子/反中微子与正负电子作为独立产物写入画布（3D 视口提供无伪氢的专属亚原子粒子球渲染）；
+  - 支持解析 **Bateman** 方程（严格总核数守恒）、核反应 `A/Z` 配平与 `Q` 值/吸热阈值 `Eth`、Segrè 核素图与 $B/A$ 结合能曲线，以及画布分子同位素上标标记与一键分子内 `β⁻/α` 嬗变写回画布。
+- **出版级 2D/3D 离域大 $\pi$ 键、Clar 开壳自由基预言与全图统一线宽（`delocalizedPi.ts` · `delocalizedPi3D.ts` · `MoleculeSvg.tsx`）**：
+  - **统一 2px 线宽与无 Halo 精确交叉断口**：全图化学键、虚线、离域弧、Clar 迁移箭头（严格 1:1 虚实比）与 S-Group 括号统一接入设置与画布「显示」菜单中的**统一线宽滑块**；三维交叉键采用前景平行四边形切口 + SVG `<mask>` 单侧 `baseStroke/2` 垂直留白，彻底消灭斜交锯齿与富勒烯短双键粘连；
+  - **Clar 开壳双/多自由基与 2D/3D 一键芳香化**：基于纯图论二分图与 Tarjan 桥边门控，自动识别齐齐巴宾烃、线性并苯 `[n]acene`（$n \ge 7$）及延伸苝类开壳双/四自由基（严格杜绝富勒烯等闭壳分子误报）；3D 查看器与 3D 编辑器同步渲染 3D 芳香圆环/离域虚线并取消单双键交替，支持在 2D/3D 编辑器中选中多键输入 $\pi$ 电子数**一键芳香化 (Π)**；
+  - **全维立体标注、孤对电子紧凑成对与结构简式直译**：立体开关升级为 **`手性标注 (R/S & E/Z & P/M)`** 且三者同时显示；`4e/6e/8e` 孤对电子紧凑成对并自动避让左上角质量数角标；顶栏支持含 Unicode 上下标与端基/全局电荷的有机结构简式直译（如 `CH₂CH=CHCH=CHCH=CH₂⁺ → [CH2+]C=CC=CC=C`），并新增多相态 `O₂`/烃类燃烧无溶剂安全门控。
 - **工具箱高内聚重构与 11 工具 ↔ 画布双向联动（`toolboxRegistry.ts` · `canvasToolBridge.ts`）**：
   - 收敛重复量子入口为声明式 **4 大领域组 × 11 项工具** 注册表；通过统一纯函数桥接层为 **元素周期表**（放入画布 / 直跳核素）、**晶体与 XRD**（晶胞化学式写入画布）、**晶体场 CFT**（配位拓扑写入画布）、**滴定与烧杯**（酸碱体系写入画布）与 **物质百科**（一键定位当前画布物质）补齐双向联动。
 
