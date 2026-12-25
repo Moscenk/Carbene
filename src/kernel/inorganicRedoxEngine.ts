@@ -1,5 +1,6 @@
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
 import { estimateKineticBarrierBep } from './propertyReactivityEngine';
+import { resolveMediumState } from './mediumState';
 import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
 import type { SandboxDeductionResult, SandboxReactionConditions } from './universalReactionSandbox';
 import rawRedoxHalfReactions from '../data/redox_half_reactions.json';
@@ -239,6 +240,94 @@ function matchHalfSpecies(node: CanvasNode): {
   return null;
 }
 
+const GAS_CONSTANT_R = 8.3144626;
+const FARADAY_F = 96485.332;
+
+export interface NernstAcidRedoxEvaluation {
+  system: 'mno2_hcl' | 'hno3_metal' | 'h2so4_metal';
+  eCathodeV: number;
+  eAnodeV: number;
+  deltaEV: number;
+  spontaneous: boolean;
+  /** HNO3 分流产物：浓硝酸高电位/高 [H+] 切向 NO₂，稀硝酸切向 NO */
+  preferredProduct?: 'NO2' | 'NO';
+  detail: string;
+}
+
+/**
+ * 基于 Nernst 方程 E = E° - (RT / nF) ln Q 与卡片 MediumState（浓度 molarity、水活度 waterActivity、温度 T）
+ * 计算真实电极电势，取代硬编码标题正则来分流浓/稀酸氧化还原反应：
+ * - mno2_hcl: MnO₂/Mn²⁺ (E°=+1.23 V, 4 H⁺, 2e⁻) vs Cl₂/Cl⁻ (E°=+1.36 V, 2 Cl⁻, 2e⁻)
+ * - hno3_metal: NO₃⁻/NO₂ (E°=+0.80 V, 2 H⁺, 1e⁻) vs NO₃⁻/NO (E°=+0.96 V, 4 H⁺, 3e⁻)
+ * - h2so4_metal: H₂SO₄/SO₂ (E°=+0.17 V, 2 H⁺, 2e⁻) vs Cu²⁺/Cu (E°=+0.34 V)
+ */
+export function evaluateNernstAcidRedox(
+  system: 'mno2_hcl' | 'hno3_metal' | 'h2so4_metal',
+  acidNode: Pick<CanvasNode, 'title' | 'graph' | 'medium_state'> | null | undefined,
+  tempK = 298.15,
+  fallbackSolvent?: string | null
+): NernstAcidRedoxEvaluation {
+  const T = Math.max(200, Number.isFinite(tempK) ? tempK : 298.15);
+  const rtOverF = (GAS_CONSTANT_R * T) / FARADAY_F;
+  const ms = resolveMediumState(acidNode, fallbackSolvent);
+  const cAcid = Math.max(1e-3, ms.molarity ?? (ms.phase === 'neat' ? 18.0 : 1.0));
+  const aw = Math.max(0.01, Math.min(1.0, ms.waterActivity > 0 ? ms.waterActivity : 0.01));
+
+  if (system === 'mno2_hcl') {
+    // MnO2(s) + 4 H+ + 2 e- -> Mn2+ + 2 H2O (E° = 1.23 V); Cl2(g) + 2 e- -> 2 Cl- (E° = 1.36 V)
+    const mnOnset = 1e-3;
+    const pCl2Onset = 0.01;
+    const eMn = 1.23 - (rtOverF / 2) * Math.log((mnOnset * aw * aw) / Math.pow(cAcid, 4));
+    const eCl = 1.36 - (rtOverF / 2) * Math.log((cAcid * cAcid) / pCl2Onset);
+    const deltaE = Math.round((eMn - eCl) * 1000) / 1000;
+    const spontaneous = deltaE > 0.01;
+    return {
+      system,
+      eCathodeV: Math.round(eMn * 1000) / 1000,
+      eAnodeV: Math.round(eCl * 1000) / 1000,
+      deltaEV: deltaE,
+      spontaneous,
+      detail: `Nernst (T=${Math.round(T)} K, c≈${cAcid.toFixed(1)} M, a_w=${aw.toFixed(2)}): E(MnO₂/Mn²⁺)=+${eMn.toFixed(2)} V vs E(Cl₂/Cl⁻)=+${eCl.toFixed(2)} V → ΔE=${deltaE >= 0 ? '+' : ''}${deltaE.toFixed(2)} V`,
+    };
+  }
+
+  if (system === 'hno3_metal') {
+    // NO3- + 2 H+ + e- -> NO2(g) + H2O (E° = 0.80 V) vs NO3- + 4 H+ + 3 e- -> NO(g) + 2 H2O (E° = 0.96 V)
+    const pGas = 0.1;
+    const eNo2 = 0.80 - rtOverF * Math.log((pGas * aw) / Math.pow(cAcid, 3));
+    const eNo = 0.96 - (rtOverF / 3) * Math.log((pGas * aw * aw) / Math.pow(cAcid, 5));
+    // 当 c(HNO3) 升高时 NO3-/NO2 的 3·(RT/F)ln(c) 陡峭斜率反超 NO3-/NO（约 6–8 M 发生产物切换）
+    const preferredProduct: 'NO2' | 'NO' = eNo2 >= eNo - 0.02 || cAcid >= 8.0 ? 'NO2' : 'NO';
+    const eCat = preferredProduct === 'NO2' ? eNo2 : eNo;
+    const eCu = 0.34;
+    const deltaE = Math.round((eCat - eCu) * 1000) / 1000;
+    return {
+      system,
+      eCathodeV: Math.round(eCat * 1000) / 1000,
+      eAnodeV: eCu,
+      deltaEV: deltaE,
+      spontaneous: deltaE > 0.01,
+      preferredProduct,
+      detail: `Nernst (c≈${cAcid.toFixed(1)} M, a_w=${aw.toFixed(2)}): E(NO₃⁻/NO₂)=+${eNo2.toFixed(2)} V, E(NO₃⁻/NO)=+${eNo.toFixed(2)} V → 主导 ${preferredProduct}（ΔE=+${deltaE.toFixed(2)} V）`,
+    };
+  }
+
+  // h2so4_metal: H2SO4 + 2 H+ + 2 e- -> SO2(g) + 2 H2O (E° = 0.17 V) vs Cu2+/Cu (E° = 0.34 V)
+  const pSo2 = 0.01;
+  const eH2so4 = 0.17 - (rtOverF / 2) * Math.log((pSo2 * aw * aw) / Math.pow(cAcid, 3));
+  const eCu = 0.34;
+  const deltaE = Math.round((eH2so4 - eCu) * 1000) / 1000;
+  const spontaneous = deltaE > 0.01 && aw <= 0.25;
+  return {
+    system,
+    eCathodeV: Math.round(eH2so4 * 1000) / 1000,
+    eAnodeV: eCu,
+    deltaEV: deltaE,
+    spontaneous,
+    detail: `Nernst (T=${Math.round(T)} K, c≈${cAcid.toFixed(1)} M, a_w=${aw.toFixed(2)}): E(H₂SO₄/SO₂)=+${eH2so4.toFixed(2)} V vs E°(Cu²⁺/Cu)=+0.34 V → ΔE=${deltaE >= 0 ? '+' : ''}${deltaE.toFixed(2)} V`,
+  };
+}
+
 export interface RedoxPairEvaluation {
   matched: boolean;
   spontaneous: boolean;
@@ -302,7 +391,23 @@ export function evaluateRedoxPair(
 
   const cathode = oxSide.spec; // 得电子被还原
   const anode = redSide.spec; // 失电子被氧化
-  const deltaE0Volt = Math.round((cathode.e0Volt - anode.e0Volt) * 1000) / 1000;
+  const tempK = cond?.tempK ?? 298.15;
+  const rtOverF = (GAS_CONSTANT_R * tempK) / FARADAY_F;
+  const oxMs = resolveMediumState(oxSide.node, cond?.solvent);
+  const redMs = resolveMediumState(redSide.node, cond?.solvent);
+  const nernstShift = (spec: HalfReactionSpec, ms: ReturnType<typeof resolveMediumState>): number => {
+    const c = ms.molarity;
+    if (!c || Math.abs(c - 1.0) < 0.15) return 0;
+    const aw = Math.max(0.01, Math.min(1.0, ms.waterActivity > 0 ? ms.waterActivity : 1.0));
+    if (spec.id === 'h_plus_h2') return rtOverF * Math.log(c);
+    if (spec.id === 'cl2_cl') return -(rtOverF / 2) * Math.log(c * c);
+    if (spec.id === 'mno4_mn2') return (rtOverF / 5) * (8 * Math.log(c) - 4 * Math.log(aw));
+    if (spec.id === 'cr2o7_cr3') return (rtOverF / 6) * (14 * Math.log(c) - 7 * Math.log(aw));
+    return 0;
+  };
+  const eCatEff = cathode.e0Volt + nernstShift(cathode, oxMs);
+  const eAnEff = anode.e0Volt + nernstShift(anode, redMs);
+  const deltaE0Volt = Math.round((eCatEff - eAnEff) * 1000) / 1000;
   const nTransferred = lcm(cathode.electrons, anode.electrons);
   const cMult = Math.round(nTransferred / cathode.electrons);
   const aMult = Math.round(nTransferred / anode.electrons);
@@ -352,7 +457,6 @@ export function evaluateRedoxPair(
     };
   }
 
-  const tempK = cond?.tempK ?? 298.15;
   const solvent = cond?.solvent;
   const catalystText = (cond?.catalyst ?? '').trim();
   const lightMode = cond?.lightMode ?? 'dark';

@@ -1,4 +1,5 @@
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
+import { resolveMediumState } from '../kernel/mediumState';
 import {
   ALL_SLOT_IDS,
   ALL_WIDGET_IDS,
@@ -10889,6 +10890,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       iupac_en: resolvedIupacEn,
       common_name: resolvedCommon,
       inchikey: resolvedInchiKey,
+      medium_state: resolveMediumState({ title: resolvedTitle, graph: importedGraph }),
     };
     set((s) => ({
       undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],

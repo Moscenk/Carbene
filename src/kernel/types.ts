@@ -263,6 +263,19 @@ export interface NuclearReactionMeta {
   massDefectU?: number;
 }
 
+export interface MediumState {
+  /** 'neat' = 纯化合物/无水液态/气态/固态; 'aqueous' = 水溶液; 'organic' = 有机相 */
+  phase: 'neat' | 'aqueous' | 'organic';
+  /** 溶质摩尔浓度 (mol/L)，如浓盐酸 ~12 M、稀盐酸 ~1 M、浓硝酸 ~15.8 M、稀硝酸 ~2 M */
+  molarity?: number;
+  /** 水活度 a(H2O) ∈ [0, 1]：纯水/稀溶液 ≈ 1.0，浓酸 0.01–0.45，无水纯品 = 0 */
+  waterActivity: number;
+  /** Hammett 酸度函数 H₀（无水/浓强酸介质判据，如无水 HF ≈ -11.0、98% H₂SO₄ ≈ -11.9） */
+  hammettH0?: number;
+  /** 可选介质显示标签 */
+  label?: string;
+}
+
 export interface CanvasNode {
   id: string;
   title: string;
@@ -287,6 +300,8 @@ export interface CanvasNode {
   common_name?: string;
   /** 27 位标准 InChIKey */
   inchikey?: string;
+  /** 介质与活度状态（用于 Nernst 动态电势分流与无水/水相体系区分） */
+  medium_state?: MediumState;
   /** 若该节点是从某条反应边展开到画布上的关键中间体，记录其归属反应边键（供一键收回） */
   intermediate_of_edge_id?: string;
   /**

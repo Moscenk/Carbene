@@ -6,6 +6,8 @@
 
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
 import { balanceReactionEquation } from './dagAndExport';
+import { isAnhydrousNeat, isAqueousMedium, resolveMediumState } from './mediumState';
+import { evaluateNernstAcidRedox } from './inorganicRedoxEngine';
 import type { CanvasNode, ChemGraph } from './types';
 import type {
   SandboxDeductionResult,
@@ -449,9 +451,6 @@ export function deduceGeneralInorganicAndOrganicRules(
   selectedNodes: CanvasNode[],
   cond: SandboxReactionConditions
 ): SandboxDeductionResult | null {
-  const isDiluteAcid = (node: CanvasNode | null | undefined): boolean =>
-    Boolean(node && /稀|dilute/i.test(node.title) && !/浓|conc|发烟/i.test(node.title));
-
   // 水溶液混合物卡片（如「双氧水 (30% 过氧化氢溶液)」smiles = OO.O）：剥离独立水分子组分，提取有效溶质分子式
   const extractAqueousSoluteFormula = (g: ChemGraph): string | null => {
     if (g.atoms.length < 2) return null;
@@ -1598,10 +1597,11 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
-  // === 11. 铜 + 浓/稀硝酸（浓硝酸生成 NO₂，稀硝酸生成 NO） ===
+  // === 11. 铜 + 浓/稀硝酸（由 Nernst 方程按实际 [H+]/[NO3-] 浓度与水活度分流 NO₂ vs NO） ===
   const cuNode = get('Cu');
   if (cuNode && hno3 && selectedNodes.length === 2) {
-    const isDil = isDiluteAcid(hno3);
+    const nernst = evaluateNernstAcidRedox('hno3_metal', hno3, cond.tempK, cond.solvent);
+    const isDil = nernst.preferredProduct === 'NO';
     return buildBalancedResult({
       reactantNodes: [cuNode, hno3],
       products: [
@@ -1613,8 +1613,8 @@ export function deduceGeneralInorganicAndOrganicRules(
         ? '铜与稀硝酸氧化还原（3 Cu + 8 HNO₃(稀) → 3 Cu(NO₃)₂ + 2 NO↑ + 4 H₂O）'
         : '铜与浓硝酸氧化还原（Cu + 4 HNO₃(浓) → Cu(NO₃)₂ + 2 NO₂↑ + 2 H₂O）',
       summary: isDil
-        ? '稀硝酸将 Cu 氧化为蓝色 Cu²⁺，自身还原为无色 NO 气体（遇空气迅速氧化为红棕色 NO₂）。'
-        : '浓硝酸作为强氧化剂将 Cu 氧化为蓝色 Cu²⁺，自身还原为红棕色 NO₂ 气体（ΔE° ≈ +0.62 V）。',
+        ? `${nernst.detail}。稀硝酸将 Cu 氧化为蓝色 Cu²⁺，自身还原为无色 NO 气体（遇空气迅速氧化为红棕色 NO₂）。`
+        : `${nernst.detail}。浓硝酸作为强氧化剂将 Cu 氧化为蓝色 Cu²⁺，自身还原为红棕色 NO₂ 气体。`,
       stepLabel: '氧化还原',
       reagentsText: isDil ? '稀硝酸氧化还原' : '浓硝酸氧化还原',
       reactionClass: 'inorganic_redox_fast',
@@ -1843,21 +1843,147 @@ export function deduceGeneralInorganicAndOrganicRules(
     });
   }
 
-  // === 14. 硅酸盐 + 强酸 / SiO2 + HF ===
+  // === 14. 硅酸盐 + 强酸 / SiO2 + 无水 HF vs HF 水溶液 / 无水 HF + SbF5 超强酸 / Fe + HF ===
   const sio2 = get('O2Si');
+  const gH2SiF6 = () =>
+    mkGraph(
+      'gr-h2sif6',
+      [
+        { id: 1, z: 14, x: 0, y: 0, fc: -2 },
+        { id: 2, z: 9, x: 0, y: -44, lp: 3 },
+        { id: 3, z: 9, x: 38, y: -22, lp: 3 },
+        { id: 4, z: 9, x: 38, y: 22, lp: 3 },
+        { id: 5, z: 9, x: 0, y: 44, lp: 3 },
+        { id: 6, z: 9, x: -38, y: 22, lp: 3 },
+        { id: 7, z: 9, x: -38, y: -22, lp: 3 },
+        { id: 8, z: 1, x: -76, y: -24, fc: 1 },
+        { id: 9, z: 1, x: 76, y: -24, fc: 1 },
+      ],
+      [
+        { from: 1, to: 2, order: 1 },
+        { from: 1, to: 3, order: 1 },
+        { from: 1, to: 4, order: 1 },
+        { from: 1, to: 5, order: 1 },
+        { from: 1, to: 6, order: 1 },
+        { from: 1, to: 7, order: 1 },
+      ]
+    );
   if (sio2 && hf) {
+    const hfMs = resolveMediumState(hf, cond.solvent);
+    const useAqComplex = isAqueousMedium(hfMs);
+    if (useAqComplex) {
+      return buildBalancedResult({
+        reactantNodes: [sio2, hf],
+        products: [
+          { title: '氟硅酸 (H₂SiF₆)', graph: gH2SiF6() },
+          { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+        ],
+        explicitCoeffs: { reactantCoeffs: [1, 6], productCoeffs: [1, 2] },
+        title: '氢氟酸水溶液刻蚀二氧化硅（SiO₂ + 6 HF(aq) → H₂SiF₆ + 2 H₂O）',
+        summary: '在氢氟酸水溶液中，高键能 Si–F 键驱动玻璃/石英溶解，初生 SiF₄ 迅速与过量 HF 络合生成水溶性强酸氟硅酸（H₂SiF₆）。',
+        stepLabel: '酸碱络合',
+        reagentsText: 'HF 水溶液刻蚀',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -138,
+        cond,
+      });
+    }
     return buildBalancedResult({
       reactantNodes: [sio2, hf],
       products: [
-        { title: '四氟化硅', graph: gSiF4() },
+        { title: '四氟化硅 (SiF₄)', graph: gSiF4() },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: '氢氟酸刻蚀二氧化硅（SiO₂ + 4 HF → SiF₄ + 2 H₂O）',
-      summary: '高键能 Si–F 键驱动 HF 选择性溶解玻璃/石英，生成挥发性 SiF₄ 与水。',
-      stepLabel: '酸碱反应',
-      reagentsText: 'Si–F 键热力学驱动',
+      title: '无水氟化氢刻蚀二氧化硅（SiO₂ + 4 HF(无水) → SiF₄↑ + 2 H₂O）',
+      summary: '无水/气态 HF（H₀ ≈ -11）中缺少液态水络合介质，高键能 Si–F 键驱动生成挥发性四氟化硅气体 SiF₄↑ 与水。',
+      stepLabel: '无水刻蚀',
+      reagentsText: '无水 HF 气相/液相刻蚀',
       reactionClass: 'acid_base',
       deltaGKjMol: -105,
+      cond,
+    });
+  }
+  const sbf5 = get('F5Sb');
+  if (sbf5 && hf && selectedNodes.length === 2) {
+    const hfMs = resolveMediumState(hf, cond.solvent);
+    if (isAnhydrousNeat(hfMs)) {
+      const gFluoroantimonic = mkGraph(
+        'gr-hsbf6',
+        [
+          { id: 1, z: 51, x: 26, y: 0, fc: -1 },
+          { id: 2, z: 9, x: 26, y: -44, lp: 3 },
+          { id: 3, z: 9, x: 64, y: -22, lp: 3 },
+          { id: 4, z: 9, x: 64, y: 22, lp: 3 },
+          { id: 5, z: 9, x: 26, y: 44, lp: 3 },
+          { id: 6, z: 9, x: -12, y: 22, lp: 3 },
+          { id: 7, z: 9, x: -12, y: -22, lp: 3 },
+          { id: 8, z: 9, x: -64, y: 0, fc: 1, ih: 2, lp: 2 },
+        ],
+        [
+          { from: 1, to: 2, order: 1 },
+          { from: 1, to: 3, order: 1 },
+          { from: 1, to: 4, order: 1 },
+          { from: 1, to: 5, order: 1 },
+          { from: 1, to: 6, order: 1 },
+          { from: 1, to: 7, order: 1 },
+        ]
+      );
+      return buildBalancedResult({
+        reactantNodes: [hf, sbf5],
+        products: [{ title: '氟锑酸 ([H₂F]⁺[SbF₆]⁻)', graph: gFluoroantimonic, spinLabel: '超强酸 H₀ ≈ -28' }],
+        explicitCoeffs: { reactantCoeffs: [2, 1], productCoeffs: [1] },
+        title: '无水 HF 与五氟化锑构筑氟锑酸超强酸（2 HF(无水) + SbF₅ → [H₂F]⁺[SbF₆]⁻）',
+        summary: '强路易斯酸 SbF₅ 夺取无水 HF（H₀ ≈ -11）中的 F⁻ 形成极弱配位阴离子 [SbF₆]⁻，使体系 Hammett 酸度飙升至 H₀ ≈ -28（可质子化烷烃）。',
+        stepLabel: '超强酸络合',
+        reagentsText: '无水 HF / SbF₅',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -92,
+        cond,
+      });
+    }
+  }
+  const feForHf = get('Fe');
+  if (feForHf && hf && selectedNodes.length === 2) {
+    const hfMs = resolveMediumState(hf, cond.solvent);
+    if (isAnhydrousNeat(hfMs) && cond.tempK < 338) {
+      return {
+        matched: false,
+        title: '无水 HF 对铁/碳钢表面钝化（无体相溶解）',
+        summary: '常温无水氟化氢（a_w = 0, H₀ ≈ -11）在铁/碳钢表面迅速形成致密不溶的 FeF₂/FeF₃ 钝化膜，因此工业上可用碳钢储罐储运无水 HF（一旦混水变为氢氟酸水溶液则立即发生剧烈腐蚀并放出 H₂↑）。',
+        newNodes: [],
+        newEdges: [],
+      };
+    }
+    const gFeF2 = mkGraph(
+      'gr-fef2',
+      [
+        { id: 1, z: 26, x: 0, y: 0, fc: 2 },
+        { id: 2, z: 9, x: -56, y: 0, fc: -1, lp: 4 },
+        { id: 3, z: 9, x: 56, y: 0, fc: -1, lp: 4 },
+      ],
+      []
+    );
+    const gH2Gas = mkGraph(
+      'gr-h2-hf',
+      [
+        { id: 1, z: 1, x: -16, y: 0 },
+        { id: 2, z: 1, x: 16, y: 0 },
+      ],
+      [{ from: 1, to: 2, order: 1 }]
+    );
+    return buildBalancedResult({
+      reactantNodes: [feForHf, hf],
+      products: [
+        { title: '氟化亚铁 (FeF₂)', graph: gFeF2 },
+        { title: '氢气 (H₂)', graph: gH2Gas },
+      ],
+      explicitCoeffs: { reactantCoeffs: [1, 2], productCoeffs: [1, 1] },
+      title: '铁与氢氟酸水溶液腐蚀置换（Fe + 2 HF(aq) → FeF₂ + H₂↑）',
+      summary: '水相氢氟酸破坏金属表面氟化物钝化膜，与单质铁发生置换腐蚀生成 FeF₂ 并放出氢气。',
+      stepLabel: '水相酸蚀',
+      reagentsText: 'HF(aq) 置换',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -85,
       cond,
     });
   }
@@ -2790,25 +2916,30 @@ export function deduceGeneralInorganicAndOrganicRules(
     });
   }
 
-  // 12d-4: 铜 / 碳 + 浓硫酸 / 浓硝酸（加热强氧化；稀硫酸不发生此反应）
-  if (cuHsNode && h2so4Node && !isDiluteAcid(h2so4Node) && selectedNodes.length === 2 && cond.tempK >= 350) {
-    return buildBalancedResult({
-      reactantNodes: [cuHsNode, h2so4Node],
-      products: [
-        { title: '硫酸铜 (CuSO₄)', graph: gSulfateSalt(29, 2) },
-        { title: '二氧化硫 (SO₂)', graph: gSO2() },
-        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
-      ],
-      title: '铜与浓硫酸加热反应（Cu + 2 H₂SO₄(浓) → CuSO₄ + SO₂↑ + 2 H₂O）',
-      summary: '加热条件下浓硫酸表现强氧化性与酸性，将铜氧化为 CuSO₄ 并放出 SO₂。',
-      stepLabel: '浓酸氧化',
-      reagentsText: '浓 H₂SO₄ 加热',
-      reactionClass: 'inorganic_redox_heated',
-      deltaGKjMol: -42,
-      cond,
-    });
+  // 12d-4: 铜 / 碳 + 浓硫酸 / 浓硝酸（由 Nernst 方程按实际 [H+] 与水活度 a_w 分流；稀硫酸 ΔE < 0 不反应）
+  if (cuHsNode && h2so4Node && selectedNodes.length === 2 && cond.tempK >= 350) {
+    const nernst = evaluateNernstAcidRedox('h2so4_metal', h2so4Node, cond.tempK, cond.solvent);
+    if (nernst.spontaneous) {
+      return buildBalancedResult({
+        reactantNodes: [cuHsNode, h2so4Node],
+        products: [
+          { title: '硫酸铜 (CuSO₄)', graph: gSulfateSalt(29, 2) },
+          { title: '二氧化硫 (SO₂)', graph: gSO2() },
+          { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+        ],
+        title: '铜与浓硫酸加热反应（Cu + 2 H₂SO₄(浓) → CuSO₄ + SO₂↑ + 2 H₂O）',
+        summary: `${nernst.detail}。加热且极低水活度条件下浓硫酸电势抬升至氧化铜阈值以上，将铜氧化为 CuSO₄ 并放出 SO₂。`,
+        stepLabel: '浓酸氧化',
+        reagentsText: '浓 H₂SO₄ 加热',
+        reactionClass: 'inorganic_redox_heated',
+        deltaGKjMol: -42,
+        cond,
+      });
+    }
   }
-  if (cElemNode && h2so4Node && !isDiluteAcid(h2so4Node) && selectedNodes.length === 2 && cond.tempK >= 350) {
+  if (cElemNode && h2so4Node && selectedNodes.length === 2 && cond.tempK >= 350) {
+    const nernst = evaluateNernstAcidRedox('h2so4_metal', h2so4Node, cond.tempK, cond.solvent);
+    if (nernst.spontaneous) {
     return buildBalancedResult({
       reactantNodes: [cElemNode, h2so4Node],
       products: [
@@ -2824,6 +2955,7 @@ export function deduceGeneralInorganicAndOrganicRules(
       deltaGKjMol: -55,
       cond,
     });
+    }
   }
   if (cElemNode && hno3 && selectedNodes.length === 2 && cond.tempK >= 330) {
     return buildBalancedResult({

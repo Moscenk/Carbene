@@ -7,6 +7,8 @@
  */
 
 import { analyzeGraphLocal, cloneGraph, computeSummary, elementByNum } from './localKernel';
+import { isAnhydrousNeat, resolveMediumState } from './mediumState';
+import { evaluateNernstAcidRedox } from './inorganicRedoxEngine';
 import type { CanvasNode, ChemGraph } from './types';
 import type { SandboxSolvent } from './universalReactionSandbox';
 import { INSOLUBLE_ION_PAIRS } from './ionicSolubilityRules';
@@ -874,8 +876,17 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     containsProticOrWater = true;
     anions.push('PO4^3-');
   } else if (formula === 'HF' || formula === 'FH') {
-    pkaAcid = 3.17;
-    containsProticOrWater = true;
+    const hfMs = resolveMediumState(node);
+    if (isAnhydrousNeat(hfMs)) {
+      // 无水液态 HF：强氢键自偶电离，Hammett 酸度 H₀ ≈ -11.0，可对烯烃发生氢氟化加成并与 SbF₅ 构成超强酸
+      pkaAcid = hfMs.hammettH0 ?? -11.0;
+      containsProticOrWater = false;
+      isAlkeneElectrophile = true;
+    } else {
+      // 氢氟酸水溶液：受强 H-F 键与水合作用限制，表观为中弱酸 (pKa = 3.17)
+      pkaAcid = 3.17;
+      containsProticOrWater = true;
+    }
   } else if (formula === 'HCl' || formula === 'ClH') {
     pkaAcid = -6.3;
     containsProticOrWater = true;
@@ -3594,33 +3605,38 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
-  // 8c-3) Scheele 实验室制氯（MnO2 + 4 HCl --(Δ, T >= 333 K)--> MnCl2 + Cl2↑ + 2 H2O）
+  // 8c-3) Scheele 实验室制氯（MnO2 + 4 HCl(浓) --(Δ, T >= 333 K)--> MnCl2 + Cl2↑ + 2 H2O）
+  // 由 Nernst 方程按 HCl 浓度与水活度自动分流：稀盐酸 (1 M) 下 ΔE < 0 不反应，浓盐酸 (12 M) + 加热下 ΔE > 0 放出 Cl₂↑
   if (tempK >= 333 && (solvent === 'water' || solvent === 'neat')) {
     const mno2 = profiles.find((p) => p.formula === 'MnO2' || p.formula === 'O2Mn');
     const hcl = profiles.find((p) => p.formula === 'ClH' || p.formula === 'HCl');
     if (mno2 && hcl) {
-      const mncl2 = buildFullIonPairGraph('Mn2+', 'Cl-', 'scheele-mncl2');
-      const cl2 = buildStandardSmallGraph('Cl2', 'scheele-cl2');
-      const h2o = buildStandardSmallGraph('H2O', 'scheele-h2o');
-      if (mncl2 && cl2 && h2o) {
-        const dg = -24.0;
-        const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
-        pathways.push({
-          title: `二氧化锰氧化浓盐酸制氯气（${mno2.title} + 4 ${hcl.title} —[Δ]→ MnCl₂ + Cl₂ + 2 H₂O）`,
-          reactionClass: 'redox_inorganic',
-          severity: 'warning',
-          confidenceTier: 'high',
-          summary: `加热条件（${Math.round(tempK)} K ≥ 333 K）下二氧化锰将浓盐酸中的 Cl⁻ 氧化为黄绿色有毒氯气 Cl₂↑，同时自身还原为 MnCl₂（Scheele 经典实验室制氯反应，${kin.halfLifeLabel}）。`,
-          deltaGKjMol: dg,
-          kinetics: kin,
-          participatingNodeIds: [mno2.id, hcl.id],
-          reactantCoeffs: [1, 4],
-          products: [
-            { graph: mncl2, title: '氯化锰', coeff: 1, notes: 'Mn(IV) 还原生成的二价锰盐' },
-            { graph: cl2, title: '氯气', coeff: 1, notes: 'Cl⁻ 氧化逸出的剧毒黄绿色气体 Cl₂↑' },
-            { graph: h2o, title: '水', coeff: 2, isByproduct: true, notes: '氧原子质子化生成的水' },
-          ],
-        });
+      const hclNode = nodes.find((n) => n.id === hcl.id);
+      const nernst = evaluateNernstAcidRedox('mno2_hcl', hclNode, tempK, solvent);
+      if (nernst.spontaneous) {
+        const mncl2 = buildFullIonPairGraph('Mn2+', 'Cl-', 'scheele-mncl2');
+        const cl2 = buildStandardSmallGraph('Cl2', 'scheele-cl2');
+        const h2o = buildStandardSmallGraph('H2O', 'scheele-h2o');
+        if (mncl2 && cl2 && h2o) {
+          const dg = Math.round(-2 * 96.485 * nernst.deltaEV * 10) / 10;
+          const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
+          pathways.push({
+            title: `二氧化锰氧化浓盐酸制氯气（${mno2.title} + 4 ${hcl.title} —[Δ]→ MnCl₂ + Cl₂ + 2 H₂O）`,
+            reactionClass: 'redox_inorganic',
+            severity: 'warning',
+            confidenceTier: 'high',
+            summary: `${nernst.detail}。加热条件（${Math.round(tempK)} K ≥ 333 K）下高浓度 [H⁺]/[Cl⁻] 使电势反转，二氧化锰将浓盐酸中的 Cl⁻ 氧化为黄绿色有毒氯气 Cl₂↑（稀盐酸因 ΔE < 0 无法发生此反应，${kin.halfLifeLabel}）。`,
+            deltaGKjMol: dg,
+            kinetics: kin,
+            participatingNodeIds: [mno2.id, hcl.id],
+            reactantCoeffs: [1, 4],
+            products: [
+              { graph: mncl2, title: '氯化锰', coeff: 1, notes: 'Mn(IV) 还原生成的二价锰盐' },
+              { graph: cl2, title: '氯气', coeff: 1, notes: 'Cl⁻ 氧化逸出的剧毒黄绿色气体 Cl₂↑' },
+              { graph: h2o, title: '水', coeff: 2, isByproduct: true, notes: '氧原子质子化生成的水' },
+            ],
+          });
+        }
       }
     }
   }

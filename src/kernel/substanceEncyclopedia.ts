@@ -13,6 +13,7 @@ import {
   type SqliteSubstanceRow,
 } from './kernelBridge';
 import { isStrictElementalSubstance } from './substanceTaxonomy';
+import type { MediumState } from './types';
 
 export type SubstanceCategory =
   | '溶剂'
@@ -43,6 +44,8 @@ export interface SubstanceEntry {
   ghsHazards: string[];
   safetyTips: string;
   typicalUses: string;
+  /** 可选介质与活度状态（浓/稀酸、无水纯品、水溶液等） */
+  mediumState?: MediumState;
 }
 
 export const SUBSTANCE_CATEGORIES: SubstanceCategory[] = [
@@ -1025,6 +1028,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     ghsHazards: ['极强腐蚀性', '强脱水性'],
     safetyTips: '稀释时必须将浓硫酸沿杯壁缓慢注入大量水中（绝不可将水倒入浓硫酸！）。',
     typicalUses: '混酸硝化、Fischer 酯化催化剂、醇脱水消除、加热氧化 Cu/C（生成 SO₂）、干燥剂。',
+    mediumState: { phase: 'neat', molarity: 18.4, waterActivity: 0.01, hammettH0: -11.9, label: '98% 浓硫酸' },
   },
   {
     id: 'dilute_h2so4',
@@ -1044,6 +1048,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     ghsHazards: ['腐蚀性', '眼损伤'],
     safetyTips: '无浓硫酸的强脱水性与强氧化性，但仍具强酸性与腐蚀性，操作需佩戴护目镜与手套。',
     typicalUses: '活泼金属置换制 H₂（Fe/Zn 等）、金属氧化物酸溶、酯酸性水解、氧化还原反应酸性介质。',
+    mediumState: { phase: 'aqueous', molarity: 1.5, waterActivity: 0.94, label: '稀硫酸 (~1.5 M)' },
   },
   {
     id: 'hno3',
@@ -1063,6 +1068,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     ghsHazards: ['强氧化剂', '极强腐蚀性', '有毒烟雾'],
     safetyTips: '见光分解产生红棕色剧毒 NO₂；与有机物/乙醇剧烈氧化可能爆炸；常温使 Fe/Al 钝化。',
     typicalUses: '芳环亲电硝化（与浓 H₂SO₄ 生成 NO₂⁺）、强氧化消解（与 Cu/P₄S₃ 等反应还原为 NO₂）。',
+    mediumState: { phase: 'aqueous', molarity: 15.8, waterActivity: 0.35, hammettH0: -6.3, label: '68% 浓硝酸 (~15.8 M)' },
   },
   {
     id: 'dilute_hno3',
@@ -1082,6 +1088,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     ghsHazards: ['氧化性', '腐蚀性'],
     safetyTips: '仍具强氧化性与腐蚀性；与金属或还原剂反应放出无色有毒 NO 气体（遇空气迅速氧化为红棕色 NO₂）。',
     typicalUses: '氧化性酸：与 Cu、硫化物、P₄S₃ 等反应通常还原为 NO 气体（区别于浓硝酸生成 NO₂）。',
+    mediumState: { phase: 'aqueous', molarity: 2.0, waterActivity: 0.92, label: '稀硝酸 (~2 M)' },
   },
   {
     id: 'conc_hcl',
@@ -1101,6 +1108,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     ghsHazards: ['极强腐蚀性', '刺激性酸雾'],
     safetyTips: '浓盐酸极易挥发刺激性 HCl 酸雾，必须在通风橱中量取；与强氧化剂（KMnO₄/NaClO）混合会释放剧毒 Cl₂。',
     typicalUses: '与 MnO₂/KMnO₄ 制 Cl₂、配制王水（与浓硝酸 3:1）、脱除金属氧化物、有机酸化与催化。',
+    mediumState: { phase: 'aqueous', molarity: 12.0, waterActivity: 0.45, hammettH0: -4.4, label: '37% 浓盐酸 (~12 M)' },
   },
   {
     id: 'dilute_hcl',
@@ -1120,6 +1128,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     ghsHazards: ['腐蚀性', '刺激性'],
     safetyTips: '挥发性较浓盐酸低，但仍具强酸性与腐蚀性；避免接触皮肤和眼睛。',
     typicalUses: '非氧化性强酸：活泼金属置换制 H₂、碳酸盐制 CO₂、金属氧化物酸溶、酸碱滴定与中和。',
+    mediumState: { phase: 'aqueous', molarity: 1.0, waterActivity: 0.96, label: '稀盐酸 (~1 M)' },
   },
   {
     id: 'naoh',
@@ -1554,7 +1563,28 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     solubility: '与水混溶',
     ghsHazards: ['剧毒', '极强腐蚀性'],
     safetyTips: '严禁使用玻璃器皿（腐蚀 SiO₂），须配戴厚丁腈手套并备葡萄糖酸钙凝胶急救。',
-    typicalUses: '硅烷保护基（TBS/TIPS）脱除、二氧化硅/玻璃蚀刻与半导体清洗。',
+    typicalUses: '硅烷保护基（TBS/TIPS）脱除、二氧化硅/玻璃蚀刻（生成 H₂SiF₆）与半导体清洗。',
+    mediumState: { phase: 'aqueous', molarity: 22.0, waterActivity: 0.55, label: '40% 氢氟酸水溶液 (~22 M)' },
+  },
+  {
+    id: 'anhydrous_hf',
+    nameZh: '无水氟化氢',
+    nameEn: 'Anhydrous hydrogen fluoride (HF)',
+    aliases: ['HF', '无水HF', '液态氟化氢', '氟化氢'],
+    cas: '7664-39-3',
+    category: '常见酸碱',
+    formula: 'HF',
+    mw: 20.01,
+    smiles: 'F',
+    mpC: '-83.6 °C',
+    bpC: '19.5 °C',
+    density: '0.99 g/cm³ (19.5 °C)',
+    pka: 'H₀ ≈ -11.0 (无水自偶电离)',
+    solubility: '极性强氢键质子溶剂，与水剧烈放热混溶',
+    ghsHazards: ['剧毒', '极强腐蚀性', '易挥发'],
+    safetyTips: '常温即可沸腾逸出剧毒气体，碳钢因表面生成致密氟化铁膜可储运无水 HF，但遇水会立即剧烈腐蚀；严禁接触玻璃与皮肤。',
+    typicalUses: 'Hammett 酸度 H₀ ≈ -11 强酸介质、与 SbF₅ 构筑氟锑酸超强酸、烯烃氢氟化加成、无水蚀刻 SiO₂ 生成 SiF₄↑。',
+    mediumState: { phase: 'neat', molarity: 49.5, waterActivity: 0, hammettH0: -11.0, label: '无水氟化氢 (H₀ ≈ -11)' },
   },
   {
     id: 'mix-ammonia-aq',
@@ -1735,6 +1765,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     ghsHazards: ['强氧化剂', '腐蚀性'],
     safetyTips: '避光冷存，切勿与丙酮、金属屑或还原剂混放；接触皮肤会发白灼伤。',
     typicalUses: '绿色氧化剂、硼氢化-氧化第二步、硫醚氧化及食人鱼洗液配制。',
+    mediumState: { phase: 'aqueous', molarity: 9.8, waterActivity: 0.72, label: '30% 过氧化氢水溶液' },
   },
   {
     id: 'mix-aqua-regia',
