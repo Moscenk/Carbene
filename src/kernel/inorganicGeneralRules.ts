@@ -449,10 +449,69 @@ export function deduceGeneralInorganicAndOrganicRules(
   selectedNodes: CanvasNode[],
   cond: SandboxReactionConditions
 ): SandboxDeductionResult | null {
+  const isDiluteAcid = (node: CanvasNode | null | undefined): boolean =>
+    Boolean(node && /稀|dilute/i.test(node.title) && !/浓|conc|发烟/i.test(node.title));
+
+  // 水溶液混合物卡片（如「双氧水 (30% 过氧化氢溶液)」smiles = OO.O）：剥离独立水分子组分，提取有效溶质分子式
+  const extractAqueousSoluteFormula = (g: ChemGraph): string | null => {
+    if (g.atoms.length < 2) return null;
+    const adj = new Map<number, number[]>();
+    for (const a of g.atoms) adj.set(a.id, []);
+    for (const b of g.bonds) {
+      adj.get(b.from)?.push(b.to);
+      adj.get(b.to)?.push(b.from);
+    }
+    const visited = new Set<number>();
+    const comps: ChemGraph['atoms'][] = [];
+    for (const a of g.atoms) {
+      if (visited.has(a.id)) continue;
+      const stack = [a.id];
+      const comp: ChemGraph['atoms'] = [];
+      visited.add(a.id);
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        const node = g.atoms.find((x) => x.id === cur);
+        if (node) comp.push(node);
+        for (const nxt of adj.get(cur) ?? []) {
+          if (!visited.has(nxt)) {
+            visited.add(nxt);
+            stack.push(nxt);
+          }
+        }
+      }
+      comps.push(comp);
+    }
+    if (comps.length < 2) return null;
+    const nonWater: ChemGraph['atoms'][] = [];
+    let waterCount = 0;
+    for (const comp of comps) {
+      const idSet = new Set(comp.map((a) => a.id));
+      const subGraph: ChemGraph = {
+        ...g,
+        atoms: comp,
+        bonds: g.bonds.filter((b) => idSet.has(b.from) && idSet.has(b.to)),
+      };
+      const sf = computeSummary(subGraph).formula;
+      if (sf === 'H2O') waterCount++;
+      else nonWater.push(comp);
+    }
+    if (waterCount > 0 && nonWater.length === 1) {
+      const idSet = new Set(nonWater[0].map((a) => a.id));
+      return computeSummary({
+        ...g,
+        atoms: nonWater[0],
+        bonds: g.bonds.filter((b) => idSet.has(b.from) && idSet.has(b.to)),
+      }).formula;
+    }
+    return null;
+  };
+
   const byFormula = new Map<string, CanvasNode>();
   for (const n of selectedNodes) {
     const f = computeSummary(n.graph).formula;
     if (!byFormula.has(f)) byFormula.set(f, n);
+    const soluteF = extractAqueousSoluteFormula(n.graph);
+    if (soluteF && !byFormula.has(soluteF)) byFormula.set(soluteF, n);
   }
   const get = (...fs: string[]) => fs.map((f) => byFormula.get(f)).find(Boolean) ?? null;
 
@@ -1539,22 +1598,27 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
-  // === 11. 铜 + 浓硝酸 -> Cu(NO3)2 + 2 NO2 + 2 H2O ===
+  // === 11. 铜 + 浓/稀硝酸（浓硝酸生成 NO₂，稀硝酸生成 NO） ===
   const cuNode = get('Cu');
-  if (cuNode && hno3) {
+  if (cuNode && hno3 && selectedNodes.length === 2) {
+    const isDil = isDiluteAcid(hno3);
     return buildBalancedResult({
       reactantNodes: [cuNode, hno3],
       products: [
         { title: '硝酸铜 (Cu(NO₃)₂)', graph: gMetalNitrate(29, 2) },
-        { title: '二氧化氮', graph: gNO2() },
+        isDil ? { title: '一氧化氮 (NO)', graph: gNO() } : { title: '二氧化氮 (NO₂)', graph: gNO2() },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: '铜与浓硝酸氧化还原（Cu + 4 HNO₃(浓) → Cu(NO₃)₂ + 2 NO₂ + 2 H₂O）',
-      summary: '浓硝酸作为强氧化剂将 Cu 氧化为蓝色 Cu²⁺，自身还原为红棕色 NO₂ 气体（ΔE° ≈ +0.62 V）。',
+      title: isDil
+        ? '铜与稀硝酸氧化还原（3 Cu + 8 HNO₃(稀) → 3 Cu(NO₃)₂ + 2 NO↑ + 4 H₂O）'
+        : '铜与浓硝酸氧化还原（Cu + 4 HNO₃(浓) → Cu(NO₃)₂ + 2 NO₂↑ + 2 H₂O）',
+      summary: isDil
+        ? '稀硝酸将 Cu 氧化为蓝色 Cu²⁺，自身还原为无色 NO 气体（遇空气迅速氧化为红棕色 NO₂）。'
+        : '浓硝酸作为强氧化剂将 Cu 氧化为蓝色 Cu²⁺，自身还原为红棕色 NO₂ 气体（ΔE° ≈ +0.62 V）。',
       stepLabel: '氧化还原',
-      reagentsText: '浓硝酸氧化还原',
+      reagentsText: isDil ? '稀硝酸氧化还原' : '浓硝酸氧化还原',
       reactionClass: 'inorganic_redox_fast',
-      deltaGKjMol: -120,
+      deltaGKjMol: isDil ? -145 : -120,
       cond,
     });
   }
@@ -2726,8 +2790,8 @@ export function deduceGeneralInorganicAndOrganicRules(
     });
   }
 
-  // 12d-4: 铜 / 碳 + 浓硫酸 / 浓硝酸（加热强氧化）
-  if (cuHsNode && h2so4Node && selectedNodes.length === 2 && cond.tempK >= 350) {
+  // 12d-4: 铜 / 碳 + 浓硫酸 / 浓硝酸（加热强氧化；稀硫酸不发生此反应）
+  if (cuHsNode && h2so4Node && !isDiluteAcid(h2so4Node) && selectedNodes.length === 2 && cond.tempK >= 350) {
     return buildBalancedResult({
       reactantNodes: [cuHsNode, h2so4Node],
       products: [
@@ -2744,7 +2808,7 @@ export function deduceGeneralInorganicAndOrganicRules(
       cond,
     });
   }
-  if (cElemNode && h2so4Node && selectedNodes.length === 2 && cond.tempK >= 350) {
+  if (cElemNode && h2so4Node && !isDiluteAcid(h2so4Node) && selectedNodes.length === 2 && cond.tempK >= 350) {
     return buildBalancedResult({
       reactantNodes: [cElemNode, h2so4Node],
       products: [

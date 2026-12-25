@@ -192,6 +192,12 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
         if (a.radical_electrons === 1) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateD);
         else if (a.radical_electrons >= 2) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateT);
+        if (
+          (a.explicit_zero_h || (atoms.length === 1 && bonds.length === 0 && a.implicit_h === 0 && !a.formal_charge)) &&
+          bonds.length === 0
+        ) {
+          mol.setAtomAbnormalValence(idx, 0);
+        }
         idToOcl.set(a.id, idx);
       }
       for (const b of bonds) {

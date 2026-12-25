@@ -84,6 +84,8 @@ export interface AtomNode {
   is_aromatic?: boolean;
   /** 反应中间体中参与成键/去质子的活性位氢（如 Wheland σ-络合物的 ipso-H），智能模式下默认显式保留 */
   is_active_site_h?: boolean;
+  /** 显式零氢标记（对应 V2000 原子行 valence=15 或 SMILES 方括号零氢单原子如 [S]/[C]/[P]/[Si]，防止 perceiveImplicitH 误补为 H₂S/CH₄） */
+  explicit_zero_h?: boolean;
 }
 
 export interface BondEdge {

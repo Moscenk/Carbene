@@ -1245,6 +1245,7 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
     const y = parseFloat(line.slice(10, 20).trim()) || 0;
     const z = parseFloat(line.slice(20, 30).trim()) || 0;
     const sym = line.slice(31, 34).trim() || 'C';
+    const valenceCode = parseInt(line.slice(48, 51).trim(), 10) || 0;
     const meta = elementBySymbol(sym);
     raw.atoms.push({
       id: i + 1,
@@ -1255,6 +1256,7 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
       implicit_h: 0,
       pos_2d: [Math.round((300 + x * 46) * 10) / 10, Math.round((240 - y * 46) * 10) / 10],
       pos_3d: Math.abs(z) > 1e-4 ? [x, y, z] : null,
+      ...(valenceCode === 15 ? { explicit_zero_h: true } : {}),
     });
   }
 

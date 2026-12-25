@@ -297,6 +297,15 @@ export function perceiveImplicitHAndLonePairs(graph: ChemGraph): void {
     const explicitSum = explicitBondOrderSum(graph, atom.id);
     const elem = elementByNum(atom.atomic_num);
 
+    // 显式零氢原子（如 V2000 valence=15 / 单质 [S]、[C]、[P]、[Si]、[B]、[Se]、[Te]、[As]）：
+    // 严格保留 implicit_h = 0，绝不误补为 H₂S / CH₄ / PH₃
+    if (atom.explicit_zero_h && explicitSum === 0) {
+      atom.implicit_h = 0;
+      const nb = elem.valence_electrons - atom.formal_charge - atom.radical_electrons;
+      atom.lone_pairs = nb >= 2 ? Math.floor(nb / 2) : 0;
+      continue;
+    }
+
     const isMainGroupMetal = [3, 4, 11, 12, 13, 19, 20, 31, 37, 38, 49, 50, 55, 56, 81, 82, 83].includes(atom.atomic_num);
     // 复合铝氢负离子（如 [AlH4-]）保留 4 价隐式氢，不可被主族金属零氢规则清零
     if (

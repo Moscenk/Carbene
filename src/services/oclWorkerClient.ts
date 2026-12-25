@@ -43,6 +43,9 @@ async function smilesTo2DMolfileMainThread(smiles: string): Promise<string> {
     import('../editor2d/geometry'),
   ]);
   const mol = Molecule.fromSmiles(smiles);
+  if (mol && mol.getAllAtoms() === 1 && /^\[[A-Z][a-z]?\]$/.test(smiles.trim())) {
+    mol.setAtomAbnormalValence(0, 0);
+  }
   mol.inventCoordinates();
   refineOclMolecule2DLayout(Molecule, mol);
   return mol.toMolfile();

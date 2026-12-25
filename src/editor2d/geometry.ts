@@ -1530,6 +1530,8 @@ export interface Clean2DAtomPayload {
   atomic_num: number;
   formal_charge: number;
   radical_electrons: number;
+  implicit_h?: number;
+  explicit_zero_h?: boolean;
   pos_2d?: [number, number];
 }
 
