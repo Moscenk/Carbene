@@ -287,15 +287,29 @@ impl ChemGraph {
                         elem.symbol, atom.id, valence_shell_e, elem.max_octet_electrons
                     ),
                 });
-            } else if elem.period >= 3 && valence_shell_e > 12 {
-                diags.push(ValenceDiag {
-                    atom_id: atom.id,
-                    severity: DiagSeverity::Warning,
-                    message: format!(
-                        "{}#{} 超价态提示（当前价层 {} 电子）",
-                        elem.symbol, atom.id, valence_shell_e
-                    ),
-                });
+            } else if elem.period >= 3 {
+                // 按主族最大合理扩壳价层电子判定超价告警（卤素 Cl/Br/I 支持七价如 IF₇/IO₄⁻；稀有气体支持 XeF₆/[XeF₈]²⁻）
+                let max_hyper_valence_e: u8 = match atom.atomic_num {
+                    17 | 35 | 53 => 14,
+                    36 | 54 | 86 => {
+                        if atom.formal_charge <= -2 {
+                            18
+                        } else {
+                            16
+                        }
+                    }
+                    _ => 12,
+                };
+                if valence_shell_e > max_hyper_valence_e {
+                    diags.push(ValenceDiag {
+                        atom_id: atom.id,
+                        severity: DiagSeverity::Warning,
+                        message: format!(
+                            "{}#{} 超价态提示（当前价层 {} 电子）",
+                            elem.symbol, atom.id, valence_shell_e
+                        ),
+                    });
+                }
             }
         }
 

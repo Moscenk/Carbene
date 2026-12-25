@@ -46,7 +46,7 @@
 
 ![Carbene v1.0.0 暖白工作台：对称极简顶栏、三图标布局切换、二层整栏+页签工作区与左侧竖排底栏（自适应零死白）](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.0.0 2D 高配位正交/45° × 外展排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.0.0 2D 高配位排布、新版纯实线内切圆弧大 π 键、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
 
 ![Carbene v1.0.0 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
 

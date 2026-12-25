@@ -20,7 +20,7 @@ import {
   recomputeStoichDagWasm,
   runCurvedArrowsWasm,
 } from './chemCoreWasm';
-import { analyzeGraphLocal, applyCurvedArrowsLocal } from './localKernel';
+import { analyzeGraphLocal, applyCurvedArrowsLocal, runValenceDiagnostics } from './localKernel';
 import { getWebGraphEditModelStatus, predictGraphEditWebOnnx } from './webGraphEditOnnx';
 import {
   downloadWebOnnxSuiteModel,
@@ -120,7 +120,19 @@ export async function analyzeGraph(
     return invoke<AnalyzeGraphResponse>('analyze_graph', { graph, perceiveH });
   }
   if (await ensureChemCoreWasm()) {
-    return analyzeGraphWasm(graph, perceiveH);
+    const res = await analyzeGraphWasm(graph, perceiveH);
+    // 同步统一使用最新主族超价规则（IF₇ 14e / XeF₆ 16e / [XeF₈]²⁻ 18e），防止旧版 WASM 缓存误报超价虚线圈
+    const freshDiags = runValenceDiagnostics(res.graph);
+    return {
+      ...res,
+      graph: {
+        ...res.graph,
+        overlays: {
+          ...res.graph.overlays,
+          diagnostics: freshDiags,
+        },
+      },
+    };
   }
   return analyzeGraphLocal(graph, perceiveH);
 }
