@@ -879,9 +879,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
   /**
    * 开放多折锯齿链单侧偏移路径构建：
-   * - 凹拐点采用内切正圆弧（r = a_i - 0.2L）；
-   * - 凸拐点采用以顶点为圆心、半径 0.2L 的平滑外绕正圆弧（避免强行直线跨凸顶点穿键或折出尖角）；
-   * - 相邻圆弧的端点之间直接以直线段相连（天然与两侧圆弧 G¹ 相切且恒距化学键 0.2L）。
+   * - 每个凹拐点按完整等边多边形内切圆生成完整圆弧（r = a - 0.2L̄，圆心角覆盖相邻两条完整键，如 120° 锯齿链对应 120° 完整圆弧）；
+   * - 相邻完整圆弧的端点之间直接以单条直线段连接（自然越过中间凸顶点，无延长切线、无外绕圆弧、无尖角折点）；
    * - 返回 SVG d、精确总长度 totalLength 及外部取代基拥挤度 crowdScore。
    */
   const buildZigzagDelocPath = (
@@ -925,36 +924,63 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       outX: number;
       outY: number;
       rArc: number;
+      largeArcFlag: number;
       sweepFlag: number;
       arcLen: number;
     }
     const concaveArcs: ConcaveArcSeg[] = [];
     for (let i = 1; i < chainPts.length - 1; i++) {
       const [vx, vy] = chainPts[i];
+      const [px, py] = chainPts[i - 1];
+      const [nxp, nyp] = chainPts[i + 1];
       const uPrev = segUnits[i - 1];
       const uNext = segUnits[i];
-      const nPrev = segNormals[i - 1];
-      const nNext = segNormals[i];
       const turn = uPrev[0] * uNext[1] - uPrev[1] * uNext[0];
       if (Math.abs(turn) < 1e-3) continue;
       if (turn * sideSign > 0) {
-        // 凹拐点：内切正圆弧（r = a_i - 0.2L̄）；凸拐点不延长切线、不画外绕弧，由相邻圆弧端点直接直线连接
-        const v1x = -uPrev[0];
-        const v1y = -uPrev[1];
-        const v2x = uNext[0];
-        const v2y = uNext[1];
-        const alpha = Math.acos(Math.max(-1, Math.min(1, v1x * v2x + v1y * v2y)));
-        const halfA = Math.min(alpha * 0.5, (82 * Math.PI) / 180);
-        const maxHalfSeg = Math.min(segLens[i - 1], segLens[i]) * 0.48;
-        const apothem = maxHalfSeg * Math.tan(halfA);
+        // 凹拐点：按完整等边多边形补齐，取覆盖相邻两键的完整内切圆弧（r = a - 0.2L̄）
+        const e1x = -uPrev[0];
+        const e1y = -uPrev[1];
+        const e2x = uNext[0];
+        const e2y = uNext[1];
+        const alpha = Math.acos(Math.max(-1, Math.min(1, e1x * e2x + e1y * e2y)));
+        const halfA = Math.min(Math.max(alpha * 0.5, (35 * Math.PI) / 180), (82 * Math.PI) / 180);
+        const bxRaw = e1x + e2x;
+        const byRaw = e1y + e2y;
+        const bLen = Math.hypot(bxRaw, byRaw);
+        if (bLen < 1e-4) continue;
+        const bx = bxRaw / bLen;
+        const by = byRaw / bLen;
+        const localL = (segLens[i - 1] + segLens[i]) * 0.5;
+        const circumR = localL / Math.max(0.2, 2 * Math.cos(halfA));
+        const apothem = circumR * Math.sin(halfA);
         const rArc = Math.max(3.5, apothem - dOff);
-        const tanBack = (rArc + dOff) / Math.max(0.18, Math.tan(halfA));
-        const inX = vx - uPrev[0] * tanBack + nPrev[0] * dOff;
-        const inY = vy - uPrev[1] * tanBack + nPrev[1] * dOff;
-        const outX = vx + uNext[0] * tanBack + nNext[0] * dOff;
-        const outY = vy + uNext[1] * tanBack + nNext[1] * dOff;
-        const sweepFlag = turn > 0 ? 1 : 0;
-        const arcAngle = Math.PI - 2 * halfA;
+        const ocx = vx + bx * circumR;
+        const ocy = vy + by * circumR;
+
+        let aIn = Math.atan2(py - ocy, px - ocx);
+        let aOut = Math.atan2(nyp - ocy, nxp - ocx);
+        // 若端点原子存在可见元素标签，仅向内微缩弧端以免压字
+        const sweepDir = turn > 0 ? 1 : -1;
+        if (i === 1 && labelLayouts.get(chainIds[0])?.visible) {
+          aIn += sweepDir * (12.5 / Math.max(10, rArc));
+        }
+        if (i === chainPts.length - 2 && labelLayouts.get(chainIds[chainIds.length - 1])?.visible) {
+          aOut -= sweepDir * (12.5 / Math.max(10, rArc));
+        }
+        let sweep = aOut - aIn;
+        if (sweepDir > 0) {
+          while (sweep < 0) sweep += 2 * Math.PI;
+          while (sweep > 2 * Math.PI) sweep -= 2 * Math.PI;
+        } else {
+          while (sweep > 0) sweep -= 2 * Math.PI;
+          while (sweep < -2 * Math.PI) sweep += 2 * Math.PI;
+        }
+        const arcAngle = Math.abs(sweep);
+        const inX = ocx + rArc * Math.cos(aIn);
+        const inY = ocy + rArc * Math.sin(aIn);
+        const outX = ocx + rArc * Math.cos(aOut);
+        const outY = ocy + rArc * Math.sin(aOut);
         concaveArcs.push({
           vertIdx: i,
           inX,
@@ -962,13 +988,14 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           outX,
           outY,
           rArc,
-          sweepFlag,
+          largeArcFlag: arcAngle > Math.PI ? 1 : 0,
+          sweepFlag: sweepDir > 0 ? 1 : 0,
           arcLen: rArc * arcAngle,
         });
       }
     }
 
-    let d = `M ${pStart[0].toFixed(2)} ${pStart[1].toFixed(2)}`;
+    let d = '';
     let curX = pStart[0];
     let curY = pStart[1];
     let totalLength = 0;
@@ -980,55 +1007,37 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       curY = ty;
     };
 
-    // 相邻凹圆弧端点（及首尾端）直接直线连接；仅当直连线段与中间凸拐角净距不足（< 0.12L̄）时，在凸顶点角平分线外侧 dOff 处加单点折连避让
-    const connectWithClearance = (
-      x1: number,
-      y1: number,
-      x2: number,
-      y2: number,
-      fromVertIdx: number,
-      toVertIdx: number
-    ) => {
-      const sdx = x2 - x1;
-      const sdy = y2 - y1;
-      const slen = Math.hypot(sdx, sdy);
-      if (slen > 1e-3) {
-        const minClearance = 0.12 * avgDisplayBondLen;
-        for (let vi = fromVertIdx + 1; vi < toVertIdx; vi++) {
-          const [cx, cy] = chainPts[vi];
-          const nPrev = segNormals[vi - 1];
-          const nNext = segNormals[vi];
-          let bx = nPrev[0] + nNext[0];
-          let by = nPrev[1] + nNext[1];
-          const bLen = Math.hypot(bx, by);
-          if (bLen < 1e-4) continue;
-          bx /= bLen;
-          by /= bLen;
-          const t = Math.max(0, Math.min(1, ((cx - x1) * sdx + (cy - y1) * sdy) / (slen * slen)));
-          const px = x1 + sdx * t;
-          const py = y1 + sdy * t;
-          const signedClear = (px - cx) * bx + (py - cy) * by;
-          if (signedClear < minClearance) {
-            pushLine(cx + bx * dOff, cy + by * dOff);
-          }
-        }
-      }
-      pushLine(x2, y2);
-    };
-
     if (concaveArcs.length === 0) {
-      connectWithClearance(curX, curY, pEnd[0], pEnd[1], 0, chainPts.length - 1);
+      d = `M ${pStart[0].toFixed(2)} ${pStart[1].toFixed(2)}`;
+      pushLine(pEnd[0], pEnd[1]);
     } else {
-      let prevVertIdx = 0;
-      for (const arc of concaveArcs) {
-        connectWithClearance(curX, curY, arc.inX, arc.inY, prevVertIdx, arc.vertIdx);
+      const firstArc = concaveArcs[0];
+      if (firstArc.vertIdx === 1) {
+        // 首段键已由首个完整圆弧覆盖，直接从圆弧起点起笔
+        d = `M ${firstArc.inX.toFixed(2)} ${firstArc.inY.toFixed(2)}`;
+        curX = firstArc.inX;
+        curY = firstArc.inY;
+      } else {
+        d = `M ${pStart[0].toFixed(2)} ${pStart[1].toFixed(2)}`;
+        pushLine(firstArc.inX, firstArc.inY);
+      }
+
+      for (let k = 0; k < concaveArcs.length; k++) {
+        const arc = concaveArcs[k];
+        if (k > 0) {
+          // 相邻完整圆弧的端点之间直接用直线段连接
+          pushLine(arc.inX, arc.inY);
+        }
         totalLength += arc.arcLen;
-        d += ` A ${arc.rArc.toFixed(2)} ${arc.rArc.toFixed(2)} 0 0 ${arc.sweepFlag} ${arc.outX.toFixed(2)} ${arc.outY.toFixed(2)}`;
+        d += ` A ${arc.rArc.toFixed(2)} ${arc.rArc.toFixed(2)} 0 ${arc.largeArcFlag} ${arc.sweepFlag} ${arc.outX.toFixed(2)} ${arc.outY.toFixed(2)}`;
         curX = arc.outX;
         curY = arc.outY;
-        prevVertIdx = arc.vertIdx;
       }
-      connectWithClearance(curX, curY, pEnd[0], pEnd[1], prevVertIdx, chainPts.length - 1);
+
+      const lastArc = concaveArcs[concaveArcs.length - 1];
+      if (lastArc.vertIdx < chainPts.length - 2) {
+        pushLine(pEnd[0], pEnd[1]);
+      }
     }
 
     // 统计该侧外部取代基与近邻原子拥挤度（用于对称等长锯齿链选更空旷一侧）
