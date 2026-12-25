@@ -92,6 +92,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 左下角按钮/菜单更名为 **「绘图参数」**，其内的「统一线宽」更名为 **「粗细倍率」**（删去 px 单位，默认标准 **`1.0× = 1.0 px`**，范围 **`0.5×–2.0×`**）；同一倍率 `n` 同时驱动键/离域弧/Clar 箭头/方括号线宽、**键的中心距**，以及**卡片与节点编辑器内分子图面的原子字号、字体粗细、形式电荷徽章与孤对电子点**（全部按 `n` 倍等比缩放）；只影响卡片内物质与标注，不改卡片标题字号，也不改顶栏全局字体大小设置。按钮入口同步改为调色板图标，菜单项统一为「原子显示 / 电子密度 / 屏幕布局」，说明入口为「说明文档」。
   - 开放锯齿离域链保留完整内切圆弧、相邻弧端直线直连；修复纯 2D 下六螺烯前景终环 3 粗键层级与 `cb-deloc-cut-*` 平行裁剪断口；应用内说明文档扩充至 **6 标签页图文版**（新增「2. 图面显示与渲染规则」双 SVG 图解）。
 - **修复 OCL 笼状/螺烯立体写入覆盖双键**：`Bold` 与双键不再被写成单键楔形立体，六螺烯导入/检索恢复 **C₂₆H₁₆**、**六螺烯 / hexahelicene** 中英命名与 **Clar 迁移虚线箭头**；`hexahelicene` / `[6]helicene` / `六螺烯` 均可直接命中规范结构，新增回归测试 #168。
+- **修复前景粗键图层错位**：自动 3D 优化写入的 `pos_3d` 曾优先于显式前景立体键（`Bold` / `Wedge` / `HollowWedge`）参与交叉层级判定，导致六螺烯等笼状投影在 3D 优化完成后把前景粗键误压到左下背景环下方（每次截图因为等待优化完成都会复现）；现显式前景键优先级高于 3D Z，仅在两者同级时再按 Z / 下方 Y 决定压盖。
 
 ### v1.0.0 正式版新特性亮点（13 组件「整栏 + 页签」工作区 · 单栏自适应零空隙 · 通用分批异构枚举 · 高区分度语义配色 · Macro Lab 重绘 · AI `ChemMarkdown`）
 - **1.0.0 发布日收尾更新（卡片命名 · 语义色彩 · 状态栏与线宽 · 健康门禁）**：
@@ -549,6 +550,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Tightens molecule-wide multi-bond spacing and delocalized $\Pi$ ring/arc inset to **`0.10L̄`** at the default `1.0 px` stroke, scaling linearly with the thickness multiplier (`0.5×–2.0×` → `0.05L̄–0.20L̄`), with `2.0×` Bold foreground strokes and compensated inner double-bond spacing.
   - Renames the Appearance/Settings "unified stroke width" slider to **"Thickness multiplier"** (px unit removed; default **`1.0× = 1.0 px`**, range **`0.5×–2.0×`**). The same factor `n` scales bond/delocalized-arc/Clar-arrow/bracket strokes, **bond-center spacing**, and the **atom font size, font weight, formal-charge badges and lone-pair dots inside cards and node editors** (all ×n), affecting only the substance drawing and its annotations — not card title typography or the global top-bar font-size setting. The entry button now uses a palette icon; menu items are unified as 原子显示 / 电子密度 / 屏幕布局, with the manual entry labeled 说明文档.
 - **Fixes OCL cage/helicene stereo writes overwriting double bonds**: Bold/double bonds are no longer rewritten as single-bond wedge/dash stereo, restoring **C₂₆H₁₆**, the **六螺烯 / hexahelicene** names and **Clar migration dashed arrows** on import/search; `hexahelicene` / `[6]helicene` / `六螺烯` resolve directly, with regression test #168.
+- **Fixes foreground-Bold layer inversion**: `pos_3d` from automatic 3D optimization used to override explicit front stereo bonds (`Bold` / `Wedge` / `HollowWedge`) in crossing order, pushing the foreground helicene ring beneath the lower-left ring once 3D optimization completed (so every screenshot showed the wrong layer); explicit front stereo priority now wins, with 3D Z / lower-Y used only to break ties.
   - Upgrades the in-app manual to **6 tabs** with a dedicated **Display & Rendering Rules** tab and dual SVG diagrams, and fixes pure-2D `[6]helicene` bold foreground ring z-ordering & `cb-deloc-cut-*` parallel mask cutouts.
 
 ### What's New in v1.0.0

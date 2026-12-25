@@ -2185,9 +2185,18 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
     cdp = new CdpClient(page.webSocketDebuggerUrl);
     await cdp.open();
     await cdp.send('Runtime.enable');
-    for (let i = 0; i < 80; i++) {
-      if (await cdp.evalVal(`Boolean(window.__promoReady)`)) break;
+    await cdp.send('Page.enable');
+    // 显式导航到本进程静态服务器上的播放器页面，避免 Edge 启动时 /json 首次返回 about:blank 或新标签页
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/promo_player.html` });
+    for (let i = 0; i < 120; i++) {
+      const st = await cdp.evalVal(`({ ready: Boolean(window.__promoReady), fn: typeof window.__promoRenderAt === 'function', href: location.href })`);
+      if (st && st.ready && st.fn) break;
       await sleep(150);
+    }
+    const fnOk = await cdp.evalVal(`typeof window.__promoRenderAt === 'function'`);
+    if (!fnOk) {
+      const hrefNow = await cdp.evalVal(`location.href`);
+      throw new Error(`promo player did not initialize at ${hrefNow}`);
     }
     const startTs = Date.now();
     for (let f = 0; f < totalFrames; f++) {
