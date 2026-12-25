@@ -798,32 +798,16 @@ export const ThemeModal: React.FC = () => {
                   <span className="text-xs text-slate-300">统一线宽（键 / 离域弧 / Clar 箭头 / 方括号）</span>
                   <span className="font-mono text-xs text-slate-200">{bondStrokeWidth.toFixed(1)}px</span>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <div className="inline-flex border border-[color:var(--cb-border)] overflow-hidden shrink-0">
-                    {([1.5, 2.0, 2.5, 3.0] as const).map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        onClick={() => setBondStrokeWidth(w)}
-                        className={`px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
-                          Math.abs(bondStrokeWidth - w) < 0.05 ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                        }`}
-                      >
-                        {w.toFixed(1)}px
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={4}
-                    step={0.1}
-                    value={bondStrokeWidth}
-                    onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
-                    className="flex-1 min-w-[100px] accent-[var(--cb-accent)] cursor-pointer"
-                    aria-label="分子线条粗细"
-                  />
-                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={5}
+                  step={0.1}
+                  value={bondStrokeWidth}
+                  onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
+                  className="w-full accent-[var(--cb-accent)] cursor-pointer"
+                  aria-label="分子线条粗细（1.0–5.0 px）"
+                />
               </div>
 
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-800/70">

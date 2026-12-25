@@ -1244,7 +1244,7 @@ export interface WorkspaceState {
   cardShowHillFormula: boolean;
   /** 是否在分子卡片底部显示分子量 MW（默认开启） */
   cardShowMw: boolean;
-  /** 2D 分子化学键与离域大Π键统一渲染线宽（CSS px，默认 2.0，范围 1.0–4.0） */
+  /** 2D 分子化学键与离域大Π键统一渲染线宽（CSS px，默认 2.0，范围 1.0–5.0） */
   bondStrokeWidth: number;
   /** 顶栏状态指示灯在任务完成/成功/失败后的颜色持续时长（秒，默认 3s） */
   statusLightDurationSec: number;
@@ -2549,7 +2549,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_bond_stroke_width_v1') : null;
       const n = raw ? Number(raw) : NaN;
-      if (Number.isFinite(n) && n >= 1 && n <= 4) return Math.round(n * 10) / 10;
+      if (Number.isFinite(n) && n >= 1 && n <= 5) return Math.round(n * 10) / 10;
     } catch {
       // ignore
     }
@@ -8005,7 +8005,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ cardShowMw: show });
   },
   setBondStrokeWidth: (width) => {
-    const clamped = Math.max(1.0, Math.min(4.0, Math.round((Number(width) || 2.0) * 10) / 10));
+    const clamped = Math.max(1.0, Math.min(5.0, Math.round((Number(width) || 2.0) * 10) / 10));
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('carbene_bond_stroke_width_v1', String(clamped));

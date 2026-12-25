@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Carbene — 本地化学画布与反应推演工作台",
+        "title": "Carbene——开源免费的本地化学实验室",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
