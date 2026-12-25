@@ -198,6 +198,7 @@ export function runWebApproxRefine(
   graph.atoms.forEach((a, idx) => idToIdx.set(a.id, idx));
   const bonds: Array<{ i: number; j: number; order: number; r0: number }> = [];
   const bondedSet = new Set<string>();
+  const bondR0Map = new Map<string, number>();
   const adj: number[][] = Array.from({ length: n }, () => []);
 
   for (const b of graph.bonds) {
@@ -207,8 +208,10 @@ export function runWebApproxRefine(
     const ord = b.order >= 3 ? 3 : b.order >= 2 ? 2 : b.order === 1.5 ? 1.5 : 1;
     const key = i < j ? `${i}-${j}` : `${j}-${i}`;
     if (!bondedSet.has(key)) {
+      const r0 = idealCovLength(symbols[i], symbols[j], ord);
       bondedSet.add(key);
-      bonds.push({ i, j, order: ord, r0: idealCovLength(symbols[i], symbols[j], ord) });
+      bondR0Map.set(key, r0);
+      bonds.push({ i, j, order: ord, r0 });
       adj[i].push(j);
       adj[j].push(i);
     }
@@ -231,16 +234,31 @@ export function runWebApproxRefine(
       if (bestParent >= 0) {
         const key = bestParent < h ? `${bestParent}-${h}` : `${h}-${bestParent}`;
         if (!bondedSet.has(key)) {
+          const r0 = idealCovLength(symbols[bestParent], symbols[h], 1);
           bondedSet.add(key);
+          bondR0Map.set(key, r0);
           bonds.push({
             i: bestParent,
             j: h,
             order: 1,
-            r0: idealCovLength(symbols[bestParent], symbols[h], 1),
+            r0,
           });
           adj[bestParent].push(h);
           adj[h].push(bestParent);
         }
+      }
+    }
+  }
+
+  // 预计算 1-3 键角对集合：非键范德华排斥必须排除 1-2 与 1-3 对，防止将 O-N-O / O-S-O / O-O-O 强行推成 180° 直线
+  const pair13Set = new Set<string>();
+  for (let c = 0; c < n; c++) {
+    const nbs = adj[c];
+    for (let a = 0; a < nbs.length; a++) {
+      for (let b = a + 1; b < nbs.length; b++) {
+        const u = nbs[a];
+        const v = nbs[b];
+        pair13Set.add(u < v ? `${u}-${v}` : `${v}-${u}`);
       }
     }
   }
@@ -302,35 +320,66 @@ export function runWebApproxRefine(
       forces[b.j][2] -= uz * f;
     }
 
-    // 2) 1-3 键角撑开势（VSEPR 目标角）
+    // 2) 1-3 键角撑开势（基于孤对电子与单电子的 VSEPR 目标角）
     for (let c = 0; c < n; c++) {
       const nbs = adj[c];
       if (nbs.length < 2) continue;
-      const hasMulti = bonds.some(
-        (b) => (b.i === c || b.j === c) && b.order >= 2
+      const maxOrder = bonds.reduce(
+        (m, b) => (b.i === c || b.j === c ? Math.max(m, b.order) : m),
+        1
       );
+      const hasMulti = maxOrder >= 2;
       const deg = nbs.length;
-      const angleDeg =
-        deg === 2
-          ? hasMulti || symbols[c] === 'B'
-            ? 172
-            : symbols[c] === 'O' || symbols[c] === 'S'
-              ? 106
-              : 118
-          : deg === 3
-            ? hasMulti || symbols[c] === 'B' || symbols[c] === 'Al'
-              ? 120
-              : 109.5
-            : deg === 4
-              ? 109.5
-              : 90;
+      const lp = c < nHeavy ? (graph.atoms[c].lone_pairs ?? 0) : 0;
+      const rad = c < nHeavy ? (graph.atoms[c].radical_electrons ?? 0) : 0;
+      const symC = symbols[c];
+      // 检测 NO2 自由基（无论写为 N(=O)[O] 还是 [O-][N+]=O）：3 原子分子、中心 N 连 2 个 O 且含未成对电子
+      const isNo2Radical =
+        deg === 2 &&
+        symC === 'N' &&
+        n === 3 &&
+        symbols[nbs[0]] === 'O' &&
+        symbols[nbs[1]] === 'O' &&
+        graph.atoms.some((a) => (a.radical_electrons ?? 0) > 0);
+      let angleDeg: number;
+      if (deg === 2) {
+        if (maxOrder >= 3) {
+          angleDeg = 180;
+        } else if (isNo2Radical) {
+          angleDeg = 134.1; // NO2 实验键角 134.1°
+        } else if (lp === 0 && rad === 0) {
+          // 无孤对电子与单电子的二配位中心（CO2、CS2、NO2+、N2O、N3-、丙二烯 =C=、BeCl2）：180° 直线型
+          angleDeg = hasMulti || symC === 'Be' || symC === 'B' || symC === 'Hg' || symC === 'Zn' ? 180 : 120;
+        } else if (lp === 0 && rad === 1) {
+          angleDeg = 134; // 单电子自由基中心（如三线态卡宾 / 自由基）
+        } else if (lp === 1) {
+          // 1 对孤对电子（SO2 119.5°、O3 116.8°、NO2- 115°、ClO2 117.5°、单线态卡宾）
+          angleDeg = symC === 'S' ? 119.5 : symC === 'O' ? 116.8 : symC === 'N' ? 115.4 : 117;
+        } else {
+          // >= 2 对孤对电子（H2O 104.5°、H2S、OF2、ClO2-）
+          angleDeg = symC === 'O' || symC === 'S' ? 104.5 : 106;
+        }
+      } else if (deg === 3) {
+        angleDeg =
+          lp === 0 && (hasMulti || symC === 'B' || symC === 'Al' || symC === 'C' || symC === 'N' || symC === 'S')
+            ? 120
+            : lp >= 1
+              ? 107
+              : 109.5;
+      } else if (deg === 4) {
+        angleDeg = 109.5;
+      } else {
+        angleDeg = 90;
+      }
       const angleRad = (angleDeg * Math.PI) / 180;
       for (let a = 0; a < nbs.length; a++) {
         for (let b = a + 1; b < nbs.length; b++) {
           const u = nbs[a];
           const v = nbs[b];
-          const du = idealCovLength(symbols[c], symbols[u], 1);
-          const dv = idealCovLength(symbols[c], symbols[v], 1);
+          const kU = c < u ? `${c}-${u}` : `${u}-${c}`;
+          const kV = c < v ? `${c}-${v}` : `${v}-${c}`;
+          const du = bondR0Map.get(kU) ?? idealCovLength(symC, symbols[u], 1);
+          const dv = bondR0Map.get(kV) ?? idealCovLength(symC, symbols[v], 1);
           const target13 = Math.sqrt(Math.max(0.5, du * du + dv * dv - 2 * du * dv * Math.cos(angleRad)));
           const dx = coords[v][0] - coords[u][0];
           const dy = coords[v][1] - coords[u][1];
@@ -354,10 +403,11 @@ export function runWebApproxRefine(
       }
     }
 
-    // 3) 非键范德华排斥 + 跨片段正负离子静电吸引
+    // 3) 非键范德华排斥 + 跨片段正负离子静电吸引（排除 1-2 键合对与 1-3 键角对）
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
-        if (bondedSet.has(`${i}-${j}`)) continue;
+        const pairKey = `${i}-${j}`;
+        if (bondedSet.has(pairKey) || pair13Set.has(pairKey)) continue;
         const dx = coords[j][0] - coords[i][0];
         const dy = coords[j][1] - coords[i][1];
         const dz = coords[j][2] - coords[i][2];

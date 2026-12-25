@@ -115,12 +115,15 @@ fn build_force_field_terms(
         if nbs.len() < 2 {
             continue;
         }
+        let atom_c = &graph.atoms[c];
         let theta0 = ideal_angle_rad(
             atomic_nums[c],
             topo.max_bond_order[c],
             rings.atom_is_aromatic[c],
             rings.atom_smallest_ring[c],
             nbs.len(),
+            atom_c.lone_pairs,
+            atom_c.radical_electrons,
         );
         for a in 0..nbs.len() {
             for b in (a + 1)..nbs.len() {
@@ -1015,7 +1018,15 @@ fn ideal_bond_length(z1: u8, z2: u8, order: u8, both_arom: bool) -> f64 {
     }
 }
 
-fn ideal_angle_rad(z: u8, max_order: u8, is_arom: bool, smallest_ring: u8, deg: usize) -> f64 {
+fn ideal_angle_rad(
+    z: u8,
+    max_order: u8,
+    is_arom: bool,
+    smallest_ring: u8,
+    deg: usize,
+    lone_pairs: u8,
+    radical_electrons: u8,
+) -> f64 {
     if smallest_ring == 3 {
         return 60.0_f64.to_radians();
     }
@@ -1025,8 +1036,27 @@ fn ideal_angle_rad(z: u8, max_order: u8, is_arom: bool, smallest_ring: u8, deg: 
     if smallest_ring == 5 && (is_arom || max_order == 2) {
         return 108.0_f64.to_radians();
     }
-    if max_order == 3 || (deg == 2 && max_order == 2 && z == 6) {
+    if max_order == 3 {
         return PI; // 180°
+    }
+    if deg == 2 {
+        if lone_pairs == 0 && radical_electrons == 0 && (max_order == 2 || matches!(z, 4 | 5 | 6)) {
+            return PI; // CO2 / CS2 / NO2+ / N2O / N3- / allene =C=
+        }
+        if lone_pairs == 0 && radical_electrons == 1 {
+            return 134.1_f64.to_radians(); // NO2 radical / triplet carbene
+        }
+        if lone_pairs == 1 {
+            return match z {
+                16 => 119.5_f64.to_radians(), // SO2
+                8 => 116.8_f64.to_radians(),  // O3
+                7 => 115.4_f64.to_radians(),  // NO2-
+                _ => 118.0_f64.to_radians(),
+            };
+        }
+        if lone_pairs >= 2 {
+            return 104.5_f64.to_radians(); // H2O / H2S / OF2
+        }
     }
     if is_arom || max_order == 2 {
         return 120.0_f64.to_radians();

@@ -262,8 +262,48 @@ export function renderDelocalizedPi3DOverlay(
     });
   }
 
-  // 2. 非环 / 部分离域大 π 键：沿键内侧偏移 0.16 Å 绘制 1:1 虚线圆柱
+  // 2. 非环 / 部分离域大 π 键：
+  //    - 开放共轭链（如 NO₂ / O₃ / NO₂⁻ / RCOO⁻ / 烯丙基 / 锯齿离域链）：沿内侧拐点绘制平滑 3D 虚线弧；
+  //    - 星型/分叉体系（如 CO₃²⁻ / NO₃⁻ / SO₄²⁻）：沿各键内侧偏移 0.17 Å 绘制 1:1 虚线圆柱。
   const bondById = new Map(graph.bonds.map((b) => [b.id, b]));
+  const drawDashedPolyline3D = (poly: Vec3[], dashLen = 0.14, gapLen = 0.14) => {
+    if (poly.length < 2) return;
+    // 按弧长均匀步进采样 1:1 虚线圆柱
+    const cumLen: number[] = [0];
+    for (let i = 1; i < poly.length; i++) {
+      cumLen.push(cumLen[i - 1] + vLen(vSub(poly[i], poly[i - 1])));
+    }
+    const totalLen = cumLen[cumLen.length - 1];
+    if (totalLen < 0.08) return;
+    const sampleAt = (s: number): Vec3 => {
+      const clamped = Math.max(0, Math.min(totalLen, s));
+      let lo = 0;
+      let hi = cumLen.length - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (cumLen[mid] <= clamped) lo = mid;
+        else hi = mid;
+      }
+      const segLen = cumLen[hi] - cumLen[lo];
+      const t = segLen > 1e-6 ? (clamped - cumLen[lo]) / segLen : 0;
+      return vAdd(vScale(poly[lo], 1 - t), vScale(poly[hi], t));
+    };
+    const period = dashLen + gapLen;
+    for (let s = 0; s < totalLen; s += period) {
+      const sEnd = Math.min(totalLen, s + dashLen);
+      if (sEnd - s < 0.04) break;
+      viewer.addCylinder({
+        start: sampleAt(s),
+        end: sampleAt(sEnd),
+        radius: 0.052,
+        fromCap: 1,
+        toCap: 1,
+        color: piColor,
+        opacity: 0.9,
+      });
+    }
+  };
+
   for (const grp of deloc.acyclicGroups) {
     const grpPts: Vec3[] = [];
     for (const aid of grp.atomIds) {
@@ -271,6 +311,100 @@ export function renderDelocalizedPi3DOverlay(
       if (p) grpPts.push(p);
     }
     if (grpPts.length < 2) continue;
+
+    // 判断是否为无分叉开放链（所有节点在 grp 内度数 ≤ 2），尝试提取有序原子链
+    let chainIds: number[] | null = null;
+    if (grp.orderedAtomIds && grp.orderedAtomIds.length >= 3) {
+      chainIds = grp.orderedAtomIds;
+    } else if (grp.atomIds.length >= 3) {
+      const gAdj = new Map<number, number[]>();
+      for (const aid of grp.atomIds) gAdj.set(aid, []);
+      for (const bid of grp.bondIds) {
+        const b = bondById.get(bid);
+        if (!b) continue;
+        gAdj.get(b.from)?.push(b.to);
+        gAdj.get(b.to)?.push(b.from);
+      }
+      const maxDeg = Math.max(...Array.from(gAdj.values()).map((a) => a.length));
+      const ends = Array.from(gAdj.entries()).filter(([, a]) => a.length === 1).map(([id]) => id);
+      if (maxDeg <= 2 && ends.length === 2) {
+        const seq: number[] = [ends[0]];
+        let prev = -1;
+        let cur = ends[0];
+        while (seq.length < grp.atomIds.length) {
+          const nxt = (gAdj.get(cur) ?? []).find((x) => x !== prev);
+          if (nxt === undefined) break;
+          seq.push(nxt);
+          prev = cur;
+          cur = nxt;
+        }
+        if (seq.length >= 3) chainIds = seq;
+      }
+    }
+
+    if (chainIds) {
+      const chainPts = chainIds
+        .map((id) => posByAtomId.get(id))
+        .filter((p): p is Vec3 => Boolean(p));
+      if (chainPts.length >= 3) {
+        const offDist = 0.17;
+        const trimDist = 0.16;
+        // 为每个顶点求内侧偏移点：拐角取内角平分线，端点沿相邻键垂线向同一内侧偏移
+        const offsetPts: Vec3[] = [];
+        for (let i = 0; i < chainPts.length; i++) {
+          const p = chainPts[i];
+          if (i === 0) {
+            const pNext = chainPts[1];
+            const pNext2 = chainPts[2];
+            const d1 = vNorm(vSub(pNext, p));
+            const d2 = vNorm(vSub(pNext2, pNext));
+            const bend = vSub(d2, vScale(d1, vDot(d2, d1)));
+            const perp = vLen(bend) > 1e-3 ? vNorm(bend) : vNorm(vCross(d1, { x: 0, y: 0, z: 1 }));
+            offsetPts.push(vAdd(vAdd(p, vScale(d1, trimDist)), vScale(perp, offDist)));
+          } else if (i === chainPts.length - 1) {
+            const pPrev = chainPts[i - 1];
+            const pPrev2 = chainPts[i - 2];
+            const d1 = vNorm(vSub(p, pPrev));
+            const d0 = vNorm(vSub(pPrev2, pPrev));
+            const bend = vSub(d0, vScale(d1, vDot(d0, d1)));
+            const perp = vLen(bend) > 1e-3 ? vNorm(bend) : vNorm(vCross(d1, { x: 0, y: 0, z: 1 }));
+            offsetPts.push(vAdd(vSub(p, vScale(d1, trimDist)), vScale(perp, offDist)));
+          } else {
+            const u = vNorm(vSub(chainPts[i - 1], p));
+            const v = vNorm(vSub(chainPts[i + 1], p));
+            const bis = vAdd(u, v);
+            const bisLen = vLen(bis);
+            const halfSin = Math.max(0.45, Math.sqrt(Math.max(0.1, (1 - vDot(u, v)) * 0.5)));
+            const inDir =
+              bisLen > 1e-2 ? vScale(bis, 1 / bisLen) : vNorm(vCross(v, { x: 0, y: 0, z: 1 }));
+            offsetPts.push(vAdd(p, vScale(inDir, Math.min(offDist * 1.45, offDist / halfSin))));
+          }
+        }
+        // 在内侧偏移点之间做二次 Bézier 圆角采样，生成连续光滑 3D 弧线
+        const smoothPoly: Vec3[] = [offsetPts[0]];
+        for (let i = 1; i < offsetPts.length - 1; i++) {
+          const p0 = i === 1 ? offsetPts[0] : vScale(vAdd(offsetPts[i - 1], offsetPts[i]), 0.5);
+          const p1 = offsetPts[i];
+          const p2 =
+            i === offsetPts.length - 2
+              ? offsetPts[offsetPts.length - 1]
+              : vScale(vAdd(offsetPts[i], offsetPts[i + 1]), 0.5);
+          const steps = 10;
+          for (let k = 1; k <= steps; k++) {
+            const t = k / steps;
+            const omt = 1 - t;
+            const pt = vAdd(
+              vAdd(vScale(p0, omt * omt), vScale(p1, 2 * omt * t)),
+              vScale(p2, t * t)
+            );
+            smoothPoly.push(pt);
+          }
+        }
+        drawDashedPolyline3D(smoothPoly, 0.14, 0.14);
+        continue;
+      }
+    }
+
     const gCenter: Vec3 = {
       x: grpPts.reduce((s, p) => s + p.x, 0) / grpPts.length,
       y: grpPts.reduce((s, p) => s + p.y, 0) / grpPts.length,
