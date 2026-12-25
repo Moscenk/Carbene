@@ -1492,7 +1492,7 @@ function drawPrologue(localT) {
   ctx.fillRect(W / 2 + 126, H / 2 - 4 + (1 - t1) * 14, 128, 46);
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 26px "Sarasa UI SC", monospace';
-  ctx.fillText('v1.0.0', W / 2 + 190, H / 2 + 28 + (1 - t1) * 14);
+  ctx.fillText(CFG.brand.version || 'v1.0.1', W / 2 + 190, H / 2 + 28 + (1 - t1) * 14);
   ctx.restore();
 
   const t2 = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.9) / 0.5)));
@@ -1529,7 +1529,7 @@ function drawMetrics(scene, localT) {
 
   ctx.fillStyle = c.accent;
   ctx.font = '700 20px "Sarasa UI SC", monospace';
-  ctx.fillText('CARBENE v1.0.0  ·  0' + (idx + 1) + ' / 0' + cards.length, W / 2, H / 2 - 148);
+  ctx.fillText('CARBENE ' + (CFG.brand.version || 'v1.0.1') + '  ·  0' + (idx + 1) + ' / 0' + cards.length, W / 2, H / 2 - 148);
 
   ctx.fillStyle = dark ? '#FFFFFF' : '#181715';
   ctx.font = '800 132px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
@@ -1677,6 +1677,79 @@ async function drawBoardShowcase(scene, localT) {
   ctx.restore();
 }
 
+function drawChapterCard(scene, localT, globalT) {
+  const dark = Boolean(scene.dark);
+  const accent = scene.accentToken || '#C8231B';
+  ctx.fillStyle = dark ? '#0F1115' : '#FAF9F6';
+  ctx.fillRect(0, 0, W, H);
+  drawGrid(dark);
+
+  // Top progress bar
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, W * Math.min(1, globalT / totalSec), 6);
+
+  // Left vertical Swiss accent bar
+  const barE = easeOutQuint(Math.min(1, localT / 0.38));
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 22 * barE, H);
+
+  // Subtle exit fade on last 0.28s
+  const exitAlpha = Math.min(1, Math.max(0, (scene.durationSec - localT) / 0.28));
+  const e1 = easeOutQuint(Math.min(1, localT / 0.42));
+  const e2 = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.18) / 0.42)));
+
+  ctx.save();
+  ctx.globalAlpha = e1 * exitAlpha;
+  ctx.textAlign = 'left';
+
+  // Big ghost chapter number on right
+  ctx.fillStyle = dark ? 'rgba(255,255,255,0.05)' : 'rgba(24,23,21,0.05)';
+  ctx.font = '900 340px "Sarasa UI SC", monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(scene.chapterNo || '01', W - 110, H / 2 + 125);
+
+  ctx.textAlign = 'left';
+  // Eyebrow pill
+  const eyebrow = (scene.actLabel || 'CHAPTER') + '  ·  CARBENE ' + (CFG.brand.version || 'v1.0.1');
+  ctx.fillStyle = accent;
+  ctx.font = '700 22px "Sarasa UI SC", monospace';
+  ctx.fillText(eyebrow, 160, H / 2 - 108 + (1 - e1) * 18);
+
+  // Main chapter title
+  ctx.fillStyle = dark ? '#FFFFFF' : '#181715';
+  ctx.font = '800 68px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(scene.titleZh || '', 160, H / 2 - 14 + (1 - e1) * 24);
+
+  // Accent rule
+  ctx.fillStyle = accent;
+  ctx.fillRect(160, H / 2 + 24, 180 * e2, 5);
+
+  // Subtitle
+  ctx.globalAlpha = e2 * exitAlpha;
+  ctx.fillStyle = dark ? '#C8C3B8' : '#57534B';
+  ctx.font = '500 28px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(scene.subtitleZh || '', 160, H / 2 + 86 + (1 - e2) * 14);
+
+  // Optional tags row
+  if (Array.isArray(scene.tags) && scene.tags.length > 0) {
+    let tx = 160;
+    const ty = H / 2 + 150;
+    ctx.font = '600 18px "Sarasa UI SC", monospace';
+    for (const tag of scene.tags) {
+      const tw = Math.ceil(ctx.measureText(tag).width) + 32;
+      ctx.fillStyle = dark ? '#171B24' : '#FFFFFF';
+      ctx.fillRect(tx, ty - 28, tw, 40);
+      ctx.strokeStyle = dark ? '#2E3545' : '#D4CFC4';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(tx, ty - 28, tw, 40);
+      ctx.fillStyle = dark ? '#E2E8F0' : '#2A2823';
+      ctx.fillText(tag, tx + 16, ty - 1);
+      tx += tw + 14;
+    }
+  }
+  ctx.restore();
+}
+
 async function renderAt(tSec) {
   const globalT = Math.max(0, Math.min(totalSec, tSec));
   let idx = timeline.findIndex((s) => globalT >= s.start && globalT < s.end);
@@ -1686,6 +1759,8 @@ async function renderAt(tSec) {
 
   if (scene.kind === 'kinetic_intro') {
     drawPrologue(localT * (2.4 / Math.max(0.2, scene.durationSec)));
+  } else if (scene.kind === 'chapter_card') {
+    drawChapterCard(scene, localT, globalT);
   } else if (scene.kind === 'kinetic_metrics') {
     drawMetrics(scene, localT);
   } else if (scene.kind === 'board_showcase') {
@@ -1800,22 +1875,26 @@ document.fonts.ready.then(async () => {
 let playing = false;
 let curTime = 0;
 let lastTs = performance.now();
-const audioDelay = (CFG.audio && Number(CFG.audio.delaySec)) || 0;
-const syncBgm = (t, allowPlay) => {
-  if (!bgm) return;
-  if (t < audioDelay) {
-    bgm.pause();
-    if (bgm.currentTime > 0.05) bgm.currentTime = 0;
-    return;
-  }
-  const target = Math.max(0, t - audioDelay);
-  if (allowPlay && bgm.paused) {
-    bgm.currentTime = target;
-    bgm.play().catch(() => {});
-  } else if (!allowPlay && Math.abs(bgm.currentTime - target) > 0.25) {
-    bgm.currentTime = target;
-  }
-};
+  const audioDelay = (CFG.audio && Number(CFG.audio.delaySec)) || 0;
+  const audioLoops = Math.max(1, (CFG.audio && Number(CFG.audio.loops)) || 1);
+  if (bgm && audioLoops > 1) bgm.loop = true;
+  const syncBgm = (t, allowPlay) => {
+    if (!bgm) return;
+    if (t < audioDelay) {
+      bgm.pause();
+      if (bgm.currentTime > 0.05) bgm.currentTime = 0;
+      return;
+    }
+    const rawTarget = Math.max(0, t - audioDelay);
+    const dur = bgm.duration && isFinite(bgm.duration) && bgm.duration > 1 ? bgm.duration : 58.91;
+    const target = audioLoops > 1 ? (rawTarget % dur) : rawTarget;
+    if (allowPlay && bgm.paused) {
+      bgm.currentTime = target;
+      bgm.play().catch(() => {});
+    } else if (!allowPlay && Math.abs(bgm.currentTime - target) > 0.25) {
+      bgm.currentTime = target;
+    }
+  };
 const loop = async (now) => {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
@@ -1881,17 +1960,26 @@ async function encodeMp4FromCanvas(edgeBin, ffmpegBin) {
   ], { stdio: 'ignore' });
 
   const audioDelayMs = Math.round(((config.audio && Number(config.audio.delaySec)) || 0) * 1000);
+  const audioLoops = Math.max(1, (config.audio && Number(config.audio.loops)) || 1);
   const ffArgs = ['-y', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-framerate', String(FPS), '-i', '-'];
-  if (hasBgm) ffArgs.push('-i', bgmFile);
+  if (hasBgm) {
+    if (audioLoops > 1) {
+      ffArgs.push('-stream_loop', String(audioLoops - 1));
+    }
+    ffArgs.push('-i', bgmFile);
+  }
   ffArgs.push(
     '-c:v', 'libx265', '-preset', 'medium', '-crf', '22',
     '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-x265-params', 'log-level=error',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
   );
   if (hasBgm) {
-    if (audioDelayMs > 0) {
-      ffArgs.push('-af', `adelay=${audioDelayMs}|${audioDelayMs},apad=whole_dur=${totalSec.toFixed(2)}`);
-    }
+    const fadeStart = Math.max(0, totalSec - 2.2).toFixed(2);
+    const afChain = [];
+    if (audioDelayMs > 0) afChain.push(`adelay=${audioDelayMs}|${audioDelayMs}`);
+    afChain.push(`apad=whole_dur=${totalSec.toFixed(2)}`);
+    afChain.push(`afade=t=out:st=${fadeStart}:d=2.2`);
+    ffArgs.push('-af', afChain.join(','));
     ffArgs.push('-c:a', 'aac', '-b:a', '192k', '-t', totalSec.toFixed(2));
   }
   ffArgs.push('-movflags', '+faststart', mp4Path);

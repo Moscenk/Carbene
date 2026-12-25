@@ -401,7 +401,7 @@ async function main() {
       { title: '六氟化硫 SF₆', sub: '6 配位 60° 径向均匀排布', query: 'FS(F)(F)(F)(F)F', lp: false },
       { title: '七氟化碘 IF₇', sub: '7 配位 51.4° · 14e 主族扩壳零警告', query: 'FI(F)(F)(F)(F)(F)F', lp: false },
       { title: '富勒烯 C₆₀', sub: '平均键长基准 L̄ · 零红点零短双键粘连', query: 'C12=C3C4=C5C6=C1C7=C8C9=C1C%10=C%11C(=C29)C3=C2C3=C4C4=C5C5=C9C6=C7C6=C7C8=C1C1=C8C%10=C%10C%11=C2C2=C3C3=C4C4=C5C5=C%11C9=C6C6=C7C1=C1C8=C%10C2=C2C3=C4C3=C5C(=C%116)C1=C23', lp: false },
-      { title: '萘 (Clar 迁移箭头)', sub: '统一 2.0px 线宽 · 1:1 虚实比 Clar 箭头', query: 'c1ccc2ccccc2c1', lp: false },
+      { title: '萘 (Clar 迁移箭头)', sub: '默认 1.0px 线宽 · 0.10L̄ · 1:1 Clar 箭头', query: 'c1ccc2ccccc2c1', lp: false },
     ];
     const coordCards = [];
     for (const sp of coordSpecs) {
@@ -409,8 +409,8 @@ async function main() {
       coordCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.0.0 · 2D 高配位排布、新版大 π 键、富勒烯平均键长基准与 IF₇ 零警告核验',
-      '统一 2.0px 线宽 · 纯实线内切圆弧 · 1:1 Clar 迁移箭头',
+      'Carbene v1.0.1 · 2D 高配位排布、0.10L̄ 紧凑多键与大 π 键、富勒烯与 IF₇ 零警告核验',
+      '默认 1.0px 细线宽 · 0.10L̄ 紧凑间距 · 纯实线内切圆弧 · 1:1 Clar 迁移箭头',
       4,
       2,
       coordCards,
@@ -434,8 +434,8 @@ async function main() {
       clarCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.0.0 新特性 · Clar 开壳自由基、无 Halo 交叉断口、结构简式直译与 8e 孤对成对',
-      '第一性原理图论门控 · R/S & E/Z & P/M · 平均键长基准',
+      'Carbene v1.0.1 新特性 · Clar 开壳自由基、无 Halo 平行断口、锯齿离域链与 8e 孤对成对',
+      '第一性原理图论门控 · R/S & E/Z & P/M · 默认 1.0px 线宽 · 0.10L̄',
       3,
       2,
       clarCards,
