@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Palette } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import type { HydrogenDisplayMode } from './geometry';
 
@@ -60,7 +60,7 @@ export const EditorHydrogenBar: React.FC = () => {
         }`}
         title={`绘图参数：${activePreset.label}（点击切换原子与氢显示模式）`}
       >
-        <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+        <Palette className="w-3.5 h-3.5 shrink-0" />
         <span className="whitespace-nowrap">绘图参数</span>
         <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>

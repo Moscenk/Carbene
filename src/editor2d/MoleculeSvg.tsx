@@ -36,6 +36,8 @@ interface MoleculeSvgProps {
   customAtomDisplay?: CustomAtomDisplayOptions;
   renderScale?: number;
   bondStrokeWidth?: number;
+  /** 画布/节点编辑器传入的粗细倍率：父级分组已按该倍率缩放键距与字形几何，这里只负责字重与线宽反算 */
+  typographyScale?: number;
   isNuclearContext?: boolean;
   bracketMode?: 'none' | 'auto' | 'intermediate' | 'transition_state';
   draftArrows?: CurvedArrowOp[];
@@ -92,6 +94,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   customAtomDisplay: customAtomDisplayProp,
   renderScale,
   bondStrokeWidth: bondStrokeWidthProp,
+  typographyScale = 1,
   isNuclearContext: _isNuclearContext = false,
   bracketMode = 'auto',
   draftArrows = [],
@@ -125,18 +128,18 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const storeBondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
   const targetStrokePx = Math.max(
     0.5,
-    Math.min(2.5, bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1.0)
+    Math.min(2.0, bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1.0)
   );
   const safeRenderScale = Math.max(0.05, Math.min(3.5, renderScale ?? 1));
-  // 目标线宽是卡片/画布上的 CSS 像素：换算到 viewBox 单位时必须按当前缩放反算，
-  // 不可再对 baseStroke 做 4.2 的硬封顶（否则缩略图缩放 <1 时线宽会在约 2px 处停滞）。
-  const baseStroke = targetStrokePx / safeRenderScale;
-  // 「粗细倍率」：标准 1.0× = 1.0 px 标准键宽；同一倍率同时缩放卡片/节点编辑器的化学字体粗细与字号
-  // （只作用于分子图面，不改全局顶栏 --cb-text-scale / 界面字号）。
-  const typeScale = targetStrokePx;
-  const scaledFontSize = (base: number) => Math.round(base * typeScale * 100) / 100;
+  // 「粗细倍率」：标准 1.0× = 1.0 px 标准键宽，范围 0.5×–2.0×。
+  // 画布卡片与 2D 节点编辑器由父级分组统一按 typeScale 缩放键距、原子标签、形式电荷、孤对电子与全部标注；
+  // 这里只反算线宽（使最终 CSS 线宽仍为目标 px）并按倍率加重字重（SVG 变换不会改变 font-weight）。
+  const typeScale = Math.max(0.5, Math.min(2.0, typographyScale ?? 1));
+  const scaledFontSize = (base: number) => base;
   const scaledFontWeight = (base: number) =>
     Math.max(100, Math.min(900, Math.round((base * typeScale) / 50) * 50));
+  // 目标线宽是卡片/画布上的 CSS 像素：父级分组与当前缩放都会放大线宽，需同时反算，避免线宽被平方放大。
+  const baseStroke = targetStrokePx / (safeRenderScale * typeScale);
   const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
   const effectiveCustomAtomDisplay = customAtomDisplayProp ?? storeCustomAtomDisplay;
   const { showSkeletonCarbon } = resolveAtomDisplayFlags(

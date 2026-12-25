@@ -13,7 +13,7 @@ import {
   ChevronDown,
   ChevronUp,
   Edit3,
-  Eye,
+  Palette,
   Flame,
   FlaskConical,
   FolderOpen,
@@ -125,7 +125,8 @@ const CARD_H = 250; // 10U (U = 25px)
 function computeGraphViewBox(
   node: CanvasNode,
   hMode: HydrogenDisplayMode = 'smart',
-  customAtomDisplay?: CustomAtomDisplayOptions
+  customAtomDisplay?: CustomAtomDisplayOptions,
+  spacingScale = 1
 ): string {
   const displayGraph = expandGraphHydrogensForDisplay(node.graph, hMode, customAtomDisplay);
   if (displayGraph.atoms.length === 0) return '0 0 300 200';
@@ -138,6 +139,26 @@ function computeGraphViewBox(
     maxX = Math.max(maxX, a.pos_2d[0]);
     minY = Math.min(minY, a.pos_2d[1]);
     maxY = Math.max(maxY, a.pos_2d[1]);
+  }
+  // 与画布卡片父级 <g transform> 一致：以原始 graph 原子包围盒中心为轴心，按粗细倍率放大键中心距与标注
+  const spread = Math.max(0.5, Math.min(2.0, spacingScale || 1));
+  let rawMinX = Infinity,
+    rawMaxX = -Infinity,
+    rawMinY = Infinity,
+    rawMaxY = -Infinity;
+  for (const a of node.graph.atoms) {
+    rawMinX = Math.min(rawMinX, a.pos_2d[0]);
+    rawMaxX = Math.max(rawMaxX, a.pos_2d[0]);
+    rawMinY = Math.min(rawMinY, a.pos_2d[1]);
+    rawMaxY = Math.max(rawMaxY, a.pos_2d[1]);
+  }
+  const centerX = Number.isFinite(rawMinX) ? (rawMinX + rawMaxX) / 2 : (minX + maxX) / 2;
+  const centerY = Number.isFinite(rawMinY) ? (rawMinY + rawMaxY) / 2 : (minY + maxY) / 2;
+  if (Math.abs(spread - 1) > 1e-3) {
+    minX = centerX + (minX - centerX) * spread;
+    maxX = centerX + (maxX - centerX) * spread;
+    minY = centerY + (minY - centerY) * spread;
+    maxY = centerY + (maxY - centerY) * spread;
   }
 
   // 原子坐标之外，元素符号标签、隐式氢、电荷与多原子离子/中间体方括号会溢出边界，留足内边距避免被裁；
@@ -152,9 +173,12 @@ function computeGraphViewBox(
     (node.kind === 'intermediate' ||
       node.kind === 'transition_state' ||
       (netCharge !== 0 && totalAtoms >= 2));
-  const pad = hasBrackets ? 64 : 56;
-  const rightExtra = hasBrackets && (netCharge !== 0 || node.kind === 'transition_state') ? 22 : 0;
-  const bottomPad = displayGraph.atoms.length >= 40 ? 22 : 0;
+  const spreadPad = Math.max(0, spread - 1);
+  const pad = (hasBrackets ? 64 : 56) + Math.round(spreadPad * 14);
+  const rightExtra =
+    (hasBrackets && (netCharge !== 0 || node.kind === 'transition_state') ? 22 : 0) +
+    Math.round(spreadPad * 8);
+  const bottomPad = (displayGraph.atoms.length >= 40 ? 22 : 0) + Math.round(spreadPad * 6);
   const contentW = Math.max(120, maxX - minX + pad * 2 + rightExtra);
   const contentH = Math.max(90, maxY - minY + pad * 2 + bottomPad);
 
@@ -171,6 +195,22 @@ function computeGraphViewBox(
   const cx = (minX + maxX) / 2 + rightExtra / 2;
   const cy = (minY + maxY) / 2 + bottomPad / 2;
   return `${(cx - w / 2).toFixed(0)} ${(cy - h / 2).toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`;
+}
+
+/** 画布卡片内分子图的统一缩放变换：倍率 n 时键中心距、字号、电荷、孤对与全部标注同步放大 n 倍 */
+function computeGraphSpacingTransform(graph: CanvasNode['graph'], scale: number): string | undefined {
+  const n = Math.max(0.5, Math.min(2.0, scale || 1));
+  if (Math.abs(n - 1) < 1e-3 || !graph || graph.atoms.length === 0) return undefined;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const a of graph.atoms) {
+    minX = Math.min(minX, a.pos_2d[0]);
+    maxX = Math.max(maxX, a.pos_2d[0]);
+    minY = Math.min(minY, a.pos_2d[1]);
+    maxY = Math.max(maxY, a.pos_2d[1]);
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return `translate(${cx} ${cy}) scale(${n}) translate(${-cx} ${-cy})`;
 }
 
 /**
@@ -235,6 +275,7 @@ export const InfiniteCanvas: React.FC = () => {
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
   const bondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
+  const canvasSpacingScale = Math.max(0.5, Math.min(2.0, bondStrokeWidth));
   const nameDisplayLocale = useWorkspaceStore((s) => s.nameDisplayLocale);
   const setBondStrokeWidth = useWorkspaceStore((s) => s.setBondStrokeWidth);
   const cardFormulaMode = useWorkspaceStore((s) => s.cardFormulaMode);
@@ -5109,7 +5150,8 @@ export const InfiniteCanvas: React.FC = () => {
                               const intVb = computeGraphViewBox(
                                 { graph: card.graph, kind: intKind } as CanvasNode,
                                 hydrogenDisplayMode,
-                                customAtomDisplay
+                                customAtomDisplay,
+                                canvasSpacingScale
                               );
                               return (
                                 <svg
@@ -5117,14 +5159,17 @@ export const InfiniteCanvas: React.FC = () => {
                                   preserveAspectRatio="xMidYMid meet"
                                   className="w-full h-full"
                                 >
-                                  <MoleculeSvg
-                                    graph={card.graph}
-                                    renderScale={computeViewBoxRenderScale(intVb, 246, 138)}
-                                    bracketMode={intKind}
-                                    showLonePairs={showLonePairs}
-                                    showFormalCharges={showFormalCharges}
-                                    showDelocalizedPi={showDelocalizedPi}
-                                  />
+                                  <g transform={computeGraphSpacingTransform(card.graph, canvasSpacingScale)}>
+                                    <MoleculeSvg
+                                      graph={card.graph}
+                                      renderScale={computeViewBoxRenderScale(intVb, 246, 138)}
+                                      typographyScale={canvasSpacingScale}
+                                      bracketMode={intKind}
+                                      showLonePairs={showLonePairs}
+                                      showFormalCharges={showFormalCharges}
+                                      showDelocalizedPi={showDelocalizedPi}
+                                    />
+                                  </g>
                                 </svg>
                               );
                             })()}
@@ -5230,22 +5275,30 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
                 <div className="flex-1 min-h-0 bg-[#0b1120] relative overflow-hidden">
                   {(() => {
-                    const srcVb = computeGraphViewBox(n, hydrogenDisplayMode, customAtomDisplay);
+                    const srcVb = computeGraphViewBox(
+                      n,
+                      hydrogenDisplayMode,
+                      customAtomDisplay,
+                      canvasSpacingScale
+                    );
                     return (
                       <svg
                         viewBox={srcVb}
                         preserveAspectRatio="xMidYMid meet"
                         className="w-full h-full"
                       >
-                        <MoleculeSvg
-                          graph={n.graph}
-                          renderScale={computeViewBoxRenderScale(srcVb, 297, 168)}
-                          showLonePairs={showLonePairs}
-                          showFormalCharges={showFormalCharges}
-                          showDelocalizedPi={showDelocalizedPi}
-                          showGasteigerHeatmap={heatmapMode !== 'none'}
-                          heatmapMode={heatmapMode}
-                        />
+                        <g transform={computeGraphSpacingTransform(n.graph, canvasSpacingScale)}>
+                          <MoleculeSvg
+                            graph={n.graph}
+                            renderScale={computeViewBoxRenderScale(srcVb, 297, 168)}
+                            typographyScale={canvasSpacingScale}
+                            showLonePairs={showLonePairs}
+                            showFormalCharges={showFormalCharges}
+                            showDelocalizedPi={showDelocalizedPi}
+                            showGasteigerHeatmap={heatmapMode !== 'none'}
+                            heatmapMode={heatmapMode}
+                          />
+                        </g>
                       </svg>
                     );
                   })()}
@@ -5651,29 +5704,37 @@ export const InfiniteCanvas: React.FC = () => {
                       双击绘制结构
                     </div>
                   ) : (() => {
-                    const cardVb = computeGraphViewBox(node, hydrogenDisplayMode, customAtomDisplay);
+                    const cardVb = computeGraphViewBox(
+                      node,
+                      hydrogenDisplayMode,
+                      customAtomDisplay,
+                      canvasSpacingScale
+                    );
                     return (
                       <svg
                         viewBox={cardVb}
                         preserveAspectRatio="xMidYMid meet"
                         className="w-full h-full"
                       >
-                        <MoleculeSvg
-                          graph={node.graph}
-                          renderScale={computeViewBoxRenderScale(cardVb, 297, 168)}
-                          isNuclearContext={isNuclearNode}
-                          bracketMode={isTs ? 'transition_state' : isIntermediate ? 'intermediate' : 'auto'}
-                          showLonePairs={showLonePairs}
-                          showFormalCharges={showFormalCharges}
-                          showDelocalizedPi={showDelocalizedPi}
-                          showGasteigerHeatmap={heatmapMode !== 'none'}
-                          heatmapMode={heatmapMode}
-                          showHbdHbaBadges={showHbdHbaBadges}
-                          showCipLabels={showCipLabels}
-                          cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
-                          cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
-                          highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
-                        />
+                        <g transform={computeGraphSpacingTransform(node.graph, canvasSpacingScale)}>
+                          <MoleculeSvg
+                            graph={node.graph}
+                            renderScale={computeViewBoxRenderScale(cardVb, 297, 168)}
+                            typographyScale={canvasSpacingScale}
+                            isNuclearContext={isNuclearNode}
+                            bracketMode={isTs ? 'transition_state' : isIntermediate ? 'intermediate' : 'auto'}
+                            showLonePairs={showLonePairs}
+                            showFormalCharges={showFormalCharges}
+                            showDelocalizedPi={showDelocalizedPi}
+                            showGasteigerHeatmap={heatmapMode !== 'none'}
+                            heatmapMode={heatmapMode}
+                            showHbdHbaBadges={showHbdHbaBadges}
+                            showCipLabels={showCipLabels}
+                            cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
+                            cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
+                            highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
+                          />
+                        </g>
                       </svg>
                     );
                   })()}
@@ -6818,7 +6879,7 @@ export const InfiniteCanvas: React.FC = () => {
           }`}
           title="绘图参数：2D 原子显示、孤对电子、手性 R/S、氢键、电子热图、粗细倍率"
         >
-          <Eye className="w-3.5 h-3.5 shrink-0" />
+          <Palette className="w-3.5 h-3.5 shrink-0" />
           {!compactDockLeft && <span>绘图参数</span>}
         </button>
         {showDisplayMenu &&
@@ -7030,21 +7091,21 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               </div>
 
-              {/* 粗细倍率固定置底：纯滑块 0.5×–2.5×，默认标准 1.0×（= 1.0 px 键宽，同时等比缩放图面字体粗细/字号） */}
+              {/* 粗细倍率固定置底：纯滑块 0.5×–2.0×，默认标准 1.0×（= 1.0 px 键宽；同时等比缩放图面键距、字体/标注与键宽） */}
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
                   <span>粗细倍率</span>
-                  <span className="font-mono text-[var(--cb-ink)]">{bondStrokeWidth.toFixed(1)}×</span>
+                  <span className="font-mono text-[var(--cb-ink)]">{Math.min(2.0, bondStrokeWidth).toFixed(1)}×</span>
                 </div>
                 <input
                   type="range"
                   min={0.5}
-                  max={2.5}
+                  max={2.0}
                   step={0.1}
                   value={bondStrokeWidth}
                   onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
                   className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                  aria-label="粗细倍率（0.5×–2.5×；1.0× 为标准 1.0 px 键宽，同时缩放图面字体粗细与字号）"
+                  aria-label="粗细倍率（0.5×–2.0×；1.0× 为标准 1.0 px 键宽，同时缩放图面键距、字体/标注与键宽）"
                 />
               </div>
             </div>,
@@ -7800,7 +7861,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
                       <div className="font-semibold cb-text-accent">离域大 π 键与 Clar 芳香性引擎</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（1.0 px 标准态半径 <span className="font-mono text-slate-100">r = a − 0.10L̄</span>，随线宽等比联动），并可通过底部「绘图参数」或设置中心 <strong>粗细倍率（0.5×–2.5×，默认标准 1.0× = 1.0 px）</strong> 联动缩放（同一倍率同时缩放图面字体粗细与字号）。</li>
+                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（1.0 px 标准态半径 <span className="font-mono text-slate-100">r = a − 0.10L̄</span>，随线宽等比联动），并可通过底部「绘图参数」或设置中心 <strong>粗细倍率（0.5×–2.0×，默认标准 1.0× = 1.0 px）</strong> 联动缩放（同一倍率同时缩放图面键距、字体/标注与键宽）。</li>
                         <li>• <strong>开放锯齿离域链</strong>：如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>，每个凹拐点保留完整内切圆弧，相邻圆弧端点直接以单条直线段连接，无延长切线与多余折角。</li>
                         <li>• <strong>Clar 迁移箭头与开壳双自由基</strong>：稠环多解迁移以严格 <strong>1:1 虚实比</strong>带箭头虚线表示；基于 Tarjan 桥边与苯系二分图第一性原理识别齐齐巴宾烃、并七苯（n ≥ 7）等开壳双自由基，红点沿相对分子质心最朝外的最大键角平分线对称放置，富勒烯零误报。</li>
                         <li>• <strong>2D / 3D 一键芳香化 (Π)</strong>：在 2D/3D 编辑器中框选多条共轭键并点击「一键芳香化(Π)」，可手动构建自定义大 π 键并自动同步至 3D 视口芳香圆环。</li>
@@ -7949,7 +8010,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>搜索、结构简式直译与收藏夹</strong>：顶栏输入中文名、CAS、SMILES 或带上下标与电荷的结构简式（如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>）即可毫秒解析上画布（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
                         <li>• <strong>独立「组件」开关</strong>：随时显隐多功能查看器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
-                        <li>• <strong>左下角「绘图参数」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、粗细倍率（0.5×–2.5×，默认标准 1.0× = 1.0 px，同时缩放图面字体粗细与字号）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>屏幕布局</strong>。</li>
+                        <li>• <strong>左下角「绘图参数」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、粗细倍率（0.5×–2.0×，默认标准 1.0× = 1.0 px，同时缩放图面键距、字体/标注与键宽）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>屏幕布局</strong>。</li>
                       </ul>
                     </div>
 

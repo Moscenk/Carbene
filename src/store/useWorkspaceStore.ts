@@ -2562,7 +2562,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_bond_stroke_width_v2') : null;
       const n = raw !== null && raw !== '' ? Number(raw) : NaN;
-      if (Number.isFinite(n) && n >= 0.5 && n <= 2.5) return Math.round(n * 10) / 10;
+      if (Number.isFinite(n)) return Math.round(Math.max(0.5, Math.min(2.0, n)) * 10) / 10;
     } catch {
       // ignore
     }
@@ -8048,7 +8048,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setBondStrokeWidth: (width) => {
     const parsed = Number(width);
     const val = Number.isFinite(parsed) ? parsed : 1.0;
-    const clamped = Math.max(0.5, Math.min(2.5, Math.round(val * 10) / 10));
+    const clamped = Math.max(0.5, Math.min(2.0, Math.round(val * 10) / 10));
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('carbene_bond_stroke_width_v2', String(clamped));

@@ -58,7 +58,7 @@
 
 ![Carbene v1.0.1 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 绘图参数」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
 
-![Carbene v1.0.1 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5×–2.5× 粗细倍率滑块与默认语言设置）](docs/assets/screenshot-settings.png)
+![Carbene v1.0.1 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5×–2.0× 粗细倍率滑块与默认语言设置）](docs/assets/screenshot-settings.png)
 
 ![Carbene v1.0.1 6 标签页浅色图文说明文档：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
 
@@ -88,8 +88,8 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **纯 Rust SMIRKS 反应变换引擎（新增 `smirks.rs`）**：支持 `reactants >> products` 多组分模板、原子映射成键/断键/改键级/改电荷、旁观基团保留、未映射离去基自动清理、隐式氢重算与 Canonical SMILES 去重（同时支撑正向反应与逆合成断键）。
   - **WASM 复用上下文（`chem-core-wasm`）**：新增 **`WasmMolContext`** 长生命周期句柄（单次构图复用拓扑、SSSR 与位掩码）及 `generate_3d_conformers_json`、`apply_smirks_json`、`batch_smarts_match_json` 导出。
 - **2D 出版级排版与默认线宽精修**：
-  - 全分子多键间距与离域大 $\Pi$ 键内切圆/圆弧缩进在 `1.0×` 标准态统一收紧为 **`0.10L̄`**，并随粗细倍率（`0.5×–2.5×`）等比联动缩放（`0.05L̄–0.25L̄`）；前景粗键 `Bold` 线宽调整为 `2.0×` 并同步补偿内侧双键净缝。
-  - 左下角按钮/菜单更名为 **「绘图参数」**，其内的「统一线宽」更名为 **「粗细倍率」**（删去 px 单位，默认标准 **`1.0× = 1.0 px`**，范围 **`0.5×–2.5×`**）；同一倍率 `n` 同时驱动键/离域弧/Clar 箭头/方括号线宽与**卡片及节点编辑器内分子图面的字体粗细、字号**（各 `n` 倍），只影响卡片内物质与标注，不改卡片标题字号，也不改顶栏全局字体大小设置。
+  - 全分子多键间距与离域大 $\Pi$ 键内切圆/圆弧缩进在 `1.0×` 标准态统一收紧为 **`0.10L̄`**，并随粗细倍率（`0.5×–2.0×`）等比联动缩放（`0.05L̄–0.20L̄`）；前景粗键 `Bold` 线宽调整为 `2.0×` 并同步补偿内侧双键净缝。
+  - 左下角按钮/菜单更名为 **「绘图参数」**，其内的「统一线宽」更名为 **「粗细倍率」**（删去 px 单位，默认标准 **`1.0× = 1.0 px`**，范围 **`0.5×–2.0×`**）；同一倍率 `n` 同时驱动键/离域弧/Clar 箭头/方括号线宽、**键的中心距**，以及**卡片与节点编辑器内分子图面的原子字号、字体粗细、形式电荷徽章与孤对电子点**（全部按 `n` 倍等比缩放）；只影响卡片内物质与标注，不改卡片标题字号，也不改顶栏全局字体大小设置。按钮入口同步改为调色板图标，菜单项统一为「原子显示 / 电子密度 / 屏幕布局」，说明入口为「说明文档」。
   - 开放锯齿离域链保留完整内切圆弧、相邻弧端直线直连；修复纯 2D 下六螺烯前景终环 3 粗键层级与 `cb-deloc-cut-*` 平行裁剪断口；应用内说明文档扩充至 **6 标签页图文版**（新增「2. 图面显示与渲染规则」双 SVG 图解）。
 - **修复 OCL 笼状/螺烯立体写入覆盖双键**：`Bold` 与双键不再被写成单键楔形立体，六螺烯导入/检索恢复 **C₂₆H₁₆**、**六螺烯 / hexahelicene** 中英命名与 **Clar 迁移虚线箭头**；`hexahelicene` / `[6]helicene` / `六螺烯` 均可直接命中规范结构，新增回归测试 #168。
 
@@ -97,7 +97,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **1.0.0 发布日收尾更新（卡片命名 · 语义色彩 · 状态栏与线宽 · 健康门禁）**：
   - **双层卡片命名**：主标题优先常用名、副标题优先系统/标准名；默认中文，缺中文时自动回退英文；新增 `设置 → 外观与排版 → 默认语言`（中文 / English），切到 English 时主副标题都优先英文常用名与英文系统名。任一名称缺失或与主标题重复则按优先级继续回退；主标题已回退到系统名时，副标题禁止使用常用名，避免「主系统 / 副常用」语义颠倒；全部移除 `俗称：` 前缀，卡片左下不再拼接多个别名；新增回归测试 #167。
   - **语义色统一与上下文着色**：常规卡片 ↔ 常规反应箭头、催化剂卡 ↔ 催化激活/再生箭头、溶剂冲突卡 ↔ 冲突反应箭头、中间体/TS 卡 ↔ 对应标注（TS 标注修正为过渡态色）、核反应卡 ↔ 核反应箭头使用同一颜色；任意卡片被选中后统一应用 `选中状态色`，选中反应时催化箭头/TS 标注同步高亮；设置中的对应颜色项同时驱动卡片边框与箭头（删除旧 `nodeBorderNormal` 单独覆盖常规箭头色的旁路）。**新添加的核素/亚原子粒子卡片保持核反应红色且不再显示「清除标记」按钮**；核反应产物参与普通化学反应时可临时显示常规色、普通物质参与核反应时临时显示红色，脱离后恢复；复制或「清除标记」会把中间体、TS、催化剂、溶剂冲突卡正常化为常规卡（核素卡不提供转蓝入口）。
-  - **状态栏与统一线宽**：整个状态框作为进度条——固定 135° 深灰→浅灰斜向渐变（浅色 `#9A9487 → #ECE8DF`、深色 `#3B3A36 → #5A574F`），用 `clip-path` 从左到右揭示进度不拉伸渐变；LED 为实心色点 + 2px 浅环（空闲中性墨色、进行中蓝、成功绿、警告琥珀、失败红）；状态框内容居中且灯珠与文字保持 10px 间距；取消展开时底部红线。粗细倍率滑块固定于「绘图参数」菜单最底部（0.5×–2.5×） **1.0–5.0 px**（去掉 1.5/2.0/2.5/3.0 快捷按钮），并移除卡片缩略图中线宽约 2px 后封顶的硬编码，环内键可随设置线性变粗。
+  - **状态栏与统一线宽**：整个状态框作为进度条——固定 135° 深灰→浅灰斜向渐变（浅色 `#9A9487 → #ECE8DF`、深色 `#3B3A36 → #5A574F`），用 `clip-path` 从左到右揭示进度不拉伸渐变；LED 为实心色点 + 2px 浅环（空闲中性墨色、进行中蓝、成功绿、警告琥珀、失败红）；状态框内容居中且灯珠与文字保持 10px 间距；取消展开时底部红线。粗细倍率滑块固定于「绘图参数」菜单最底部（**0.5×–2.0×**，1.0× = 1.0 px 标准线宽）；移除卡片缩略图中线宽约 2px 后封顶的硬编码，并让键中心距、原子字号/字重、形式电荷徽章与孤对电子同倍率等比缩放。
   - **健康检查与布局门禁**：内嵌桥环/长链 2D 规范化增加 14 px 重原子防重叠校验，避免生成「看似规范化实为塌陷」的候选（如莨菪烷酯类）；富勒烯 C₆₀ 的 Schlegel 投影最小重原子间距约 27.7 px。健康面板 `2D 原子重叠 < 14 px` 阈值不放宽，保留对真实重叠的拦截；旧的 14 px 富勒烯卡片应通过重新规范化刷新坐标。
   - **其他**：多端标题统一为 **Carbene——开源免费的本地化学实验室**；主画布与 3D 编辑器框选填充统一改为 10% 半透明强调色；测试更新为 **168/168 TS PASS**（`run-tests`）。
 - **13 组件二层「整栏 + 页签」工作区与单栏自适应零空隙排布（`workspaceLayout.ts` · `DockSlotContainer.tsx` · `FloatingWidgetsHost.tsx`）**：
@@ -546,8 +546,8 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - **Faster SMARTS & New Pure-Rust SMIRKS (`smarts.rs`, `smirks.rs`)**: adds `:n` atom mapping, `u128` element screening bitmasks, MRV-ordered DFS, `OnceLock` cached functional-group library, batch matching, and a full pure-Rust **SMIRKS reaction/retrosynthesis transform engine** with spectator preservation and Canonical SMILES deduplication.
   - **Reusable WASM Handle (`chem-core-wasm`)**: exposes `WasmMolContext` along with `generate_3d_conformers_json`, `apply_smirks_json`, and `batch_smarts_match_json`.
 - **Crisper 2D Typography (`0.10L̄` Spacing & `1.0 px` Default Stroke)**:
-  - Tightens molecule-wide multi-bond spacing and delocalized $\Pi$ ring/arc inset to **`0.10L̄`** at the default `1.0 px` stroke, scaling linearly with the stroke slider (`0.5–2.5 px` → `0.05L̄–0.25L̄`), with `2.0×` Bold foreground strokes and compensated inner double-bond spacing.
-  - Renames the Appearance/Settings "unified stroke width" slider to **"Thickness multiplier"** (px unit removed; default **`1.0× = 1.0 px`**, range **`0.5×–2.5×`**). The same factor `n` scales bond/delocalized-arc/Clar-arrow/bracket strokes **and the font weight and size of molecule graphics inside cards and node editors** (each ×n), affecting only the substance drawing and its annotations — not card title typography or the global top-bar font-size setting.
+  - Tightens molecule-wide multi-bond spacing and delocalized $\Pi$ ring/arc inset to **`0.10L̄`** at the default `1.0 px` stroke, scaling linearly with the thickness multiplier (`0.5×–2.0×` → `0.05L̄–0.20L̄`), with `2.0×` Bold foreground strokes and compensated inner double-bond spacing.
+  - Renames the Appearance/Settings "unified stroke width" slider to **"Thickness multiplier"** (px unit removed; default **`1.0× = 1.0 px`**, range **`0.5×–2.0×`**). The same factor `n` scales bond/delocalized-arc/Clar-arrow/bracket strokes, **bond-center spacing**, and the **atom font size, font weight, formal-charge badges and lone-pair dots inside cards and node editors** (all ×n), affecting only the substance drawing and its annotations — not card title typography or the global top-bar font-size setting. The entry button now uses a palette icon; menu items are unified as 原子显示 / 电子密度 / 屏幕布局, with the manual entry labeled 说明文档.
 - **Fixes OCL cage/helicene stereo writes overwriting double bonds**: Bold/double bonds are no longer rewritten as single-bond wedge/dash stereo, restoring **C₂₆H₁₆**, the **六螺烯 / hexahelicene** names and **Clar migration dashed arrows** on import/search; `hexahelicene` / `[6]helicene` / `六螺烯` resolve directly, with regression test #168.
   - Upgrades the in-app manual to **6 tabs** with a dedicated **Display & Rendering Rules** tab and dual SVG diagrams, and fixes pure-2D `[6]helicene` bold foreground ring z-ordering & `cb-deloc-cut-*` parallel mask cutouts.
 
