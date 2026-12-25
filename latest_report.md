@@ -1,16 +1,16 @@
-# Carbene 自动化题海巡检报告 (`run_20261225_061443`)
+# Carbene 自动化题海巡检报告 (`run_20261225_135927`)
 
-- **模式**：`full-stack` | **Seed**：`51680` | **Rust GEM CLI**：`已连接`
-- **总题数**：`200` | **已裁决**：`163` | **待定期精审 (UNCOVERED)**：`37`
+- **模式**：`full-stack` | **Seed**：`915088` | **Rust GEM CLI**：`已连接`
+- **总题数**：`200` | **已裁决**：`165` | **待定期精审 (UNCOVERED)**：`35`
 
 ## 1. 核心记分卡（对比上轮）
 
 | 指标 | 本轮表现 | 趋势 |
 | :--- | ---: | :--- |
-| 已裁决通过率 | **100.0%** (163/163) |  (持平) |
+| 已裁决通过率 | **99.4%** (164/165) |  (-0.6% ↓) |
 | L0 零硬不变量违背率 | **100.0%** (200/200) |  (持平) |
 | 顺序对称率 (A+B = B+A) | **100.0%** |  (持平) |
-| TIER1/2 失败数 | **0** |  (持平) |
+| TIER1/2 失败数 | **1** |  (+1.00 ↑) |
 | 黄金集 (Golden) 召回 / 阴性拦截 | **100.0%** / **100.0%** | 总计 43 题 |
 
 ## 2. 六大分桶表现
@@ -20,7 +20,7 @@
 | `catalytic` | 40 | 40 | 0 | 0 | 100.0% |
 | `explicit_negative` | 40 | 40 | 0 | 0 | 100.0% |
 | `positive_perturb` | 40 | 40 | 0 | 0 | 100.0% |
-| `rare_polyfunc` | 30 | 0 | 0 | 30 | - |
+| `rare_polyfunc` | 30 | 1 | 1 | 28 | 50.0% |
 | `inorganic_redox` | 20 | 13 | 0 | 7 | 100.0% |
 | `metamorphic` | 30 | 30 | 0 | 0 | 100.0% |
 
@@ -28,8 +28,10 @@
 
 | 疑似模块 | 根因标签 | 命中题数 |
 | :--- | :--- | ---: |
-| - | 无故障 | 0 |
+| `Stage2_Rule` | `cameo_missed_react_exotherm` | 1 |
 
 ## 4. 典型错题样本（最多 15 题）
 
-本轮零失败。
+| Case ID | 分桶 | 判定 | 反应物 & 条件 | Carbene 输出 | 期望 / 原因 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `rare_0144` | `rare_polyfunc` | **FALSE_NEGATIVE** | (E)-octadec-11-enoic acid + 4-(3-cyclopentyloxy-4-methoxyphenyl)pyrrolidin-2-one + butanoyl butanoate (neat, 1159.38K) | 不反应 / - /  | Acid anhydride acylates primary/secondary amine |

@@ -1,16 +1,16 @@
 {
-  "run_id": "run_20261225_061443",
+  "run_id": "run_20261225_135927",
   "mode": "full-stack",
-  "seed": 51680,
+  "seed": 915088,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
-    "adjudicated": 163,
-    "passed": 163,
-    "failures": 0,
+    "adjudicated": 165,
+    "passed": 164,
+    "failures": 1,
     "l0_bugs": 0,
-    "uncovered": 37,
-    "pass_rate": 1.0,
+    "uncovered": 35,
+    "pass_rate": 0.9939,
     "l0_clean_rate": 1.0,
     "symmetry_rate": 1.0
   },
@@ -35,9 +35,9 @@
     },
     "rare_polyfunc": {
       "total": 30,
-      "pass": 0,
-      "fail": 0,
-      "uncovered": 30
+      "pass": 1,
+      "fail": 1,
+      "uncovered": 28
     },
     "inorganic_redox": {
       "total": 20,
@@ -52,7 +52,13 @@
       "uncovered": 0
     }
   },
-  "top_root_causes": [],
+  "top_root_causes": [
+    {
+      "module": "Stage2_Rule",
+      "tag": "cameo_missed_react_exotherm",
+      "count": 1
+    }
+  ],
   "golden": {
     "total": 43,
     "rust_gem_connected": true,
