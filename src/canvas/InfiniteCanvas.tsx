@@ -5118,19 +5118,13 @@ export const InfiniteCanvas: React.FC = () => {
                             </span>
                           </div>
 
-                          {/* 2D 结构视口（带中间体语义色方括号 + 活性位氢显式显示） */}
+                          {/* 2D 结构视口（由 MoleculeSvg 内部紧贴包围盒统一绘制 2px 方括号与括号外电荷/‡） */}
                           <div className="flex-1 min-h-0 bg-[#0b1120] relative overflow-hidden">
-                            <div
-                              style={{ borderColor: 'var(--cb-node-border-intermediate)' }}
-                              className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 opacity-80"
-                            />
-                            <div
-                              style={{ borderColor: 'var(--cb-node-border-intermediate)' }}
-                              className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 opacity-80"
-                            />
                             {(() => {
+                              const isCardTs = /过渡态|TS‡|协同/i.test(card.title);
+                              const intKind = isCardTs ? 'transition_state' : 'intermediate';
                               const intVb = computeGraphViewBox(
-                                { graph: card.graph } as CanvasNode,
+                                { graph: card.graph, kind: intKind } as CanvasNode,
                                 hydrogenDisplayMode,
                                 customAtomDisplay
                               );
@@ -5143,6 +5137,7 @@ export const InfiniteCanvas: React.FC = () => {
                                   <MoleculeSvg
                                     graph={card.graph}
                                     renderScale={computeViewBoxRenderScale(intVb, 246, 138)}
+                                    bracketMode={intKind}
                                     showLonePairs={showLonePairs}
                                     showFormalCharges={showFormalCharges}
                                     showDelocalizedPi={showDelocalizedPi}

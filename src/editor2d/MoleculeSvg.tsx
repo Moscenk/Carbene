@@ -1022,8 +1022,38 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const multiBondGap = 0.20 * rawLen;
         const underSegments = crossingUnderSegmentsByOverBond.get(bond.id);
 
-        // 精准局部交叉断口护套：仅在前景线段与背景键的真实交点处画一小段平头背景色短线，
-        // 严格远离两端顶点（>= 7.5px），彻底避免切断与相邻单键的连接。
+        // 精准局部交叉断口护套（纯解析计算，零硬编码常数）：
+        // - 护套宽 haloW = lineStrokeW + baseStroke * 2（两侧各留 1×baseStroke）；
+        // - 端点安全禁区按该端点相邻键最小夹角 θ 解析计算 d = (haloW/2 + baseStroke/2) / sin(θ)，
+        //   并以 baseStroke * 3 兜底、segLen * 0.2 封顶，彻底避免切断相邻单键。
+        const computeVertexSafeMargin = (
+          atomId: number,
+          dirX: number,
+          dirY: number,
+          haloW: number,
+          segLen: number
+        ) => {
+          const nbCoords = neighborMap.get(atomId)?.coords ?? [];
+          const centerPos = atomMap.get(atomId)?.pos_2d;
+          let minSin = 1;
+          if (centerPos && nbCoords.length > 1) {
+            for (const [nxp, nyp] of nbCoords) {
+              const vx = nxp - centerPos[0];
+              const vy = nyp - centerPos[1];
+              const vLen = Math.hypot(vx, vy);
+              if (vLen < 1e-3) continue;
+              const vux = vx / vLen;
+              const vuy = vy / vLen;
+              const dot = vux * dirX + vuy * dirY;
+              if (dot > 0.995) continue; // 跳过当前键本身
+              const sinTheta = Math.abs(vux * dirY - vuy * dirX);
+              if (sinTheta > 0.15 && sinTheta < minSin) minSin = sinTheta;
+            }
+          }
+          const analytic = (haloW * 0.5 + baseStroke * 0.5) / Math.max(0.35, minSin);
+          return Math.min(segLen * 0.2, Math.max(baseStroke * 3, analytic));
+        };
+
         const renderLocalCrossingHalos = (
           lx1: number,
           ly1: number,
@@ -1036,11 +1066,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           const ldx = lx2 - lx1;
           const ldy = ly2 - ly1;
           const segLen = Math.hypot(ldx, ldy);
-          if (segLen < 8) return null;
+          if (segLen < baseStroke * 4) return null;
           const lux = ldx / segLen;
           const luy = ldy / segLen;
-          const safeMargin = Math.min(segLen * 0.28, Math.max(7.5, baseStroke * 3.5));
-          const haloW = lineStrokeW + 3.6;
+          const haloW = lineStrokeW + baseStroke * 2;
+          const safeStart = computeVertexSafeMargin(bond.from, lux, luy, haloW, segLen);
+          const safeEnd = computeVertexSafeMargin(bond.to, -lux, -luy, haloW, segLen);
           const els: React.ReactNode[] = [];
           for (let ui = 0; ui < underSegments.length; ui++) {
             const [ux1, uy1, ux2, uy2] = underSegments[ui];
@@ -1054,10 +1085,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             const u = -((lx1 - lx2) * (ly1 - uy1) - (ly1 - ly2) * (lx1 - ux1)) / denom;
             if (t <= 0.03 || t >= 0.97 || u <= -0.06 || u >= 1.06) continue;
             const sinAng = Math.abs(lux * (udy / uLen) - luy * (udx / uLen));
-            const halfSpan = Math.min(11, Math.max(4.5, (baseStroke * 1.9 + 1.5) / Math.max(0.35, sinAng)));
+            const halfSpan = Math.min(segLen * 0.2, (baseStroke * 2) / Math.max(0.35, sinAng));
             const sCross = t * segLen;
-            const s0 = Math.max(safeMargin, sCross - halfSpan);
-            const s1 = Math.min(segLen - safeMargin, sCross + halfSpan);
+            const s0 = Math.max(safeStart, sCross - halfSpan);
+            const s1 = Math.min(segLen - safeEnd, sCross + halfSpan);
             if (s1 <= s0 + 0.5) continue;
             els.push(
               <line
