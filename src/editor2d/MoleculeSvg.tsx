@@ -488,6 +488,21 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     }
     arr.push({ seg: underSeg, strokeW: underStrokeW });
   };
+  const isFrontStereoBond = (b: BondEdge) =>
+    b.stereo === 'Wedge' || b.stereo === 'Bold' || b.stereo === 'HollowWedge';
+  const frontStereoAtomIds = new Set<number>();
+  for (const b of graph.bonds) {
+    if (isFrontStereoBond(b)) {
+      frontStereoAtomIds.add(b.from);
+      frontStereoAtomIds.add(b.to);
+    }
+  }
+  const frontStereoScore = (b: BondEdge) =>
+    isFrontStereoBond(b)
+      ? 2
+      : frontStereoAtomIds.has(b.from) || frontStereoAtomIds.has(b.to)
+        ? 1
+        : 0;
   for (let i = 0; i < graph.bonds.length; i++) {
     const bi = graph.bonds[i];
     const ai1 = atomMap.get(bi.from);
@@ -516,21 +531,19 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
       if (t > 0.06 && t < 0.94 && u > 0.06 && u < 0.94) {
         // 1. 若具备真实 3D 坐标且 Z 深度差异显著，优先按真实 3D 前景（更大 Z）压过背景键；
-        // 2. 否则优先让前景实楔/粗键压过背景普通键/虚楔；
+        // 2. 否则优先让前景实楔/粗键（及其相连前景终环边，如六螺烯前景环）压过背景普通键/虚楔；
         // 3. 同级则让下方（更大 Y，等轴测视觉前景）键压过上方背键。
         const has3Di = Boolean(ai1.pos_3d && ai2.pos_3d);
         const has3Dj = Boolean(aj1.pos_3d && aj2.pos_3d);
         const midZi = has3Di ? (ai1.pos_3d![2] + ai2.pos_3d![2]) * 0.5 : 0;
         const midZj = has3Dj ? (aj1.pos_3d![2] + aj2.pos_3d![2]) * 0.5 : 0;
-        const isFrontStereo = (b: BondEdge) =>
-          b.stereo === 'Wedge' || b.stereo === 'Bold' || b.stereo === 'HollowWedge';
+        const scoreI = frontStereoScore(bi);
+        const scoreJ = frontStereoScore(bj);
         let biOver: boolean;
         if (has3Di && has3Dj && Math.abs(midZi - midZj) > 0.25) {
           biOver = midZi >= midZj;
-        } else if (isFrontStereo(bi) && !isFrontStereo(bj)) {
-          biOver = true;
-        } else if (isFrontStereo(bj) && !isFrontStereo(bi)) {
-          biOver = false;
+        } else if (scoreI !== scoreJ) {
+          biOver = scoreI > scoreJ;
         } else {
           const midYi = (y1 + y2) * 0.5;
           const midYj = (y3 + y4) * 0.5;

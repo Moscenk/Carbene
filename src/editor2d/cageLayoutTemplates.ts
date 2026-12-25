@@ -1794,14 +1794,13 @@ export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
         stereoMap.set(k, edge);
       }
       for (const b of compBonds) {
-        if (b.order !== 1) continue;
         const k = b.from < b.to ? `${b.from}|${b.to}` : `${b.to}|${b.from}`;
         const hit = stereoMap.get(k);
-        if (hit) {
-          b.from = hit.from;
-          b.to = hit.to;
-          b.stereo = hit.stereo;
-        }
+        if (!hit) continue;
+        if (b.order !== 1 && hit.stereo !== 'Bold') continue;
+        b.from = hit.from;
+        b.to = hit.to;
+        b.stereo = hit.stereo;
       }
     } else {
       const heavyIds = new Set(compAtoms.filter((a) => a.atomic_num !== 1).map((a) => a.id));

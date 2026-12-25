@@ -228,11 +228,11 @@ async function main() {
         const vars = ['--cb-mol-bg', '--cb-bond', '--cb-ink', '--cb-accent', '--cb-danger', '--cb-warn', '--cb-success'];
         const stylePairs = vars.map((v) => v + ':' + (cs.getPropertyValue(v).trim() || '#181715')).join(';');
         clone.setAttribute('style', 'width:100%;height:100%;display:block;' + stylePairs + ';');
-        // 去重可能存在的 SVG mask id 冲突
+        // 去重可能存在的 SVG mask id 冲突（cb-deloc-cut-*）
         const uid = 'm' + Math.random().toString(36).slice(2, 8);
         let html = clone.outerHTML;
-        html = html.replace(/id="deloc-cut-mask-([^"]+)"/g, 'id="deloc-cut-mask-' + uid + '-$1"');
-        html = html.replace(/url\\(#deloc-cut-mask-([^)]+)\\)/g, 'url(#deloc-cut-mask-' + uid + '-$1)');
+        html = html.replace(/id="(cb-deloc-cut-[^"]+)"/g, 'id="' + uid + '-$1"');
+        html = html.replace(/url\\(#(cb-deloc-cut-[^)]+)\\)/g, 'url(#' + uid + '-$1)');
         return { ok: primCount >= 3, count: primCount, html };
       })()`);
       if (!res.ok) {
