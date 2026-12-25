@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   publish-tauri:
     name: Build & release (${{ matrix.platform }} / ${{ matrix.label }})
@@ -20,21 +24,12 @@ jobs:
             label: x64
             args: ''
             is_windows: true
-            is_macos: false
-          - platform: macos-latest
-            label: arm64+x64
-            args: '--target aarch64-apple-darwin'
-            is_windows: false
-            is_macos: true
           - platform: ubuntu-22.04
             label: x64
             args: ''
             is_windows: false
-            is_macos: false
 
     runs-on: ${{ matrix.platform }}
-    # macOS 公共 runner 偶发排队超时会被 GitHub 取消；让 macOS 作为可选矩阵分支，避免阻塞 Windows/Linux 发布
-    continue-on-error: ${{ matrix.is_macos }}
 
     steps:
       - name: Checkout
@@ -53,8 +48,6 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Install Linux Tauri dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -170,21 +163,6 @@ jobs:
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}
           args: ${{ steps.tauri_args.outputs.args }}
-
-      - name: Build macOS x64 bundle and upload to Release
-        if: matrix.is_macos
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Carbene ${{ github.ref_name }}'
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}
-          args: --target x86_64-apple-darwin
 
       - name: Package & upload Windows 3-tier portable bundles (Lite / Standard / Extended)
         if: matrix.is_windows && startsWith(github.ref, 'refs/tags/v')

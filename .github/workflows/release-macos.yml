@@ -1,0 +1,141 @@
+name: Release (macOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish-macos:
+    name: Build & release (macos-latest / arm64+x64)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Rust stable (arm64 + x64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run TS & Rust tests
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm test
+          cargo test --workspace
+
+      - name: Extract release notes from tag annotation
+        id: notes
+        shell: bash
+        run: |
+          NOTES_FILE="$RUNNER_TEMP/release_notes.md"
+          VER="${{ github.ref_name }}"
+          VER_NUM="${VER#v}"
+          git for-each-ref --format='%(contents)' "refs/tags/${VER}" \
+            | sed '/^-----BEGIN PGP SIGNATURE-----$/,/^-----END PGP SIGNATURE-----$/d' \
+            > "$NOTES_FILE" || true
+          if [ ! -s "$NOTES_FILE" ]; then
+            git log -1 --pretty=%B "${VER}" > "$NOTES_FILE"
+          fi
+          {
+            cat "$NOTES_FILE"
+            echo ""
+            echo "---"
+            echo ""
+            echo "### 构建产物 / Build artifacts"
+            echo ""
+            printf -- "- Windows 便携版三档：\n  - \`Carbene-%s-windows-x64-portable-lite.zip\`（轻量核心版，预置 16 个本地 ONNX 化学模型，与 Web 端体系同步，零 Python 依赖，<45 MB）\n  - \`Carbene-%s-windows-x64-portable-standard.zip\`（标准版，默认推荐，含 52w 离线核心库 + 24 个本地 ONNX 化学模型）\n  - \`Carbene-%s-windows-x64-portable-extended.zip\`（完整扩展版，含 GFN2-xTB + 32 个本地 ONNX 模型：含 ReactionT5v2-forward INT8 与全套科研级 GNN，纯 Rust 原生推理零 Python，开箱即用）\n" "$VER_NUM" "$VER_NUM" "$VER_NUM"
+            echo '- Windows 安装包：`-setup.exe`（NSIS 组件安装器，支持勾选 Lite / Standard / Extended 与添加到用户 PATH） / `.msi`'
+            echo '- macOS: `.dmg`（Apple Silicon / Intel）'
+            echo '- Linux: `.AppImage` / `.deb` / `.rpm`'
+            printf -- '- Android: `Carbene-%s-android-arm64.apk`（Tauri v2 arm64 原生应用，预置 `libonnxruntime.so`，由 Android 构建流水线自动附加）\n' "$VER_NUM"
+            echo ""
+            printf "完整变更见 [\`%s\`](https://github.com/%s/commits/%s) 的提交历史。\n" "$VER" "${{ github.repository }}" "$VER"
+          } > "$RUNNER_TEMP/release_body.md"
+          DELIM="EOF_RELEASE_BODY_$(date +%s)_$$"
+          {
+            echo "body<<${DELIM}"
+            cat "$RUNNER_TEMP/release_body.md"
+            echo "${DELIM}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fetch optional Tier 1 Core offline DB bundle for desktop release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TIER1_URL="https://github.com/${{ github.repository }}/releases/download/kb-tier1-core-v2.0.0/carbene-tier1-core-v2.0.0.zip"
+          if curl -fsSL "$TIER1_URL" -o "$RUNNER_TEMP/carbene-tier1-core.zip"; then
+            mkdir -p src-tauri/resources/kb
+            unzip -o -q "$RUNNER_TEMP/carbene-tier1-core.zip" -d src-tauri/resources/kb/
+            rm -f "$RUNNER_TEMP/carbene-tier1-core.zip"
+            node -e '
+              const fs = require("fs");
+              const p = "src-tauri/tauri.conf.json";
+              const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
+              if (!cfg.bundle.resources.includes("resources/kb/*")) {
+                cfg.bundle.resources.push("resources/kb/*");
+              }
+              fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
+            '
+            echo "Bundled carbene_core.sqlite into src-tauri/resources/kb/"
+          else
+            echo "Tier 1 core archive not found at $TIER1_URL; building lightweight binary."
+          fi
+
+      - name: Build macOS arm64 bundle and upload to Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Carbene ${{ github.ref_name }}'
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}
+          args: --target aarch64-apple-darwin
+
+      - name: Build macOS x64 bundle and upload to Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Carbene ${{ github.ref_name }}'
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}
+          args: --target x86_64-apple-darwin
