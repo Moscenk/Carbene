@@ -1519,6 +1519,8 @@ html {
 }
 
 .cb-status-plate {
+  --cb-status-fill-dark: #9A9487;
+  --cb-status-fill-light: #ECE8DF;
   background-color: var(--cb-surface-alt) !important;
   background-image: linear-gradient(
     var(--cb-grad-angle),
@@ -1536,7 +1538,30 @@ html {
   ) 1 !important;
   transition: filter 120ms ease, box-shadow 120ms ease;
 }
+/* 整个状态框即进度条：135° 固定斜向灰度渐变（左上深灰 → 右下浅灰），由 clip-path 从左到右揭示进度。
+   clip-path 只裁揭示范围，不拉伸渐变，确保“斜向渐变”和“左→右进度”互不干扰。 */
+.cb-status-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: linear-gradient(135deg, var(--cb-status-fill-dark) 0%, var(--cb-status-fill-light) 100%);
+  background-size: 100% 100%;
+  clip-path: inset(0 calc(100% - var(--cb-status-progress, 0%)) 0 0);
+  opacity: 0;
+  transition: clip-path 180ms linear, opacity 140ms ease;
+}
+.cb-status-plate-working::before {
+  opacity: 1;
+}
+.cb-status-plate > * {
+  position: relative;
+  z-index: 1;
+}
 :root[data-theme-mode='dark'] .cb-status-plate {
+  --cb-status-fill-dark: #3B3A36;
+  --cb-status-fill-light: #5A574F;
   border-color: rgba(148, 163, 184, 0.22) !important;
   border-image: linear-gradient(
     var(--cb-grad-angle),
@@ -1551,10 +1576,6 @@ html {
 :root[data-theme-mode='dark'] .cb-status-plate:hover {
   filter: brightness(1.12);
 }
-.cb-status-plate-open {
-  box-shadow: inset 0 -2px 0 var(--cb-bauhaus-red) !important;
-}
-
 .cb-status-led {
   --cb-led-color: var(--cb-accent);
   display: inline-block;

@@ -1522,9 +1522,12 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 onClick={() => toggleHeaderMenu('status')}
                 title={tooltip}
-                style={{ width: `${symmetricStatusWidth}px` }}
-                className={`cb-topbar-hide-mobile relative shrink-0 h-7 px-2.5 inline-flex flex-col items-stretch justify-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden cb-status-plate${
-                  openMenu === 'status' ? ' cb-status-plate-open' : ''
+                style={{
+                  width: `${symmetricStatusWidth}px`,
+                  ['--cb-status-progress' as string]: `${isWorking ? Math.max(8, Math.min(100, primaryProgressPct)) : 0}%`,
+                }}
+                className={`cb-topbar-hide-mobile relative shrink-0 h-7 px-2.5 inline-flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium overflow-hidden cb-status-plate${
+                  isWorking ? ' cb-status-plate-working' : ''
                 }`}
               >
                 <span className="w-full inline-flex items-center justify-center gap-2.5 min-w-0 leading-none">
@@ -1534,23 +1537,6 @@ export const TopToolbar: React.FC = () => {
                   />
                   <span className="truncate tabular-nums translate-y-px">{label}</span>
                 </span>
-                {isWorking && (
-                  <span
-                    style={{ backgroundColor: 'color-mix(in srgb, var(--cb-ink) 14%, var(--cb-surface-alt))' }}
-                    className="pointer-events-none block w-full h-[2.5px] overflow-hidden shrink-0"
-                  >
-                    <span
-                      style={{
-                        width: `${Math.max(8, primaryProgressPct)}%`,
-                        backgroundImage:
-                          'linear-gradient(90deg, var(--cb-sem-danger) 0%, var(--cb-sem-macro) 50%, var(--cb-sem-thermo) 100%)',
-                        backgroundSize: `${Math.round(10000 / Math.max(8, primaryProgressPct))}% 100%`,
-                        backgroundPosition: 'left center',
-                      }}
-                      className="block h-full transition-all duration-200"
-                    />
-                  </span>
-                )}
               </button>
 
               {openMenu === 'status' &&
