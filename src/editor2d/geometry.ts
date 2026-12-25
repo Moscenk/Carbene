@@ -1606,6 +1606,36 @@ export function clean2DCoordinatesWithOcl(
   }
 
   if (components.length > 1) {
+    // 纯单原子多离子盐（如 Fe₃O₄ = 3 Fe + 4 O）：采用紧凑横向两行（上排阳离子、下排阴离子）替代过长单行
+    if (components.length >= 4 && components.every((c) => c.length === 1)) {
+      const singles = components.map((c) => c[0]);
+      const cations = singles.filter((a) => (a.formal_charge ?? 0) > 0);
+      const anions = singles.filter((a) => (a.formal_charge ?? 0) < 0);
+      const neutrals = singles.filter((a) => (a.formal_charge ?? 0) === 0);
+      let topRow: typeof singles;
+      let botRow: typeof singles;
+      if (cations.length > 0 && anions.length > 0 && neutrals.length === 0) {
+        topRow = cations;
+        botRow = anions;
+      } else {
+        const split = Math.ceil(singles.length / 2);
+        topRow = singles.slice(0, split);
+        botRow = singles.slice(split);
+      }
+      const stepX = 88;
+      const rowOffsetY = 44;
+      const out: Record<number, [number, number]> = {};
+      const placeRow = (row: typeof singles, y: number) => {
+        const startX = 310 - ((row.length - 1) * stepX) / 2;
+        row.forEach((a, i) => {
+          out[a.id] = [Math.round((startX + i * stepX) * 100) / 100, y];
+        });
+      };
+      placeRow(topRow, 240 - rowOffsetY);
+      placeRow(botRow, 240 + rowOffsetY);
+      return out;
+    }
+
     const TARGET_BOND_PX = 72;
     const COMP_GAP_PX = Math.round(TARGET_BOND_PX * 1.45);
     const items = components.map((compAtoms, idx) => {
@@ -1878,6 +1908,46 @@ export function refineOclMolecule2DLayout(
 ): boolean {
   const n = mol.getAllAtoms();
   const m = mol.getAllBonds();
+
+  // 无键离散多离子盐（如 Fe₃O₄ / NaCl / CaCl₂）：覆盖 OCL 默认竖向堆叠，改为紧凑横向排布（≥4 离子分阳/阴两行）
+  if (m === 0 && n >= 2) {
+    const indices = Array.from({ length: n }, (_, i) => i);
+    const stepX = 1.9;
+    if (n <= 3) {
+      const startX = -((n - 1) * stepX) / 2;
+      indices.forEach((idx, i) => {
+        mol.setAtomX(idx, startX + i * stepX);
+        mol.setAtomY(idx, 0);
+      });
+      return true;
+    }
+    const cations = indices.filter((i) => mol.getAtomCharge(i) > 0);
+    const anions = indices.filter((i) => mol.getAtomCharge(i) < 0);
+    const neutrals = indices.filter((i) => mol.getAtomCharge(i) === 0);
+    let topRow: number[];
+    let botRow: number[];
+    if (cations.length > 0 && anions.length > 0 && neutrals.length === 0) {
+      topRow = cations;
+      botRow = anions;
+    } else {
+      const split = Math.ceil(n / 2);
+      topRow = indices.slice(0, split);
+      botRow = indices.slice(split);
+    }
+    const rowY = 0.92;
+    const placeRow = (row: number[], y: number) => {
+      const startX = -((row.length - 1) * stepX) / 2;
+      row.forEach((idx, i) => {
+        mol.setAtomX(idx, startX + i * stepX);
+        mol.setAtomY(idx, y);
+      });
+    };
+    // Molfile 坐标系 Y 轴向上，解析至 SVG 时翻转 Y，因此 +rowY 在 2D 卡片中位于上排
+    placeRow(topRow, rowY);
+    placeRow(botRow, -rowY);
+    return true;
+  }
+
   if (n < 8 || m < 7) return false;
 
   mol.ensureHelperArrays(MoleculeClass.cHelperParities);

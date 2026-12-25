@@ -146,21 +146,18 @@ export function renderDelocalizedPi3DOverlay(
   const piColor = isDark ? '#38bdf8' : '#0284c7';
   const radColor = isDark ? '#f87171' : '#dc2626';
 
-  // 1. 芳香环 / Clar 六隅体 3D 内切圆环
-  for (const ring of deloc.aromaticRings) {
+  const computeRing3D = (atomIds: number[]): { center: Vec3; radius: number; uAxis: Vec3; vAxis: Vec3 } | null => {
     const pts: Vec3[] = [];
-    for (const aid of ring.atomIds) {
+    for (const aid of atomIds) {
       const p = posByAtomId.get(aid);
       if (p) pts.push(p);
     }
-    if (pts.length < 3) continue;
+    if (pts.length < 3) return null;
     let cx = 0, cy = 0, cz = 0;
     for (const p of pts) {
       cx += p.x; cy += p.y; cz += p.z;
     }
     const center: Vec3 = { x: cx / pts.length, y: cy / pts.length, z: cz / pts.length };
-
-    // Newell 法向量求环最佳拟合平面
     let nx = 0, ny = 0, nz = 0;
     for (let i = 0; i < pts.length; i++) {
       const p1 = pts[i];
@@ -173,8 +170,6 @@ export function renderDelocalizedPi3DOverlay(
     const refVec = vSub(pts[0], center);
     const uAxis = vNorm(vSub(refVec, vScale(normal, vDot(refVec, normal))));
     const vAxis = vNorm(vCross(normal, uAxis));
-
-    // 求 3D 最小边心距（apothem）与平均键长，r = apothem - 0.2 * avgEdge
     let minApothem = Infinity;
     let edgeSum = 0;
     for (let i = 0; i < pts.length; i++) {
@@ -188,6 +183,14 @@ export function renderDelocalizedPi3DOverlay(
     }
     const avgEdge = edgeSum / pts.length;
     const radius = Math.max(0.32, (Number.isFinite(minApothem) ? minApothem : 1.0) - 0.20 * avgEdge);
+    return { center, radius, uAxis, vAxis };
+  };
+
+  // 1. 芳香环 / Clar 六隅体 3D 内切圆环
+  for (const ring of deloc.aromaticRings) {
+    const geom = computeRing3D(ring.atomIds);
+    if (!geom) continue;
+    const { center, radius, uAxis, vAxis } = geom;
 
     const segs = 24;
     for (let s = 0; s < segs; s++) {
@@ -205,6 +208,58 @@ export function renderDelocalizedPi3DOverlay(
         opacity: 0.92,
       });
     }
+  }
+
+  // 1b. Clar 迁移虚线箭头（与 2D 严格同步，解决 3D 仅见单环圆圈而缺迁移指向的问题）
+  for (const mig of deloc.clarMigrationArrows) {
+    const ringGeoms = mig.ringAtomSeq
+      .map((ids) => computeRing3D(ids))
+      .filter((g): g is NonNullable<typeof g> => Boolean(g));
+    if (ringGeoms.length < 2) continue;
+    const first = ringGeoms[0];
+    const second = ringGeoms[1];
+    const last = ringGeoms[ringGeoms.length - 1];
+    const prevLast = ringGeoms[ringGeoms.length - 2];
+
+    const fVec = vSub(second.center, first.center);
+    const fLen = vLen(fVec) || 1;
+    const fDir = vScale(fVec, 1 / fLen);
+    const startOff = Math.min(fLen * 0.45, first.radius + 0.14);
+    const startPt = vAdd(first.center, vScale(fDir, startOff));
+
+    const lVec = vSub(last.center, prevLast.center);
+    const lLen = vLen(lVec) || 1;
+    const lDir = vScale(lVec, 1 / lLen);
+    const headLen = Math.min(0.42, lLen * 0.24);
+    const basePt = vSub(last.center, vScale(lDir, headLen));
+
+    const pts: Vec3[] = [startPt];
+    for (let k = 1; k < ringGeoms.length - 1; k++) {
+      pts.push(ringGeoms[k].center);
+    }
+    pts.push(basePt);
+
+    for (let k = 0; k < pts.length - 1; k++) {
+      viewer.addCylinder({
+        start: pts[k],
+        end: pts[k + 1],
+        radius: 0.045,
+        dashed: true,
+        dashLength: 0.16,
+        gapLength: 0.16,
+        color: piColor,
+        opacity: 0.9,
+      });
+    }
+    viewer.addArrow({
+      start: basePt,
+      end: last.center,
+      radius: 0.048,
+      radiusRatio: 2.5,
+      mid: 0.02,
+      color: piColor,
+      opacity: 0.94,
+    });
   }
 
   // 2. 非环 / 部分离域大 π 键：沿键内侧偏移 0.16 Å 绘制 1:1 虚线圆柱
@@ -271,4 +326,84 @@ export function renderDelocalizedPi3DOverlay(
       });
     }
   }
+}
+
+/**
+ * 检验 3D 模型当前初始朝向是否与 2D 卡片上的芳香/Clar 环上下左右颠倒；
+ * 若 2D→3D 主方向点积为负，调用方可执行严格保手性的绕 Z 轴 180° 相机旋转（det = +1，不修改任何原子坐标）。
+ */
+export function shouldFlip3DToMatch2DClar(
+  viewer: $3Dmol.GLViewer,
+  graph: ChemGraph | undefined | null
+): boolean {
+  if (!graph || graph.atoms.length < 6) return false;
+  const deloc = analyzeDelocalizedPiSystems(graph);
+  if (deloc.aromaticRings.length === 0) return false;
+
+  const posByAtomId = new Map<number, Vec3>();
+  try {
+    const modelAtoms = (viewer.selectedAtoms({}) as Array<{
+      index?: number;
+      serial?: number;
+      x?: number;
+      y?: number;
+      z?: number;
+    }>) ?? [];
+    for (let i = 0; i < modelAtoms.length; i++) {
+      const a = modelAtoms[i];
+      const idx = typeof a.index === 'number' ? a.index : typeof a.serial === 'number' ? a.serial - 1 : i;
+      if (idx >= 0 && idx < graph.atoms.length && typeof a.x === 'number' && typeof a.y === 'number' && typeof a.z === 'number') {
+        posByAtomId.set(graph.atoms[idx].id, { x: a.x, y: a.y, z: a.z });
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  let m2x = 0, m2y = 0, m2c = 0;
+  let m3x = 0, m3y = 0, m3c = 0;
+  for (const a of graph.atoms) {
+    if (a.atomic_num <= 1) continue;
+    m2x += a.pos_2d[0];
+    m2y += a.pos_2d[1];
+    m2c += 1;
+    const p3 = posByAtomId.get(a.id);
+    if (p3) {
+      m3x += p3.x;
+      m3y += p3.y;
+      m3c += 1;
+    }
+  }
+  if (m2c === 0 || m3c === 0) return false;
+  m2x /= m2c; m2y /= m2c;
+  m3x /= m3c; m3y /= m3c;
+
+  const ring = deloc.aromaticRings[0];
+  let r2x = 0, r2y = 0, r2c = 0;
+  let r3x = 0, r3y = 0, r3c = 0;
+  for (const aid of ring.atomIds) {
+    const a = graph.atoms.find((x) => x.id === aid);
+    if (a) {
+      r2x += a.pos_2d[0];
+      r2y += a.pos_2d[1];
+      r2c += 1;
+    }
+    const p3 = posByAtomId.get(aid);
+    if (p3) {
+      r3x += p3.x;
+      r3y += p3.y;
+      r3c += 1;
+    }
+  }
+  if (r2c === 0 || r3c === 0) return false;
+  // 2D SVG Y 轴向下，转为与 3D 一致的 Y 轴向上屏幕向量
+  const v2x = r2x / r2c - m2x;
+  const v2y = -(r2y / r2c - m2y);
+  const v3x = r3x / r3c - m3x;
+  const v3y = r3y / r3c - m3y;
+  const l2 = Math.hypot(v2x, v2y);
+  const l3 = Math.hypot(v3x, v3y);
+  if (l2 < 1e-2 || l3 < 1e-2) return false;
+  const cosAngle = (v2x * v3x + v2y * v3y) / (l2 * l3);
+  return cosAngle < -0.15;
 }

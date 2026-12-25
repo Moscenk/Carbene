@@ -132,12 +132,30 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   );
   const safeRenderScale = Math.max(0.05, Math.min(3.5, renderScale ?? 1));
   // 「粗细倍率」：标准 1.0× = 1.0 px 标准键宽，范围 0.5×–2.0×。
-  // 画布卡片与 2D 节点编辑器由父级分组统一按 typeScale 缩放键距、原子标签、形式电荷、孤对电子与全部标注；
-  // 这里只反算线宽（使最终 CSS 线宽仍为目标 px）并按倍率加重字重（SVG 变换不会改变 font-weight）。
+  // 1.0× 基准字重遵循 IUPAC 2008 / ACS 1996 降回常规体 400（Regular）；
+  // 因内置 Sarasa UI SC 仅含 Regular (100–500) 与 SemiBold (600–900) 两档静态字形，
+  // 0.5×–1.0× 保持 400 常规体随字号缩放自然变细；1.0×–2.0× 采用「1.35× 切真 SemiBold 600 + paintOrder="stroke fill" 平滑同色微描边」实现全程线性连续变粗。
   const typeScale = Math.max(0.5, Math.min(2.0, typographyScale ?? 1));
   const scaledFontSize = (base: number) => base;
-  const scaledFontWeight = (base: number) =>
-    Math.max(100, Math.min(900, Math.round((base * typeScale) / 50) * 50));
+  const scaledFontWeight = (base: number) => {
+    const normalizedBase = base >= 650 ? 400 : base;
+    return typeScale >= 1.35 ? Math.max(600, normalizedBase) : normalizedBase;
+  };
+  const textThickStrokeWidth =
+    typeScale <= 1.0
+      ? 0
+      : typeScale < 1.35
+        ? Number(((typeScale - 1.0) * 0.95).toFixed(2))
+        : Number((0.12 + (typeScale - 1.35) * 0.85).toFixed(2));
+  const textThickStroke = (color: string) =>
+    textThickStrokeWidth > 0
+      ? {
+          stroke: color,
+          strokeWidth: textThickStrokeWidth,
+          strokeLinejoin: 'round' as const,
+          paintOrder: 'stroke fill' as const,
+        }
+      : {};
   // 目标线宽是卡片/画布上的 CSS 像素：父级分组与当前缩放都会放大线宽，需同时反算，避免线宽被平方放大。
   const baseStroke = targetStrokePx / (safeRenderScale * typeScale);
   const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
@@ -2533,6 +2551,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   fill={atomColor}
                   fontSize={scaledFontSize(14)}
                   fontWeight={scaledFontWeight(700)}
+                  {...textThickStroke(atomColor)}
                 >
                   H
                   {hCount > 1 && (
@@ -2564,6 +2583,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   fill={atomColor}
                   fontSize={scaledFontSize(14)}
                   fontWeight={scaledFontWeight(700)}
+                  {...textThickStroke(atomColor)}
                 >
                   H
                   {hCount > 1 && (
@@ -2595,6 +2615,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill={atomColor}
                 fontSize={scaledFontSize(13.5)}
                 fontWeight={scaledFontWeight(700)}
+                {...textThickStroke(atomColor)}
               >
                 H
                 {hCount > 1 && (
@@ -2689,6 +2710,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill={atomColor}
                 fontSize={scaledFontSize(14)}
                 fontWeight={scaledFontWeight(700)}
+                {...textThickStroke(atomColor)}
                 className="pointer-events-none"
               >
                 {label.symbol}
@@ -2705,6 +2727,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fontSize={scaledFontSize(9)}
                 fontWeight={scaledFontWeight(700)}
                 fontFamily="var(--cb-font-mono, monospace)"
+                {...textThickStroke(atomColor)}
                 className="pointer-events-none"
               >
                 {atom.isotope}
