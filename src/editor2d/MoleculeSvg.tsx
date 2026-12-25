@@ -124,8 +124,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const storeCustomAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const storeBondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
   const targetStrokePx = Math.max(
-    1.0,
-    Math.min(5.0, bondStrokeWidthProp ?? storeBondStrokeWidth ?? 2.0)
+    0.0,
+    Math.min(2.0, bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1.0)
   );
   const safeRenderScale = Math.max(0.05, Math.min(3.5, renderScale ?? 1));
   // 目标线宽是卡片/画布上的 CSS 像素：换算到 viewBox 单位时必须按当前缩放反算，

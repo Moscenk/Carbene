@@ -7030,7 +7030,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               </div>
 
-              {/* 统一线宽固定置底：纯滑块 1.0–5.0 px，无快捷按钮 */}
+              {/* 统一线宽固定置底：纯滑块 0.0–2.0 px，默认 1.0 px */}
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
                   <span>统一线宽</span>
@@ -7038,13 +7038,13 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
                 <input
                   type="range"
-                  min={1}
-                  max={5}
+                  min={0}
+                  max={2}
                   step={0.1}
                   value={bondStrokeWidth}
                   onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
                   className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                  aria-label="统一线宽（1.0–5.0 px）"
+                  aria-label="统一线宽（0.0–2.0 px）"
                 />
               </div>
             </div>,
@@ -7800,7 +7800,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
                       <div className="font-semibold cb-text-accent">离域大 π 键与 Clar 芳香性引擎</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（半径 <span className="font-mono text-slate-100">r = a − 0.10L̄</span>），并可通过底部「外观显示」或设置中心 <strong>统一线宽（1.0–5.0 px）</strong> 联动缩放。</li>
+                        <li>• <strong>统一纯实线内切圆/圆弧</strong>：芳香环与离域体系采用与化学键等宽的纯实线内切圆（半径 <span className="font-mono text-slate-100">r = a − 0.10L̄</span>），并可通过底部「外观显示」或设置中心 <strong>统一线宽（0.0–2.0 px，默认 1.0 px）</strong> 联动缩放。</li>
                         <li>• <strong>开放锯齿离域链</strong>：如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>，每个凹拐点保留完整内切圆弧，相邻圆弧端点直接以单条直线段连接，无延长切线与多余折角。</li>
                         <li>• <strong>Clar 迁移箭头与开壳双自由基</strong>：稠环多解迁移以严格 <strong>1:1 虚实比</strong>带箭头虚线表示；基于 Tarjan 桥边与苯系二分图第一性原理识别齐齐巴宾烃、并七苯（n ≥ 7）等开壳双自由基，红点沿相对分子质心最朝外的最大键角平分线对称放置，富勒烯零误报。</li>
                         <li>• <strong>2D / 3D 一键芳香化 (Π)</strong>：在 2D/3D 编辑器中框选多条共轭键并点击「一键芳香化(Π)」，可手动构建自定义大 π 键并自动同步至 3D 视口芳香圆环。</li>
@@ -7949,7 +7949,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>搜索、结构简式直译与收藏夹</strong>：顶栏输入中文名、CAS、SMILES 或带上下标与电荷的结构简式（如 <span className="font-mono text-slate-100">CH₂CH=CHCH=CHCH=CH₂⁺</span>）即可毫秒解析上画布（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
                         <li>• <strong>独立「组件」开关</strong>：随时显隐多功能查看器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
-                        <li>• <strong>左下角「外观显示」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、统一线宽（1.0–5.0 px）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
+                        <li>• <strong>左下角「外观显示」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、大 π 键与芳香性、统一线宽（0.0–2.0 px，默认 1.0 px）、孤对电子、全维立体标注（R/S &amp; E/Z &amp; P/M）、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
                       </ul>
                     </div>
 

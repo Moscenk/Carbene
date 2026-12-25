@@ -40,33 +40,33 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.0.0 现代简洁架构：二层整栏页签工作区、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.0.1 现代简洁架构：二层整栏页签工作区、chem-core L-BFGS/SMIRKS 内核、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
-![Carbene v1.0.0 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
+![Carbene v1.0.1 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
-![Carbene v1.0.0 暖白工作台：对称极简顶栏、三图标布局切换、二层整栏+页签工作区与左侧竖排底栏（自适应零死白）](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.0.1 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.0.0 2D 高配位排布、新版纯实线内切圆弧大 π 键、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.0.1 2D 高配位排布、0.10L̄ 紧凑多键与纯实线内切圆弧大 π 键、1.0 px 默认线宽、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
 
-![Carbene v1.0.0 新特性展板：Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、六螺烯无 Halo 交叉断口与螺旋手性 (M)、结构简式直译 CH₂CH=CHCH=CHCH=CH₂⁺、二茂铁 η⁵ 透视夹心与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
+![Carbene v1.0.1 新特性展板：Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、六螺烯前景 3 粗键与无 Halo 平行断口 (M)、开放锯齿离域链完整圆弧直连 CH₂CH=CHCH=CHCH=CH₂⁺、二茂铁 η⁵ 透视夹心与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
 
-![Carbene v1.0.0 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
+![Carbene v1.0.1 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
 
-![Carbene v1.0.0 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
+![Carbene v1.0.1 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
 
-![Carbene v1.0.0 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
+![Carbene v1.0.1 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 外观显示」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
 
-![Carbene v1.0.0 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
+![Carbene v1.0.1 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 外观显示」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
 
-![Carbene v1.0.0 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统](docs/assets/screenshot-settings.png)
+![Carbene v1.0.1 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.0–2.0 px 统一线宽滑块与默认语言设置）](docs/assets/screenshot-settings.png)
 
-![Carbene 6 标签页浅色图文说明书：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
+![Carbene v1.0.1 6 标签页浅色图文说明书：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.0 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.1 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
 </p>
 
-![Carbene v1.0.0 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
+![Carbene v1.0.1 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
 
 ---
 
@@ -79,6 +79,18 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v1.0.1 更新亮点（`chem-core` 底层内核全面升级 · `0.10L̄` 紧凑多键与大 $\Pi$ 键 · `1.0 px` 默认细线宽）
+- **`chem-core` / `chem-core-wasm` 核心计算引擎全面升级（`36/36 Rust PASS` + `167/167 TS PASS`）**：
+  - **精确最小环基 SSSR（`rings.rs`）**：升级为 **Horton 最短路径树法**（BFS 次数由 $|E|$ 降至 $|V|$）+ **按主元位索引的精确 GF(2) XOR 线性基** + 稀疏清零与理论环数 $\nu$ 早停，彻底消除富勒烯等高对称笼状体系中的 SSSR 漏算。
+  - **3D 构象 L-BFGS 与完整力场（`conformer_3d.rs`）**：优化器升级为 **L-BFGS（`m = 8`）+ Armijo 回溯线搜索**；补齐 **Blondel–Karplus 二面角扭转势**（含 `Cis`/`Trans` 双键顺反锁定）、**四面体手性体积保护势**、稀疏 1-2/1-3 排除表与 **$N > 64$ 空间网格（Cell List）**；新增确定性多构象采样与旋转/平移不变距离矩阵 RMSD 去重接口 `generate_3d_conformers`。
+  - **SMARTS 引擎提速（`smarts.rs`）**：支持原子映射号 `:n`、编译期 `u128` 必含元素位掩码 $O(1)$ 快速拒判、MRV 稀缺原子优先 DFS 排序、`OnceLock` 内置官能团零重复编译缓存与 `batch_smarts_match` 批处理接口。
+  - **纯 Rust SMIRKS 反应变换引擎（新增 `smirks.rs`）**：支持 `reactants >> products` 多组分模板、原子映射成键/断键/改键级/改电荷、旁观基团保留、未映射离去基自动清理、隐式氢重算与 Canonical SMILES 去重（同时支撑正向反应与逆合成断键）。
+  - **WASM 复用上下文（`chem-core-wasm`）**：新增 **`WasmMolContext`** 长生命周期句柄（单次构图复用拓扑、SSSR 与位掩码）及 `generate_3d_conformers_json`、`apply_smirks_json`、`batch_smarts_match_json` 导出。
+- **2D 出版级排版与默认线宽精修**：
+  - 全分子多键间距与离域大 $\Pi$ 键内切圆/圆弧缩进统一收紧为 **`0.10L̄`**（居中双键距轴 $\pm 5\%\bar{L}$、内偏双键与三键相邻线距 $10\%\bar{L}$、大 $\Pi$ 内切圆 $r = a - 0.10\bar{L}$），比例更利落精致。
+  - 统一线宽默认值调整为 **`1.0 px`**，左下角「外观显示」与设置中心滑块范围调整为 **`0.0–2.0 px`**（配合 `0.10L̄` 紧凑间距在卡片缩略与放大视图下均保持清晰锐利）。
+  - 开放锯齿离域链保留完整内切圆弧、相邻弧端直线直连；修复纯 2D 下六螺烯前景终环 3 粗键层级与 `cb-deloc-cut-*` 平行裁剪断口；应用内说明书扩充至 **6 标签页图文版**（新增「2. 图面显示与渲染规则」双 SVG 图解）。
 
 ### v1.0.0 正式版新特性亮点（13 组件「整栏 + 页签」工作区 · 单栏自适应零空隙 · 通用分批异构枚举 · 高区分度语义配色 · Macro Lab 重绘 · AI `ChemMarkdown`）
 - **1.0.0 发布日收尾更新（卡片命名 · 语义色彩 · 状态栏与线宽 · 健康门禁）**：
@@ -524,6 +536,18 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v1.0.1
+
+- **Comprehensive `chem-core` & `chem-core-wasm` Kernel Upgrade (`36/36 Rust PASS` + `167/167 TS PASS`)**:
+  - **Exact SSSR (`rings.rs`)**: upgrades to **Horton shortest-path trees** + **pivot-indexed GF(2) XOR linear basis** + sparse reset and circuit-rank early stopping, eliminating missed rings in symmetric cages and fullerenes.
+  - **L-BFGS 3D Conformer Minimizer (`conformer_3d.rs`)**: upgrades steepest descent to **L-BFGS (`m = 8`) with Armijo backtracking**, adding **Blondel–Karplus dihedral torsions** (with `Cis`/`Trans` double-bond locking), **tetrahedral chiral volume protection**, sparse 1-2/1-3 exclusion lists, an $O(N)$ **Cell List** for $N > 64$, and deterministic multi-conformer sampling with distance-matrix RMSD deduplication (`generate_3d_conformers`).
+  - **Faster SMARTS & New Pure-Rust SMIRKS (`smarts.rs`, `smirks.rs`)**: adds `:n` atom mapping, `u128` element screening bitmasks, MRV-ordered DFS, `OnceLock` cached functional-group library, batch matching, and a full pure-Rust **SMIRKS reaction/retrosynthesis transform engine** with spectator preservation and Canonical SMILES deduplication.
+  - **Reusable WASM Handle (`chem-core-wasm`)**: exposes `WasmMolContext` along with `generate_3d_conformers_json`, `apply_smirks_json`, and `batch_smarts_match_json`.
+- **Crisper 2D Typography (`0.10L̄` Spacing & `1.0 px` Default Stroke)**:
+  - Tightens molecule-wide multi-bond spacing and delocalized $\Pi$ ring/arc inset uniformly to **`0.10L̄`** (`r = a − 0.10L̄`) for sharper double/triple bonds and cleaner Clar/zigzag arcs.
+  - Sets default unified stroke width to **`1.0 px`** and narrows the Appearance/Settings slider to **`0.0–2.0 px`** for fine publication control.
+  - Upgrades the in-app manual to **6 tabs** with a dedicated **Display & Rendering Rules** tab and dual SVG diagrams, and fixes pure-2D `[6]helicene` bold foreground ring z-ordering & `cb-deloc-cut-*` parallel mask cutouts.
 
 ### What's New in v1.0.0
 

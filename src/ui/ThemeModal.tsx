@@ -835,13 +835,13 @@ export const ThemeModal: React.FC = () => {
                 </div>
                 <input
                   type="range"
-                  min={1}
-                  max={5}
+                  min={0}
+                  max={2}
                   step={0.1}
                   value={bondStrokeWidth}
                   onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
                   className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                  aria-label="分子线条粗细（1.0–5.0 px）"
+                  aria-label="分子线条粗细（0.0–2.0 px）"
                 />
               </div>
 
