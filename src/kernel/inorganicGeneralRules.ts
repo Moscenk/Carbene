@@ -1731,39 +1731,40 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
-  // === 9. 共价/离子态金属氯化物 + 强碱 -> 难溶氢氧化物沉淀 ===
+  // === 9. 通用金属氯化物 + 强碱复分解：由金属/Cl 计量与价态识别，不再维护 AlCl₃/FeCl₃/CuCl₂/FeCl₂/MgCl₂ 表 ===
   if (naoh || koh) {
     const alk = (naoh ?? koh)!;
     const alkZ = naoh ? 11 : 19;
-    const mHalMap: Record<string, { z: number; val: number; name: string }> = {
-      AlCl3: { z: 13, val: 3, name: '氢氧化铝沉淀 (Al(OH)₃)' },
-      Cl3Fe: { z: 26, val: 3, name: '氢氧化铁红褐色沉淀 (Fe(OH)₃)' },
-      Cl2Cu: { z: 29, val: 2, name: '氢氧化铜蓝色沉淀 (Cu(OH)₂)' },
-      Cl2Fe: { z: 26, val: 2, name: '氢氧化亚铁白色沉淀 (Fe(OH)₂)' },
-      Cl2Mg: { z: 12, val: 2, name: '氢氧化镁白色沉淀 (Mg(OH)₂)' },
-    };
-    for (const [hfKey, mi] of Object.entries(mHalMap)) {
-      const mhNode = get(hfKey);
-      if (mhNode) {
+    const PRECIP_METAL_ZS = new Set([13, 26, 29, 12, 30, 24, 25, 28]);
+    const mhNode = selectedNodes.find((n) => {
+      if (n.id === alk.id) return false;
+      const atoms = n.graph.atoms;
+      const metal = atoms.filter((a) => PRECIP_METAL_ZS.has(a.atomic_num));
+      const cl = atoms.filter((a) => a.atomic_num === 17);
+      return metal.length === 1 && cl.length > 0 && metal.length + cl.length === atoms.length;
+    });
+    if (mhNode) {
+      const metalAtom = mhNode.graph.atoms.find((a) => PRECIP_METAL_ZS.has(a.atomic_num))!;
+      const clCount = mhNode.graph.atoms.filter((a) => a.atomic_num === 17).length;
+      const valence = Math.round(clCount / 1);
+      if (valence >= 2 && valence <= 3) {
+        const hydroxide = gMetalHydroxide(metalAtom.atomic_num, valence);
+        const hf = computeSummary(hydroxide).formula;
         return buildBalancedResult({
           reactantNodes: [mhNode, alk],
           products: [
-            { title: mi.name, graph: gMetalHydroxide(mi.z, mi.val) },
+            { title: `金属氢氧化物沉淀 (${hf})`, graph: hydroxide },
             { title: alkZ === 11 ? '氯化钠 (NaCl)' : '氯化钾 (KCl)', graph: gMetalHalide(alkZ, 1, 17), spinLabel: '副产物' },
           ],
-          title: `金属盐与强碱复分解沉淀（${mhNode.title} + ${alk.title} → ${mi.name}）`,
-          summary: `水溶液中金属阳离子与 OH⁻ 结合生成难溶氢氧化物沉淀（Ksp 极小）。`,
-          stepLabel: '复分解沉淀',
-          reagentsText: '水相复分解',
-          reactionClass: 'ionic_precipitation',
-          deltaGKjMol: -90,
-          cond,
+          title: `金属氯化物与强碱复分解沉淀（${mhNode.title} + ${alk.title} → ${hf}）`,
+          summary: '由金属/Cl 计量自动识别金属氯化物与价态；水相中金属阳离子与 OH⁻ 复分解生成难溶氢氧化物沉淀。',
+          stepLabel: '复分解沉淀', reagentsText: '水相复分解', reactionClass: 'ionic_precipitation', deltaGKjMol: -90, cond,
         });
       }
     }
   }
 
-  // === 10. 活泼金属 + 卤素单质化合 / FeCl2 + Cl2 -> FeCl3 ===
+  // === 10. 活泼金属 + 卤素单质化合  // === 10. 活泼金属 + 卤素单质化合 / FeCl2 + Cl2 -> FeCl3 ===
   if (cl2) {
     const naNode = get('Na');
     const kNode = get('K');
