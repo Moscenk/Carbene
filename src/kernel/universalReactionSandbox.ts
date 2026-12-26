@@ -21,6 +21,7 @@ function formatShortReactionLabel(rawTitle: string, reactionClass?: string): str
   return resolveCanonicalReactionName(rawTitle, reactionClass);
 }
 import { evaluateSolventInterference } from './solventDescriptors';
+import type { RedoxEvidenceSummary } from './redoxEvidence';
 import { analyzeGraphLocal, computeSummary, cloneGraph, elementByNum } from './localKernel';
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
@@ -279,6 +280,7 @@ export interface Stage2CandidateEval {
   deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   deltaGDaggerKjMol?: number | null;
   barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | 'BEP-Eyring' | null;
+  redoxEvidence?: RedoxEvidenceSummary;
   reactionLabel?: string;
   isRuleMatch?: boolean;
   atomMismatchWarning?: string;

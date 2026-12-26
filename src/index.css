@@ -68,12 +68,13 @@
   --cb-sem-quantum: #0f766e;
   --cb-sem-danger: #c22820;
   /* 独立于主题语义色的档位阶梯色（light：默认） */
-  --cb-tier-temp0: #1d4ed8; --cb-tier-temp1: #0e7490; --cb-tier-temp2: #0f766e; --cb-tier-temp3: #15803d;
-  --cb-tier-temp4: #a16207; --cb-tier-temp5: #c2410c; --cb-tier-temp6: #c53a25; --cb-tier-temp7: #7f1d1d;
+  --cb-tier-temp0: #4338ca; --cb-tier-temp1: #1d4ed8; --cb-tier-temp2: #0e7490; --cb-tier-temp3: #15803d;
+  --cb-tier-temp4: #a16207; --cb-tier-temp5: #c2410c; --cb-tier-temp6: #dc2626; --cb-tier-temp7: #7f1d1d;
   --cb-tier-pressure0: #4338ca; --cb-tier-pressure1: #0e7490; --cb-tier-pressure2: #15803d;
-  --cb-tier-pressure3: #a16207; --cb-tier-pressure4: #c2410c; --cb-tier-pressure5: #7f1d1d;
-  --cb-tier-light0: #6d28d9; --cb-tier-light1: #7e22ce; --cb-tier-light2: #4338ca; --cb-tier-light3: #1d4ed8;
-  --cb-tier-light4: #15803d; --cb-tier-light5: #a16207; --cb-tier-light6: #c53a25; --cb-tier-light7: #7f1d1d;
+  --cb-tier-pressure3: #a16207; --cb-tier-pressure4: #c2410c; --cb-tier-pressure5: #dc2626; --cb-tier-pressure6: #7f1d1d;
+  --cb-tier-light0: #4338ca; --cb-tier-light1: #7c3aed; --cb-tier-light2: #c026d3; --cb-tier-light3: #1d4ed8;
+  --cb-tier-light4: #15803d; --cb-tier-light5: #a16207; --cb-tier-light6: #c53a25; --cb-tier-light7: #dc2626;
+  --cb-tier-light-xray: #000000;
   color-scheme: light;
 }
 
@@ -94,12 +95,13 @@
   --cb-sem-quantum: #2dd4bf;
   --cb-sem-danger: #ff6b70;
   /* 独立档位阶梯色（dark）：只调整亮度适配深色底，不跟随主题语义色相 */
-  --cb-tier-temp0: #60a5fa; --cb-tier-temp1: #22d3ee; --cb-tier-temp2: #2dd4bf; --cb-tier-temp3: #4ade80;
-  --cb-tier-temp4: #facc15; --cb-tier-temp5: #fb923c; --cb-tier-temp6: #ff7a45; --cb-tier-temp7: #e5484d;
+  --cb-tier-temp0: #818cf8; --cb-tier-temp1: #60a5fa; --cb-tier-temp2: #22d3ee; --cb-tier-temp3: #4ade80;
+  --cb-tier-temp4: #facc15; --cb-tier-temp5: #fb923c; --cb-tier-temp6: #f87171; --cb-tier-temp7: #e5484d;
   --cb-tier-pressure0: #818cf8; --cb-tier-pressure1: #22d3ee; --cb-tier-pressure2: #4ade80;
-  --cb-tier-pressure3: #facc15; --cb-tier-pressure4: #fb923c; --cb-tier-pressure5: #e5484d;
-  --cb-tier-light0: #c084fc; --cb-tier-light1: #a78bfa; --cb-tier-light2: #818cf8; --cb-tier-light3: #60a5fa;
-  --cb-tier-light4: #4ade80; --cb-tier-light5: #facc15; --cb-tier-light6: #fb7185; --cb-tier-light7: #e5484d;
+  --cb-tier-pressure3: #facc15; --cb-tier-pressure4: #fb923c; --cb-tier-pressure5: #f87171; --cb-tier-pressure6: #e5484d;
+  --cb-tier-light0: #818cf8; --cb-tier-light1: #a78bfa; --cb-tier-light2: #e879f9; --cb-tier-light3: #60a5fa;
+  --cb-tier-light4: #4ade80; --cb-tier-light5: #facc15; --cb-tier-light6: #fb7185; --cb-tier-light7: #f87171;
+  --cb-tier-light-xray: #f8fafc;
 }
 
 :root[data-theme-id='mono-high-contrast'] {

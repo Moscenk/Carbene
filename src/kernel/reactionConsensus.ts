@@ -5,6 +5,7 @@
  * - 区分「多轨共识」「单轨热力学验证」「xTB 分歧仲裁」「拦截幻觉」四种判决级别。
  */
 
+import type { RedoxEvidenceSummary } from './redoxEvidence';
 import type {
   ConsensusLevel,
   Stage2ByproductAudit,
@@ -33,6 +34,7 @@ export interface TrackCandidateInput {
   deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   deltaGDaggerKjMol?: number | null;
   barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | 'BEP-Eyring' | null;
+  redoxEvidence?: RedoxEvidenceSummary;
   byproducts?: Stage2ByproductItem[];
   byproductAudit?: Stage2ByproductAudit;
   reactionLabel?: string;
@@ -224,7 +226,7 @@ export function clampPercentConfidence(pctOrUnit: number, isUnit = false): numbe
 
 export function fuseMultiTrackCandidates(
   inputs: TrackCandidateInput[],
-  opts: { topK?: number } = {}
+  opts: { topK?: number; redoxEvidence?: RedoxEvidenceSummary } = {}
 ): MultiTrackFusionResult {
   const topK = opts.topK ?? 6;
   const participatingSet = new Set<ConsensusTrack>();
@@ -351,12 +353,18 @@ export function fuseMultiTrackCandidates(
     const thermoPenalty =
       deltaGKjMol !== null && deltaGKjMol > 20 ? -0.18 : deltaGKjMol !== null && deltaGKjMol < -15 ? 0.04 : 0.0;
     const conservedPenalty = conserved ? 0.0 : -0.35;
-    const finalUnit = Math.min(0.999, Math.max(0.05, maxUnitRaw + consensusBoost + thermoPenalty + conservedPenalty));
+    // 统一电极电势热力学特征：标准半反应证据（ΔE° / ΔG°）直接进入置信度与排序键，
+    // 不再只作为报告附注；未命中标准半反应表时不影响分数。
+    const redoxEvidence = opts.redoxEvidence?.available ? opts.redoxEvidence : undefined;
+    const redoxDeltaG = redoxEvidence?.pairs[0]?.deltaG0KjMol ?? null;
+    const redoxScoreBonus = redoxDeltaG === null ? 0 : redoxDeltaG < 0 ? 0.03 : -0.06;
+    const redoxSortBonus = redoxDeltaG === null ? 0 : redoxDeltaG < 0 ? 0.08 : -0.12;
+    const finalUnit = Math.min(0.999, Math.max(0.05, maxUnitRaw + consensusBoost + thermoPenalty + conservedPenalty + redoxScoreBonus));
 
-    // RRF 排序键：守恒永远大于非守恒；同为守恒时考虑 RRF 分 + 热力学放能辅助裁决
+    // RRF 排序键：守恒永远大于非守恒；同为守恒时考虑 RRF 分 + 热力学放能 + 电极电势热力学特征辅助裁决
     const thermoTie = deltaGKjMol !== null ? -deltaGKjMol * 0.0005 : 0;
     const consensusTierBonus = b.conservedTracks.size >= 2 ? 1.0 : 0.0;
-    const sortKey = (conserved ? 10.0 : 0.0) + consensusTierBonus + b.rrfScore + thermoTie;
+    const sortKey = (conserved ? 10.0 : 0.0) + consensusTierBonus + b.rrfScore + thermoTie + redoxSortBonus;
 
     evaluated.push({
       sortKey,
@@ -375,6 +383,7 @@ export function fuseMultiTrackCandidates(
         consensusLevel,
         consensusNote,
         tracks: trackNames,
+        ...(redoxEvidence ? { redoxEvidence } : {}),
       },
     });
   }

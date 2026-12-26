@@ -1462,46 +1462,59 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
-  // === 5. 金属过氧化物 + H2O 或 CO2 ===
-  const peroxides: Record<string, { z: number; val: number; sym: string }> = {
-    Na2O2: { z: 11, val: 1, sym: 'Na' },
-    K2O2: { z: 19, val: 1, sym: 'K' },
-    BaO2: { z: 56, val: 2, sym: 'Ba' },
-  };
-  for (const [pxF, info] of Object.entries(peroxides)) {
-    const pxNode = get(pxF);
-    if (!pxNode) continue;
-    if (h2o) {
-      return buildBalancedResult({
-        reactantNodes: [pxNode, h2o],
-        products: [
-          { title: `${info.sym === 'Na' ? '氢氧化钠' : info.sym === 'K' ? '氢氧化钾' : '氢氧化钡'}`, graph: gMetalHydroxide(info.z, info.val) },
-          { title: '氧气', graph: gO2() },
-        ],
-        title: `金属过氧化物与水反应（${pxF} + H₂O → 氢氧化物 + O₂）`,
-        summary: '过氧根 O₂²⁻ 水解并发生歧化放氧，生成强碱溶液与 O₂ 气体。',
-        stepLabel: '水解歧化',
-        reagentsText: '歧化放氧',
-        reactionClass: 'inorganic_redox_fast',
-        deltaGKjMol: -180,
-        cond,
-      });
-    }
-    if (co2) {
-      return buildBalancedResult({
-        reactantNodes: [pxNode, co2],
-        products: [
-          { title: `${info.sym === 'Na' ? '碳酸钠' : info.sym === 'K' ? '碳酸钾' : '碳酸钡'}`, graph: gMetalCarbonate(info.z, info.val) },
-          { title: '氧气', graph: gO2() },
-        ],
-        title: `金属过氧化物吸收 CO₂ 供氧（2 ${pxF} + 2 CO₂ → 碳酸盐 + O₂）`,
-        summary: '过氧化物与 CO₂ 发生氧化还原反应生成碳酸盐并释放 O₂（呼吸面具供氧原理）。',
-        stepLabel: '氧化还原',
-        reagentsText: '自发放氧',
-        reactionClass: 'inorganic_redox_fast',
-        deltaGKjMol: -220,
-        cond,
-      });
+  // === 5. 通用金属过氧化物水解/吸收 CO₂：由 O–O 键 + 金属价态识别，不再维护氧化物白名单 ===
+  {
+    const peroxideNode = selectedNodes.find((n) => {
+      if (n.id === h2o?.id || n.id === co2?.id) return false;
+      const atoms = n.graph.atoms;
+      const oxy = atoms.filter((a) => a.atomic_num === 8);
+      const metal = atoms.filter((a) => BASIC_METAL_ZS.has(a.atomic_num));
+      if (oxy.length < 2 || metal.length === 0 || oxy.length + metal.length !== atoms.length) return false;
+      const oxyIds = new Set(oxy.map((a) => a.id));
+      return n.graph.bonds.some((b) => oxyIds.has(b.from) && oxyIds.has(b.to));
+    });
+    if (peroxideNode) {
+      const metalAtoms = peroxideNode.graph.atoms.filter((a) => BASIC_METAL_ZS.has(a.atomic_num));
+      const oxyCount = peroxideNode.graph.atoms.filter((a) => a.atomic_num === 8).length;
+      const metalZ = metalAtoms[0]?.atomic_num;
+      const metalCount = metalAtoms.length;
+      const valence = metalCount > 0 ? Math.round((2 * (oxyCount - 1)) / metalCount) : 0;
+      if (metalZ && valence >= 1 && valence <= 2) {
+        const hydroxide = gMetalHydroxide(metalZ, valence);
+        const carbonate = gMetalCarbonate(metalZ, valence);
+        if (h2o) {
+          return buildBalancedResult({
+            reactantNodes: [peroxideNode, h2o],
+            products: [
+              { title: `金属氢氧化物 (${computeSummary(hydroxide).formula})`, graph: hydroxide },
+              { title: '氧气', graph: gO2() },
+            ],
+            title: `金属过氧化物与水反应（${peroxideNode.title} + H₂O → 氢氧化物 + O₂）`,
+            summary: '过氧根 O₂²⁻ 被识别后按金属价态自动生成对应氢氧化物；水解歧化放出 O₂。',
+            stepLabel: '水解歧化',
+            reagentsText: '歧化放氧',
+            reactionClass: 'inorganic_redox_fast',
+            deltaGKjMol: -180,
+            cond,
+          });
+        }
+        if (co2) {
+          return buildBalancedResult({
+            reactantNodes: [peroxideNode, co2],
+            products: [
+              { title: `金属碳酸盐 (${computeSummary(carbonate).formula})`, graph: carbonate },
+              { title: '氧气', graph: gO2() },
+            ],
+            title: `金属过氧化物吸收 CO₂ 供氧（${peroxideNode.title} + CO₂ → 碳酸盐 + O₂）`,
+            summary: '过氧根 O₂²⁻ 与 CO₂ 发生氧化还原，按金属价态生成对应碳酸盐并释放 O₂。',
+            stepLabel: '氧化还原',
+            reagentsText: '自发放氧',
+            reactionClass: 'inorganic_redox_fast',
+            deltaGKjMol: -220,
+            cond,
+          });
+        }
+      }
     }
   }
 

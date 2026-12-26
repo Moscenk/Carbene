@@ -1,3 +1,4 @@
+import { enrichRuleProductBarrier } from '../kernel/barrierEnrichment';
 import { clampReactionHalfLifeThresholdSec, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC, decideReactionAutoMaterialization, eyringHalfLifeSecondsFromBarrier } from '../kernel/reactionTimePolicy';
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import { resolveMediumState } from '../kernel/mediumState';
@@ -4475,7 +4476,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
       }
     }
-    const res = deduceUniverseSandboxReaction(selectedNodes, engineConditions);
+    let res = deduceUniverseSandboxReaction(selectedNodes, engineConditions);
+    if (res.matched && res.newNodes.length > 0 && (res.barrierSource == null || res.barrierSource === 'BEP-Eyring')) {
+      try {
+        const enriched = await enrichRuleProductBarrier(
+          res.newNodes.map((bp) => bp.graph),
+          engineConditions.tempK,
+          res.deltaGKjMol ?? null
+        );
+        if (enriched) {
+          res = {
+            ...res,
+            deltaGDaggerKjMol: enriched.deltaGDaggerKjMol,
+            barrierSource: enriched.barrierSource,
+            halfLifeSeconds: enriched.halfLifeSeconds,
+            halfLifeLabel: enriched.halfLifeLabel,
+            kineticsSummary: enriched.kineticsSummary,
+          };
+        }
+      } catch {
+        // 保留规则原 BEP/Eyring 能垒
+      }
+    }
     if (!res.matched || res.newNodes.length === 0) {
       // 当检测到致命溶剂副反应冲突时，使用原生分子卡片（红框 + 溶剂标识）与原生反应连线展示溶剂参与反应，替代独立的悬浮红框
       let spawnedSolventFocusIds: string[] | undefined;

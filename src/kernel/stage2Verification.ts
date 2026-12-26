@@ -11,6 +11,7 @@ import {
 import { analyzeGraphLocal, computeSummary, elementByNum } from './localKernel';
 import { estimateGraphStabilizationKj, estimateReactionDeltaGLocal } from './thermoLite';
 export { estimateReactionDeltaGLocal };
+import { evaluateRedoxEvidence } from './redoxEvidence';
 import {
   autoCompleteSmallByproducts,
   checkRearrangementPlausibility,
@@ -2286,7 +2287,12 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
       reactionLabel: c.reactionLabel,
       isRuleMatch: c.isRuleMatch,
     }));
-    const fused = fuseMultiTrackCandidates([...t5Inputs, ...graphEditTrackInputs], { topK: 10 });
+    // 统一电极电势热力学特征：在候选融合排序前读取反应物对的半反应证据并传入评分器
+    const fusionRedoxEvidence = evaluateRedoxEvidence(reactantNodes.map((n) => n.graph), []);
+    const fused = fuseMultiTrackCandidates([...t5Inputs, ...graphEditTrackInputs], {
+      topK: 10,
+      redoxEvidence: fusionRedoxEvidence.available ? fusionRedoxEvidence : undefined,
+    });
     if (fused.candidates.length > 0) {
       // 多轨融合后统一执行 Stage 4 热力学吸能否决（确保 GraphEdit / Fukui-BE 候选同样受 ΔG > +80 kJ/mol 约束）
       for (const c of fused.candidates) {
@@ -2815,6 +2821,24 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
       (inorganicGemResult.summaryZh.includes('缺失标准') ||
         inorganicGemResult.diagnostics.some((d) => d.includes('缺失')))
   );
+  // 对未经过多轨融合的候选，也把统一电极电势证据写入候选并在评分中体现同一热力学特征
+  {
+    const redoxEvidenceForCandidates = evaluateRedoxEvidence(reactantNodes.map((n) => n.graph), []);
+    if (redoxEvidenceForCandidates.available) {
+      const pair = redoxEvidenceForCandidates.pairs[0];
+      const bonus = pair.deltaG0KjMol < 0 ? 0.03 : -0.06;
+      for (const cand of aiCandidates) {
+        if (!cand.redoxEvidence) cand.redoxEvidence = redoxEvidenceForCandidates;
+        if (!cand.atomMismatchWarning) {
+          const wasPercent = cand.score > 1;
+          const unitScore = wasPercent ? cand.score / 100 : cand.score;
+          const adjusted = Math.min(0.999, Math.max(0.0, unitScore + bonus));
+          cand.score = wasPercent ? Math.round(adjusted * 1000) / 10 : Math.round(adjusted * 1000) / 1000;
+        }
+      }
+    }
+  }
+
   // 对 T5/GraphEdit 候选补齐 Barrier-GNN 能垒（桌面端可用时），无可用能垒的来源绝不伪造数值
   if (tauri && aiCandidates.length > 0) {
     for (const cand of aiCandidates.slice(0, 4)) {

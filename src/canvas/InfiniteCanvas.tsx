@@ -668,6 +668,7 @@ export const InfiniteCanvas: React.FC = () => {
     Math.sqrt(1 * 10),
     Math.sqrt(10 * 100),
     Math.sqrt(100 * 1000),
+    Math.sqrt(1000 * 10000),
   ];
   const getPressureStatusMeta = (bar: number) => {
     if (bar < PRESSURE_TIER_BOUNDS_BAR[0]) return { label: '超低压', tone: 'cb-tier-pressure0-soft cb-tier-pressure0-border cb-tier-pressure0', angle: -90 as number | null };
@@ -675,7 +676,8 @@ export const InfiniteCanvas: React.FC = () => {
     if (bar < PRESSURE_TIER_BOUNDS_BAR[2]) return { label: '常压', tone: 'cb-tier-pressure2-soft cb-tier-pressure2-border cb-tier-pressure2', angle: 0 as number | null };
     if (bar < PRESSURE_TIER_BOUNDS_BAR[3]) return { label: '中高压', tone: 'cb-tier-pressure3-soft cb-tier-pressure3-border cb-tier-pressure3', angle: 45 as number | null };
     if (bar < PRESSURE_TIER_BOUNDS_BAR[4]) return { label: '高压', tone: 'cb-tier-pressure4-soft cb-tier-pressure4-border cb-tier-pressure4', angle: 90 as number | null };
-    return { label: '超高压', tone: 'cb-tier-pressure5-soft cb-tier-pressure5-border cb-tier-pressure5', angle: null as number | null };
+    if (bar < PRESSURE_TIER_BOUNDS_BAR[5]) return { label: '超高压', tone: 'cb-tier-pressure5-soft cb-tier-pressure5-border cb-tier-pressure5', angle: null as number | null };
+    return { label: '超超高压', tone: 'cb-tier-pressure6-soft cb-tier-pressure6-border cb-tier-pressure6', angle: null as number | null };
   };
   const getPressureStatusLabel = (bar: number): string => getPressureStatusMeta(bar).label;
 
@@ -683,9 +685,10 @@ export const InfiniteCanvas: React.FC = () => {
     if (nm == null || !Number.isFinite(nm) || nm <= 0) {
       return { label: '暗态', tone: 'bg-slate-800/80 border-slate-600/70 text-slate-300', icon: 'moon' as const };
     }
-    if (nm < 280) return { label: 'UVC', tone: 'cb-tier-light0-soft cb-tier-light0-border cb-tier-light0', icon: 'zap' as const };
+    if (nm <= 10) return { label: 'X 射线', tone: 'cb-tier-light-xray-soft cb-tier-light-xray-border cb-tier-light-xray', icon: 'zap' as const };
+    if (nm < 280) return { label: 'UVC', tone: 'cb-tier-light2-soft cb-tier-light2-border cb-tier-light2', icon: 'zap' as const };
     if (nm < 315) return { label: 'UVB', tone: 'cb-tier-light1-soft cb-tier-light1-border cb-tier-light1', icon: 'zap' as const };
-    if (nm < 400) return { label: 'UVA', tone: 'cb-tier-light2-soft cb-tier-light2-border cb-tier-light2', icon: 'sparkles' as const };
+    if (nm < 400) return { label: 'UVA', tone: 'cb-tier-light0-soft cb-tier-light0-border cb-tier-light0', icon: 'sparkles' as const };
     if (nm < 495) return { label: '可见光·蓝', tone: 'cb-tier-light3-soft cb-tier-light3-border cb-tier-light3', icon: 'sun' as const };
     if (nm < 570) return { label: '可见光·绿', tone: 'cb-tier-light4-soft cb-tier-light4-border cb-tier-light4', icon: 'sun' as const };
     if (nm < 620) return { label: '可见光·黄橙', tone: 'cb-tier-light5-soft cb-tier-light5-border cb-tier-light5', icon: 'sun' as const };
@@ -6401,12 +6404,13 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { bar: 0.01, name: '超低压', range: `< ${formatPressureBound(0.0316)} ${pressureUnit}`, ex: '0.01 bar', dot: 'cb-tier-pressure0' },
-                      { bar: 0.1, name: '低压', range: `${formatPressureBound(0.0316)}–${formatPressureBound(0.316)} ${pressureUnit}`, ex: '0.1 bar', dot: 'cb-tier-pressure1' },
-                      { bar: 1, name: '常压', range: `${formatPressureBound(0.316)}–${formatPressureBound(3.162)} ${pressureUnit}`, ex: '1 bar', dot: 'cb-tier-pressure2' },
-                      { bar: 10, name: '中高压', range: `${formatPressureBound(3.162)}–${formatPressureBound(31.62)} ${pressureUnit}`, ex: '10 bar', dot: 'cb-tier-pressure3' },
-                      { bar: 100, name: '高压', range: `${formatPressureBound(31.62)}–${formatPressureBound(316.2)} ${pressureUnit}`, ex: '100 bar', dot: 'cb-tier-pressure4' },
-                      { bar: 1000, name: '超高压', range: `≥ ${formatPressureBound(316.2)} ${pressureUnit}`, ex: '1000 bar', dot: 'cb-tier-pressure5' },
+                      { bar: 0.01, name: '超低压', range: `< ${formatPressureBound(0.0316)} ${pressureUnit}`, ex: `${formatPressureBound(0.01)} ${pressureUnit}`, dot: 'cb-tier-pressure0' },
+                      { bar: 0.1, name: '低压', range: `${formatPressureBound(0.0316)}–${formatPressureBound(0.316)} ${pressureUnit}`, ex: `${formatPressureBound(0.1)} ${pressureUnit}`, dot: 'cb-tier-pressure1' },
+                      { bar: 1, name: '常压', range: `${formatPressureBound(0.316)}–${formatPressureBound(3.162)} ${pressureUnit}`, ex: `${formatPressureBound(1)} ${pressureUnit}`, dot: 'cb-tier-pressure2' },
+                      { bar: 10, name: '中高压', range: `${formatPressureBound(3.162)}–${formatPressureBound(31.62)} ${pressureUnit}`, ex: `${formatPressureBound(10)} ${pressureUnit}`, dot: 'cb-tier-pressure3' },
+                      { bar: 100, name: '高压', range: `${formatPressureBound(31.62)}–${formatPressureBound(316.2)} ${pressureUnit}`, ex: `${formatPressureBound(100)} ${pressureUnit}`, dot: 'cb-tier-pressure4' },
+                      { bar: 1000, name: '超高压', range: `${formatPressureBound(316.2)}–${formatPressureBound(3162.3)} ${pressureUnit}`, ex: `${formatPressureBound(1000)} ${pressureUnit}`, dot: 'cb-tier-pressure5' },
+                      { bar: 10000, name: '超超高压', range: `≥ ${formatPressureBound(3162.3)} ${pressureUnit}`, ex: `${formatPressureBound(10000)} ${pressureUnit}`, dot: 'cb-tier-pressure6' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -6515,9 +6519,10 @@ export const InfiniteCanvas: React.FC = () => {
                   {(
                     [
                       { nm: null, name: '暗态', range: '无光照', ex: '', dot: 'text-slate-300' },
-                      { nm: 254, name: 'UVC', range: formatLightRange(null, 280), ex: '汞灯', dot: 'cb-tier-light0' },
+                      { nm: 10, name: 'X射线', range: formatLightRange(null, 10), ex: 'X-ray', dot: 'cb-tier-light-xray' },
+                      { nm: 365, name: 'UVA', range: formatLightRange(315, 400), ex: 'LED', dot: 'cb-tier-light0' },
                       { nm: 302, name: 'UVB', range: formatLightRange(280, 315), ex: '', dot: 'cb-tier-light1' },
-                      { nm: 365, name: 'UVA', range: formatLightRange(315, 400), ex: 'LED', dot: 'cb-tier-light2' },
+                      { nm: 254, name: 'UVC', range: formatLightRange(null, 280), ex: '汞灯', dot: 'cb-tier-light2' },
                       { nm: 450, name: '可见光 蓝', range: formatLightRange(400, 500), ex: '光催化', dot: 'cb-tier-light3' },
                       { nm: 532, name: '可见光 绿', range: formatLightRange(500, 700), ex: '', dot: 'cb-tier-light4' },
                       { nm: 808, name: '红外线', range: formatLightRange(700, null), ex: 'NIR', dot: 'cb-tier-light7' },
