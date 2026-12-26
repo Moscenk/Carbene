@@ -1567,31 +1567,42 @@ export function deduceGeneralInorganicAndOrganicRules(
     });
   }
 
-  // === 7. 酸性氧化物 (CO2) + 强碱 -> 碳酸盐 + H2O ===
-  if (co2 && baseNode) {
-    const bf = computeSummary(baseNode.graph).formula;
-    const bMap: Record<string, { z: number; val: number; name: string }> = {
-      HNaO: { z: 11, val: 1, name: '碳酸钠 (Na₂CO₃)' },
-      HKO: { z: 19, val: 1, name: '碳酸钾 (K₂CO₃)' },
-      CaH2O2: { z: 20, val: 2, name: '碳酸钙' },
-      BaH2O2: { z: 56, val: 2, name: '碳酸钡' },
-    };
-    const bi = bMap[bf];
-    if (bi) {
-      return buildBalancedResult({
-        reactantNodes: [co2, baseNode],
-        products: [
-          { title: bi.name, graph: gMetalCarbonate(bi.z, bi.val) },
-          { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
-        ],
-        title: `酸性氧化物被强碱吸收（CO₂ + ${baseNode.title} → ${bi.name} + H₂O）`,
-        summary: 'CO₂ 与强碱发生中和反应生成对应碳酸盐与水（钙/钡盐生成白色沉淀）。',
-        stepLabel: '酸碱中和',
-        reagentsText: '酸碱中和',
-        reactionClass: 'acid_base',
-        deltaGKjMol: -85,
-        cond,
-      });
+  // === 7. CO₂ + 强碱氢氧化物：由金属/O/H 计量与 O–H 结构识别 M(OH)n，不再维护 NaOH/KOH/Ca(OH)₂/Ba(OH)₂ 白名单 ===
+  if (co2) {
+    const baseNode = selectedNodes.find((n) => {
+      if (n.id === co2.id) return false;
+      const atoms = n.graph.atoms;
+      if (atoms.length < 3) return false;
+      const metal = atoms.filter((a) => BASIC_METAL_ZS.has(a.atomic_num));
+      const oxy = atoms.filter((a) => a.atomic_num === 8);
+      const hyd = atoms.filter((a) => a.atomic_num === 1 || (a.implicit_h ?? 0) > 0);
+      if (metal.length !== 1 || oxy.length === 0 || hyd.length === 0) return false;
+      if (!atoms.every((a) => BASIC_METAL_ZS.has(a.atomic_num) || a.atomic_num === 8 || a.atomic_num === 1)) return false;
+      const oCount = oxy.length;
+      const hCount = atoms.reduce((sum, a) => sum + (a.atomic_num === 1 ? 0 : (a.implicit_h ?? 0)) + (a.atomic_num === 1 ? 1 : 0), 0);
+      if (hCount !== oCount) return false; // M(OH)n：H 数 = O 数
+      const oxyIds = new Set(oxy.map((a) => a.id));
+      if (n.graph.bonds.some((b) => oxyIds.has(b.from) && oxyIds.has(b.to))) return false; // 排除过氧化物
+      return oCount % metal.length === 0;
+    });
+    if (baseNode) {
+      const metalAtom = baseNode.graph.atoms.find((a) => BASIC_METAL_ZS.has(a.atomic_num));
+      const metalCount = baseNode.graph.atoms.filter((a) => BASIC_METAL_ZS.has(a.atomic_num)).length;
+      const oCount = baseNode.graph.atoms.filter((a) => a.atomic_num === 8).length;
+      const valence = metalCount > 0 ? Math.round(oCount / metalCount) : 0;
+      if (metalAtom && valence >= 1 && valence <= 2) {
+        const carbonate = gMetalCarbonate(metalAtom.atomic_num, valence);
+        return buildBalancedResult({
+          reactantNodes: [co2, baseNode],
+          products: [
+            { title: `金属碳酸盐 (${computeSummary(carbonate).formula})`, graph: carbonate },
+            { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+          ],
+          title: `酸性氧化物被强碱吸收（CO₂ + ${baseNode.title} → 碳酸盐 + H₂O）`,
+          summary: '由金属/O/H 计量与 O–H 结构自动识别 M(OH)n 强碱；CO₂ 与强碱发生中和生成对应碳酸盐与水（钙/钡盐为白色沉淀）。',
+          stepLabel: '酸碱中和', reagentsText: '酸碱中和', reactionClass: 'acid_base', deltaGKjMol: -85, cond,
+        });
+      }
     }
   }
 

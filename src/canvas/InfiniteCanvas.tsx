@@ -727,9 +727,8 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   const formatTempBound = (k: number): string => {
-    if (tempUnit === 'C') return String(Math.round(k - 273.15));
-    if (tempUnit === 'F') return String(Math.round(((k - 273.15) * 9) / 5 + 32));
-    return String(Math.round(k));
+    const v = tempUnit === 'C' ? k - 273.15 : tempUnit === 'F' ? ((k - 273.15) * 9) / 5 + 32 : k;
+    return String(Math.round(v * 100) / 100);
   };
   const tempUnitSuffix = tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F';
 
