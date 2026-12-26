@@ -13089,6 +13089,26 @@ async function runAsyncArchitectureTests() {
     results.push({ name: '回归测试 #174：Eyring ΔG‡→半衰期反算与通用电极电势证据特征', ok: false, detail: err instanceof Error ? err.message : String(err) });
   }
 
+  // 回归测试 #175：通用金属氧化物酸溶（按 MxOy 计量/价态，不再公式白名单）
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal, computeSummary } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { deduceUniverseSandboxReaction } = await import('../src/kernel/universalReactionSandbox');
+    const mk = (id: string, title: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return { id, title, x: 0, y: 0, notes: '', graph: analyzeGraphLocal(raw as any, true).graph }; };
+    const checks = [
+      { oxide: 'O=[Cu]', acid: 'Cl', salt: 'Cl2Cu' },
+      { oxide: 'O=[Mg]', acid: 'OS(=O)(=O)O', salt: 'MgO4S' },
+      { oxide: 'O=[Zn]', acid: 'O=[N+]([O-])O', salt: 'N2O6Zn' },
+    ];
+    for (const c of checks) {
+      const r = deduceUniverseSandboxReaction([mk('ox', 'oxide', c.oxide), mk('acid', 'acid', c.acid)], { solvent: 'water', tempK: 298.15 });
+      const f = r.newNodes.map((n: any) => computeSummary(n.graph).formula);
+      if (!r.matched || !f.includes(c.salt)) throw new Error(`generic oxide acid failed: ${c.oxide} + ${c.acid} => [${f.join(',')}]`);
+    }
+    results.push({ name: '回归测试 #175：通用金属氧化物酸溶（HCl/H2SO4/HNO3，按 MxOy 计量/价态）', ok: true, detail: JSON.stringify(checks) });
+  } catch (err) { results.push({ name: '回归测试 #175：通用金属氧化物酸溶（HCl/H2SO4/HNO3，按 MxOy 计量/价态）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {
