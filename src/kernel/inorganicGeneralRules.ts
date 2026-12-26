@@ -532,7 +532,6 @@ export function deduceGeneralInorganicAndOrganicRules(
   const h2o = get('H2O');
   const co2 = get('CO2');
   const so2 = get('O2S');
-  const so3 = get('O3S');
   const cl2 = get('Cl2');
   const br2 = get('Br2');
   const i2 = get('I2');
@@ -1518,32 +1517,40 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
-  // === 6. 酸性非金属氧化物 + H2O ===
-  if (h2o && so2) {
-    return buildBalancedResult({
-      reactantNodes: [so2, h2o],
-      products: [{ title: '亚硫酸 (H₂SO₃)', graph: gH2SO3() }],
-      title: '二氧化硫水合（SO₂ + H₂O ⇌ H₂SO₃）',
-      summary: '酸性氧化物 SO₂ 溶于水部分水合生成弱酸亚硫酸（H₂SO₃）。',
-      stepLabel: '水合反应',
-      reagentsText: '水相可逆水合',
-      reactionClass: 'acid_base',
-      deltaGKjMol: -12,
-      cond,
+  // === 6. 酸性硫氧化物 + H2O：由 S/O 计量与氧化态识别 SO₂/SO₃，不再用 formula 分支 ===
+  if (h2o) {
+    const sulfurOxide = selectedNodes.find((n) => {
+      if (n.id === h2o.id) return false;
+      const atoms = n.graph.atoms;
+      const sCount = atoms.filter((a) => a.atomic_num === 16).length;
+      const oCount = atoms.filter((a) => a.atomic_num === 8).length;
+      if (sCount === 0 || oCount === 0 || sCount + oCount !== atoms.length) return false;
+      const netQ = atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
+      return netQ === 0;
     });
-  }
-  if (h2o && so3) {
-    return buildBalancedResult({
-      reactantNodes: [so3, h2o],
-      products: [{ title: '硫酸 (H₂SO₄)', graph: gH2SO4() }],
-      title: '三氧化硫水合制硫酸（SO₃ + H₂O → H₂SO₄）',
-      summary: 'SO₃ 与水剧烈放热化合生成硫酸。',
-      stepLabel: '水合反应',
-      reagentsText: '剧烈放热',
-      reactionClass: 'acid_base',
-      deltaGKjMol: -130,
-      cond,
-    });
+    if (sulfurOxide) {
+      const sCount = sulfurOxide.graph.atoms.filter((a) => a.atomic_num === 16).length;
+      const oCount = sulfurOxide.graph.atoms.filter((a) => a.atomic_num === 8).length;
+      const valence = Math.round((2 * oCount) / sCount);
+      if (valence === 4) {
+        return buildBalancedResult({
+          reactantNodes: [sulfurOxide, h2o],
+          products: [{ title: '亚硫酸 (H₂SO₃)', graph: gH2SO3() }],
+          title: `酸性硫氧化物水合（${sulfurOxide.title} + H₂O ⇌ H₂SO₃）`,
+          summary: '由 S/O 计量与氧化态自动识别 +4 价硫氧化物；与水可逆水合生成亚硫酸（H₂SO₃）。',
+          stepLabel: '水合反应', reagentsText: '水相可逆水合', reactionClass: 'acid_base', deltaGKjMol: -12, cond,
+        });
+      }
+      if (valence === 6) {
+        return buildBalancedResult({
+          reactantNodes: [sulfurOxide, h2o],
+          products: [{ title: '硫酸 (H₂SO₄)', graph: gH2SO4() }],
+          title: `酸性硫氧化物水合（${sulfurOxide.title} + H₂O → H₂SO₄）`,
+          summary: '由 S/O 计量与氧化态自动识别 +6 价硫氧化物；与水剧烈放热化合生成硫酸。',
+          stepLabel: '水合反应', reagentsText: '剧烈放热', reactionClass: 'acid_base', deltaGKjMol: -130, cond,
+        });
+      }
+    }
   }
   const pOx = get('O10P4', 'O5P2');
   if (h2o && pOx) {
