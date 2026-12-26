@@ -776,6 +776,11 @@ export const InfiniteCanvas: React.FC = () => {
     if (unit === 'F') return Math.round(((k - 273.15) * 9 / 5 + 32) * 100) / 100;
     return Math.round(k * 100) / 100;
   };
+  const formatTempTarget = (k: number): string => {
+    const val = tempKToUnitValue(k, tempUnit);
+    const text = Number.isInteger(val) ? String(val) : String(Math.round(val * 100) / 100);
+    return `${text} ${tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F'}`;
+  };
   const unitValueToTempK = (v: number, unit: 'K' | 'C' | 'F'): number => {
     const rawK = unit === 'C' ? v + 273.15 : unit === 'F' ? ((v - 32) * 5) / 9 + 273.15 : v;
     return Math.round(Math.max(SANDBOX_TEMP_K_MIN, Math.min(SANDBOX_TEMP_K_MAX, rawK)) * 100) / 100;
@@ -6299,14 +6304,14 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(136.2)} ${tempUnitSuffix}`, ex: '-196 °C · 液氮', dot: 'cb-tier-temp0' },
-                      { k: 195.15, name: '低温', range: `${formatTempBound(136.2)}–${formatTempBound(234.2)} ${tempUnitSuffix}`, ex: '-78 °C · 干冰浴', dot: 'cb-tier-temp1' },
-                      { k: 273.15, name: '中低温', range: `${formatTempBound(234.2)}–${formatTempBound(285.7)} ${tempUnitSuffix}`, ex: '0 °C · 冰水浴', dot: 'cb-tier-temp2' },
-                      { k: 298.15, name: '常温', range: `${formatTempBound(285.7)}–${formatTempBound(335.7)} ${tempUnitSuffix}`, ex: '25 °C · 室温', dot: 'cb-tier-temp3' },
-                      { k: 373.15, name: '加热', range: `${formatTempBound(335.7)}–${formatTempBound(439.2)} ${tempUnitSuffix}`, ex: '100 °C · 沸水浴', dot: 'cb-tier-temp4' },
-                      { k: 505.15, name: '中高温', range: `${formatTempBound(439.2)}–${formatTempBound(719.2)} ${tempUnitSuffix}`, ex: '232 °C · Sn 熔点', dot: 'cb-tier-temp5' },
-                      { k: 933.15, name: '高温', range: `${formatTempBound(719.2)}–${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: '660 °C · Al 熔点', dot: 'cb-tier-temp6' },
-                      { k: 1358.15, name: '超高温', range: `≥ ${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: '1085 °C · Cu 熔点', dot: 'cb-tier-temp7' },
+                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(136.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(77.15)} · 液氮`, dot: 'cb-tier-temp0' },
+                      { k: 195.15, name: '低温', range: `${formatTempBound(136.2)}–${formatTempBound(234.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(195.15)} · 干冰浴`, dot: 'cb-tier-temp1' },
+                      { k: 273.15, name: '中低温', range: `${formatTempBound(234.2)}–${formatTempBound(285.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(273.15)} · 冰水浴`, dot: 'cb-tier-temp2' },
+                      { k: 298.15, name: '常温', range: `${formatTempBound(285.7)}–${formatTempBound(335.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(298.15)} · 室温`, dot: 'cb-tier-temp3' },
+                      { k: 373.15, name: '加热', range: `${formatTempBound(335.7)}–${formatTempBound(439.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(373.15)} · 沸水浴`, dot: 'cb-tier-temp4' },
+                      { k: 505.15, name: '中高温', range: `${formatTempBound(439.2)}–${formatTempBound(719.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(505.15)} · 熔融锡`, dot: 'cb-tier-temp5' },
+                      { k: 933.15, name: '高温', range: `${formatTempBound(719.2)}–${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(933.15)} · 熔融铝`, dot: 'cb-tier-temp6' },
+                      { k: 1358.15, name: '超高温', range: `≥ ${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(1358.15)} · 熔融铜`, dot: 'cb-tier-temp7' },
                     ] as const
                   ).map((item) => (
                     <button
