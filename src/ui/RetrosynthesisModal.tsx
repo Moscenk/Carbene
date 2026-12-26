@@ -7,6 +7,7 @@ import {
   planRetrosynthesis,
   searchMultiStepRetrosynthesis,
   type MultiStepRetroNode,
+  type MultiStepRetroRoute,
   type RetrosynthesisDisconnection,
 } from '../kernel/retrosynthesisEngine';
 import type { ChemGraph } from '../kernel/types';
@@ -51,6 +52,7 @@ export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ on
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const applyRetrosynthesisToCanvas = useWorkspaceStore((s) => s.applyRetrosynthesisToCanvas);
+  const applyMultiStepRetrosynthesisToCanvas = useWorkspaceStore((s) => s.applyMultiStepRetrosynthesisToCanvas);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
@@ -97,6 +99,12 @@ export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ on
     onApplied?.();
   };
 
+  const handleApplyMultiStep = async (mr: MultiStepRetroRoute, direction: 'retro' | 'forward') => {
+    if (!activeNode) return;
+    await applyMultiStepRetrosynthesisToCanvas(activeNode.id, mr, direction);
+    onApplied?.();
+  };
+
   return (
     <div className="flex flex-col h-full min-h-0 text-slate-100 select-text">
       <div className="px-3 py-1.5 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2 flex-wrap text-xs shrink-0">
@@ -134,6 +142,9 @@ export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ on
               <option value={2}>2 步</option>
               <option value={3}>3 步</option>
               <option value={4}>4 步</option>
+              <option value={6}>6 步</option>
+              <option value={8}>8 步</option>
+              <option value={10}>10 步</option>
             </select>
           </label>
         )}
@@ -169,17 +180,17 @@ export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ on
                       <div className="flex justify-end gap-2 pt-2 border-t border-slate-800/80">
                         <button
                           type="button"
-                          onClick={() => void handleApply(mr.root.chosenStep!, 'retro')}
+                          onClick={() => void handleApplyMultiStep(mr, 'retro')}
                           className="cb-pill-ai px-2.5 py-1 rounded text-xs font-medium"
                         >
-                          铺开首步逆合成 (⇒)
+                          铺开完整 {mr.totalSteps} 步逆合成树 (⇒)
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleApply(mr.root.chosenStep!, 'forward')}
+                          onClick={() => void handleApplyMultiStep(mr, 'forward')}
                           className="cb-btn-primary px-2.5 py-1 rounded font-semibold text-xs"
                         >
-                          铺开正向合成路线 (→)
+                          铺开完整 {mr.totalSteps} 步正向路线 (→)
                         </button>
                       </div>
                     )}

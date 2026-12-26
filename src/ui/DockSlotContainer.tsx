@@ -5,15 +5,12 @@ import {
   Box,
   Calculator,
   Cpu,
-  Dna,
   FileText,
   FlaskConical,
-  GitBranch,
   GitFork,
   PictureInPicture2,
   Plus,
   RotateCcw,
-  ShieldCheck,
   Table2,
   Waves,
   X,
@@ -45,22 +42,16 @@ export function getWidgetIcon(id: WorkspaceWidgetId, className = 'w-3.5 h-3.5'):
       return <GitFork className={className} />;
     case 'spec':
       return <Waves className={className} />;
-    case 'build':
-      return <Dna className={className} />;
     case 'copilot':
       return <Bot className={className} />;
     case 'scratchpad':
       return <FileText className={className} />;
     case 'compute_card':
       return <Cpu className={className} />;
-    case 'health_check':
-      return <ShieldCheck className={className} />;
     case 'geom_data':
       return <Table2 className={className} />;
     case 'stoich':
       return <Calculator className={className} />;
-    case 'retro':
-      return <GitBranch className={className} />;
   }
 }
 
@@ -425,7 +416,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
               type="button"
               onClick={() => setSlotMode('bottom1', 'floating')}
               className="cb-btn-ghost p-1 text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]"
-              title="将「实验与筛选」整栏切换为浮窗"
+              title={`将「${SLOT_LABEL_ZH.bottom1}」整栏切换为浮窗`}
             >
               <PictureInPicture2 className="w-3.5 h-3.5" />
             </button>
@@ -433,7 +424,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
               type="button"
               onClick={() => setSlotOpen('bottom1', false)}
               className="cb-btn-ghost p-1 text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]"
-              title="收起「实验与筛选」整栏"
+              title={`收起「${SLOT_LABEL_ZH.bottom1}」整栏`}
             >
               <X className="w-3.5 h-3.5" />
             </button>

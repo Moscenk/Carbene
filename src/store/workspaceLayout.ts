@@ -13,16 +13,13 @@ export type WorkspaceWidgetId =
   | 'tools'
   | 'quantum'
   | 'spec'
-  | 'build'
   | 'copilot'
   | 'scratchpad'
-  | 'compute_card'
-  | 'health_check'
   | 'geom_data'
   | 'stoich'
-  | 'retro';
+  | 'compute_card';
 
-export type InspectorWidgetId = 'reaction' | '3d' | 'tools' | 'quantum' | 'spec' | 'build';
+export type InspectorWidgetId = 'reaction' | '3d' | 'tools' | 'quantum' | 'spec';
 
 export type WidgetStatus = 'in_slot' | 'floating' | 'disabled';
 export type SlotMode = 'docked' | 'floating';
@@ -72,15 +69,15 @@ export interface WorkspaceLayoutSnapshot {
 }
 
 export const SLOT_LABEL_ZH: Record<DockSlotId, string> = {
-  right1: '多功能查看器',
-  right2: '演算与草稿',
-  bottom1: '实验与逆合成',
+  right1: '扩展信息',
+  right2: '辅助工具',
+  bottom1: '数据分析',
 };
 
 export const SLOT_WIDGET_IDS: Record<DockSlotId, WorkspaceWidgetId[]> = {
-  right1: ['3d', 'reaction', 'tools', 'quantum', 'spec', 'build'],
-  right2: ['copilot', 'scratchpad', 'compute_card', 'health_check'],
-  bottom1: ['geom_data', 'stoich', 'retro'],
+  right1: ['3d', 'reaction', 'tools', 'quantum', 'spec'],
+  right2: ['copilot', 'scratchpad'],
+  bottom1: ['geom_data', 'stoich', 'compute_card'],
 };
 
 export const WIDGET_HOME_SLOT: Record<WorkspaceWidgetId, DockSlotId> = {
@@ -89,14 +86,11 @@ export const WIDGET_HOME_SLOT: Record<WorkspaceWidgetId, DockSlotId> = {
   tools: 'right1',
   quantum: 'right1',
   spec: 'right1',
-  build: 'right1',
   copilot: 'right2',
   scratchpad: 'right2',
-  compute_card: 'right2',
-  health_check: 'right2',
   geom_data: 'bottom1',
   stoich: 'bottom1',
-  retro: 'bottom1',
+  compute_card: 'bottom1',
 };
 
 export const WIDGET_LABEL_ZH: Record<WorkspaceWidgetId, string> = {
@@ -105,14 +99,11 @@ export const WIDGET_LABEL_ZH: Record<WorkspaceWidgetId, string> = {
   tools: '物化',
   quantum: '立体',
   spec: '波谱',
-  build: '模板',
   copilot: 'AI',
   scratchpad: '草稿',
-  compute_card: '任务',
-  health_check: '健康',
   geom_data: '几何数据',
   stoich: '实验计算',
-  retro: '逆合成',
+  compute_card: '任务管理',
 };
 
 export const SLOT_DEFAULT_FLOAT_RECT: Record<DockSlotId, WidgetFloatRect> = {
@@ -127,25 +118,22 @@ export const WIDGET_DEFAULT_FLOAT_RECT: Record<WorkspaceWidgetId, WidgetFloatRec
   tools: { x: 700, y: 112, w: 420, h: 560 },
   quantum: { x: 640, y: 124, w: 430, h: 560 },
   spec: { x: 580, y: 136, w: 480, h: 560 },
-  build: { x: 520, y: 148, w: 440, h: 560 },
   copilot: { x: 860, y: 92, w: 410, h: 620 },
   scratchpad: { x: 140, y: 92, w: 920, h: 640 },
-  compute_card: { x: 780, y: 120, w: 440, h: 580 },
-  health_check: { x: 740, y: 140, w: 420, h: 500 },
   geom_data: { x: 120, y: 360, w: 920, h: 320 },
   stoich: { x: 160, y: 420, w: 780, h: 260 },
-  retro: { x: 200, y: 360, w: 860, h: 420 },
+  compute_card: { x: 200, y: 380, w: 780, h: 300 },
 };
 
 export const DEFAULT_SLOT_DOCKED_SIZE: Record<DockSlotId, number | null> = {
-  right1: 351, // 6 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
-  right2: 251, // 4 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
+  right1: 301, // 5 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
+  right2: 151, // 2 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
   bottom1: null, // 默认自适应内容高度，拖动后锁定真实像素高度
 };
 
 export const SLOT_SIZE_LIMITS: Record<DockSlotId, { min: number; max: number }> = {
-  right1: { min: 351, max: 680 }, // 6 × 50px + 50px + 1px
-  right2: { min: 251, max: 620 }, // 4 × 50px + 50px + 1px
+  right1: { min: 301, max: 680 }, // 5 × 50px + 50px + 1px
+  right2: { min: 151, max: 620 }, // 2 × 50px + 50px + 1px
   bottom1: { min: 102, max: 302 }, // single 102–202px (4×25..50+2)；multi 202–302px (4×50..75+2)，左轨绝无空隙
 };
 
@@ -167,14 +155,11 @@ export const ALL_WIDGET_IDS: WorkspaceWidgetId[] = [
   'tools',
   'quantum',
   'spec',
-  'build',
   'copilot',
   'scratchpad',
-  'compute_card',
-  'health_check',
   'geom_data',
   'stoich',
-  'retro',
+  'compute_card',
 ];
 
 export const ALL_SLOT_IDS: DockSlotId[] = ['right1', 'right2', 'bottom1'];
@@ -245,7 +230,7 @@ export function createDefaultWorkspaceLayout(pref: StartupLayoutPref = 'remember
     startupLayoutPref: pref,
     canvasMinWidthPx: 300,
     autoComputeDeltaG: true,
-    sizeMigration: 5,
+    sizeMigration: 7,
     singleRightSplitRatio: 0.58,
     singleBottomSplitRatio: 0.65,
     slots,

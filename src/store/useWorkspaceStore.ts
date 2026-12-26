@@ -213,7 +213,7 @@ import {
 } from '../kernel/computeEngineScheduler';
 import { analyzeGraphLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
 import { runWebLiteXtbEstimate } from '../kernel/webLiteChemEngine';
-import type { RetrosynthesisDisconnection } from '../kernel/retrosynthesisEngine';
+import type { MultiStepRetroRoute, RetrosynthesisDisconnection } from '../kernel/retrosynthesisEngine';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
 import type {
   BondStereo,
@@ -486,7 +486,8 @@ import {
 } from '../services/oclWorkerClient';
 import { applyCageLayoutToGraph } from '../editor2d/cageLayoutTemplates';
 
-export type InspectorTab = '3d' | 'spec' | 'quantum' | 'build' | 'tools';
+export type InspectorTab = '3d' | 'spec' | 'quantum' | 'tools';
+export type QuickAddTab = 'substances' | 'templates' | 'peptide' | 'nucleic';
 
 export interface CustomAiPresetItem {
   id: string;
@@ -704,9 +705,29 @@ function rememberPersistedFilePath(tabId: string | null | undefined, docId: stri
   }
 }
 
+function forgetPersistedFilePath(tabId: string | null | undefined, docId?: string | null | undefined) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const map = readPersistedFilePathMap();
+    let changed = false;
+    if (tabId && map.byTabId[tabId]) {
+      delete map.byTabId[tabId];
+      changed = true;
+    }
+    if (docId && docId !== 'carbene-workspace' && map.byDocId[docId]) {
+      delete map.byDocId[docId];
+      changed = true;
+    }
+    if (changed) localStorage.setItem(TAB_FILE_PATHS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
 function lookupPersistedFilePath(tabId: string | null | undefined, docId: string | null | undefined): string | null {
   const map = readPersistedFilePathMap();
-  if (tabId && map.byTabId[tabId]) return map.byTabId[tabId];
+  // 禁止用默认固定 ID 'tab-1' 盲查历史路径，防止新建/首次打开的空白画布误覆写旧工程文件
+  if (tabId && tabId !== 'tab-1' && map.byTabId[tabId]) return map.byTabId[tabId];
   if (docId && docId !== 'carbene-workspace' && map.byDocId[docId]) return map.byDocId[docId];
   return null;
 }
@@ -1319,6 +1340,7 @@ export interface WorkspaceState {
   exportModalTab: 'export' | 'publication';
   showThemeModal: boolean;
   showQuickAddModal: boolean;
+  quickAddInitialTab: QuickAddTab;
   favoriteSubstances: FavoriteSubstanceItem[];
   showEncyclopediaModal: boolean;
   encyclopediaModalTab: 'encyclopedia' | 'atlas';
@@ -1698,6 +1720,7 @@ export interface WorkspaceState {
   installOfflineReactionDeps: (pipMirror?: string) => Promise<void>;
   setShowThemeModal: (open: boolean) => void;
   setShowQuickAddModal: (open: boolean) => void;
+  openQuickAddModal: (tab?: QuickAddTab) => void;
   toggleFavoriteSubstance: (item: FavoriteSubstanceItem) => void;
   removeFavoriteSubstance: (key: string) => void;
   exportUserConfigJson: () => string;
@@ -1733,6 +1756,7 @@ export interface WorkspaceState {
   setPendingExpSpecImport: (payload: { name: string; content: string } | null) => void;
   replaceNodeGraph: (nodeId: string, graph: ChemGraph, newTitle?: string) => void;
   applyRetrosynthesisToCanvas: (targetNodeId: string, route: RetrosynthesisDisconnection, direction: 'retro' | 'forward') => Promise<void>;
+  applyMultiStepRetrosynthesisToCanvas: (targetNodeId: string, multiRoute: MultiStepRetroRoute, direction: 'retro' | 'forward') => Promise<void>;
   setOrbitalOverlay3D: (mode: OrbitalOverlay3D) => void;
   setActiveTrajectory: (traj: ActiveTrajectoryState | null) => void;
   hydratePersistedConfig: () => Promise<void>;
@@ -2124,6 +2148,18 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
         slots.right1 = { ...slots.right1, tabOrder: ['3d', 'reaction', ...r1Order.slice(2)] };
       }
     }
+    if ((parsed.sizeMigration ?? 0) < 7) {
+      if (slots.right1.dockedSize === 351) {
+        slots.right1 = { ...slots.right1, dockedSize: def.slots.right1.dockedSize };
+      }
+      if (
+        slots.right2.dockedSize === 301 ||
+        slots.right2.dockedSize === 251 ||
+        slots.right2.dockedSize === 201
+      ) {
+        slots.right2 = { ...slots.right2, dockedSize: def.slots.right2.dockedSize };
+      }
+    }
 
     const layoutMode: WorkspaceLayoutMode =
       parsed.layoutMode === 'fullscreen' || parsed.layoutMode === 'single' || parsed.layoutMode === 'multi'
@@ -2144,7 +2180,7 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       startupLayoutPref: pref,
       canvasMinWidthPx: migratedMinW,
       autoComputeDeltaG: autoDg,
-      sizeMigration: 5,
+      sizeMigration: 7,
       singleRightSplitRatio,
       singleBottomSplitRatio,
       slots,
@@ -2179,7 +2215,7 @@ function isWidgetVisible(layout: WorkspaceLayoutSnapshot, id: WorkspaceWidgetId)
 function deriveLegacyFlagsFromLayout(layout: WorkspaceLayoutSnapshot) {
   const r1Active = layout.slots.right1.activeWidget;
   const inspectorTab: InspectorTab =
-    r1Active === '3d' || r1Active === 'tools' || r1Active === 'quantum' || r1Active === 'spec' || r1Active === 'build'
+    r1Active === '3d' || r1Active === 'tools' || r1Active === 'quantum' || r1Active === 'spec'
       ? r1Active
       : '3d';
   return {
@@ -2188,7 +2224,6 @@ function deriveLegacyFlagsFromLayout(layout: WorkspaceLayoutSnapshot) {
     showCopilotDrawer: isWidgetVisible(layout, 'copilot'),
     showScratchpad: isWidgetVisible(layout, 'scratchpad'),
     showStoichBar: isWidgetVisible(layout, 'stoich'),
-    showRetroModal: isWidgetVisible(layout, 'retro'),
     inspectorTab,
     workspaceLayout: layout,
     layoutMode: layout.layoutMode,
@@ -2678,6 +2713,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showEnginesModal: false,
   showThemeModal: false,
   showQuickAddModal: false,
+  quickAddInitialTab: 'substances',
   favoriteSubstances: loadPersistedFavorites(),
   showEncyclopediaModal: false,
   encyclopediaModalTab: 'encyclopedia',
@@ -2691,7 +2727,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showSandboxModal: false,
   showQuantumModal: false,
   showPeriodicModal: false,
-  showRetroModal: isWidgetVisible(initialWorkspaceLayout, 'retro'),
+  showRetroModal: false,
   showPhaseModal: false,
   showMacroLabModal: false,
   showCrystalModal: false,
@@ -8624,7 +8660,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
   setShowThemeModal: (open) => set({ showThemeModal: open }),
-  setShowQuickAddModal: (open) => set({ showQuickAddModal: open }),
+  setShowQuickAddModal: (open) =>
+    set((s) => ({
+      showQuickAddModal: open,
+      quickAddInitialTab: open ? s.quickAddInitialTab : 'substances',
+    })),
+  openQuickAddModal: (tab = 'substances') =>
+    set({
+      showQuickAddModal: true,
+      quickAddInitialTab: tab,
+    }),
   toggleFavoriteSubstance: (item) => {
     const key = favoriteSubstanceKey(item);
     const cur = get().favoriteSubstances;
@@ -9001,14 +9046,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       quantumLabInitialTab: tab ?? 'mo',
     }),
   setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
-  setShowRetroModal: (open) => {
-    const st = get();
-    if (open) {
-      st.openWidget('retro');
-    } else if (isWidgetVisible(st.workspaceLayout, 'retro')) {
-      st.closeWidget('retro');
-    }
-  },
+  setShowRetroModal: (open) => set({ showRetroModal: open }),
   setShowPhaseModal: (open) => set({ showPhaseModal: open }),
   setShowMacroLabModal: (open, nodeIds) =>
     set((st) => ({
@@ -9199,6 +9237,100 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       undoStack: [...undoStack.slice(-(get().undoLimit - 1)), doc],
       redoStack: [],
       statusMessage: `已铺开「${route.nameZh}」(${direction === 'retro' ? '逆合成 ⇒' : '正向合成 →'})，原子经济性 ${route.atomEconomyPct}%`,
+    });
+  },
+  applyMultiStepRetrosynthesisToCanvas: async (targetNodeId, multiRoute, direction) => {
+    const { doc, undoStack } = get();
+    const targetNode = doc.nodes.find((n) => n.id === targetNodeId);
+    if (!targetNode) return;
+    const now = Date.now();
+    const createdNodes: CanvasNode[] = [];
+    const createdEdges: ReactionEdge[] = [];
+    let seq = 0;
+
+    const traverse = (treeNode: MultiStepRetroRoute['root'], canvasNodeId: string, depth: number) => {
+      const step = treeNode.chosenStep;
+      if (!step || treeNode.children.length === 0) return;
+
+      const childCanvasIds: string[] = [];
+      treeNode.children.forEach((ch, idx) => {
+        const nid = `mretro-${now}-${seq++}`;
+        const g = cloneGraph(ch.graph);
+        g.id = nid;
+        const dirSign = direction === 'retro' ? 1 : -1;
+        createdNodes.push({
+          id: nid,
+          title: ch.title,
+          x: Math.round(targetNode.x + dirSign * (depth + 1) * 420),
+          y: Math.round(targetNode.y + (idx - (treeNode.children.length - 1) / 2) * 280),
+          notes: `${step.nameZh} (${step.reagents})`,
+          graph: g,
+        });
+        childCanvasIds.push(nid);
+      });
+
+      const edgeId = `edge-mretro-${now}-${seq++}`;
+      createdEdges.push(
+        direction === 'retro'
+          ? {
+              id: edgeId,
+              reactants: [{ node_id: canvasNodeId, coeff: 1, equiv: 1, mass_g: depth === 0 ? 1.0 : null, moles_mmol: 5, is_limiting: true }],
+              products: childCanvasIds.map((id) => ({
+                node_id: id,
+                coeff: 1,
+                equiv: 1,
+                mass_g: null,
+                moles_mmol: 5,
+                is_limiting: false,
+              })),
+              yield_percent: step.estimatedYield,
+              reagents_text: step.reagents,
+              step_label: step.nameZh,
+              arrow_kind: 'retrosynthesis',
+              mechanism_arrows: [],
+            }
+          : {
+              id: edgeId,
+              reactants: childCanvasIds.map((id, idx) => ({
+                node_id: id,
+                coeff: 1,
+                equiv: 1,
+                mass_g: idx === 0 ? 1.0 : null,
+                moles_mmol: 5,
+                is_limiting: idx === 0,
+              })),
+              products: [{ node_id: canvasNodeId, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 5, is_limiting: false }],
+              yield_percent: step.estimatedYield,
+              reagents_text: step.reagents,
+              step_label: step.nameZh,
+              arrow_kind: 'forward',
+              mechanism_arrows: [],
+            }
+      );
+
+      treeNode.children.forEach((ch, idx) => {
+        traverse(ch, childCanvasIds[idx], depth + 1);
+      });
+    };
+
+    traverse(multiRoute.root, targetNode.id, 0);
+    if (createdEdges.length === 0) return;
+
+    const nextRaw: CanvasDocument = {
+      ...doc,
+      nodes: [...doc.nodes, ...createdNodes],
+      edges: [...doc.edges, ...createdEdges],
+    };
+    const recomputed = await recomputeCanvasDag(nextRaw);
+    const positionedDoc: CanvasDocument = {
+      ...recomputed,
+      nodes: applyAutoLayoutToNodes(recomputed),
+    };
+    set({
+      doc: positionedDoc,
+      undoStack: [...undoStack.slice(-(get().undoLimit - 1)), doc],
+      redoStack: [],
+      statusMessage: `已铺开完整 ${createdEdges.length} 步${direction === 'retro' ? '逆合成树 (⇒)' : '正向合成路线 (→)'}，共生成 ${createdNodes.length} 个中间体/前体节点`,
     });
   },
   setOrbitalOverlay3D: (mode) => set({ orbitalOverlay3D: mode }),
@@ -11173,7 +11305,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   saveCurrentProject: async () => {
     const { doc, tabs, activeTabId } = get();
     const activeTab = tabs.find((t) => t.id === activeTabId);
-    const existingPath = activeTab?.filePath?.trim() || lookupPersistedFilePath(activeTabId, doc.id);
+    // 严格以当前标签页已绑定的 filePath 为准；未绑定文件的新建/空白画布必须弹出「另存为」
+    const existingPath = activeTab?.filePath?.trim() || null;
     if (existingPath && isTauriRuntime()) {
       try {
         const writtenPath = await writeTextFileToPath(existingPath, serializeR2cProject(doc));
@@ -11239,7 +11372,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const tab = tabs.find((t) => t.id === tabId);
     const targetDoc = tabId === activeTabId ? doc : tab?.doc;
     if (!targetDoc) return false;
-    const existingPath = tab?.filePath?.trim() || lookupPersistedFilePath(tabId, targetDoc.id);
+    const existingPath = tab?.filePath?.trim() || null;
     if (!opts?.forceSaveAs && existingPath && isTauriRuntime()) {
       try {
         const writtenPath = await writeTextFileToPath(existingPath, serializeR2cProject(targetDoc));
@@ -11720,9 +11853,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   closeTab: (tabId) => {
     const s = get();
+    const closingTab = s.tabs.find((t) => t.id === tabId);
+    if (closingTab) {
+      forgetPersistedFilePath(closingTab.id, closingTab.doc.id);
+    }
     if (s.tabs.length <= 1) {
       const fresh = buildEmptyCanvasDoc();
-      const resetId = s.tabs[0]?.id || 'tab-1';
+      const resetId = `tab-${Date.now()}`;
       const resetTabs: WorkspaceTabItem[] = [
         {
           id: resetId,
@@ -11732,6 +11869,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           editingNodeId: null,
           undoStack: [],
           redoStack: [],
+          filePath: null,
           viewport: { panX: 30, panY: 20, zoom: 0.95 },
         },
       ];

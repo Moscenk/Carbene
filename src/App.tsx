@@ -44,9 +44,6 @@ const CopilotDrawer = lazy(() =>
 const TaskInteractionPanel = lazy(() =>
   import('./ui/TaskInteractionPanel').then((m) => ({ default: m.TaskInteractionPanel }))
 );
-const HealthCheckPanel = lazy(() =>
-  import('./ui/HealthCheckPanel').then((m) => ({ default: m.HealthCheckPanel }))
-);
 const GeometryDataPanel = lazy(() =>
   import('./ui/GeometryDataPanel').then((m) => ({ default: m.GeometryDataPanel }))
 );
@@ -74,8 +71,8 @@ const EncyclopediaModal = lazy(() =>
 const OcsrModal = lazy(() =>
   import('./ui/OcsrModal').then((m) => ({ default: m.OcsrModal }))
 );
-const RetrosynthesisContent = lazy(() =>
-  import('./ui/RetrosynthesisModal').then((m) => ({ default: m.RetrosynthesisContent }))
+const RetrosynthesisModal = lazy(() =>
+  import('./ui/RetrosynthesisModal').then((m) => ({ default: m.RetrosynthesisModal }))
 );
 const ThemeModal = lazy(() =>
   import('./ui/ThemeModal').then((m) => ({ default: m.ThemeModal }))
@@ -115,6 +112,7 @@ export const App: React.FC = () => {
   const showThemeModal = useWorkspaceStore((s) => s.showThemeModal);
   const showEncyclopediaModal = useWorkspaceStore((s) => s.showEncyclopediaModal);
   const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
+  const showRetroModal = useWorkspaceStore((s) => s.showRetroModal);
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
   const showPhaseModal = useWorkspaceStore((s) => s.showPhaseModal);
   const showMacroLabModal = useWorkspaceStore((s) => s.showMacroLabModal);
@@ -214,7 +212,6 @@ export const App: React.FC = () => {
         case 'tools':
         case 'quantum':
         case 'spec':
-        case 'build':
           return (
             <Suspense fallback={null}>
               <MolecularInspectorDrawer forcedTab={widgetId} embeddedInSlot />
@@ -234,12 +231,6 @@ export const App: React.FC = () => {
               <TaskInteractionPanel />
             </Suspense>
           );
-        case 'health_check':
-          return (
-            <Suspense fallback={null}>
-              <HealthCheckPanel />
-            </Suspense>
-          );
         case 'geom_data':
           return (
             <Suspense fallback={null}>
@@ -248,12 +239,6 @@ export const App: React.FC = () => {
           );
         case 'stoich':
           return <StoichBar embedded />;
-        case 'retro':
-          return (
-            <Suspense fallback={null}>
-              <RetrosynthesisContent />
-            </Suspense>
-          );
       }
     },
     [editingNodeId, setReactionHostRef]
@@ -1377,6 +1362,7 @@ export const App: React.FC = () => {
         {showThemeModal && <ThemeModal />}
         {showEncyclopediaModal && <EncyclopediaModal />}
         {showOcsrModal && <OcsrModal />}
+        {showRetroModal && <RetrosynthesisModal />}
         {showBatchDrawer && <BatchSdfModal />}
         {showPhaseModal && <PhaseDiagramModal />}
         {showMacroLabModal && <MacroLabModal />}

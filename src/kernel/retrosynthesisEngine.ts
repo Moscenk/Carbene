@@ -886,6 +886,107 @@ export function planRetrosynthesis(rawTargetGraph: ChemGraph): RetrosynthesisDis
     break;
   }
 
+  // 8.7 缩酮 / 缩醛 / 半缩酮 (Acetal / Ketal / Hemiacetal) C–O 断键（聚醚与糖类天然产物高频收敛位点）
+  for (const bond of targetGraph.bonds) {
+    if (bond.order !== 1 || isBondInRing(targetGraph, bond)) continue;
+    const u = atomMap.get(bond.from);
+    const v = atomMap.get(bond.to);
+    if (!u || !v) continue;
+    const isCO = (u.atomic_num === 6 && v.atomic_num === 8) || (u.atomic_num === 8 && v.atomic_num === 6);
+    if (!isCO) continue;
+    const cAtom = u.atomic_num === 6 ? u : v;
+    const oAtom = u.atomic_num === 8 ? u : v;
+    if (hasCarbonylOxygen(cAtom, adj, atomMap)) continue;
+    // 同一碳原子连有 >= 2 个单键氧，即缩醛/缩酮/半缩酮中心
+    const singleONbs = (adj.get(cAtom.id) ?? []).filter(
+      (e) => e.bond.order === 1 && atomMap.get(e.to)?.atomic_num === 8
+    );
+    if (singleONbs.length < 2) continue;
+    if ((adj.get(oAtom.id)?.length ?? 0) < 2) continue;
+    const split = splitGraphByRemovingBond(targetGraph, bond.id);
+    if (!split) continue;
+    const [g1, g2, id1] = split;
+    const cFrag = id1 === cAtom.id ? g1 : g2;
+    const alcFrag = id1 === cAtom.id ? g2 : g1;
+    const key = `acetal-${bond.id}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      results.push({
+        id: key,
+        nameZh: '缩酮 / 缩醛 C–O 水解断键',
+        nameEn: 'Acetal / Ketal Hydrolysis Disconnection',
+        category: 'C-O',
+        disconnectionBondIds: [bond.id],
+        reagents: 'PPTS 或 CSA (cat.), 分子筛 4Å, CH₂Cl₂',
+        conditions: 'r.t., 2–6 h',
+        estimatedYield: 89,
+        atomEconomyPct: computeAtomEconomy(targetGraph, [cFrag, alcFrag]),
+        strategicScore: 88,
+        rationale: '识别到缩醛/缩酮中心（单碳连双氧），逆推为醇与半缩酮/羰基砌块，是聚醚与糖苷天然产物的经典收敛断键。',
+        precursors: [
+          { title: `缩酮/羰基砌块 (${computeSummary(cFrag).formula})`, role: 'starting_material', graph: cFrag },
+          { title: `醇砌块 (${computeSummary(alcFrag).formula})`, role: 'reagent', graph: alcFrag },
+        ],
+      });
+    }
+  }
+
+  // 8.8 β-羟基羰基 / 1,3-二醇 Aldol 战略 C–C 断键（聚酮与长链多羟基天然产物核心断键）
+  for (const bond of targetGraph.bonds) {
+    if (bond.order !== 1 || isBondInRing(targetGraph, bond)) continue;
+    const u = atomMap.get(bond.from);
+    const v = atomMap.get(bond.to);
+    if (!u || !v || u.atomic_num !== 6 || v.atomic_num !== 6) continue;
+    const hasSingleO = (cId: number) =>
+      (adj.get(cId) ?? []).some((e) => e.bond.order === 1 && atomMap.get(e.to)?.atomic_num === 8);
+    const isAlphaToCarbonylOrOH = (cId: number, excludeId: number) =>
+      (adj.get(cId) ?? []).some((e) => {
+        if (e.to === excludeId || e.bond.order !== 1) return false;
+        const nb = atomMap.get(e.to);
+        return nb?.atomic_num === 6 && (hasCarbonylOxygen(nb, adj, atomMap) || hasSingleO(nb.id));
+      });
+    const uIsBetaOH = hasSingleO(u.id) && isAlphaToCarbonylOrOH(v.id, u.id);
+    const vIsBetaOH = hasSingleO(v.id) && isAlphaToCarbonylOrOH(u.id, v.id);
+    if (uIsBetaOH === vIsBetaOH) continue;
+    const split = splitGraphByRemovingBond(targetGraph, bond.id);
+    if (!split) continue;
+    const [g1, g2, id1] = split;
+    const betaId = uIsBetaOH ? u.id : v.id;
+    const betaRaw = cloneGraph(id1 === betaId ? g1 : g2);
+    const enolFrag = id1 === betaId ? g2 : g1;
+    // 将 β-OH 氧化回羰基 C=O（若为环外羟基）
+    const ohBond = betaRaw.bonds.find((b) => {
+      const otherId = b.from === betaId ? b.to : b.to === betaId ? b.from : -1;
+      if (otherId < 0) return false;
+      const oAtom = betaRaw.atoms.find((a) => a.id === otherId);
+      const deg = betaRaw.bonds.filter((x) => x.from === otherId || x.to === otherId).length;
+      return oAtom?.atomic_num === 8 && b.order === 1 && deg === 1;
+    });
+    if (ohBond) ohBond.order = 2;
+    const aldPre = analyzeGraphLocal(betaRaw, true).graph;
+    const key = `aldol-13-${bond.id}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      results.push({
+        id: key,
+        nameZh: 'Aldol / 1,3-二氧聚酮收敛 C–C 断键',
+        nameEn: 'Aldol / Polyketide 1,3-Dioxygenated Disconnection',
+        category: 'C-C',
+        disconnectionBondIds: [bond.id],
+        reagents: 'LDA 或 Bu₂BOTf / i-Pr₂NEt, THF/CH₂Cl₂',
+        conditions: '-78 °C → 0 °C',
+        estimatedYield: 85,
+        atomEconomyPct: computeAtomEconomy(targetGraph, [aldPre, enolFrag]),
+        strategicScore: 87,
+        rationale: '识别到 1,3-二氧/β-羟基骨架，通过立体可控 Aldol 缩合将长链聚酮/多羟基骨架一分为二。',
+        precursors: [
+          { title: `醛/酮片段 (${computeSummary(aldPre).formula})`, role: 'starting_material', graph: aldPre },
+          { title: `烯醇/α-碳片段 (${computeSummary(enolFrag).formula})`, role: 'reagent', graph: enolFrag },
+        ],
+      });
+    }
+  }
+
   // 9. FGI 官能团互变兜底（醇 <-> 酮/醛还原）
   if (results.length < 2) {
     for (const bond of targetGraph.bonds) {
@@ -925,9 +1026,47 @@ export function planRetrosynthesis(rawTargetGraph: ChemGraph): RetrosynthesisDis
     }
   }
 
-  return results
-    .sort((a, b) => b.strategicScore - a.strategicScore || b.atomEconomyPct - a.atomEconomyPct)
-    .slice(0, 8);
+  // 收敛度加权（Corey 收敛式逆合成核心原则）：
+  // 对大分子（重原子 >= 16），优先奖励从分子中部一分为二的对称断键，
+  // 显著惩罚仅切掉 1–2 个重原子边角料（如从 186 原子大分子末端切出 NH₃）的不收敛拆解。
+  const targetHeavy = targetGraph.atoms.filter((a) => a.atomic_num > 1).length;
+  const scored = results.map((r) => {
+    let score = r.strategicScore;
+    if (targetHeavy >= 16 && r.precursors.length === 2) {
+      const h1 = r.precursors[0].graph.atoms.filter((a) => a.atomic_num > 1).length;
+      const h2 = r.precursors[1].graph.atoms.filter((a) => a.atomic_num > 1).length;
+      const minH = Math.min(h1, h2);
+      const sumH = Math.max(1, h1 + h2);
+      const ratio = minH / sumH; // 0..0.5，0.5 为完美对半收敛
+      if (minH <= 2 || ratio < 0.06) {
+        score -= 22;
+      } else if (ratio < 0.14) {
+        score -= 10;
+      } else if (ratio >= 0.25) {
+        score += Math.round(10 + (ratio - 0.25) * 32); // +10 .. +18
+      } else {
+        score += Math.round((ratio - 0.14) * 60);
+      }
+    }
+    return {
+      ...r,
+      strategicScore: Math.max(10, Math.min(99, score)),
+    };
+  });
+
+  scored.sort((a, b) => b.strategicScore - a.strategicScore || b.atomEconomyPct - a.atomEconomyPct);
+
+  // 多样化 Top-8：避免超大分子上同一种断键（如 20 个 Williamson 醚键）把候选列表全占满
+  const diversified: RetrosynthesisDisconnection[] = [];
+  const nameCount = new Map<string, number>();
+  for (const r of scored) {
+    const c = nameCount.get(r.nameZh) ?? 0;
+    if (c >= 2) continue;
+    nameCount.set(r.nameZh, c + 1);
+    diversified.push(r);
+    if (diversified.length >= 8) break;
+  }
+  return diversified;
 }
 
 
@@ -1013,23 +1152,26 @@ export function searchMultiStepRetrosynthesis(
   targetTitle = '目标分子',
   opts?: { maxDepth?: number; beamWidth?: number; maxPriceUsdPerG?: number }
 ): MultiStepRetroRoute[] {
-  const maxDepth = Math.max(1, Math.min(4, opts?.maxDepth ?? 3));
+  const maxDepth = Math.max(1, Math.min(10, opts?.maxDepth ?? 3));
   const beamWidth = Math.max(1, Math.min(5, opts?.beamWidth ?? 3));
   const maxPrice = opts?.maxPriceUsdPerG ?? 1.0;
+  const maxNodesPerTree = 48;
 
   let uid = 1;
+  let treeNodeCount = 0;
   const expandNode = (
     graph: ChemGraph,
     title: string,
     depth: number,
     visitedFormulas: Set<string>
   ): MultiStepRetroNode => {
+    treeNodeCount++;
     const formula = computeSummary(graph).formula;
     const avail = checkCommercialAvailability(graph, maxPrice);
     const nodeId = `rt-${uid++}`;
 
-    // 叶节点截止：深度达上限、或（非根节点且已命中可购廉价砌块）
-    if (depth >= maxDepth || (depth > 0 && avail.purchasable)) {
+    // 叶节点截止：深度达上限、节点数达上限、或（非根节点且已命中可购廉价砌块）
+    if (depth >= maxDepth || treeNodeCount >= maxNodesPerTree || (depth > 0 && avail.purchasable)) {
       return {
         id: nodeId,
         title: avail.catalogName ? `${avail.catalogName} (${formula})` : title,
@@ -1094,6 +1236,7 @@ export function searchMultiStepRetrosynthesis(
   const routes: MultiStepRetroRoute[] = [];
 
   for (let i = 0; i < rootSteps.length; i++) {
+    treeNodeCount = 1;
     const firstStep = rootSteps[i];
     const visited = new Set<string>([rootFormula]);
     const children = firstStep.precursors.map((p) => expandNode(p.graph, p.title, 1, visited));

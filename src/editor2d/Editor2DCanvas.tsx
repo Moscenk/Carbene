@@ -294,7 +294,7 @@ export const Editor2DCanvas: React.FC = () => {
   const clearDraftArrows = useWorkspaceStore((s) => s.clearDraftArrows);
   const submitDraftArrows = useWorkspaceStore((s) => s.submitDraftArrows);
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
-  const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
+  const openQuickAddModal = useWorkspaceStore((s) => s.openQuickAddModal);
   const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
   const undo = useWorkspaceStore((s) => s.undo);
   const redo = useWorkspaceStore((s) => s.redo);
@@ -2028,7 +2028,7 @@ export const Editor2DCanvas: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setInspectorTab('build')}
+                onClick={() => openQuickAddModal('templates')}
                 className="w-full h-7 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-accent"
                 title="打开 304+ 结构模板与多肽/核酸构建器"
               >

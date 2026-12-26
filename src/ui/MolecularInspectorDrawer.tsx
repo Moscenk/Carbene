@@ -4,24 +4,17 @@ import {
   Activity,
   Box,
   Copy,
-  Dna,
-  Eye,
   FileUp,
   Gem,
   GitFork,
   Layers,
   Orbit,
-  Search,
   Sparkles,
   Trash2,
   Waves,
   Wrench,
 } from 'lucide-react';
 import type { CanvasNode, ChemGraph } from '../kernel/types';
-import {
-  buildNucleicFromSequence,
-  buildPeptideFromSequence,
-} from '../kernel/biopolymerEngine';
 import {
   computeCftAnalysis,
   METAL_IONS,
@@ -50,13 +43,6 @@ import {
   parseExperimentalSpectrum,
   type ExperimentalSpectrum,
 } from '../kernel/experimentalSpecEngine';
-import {
-  ensureExtendedTemplatesLoaded,
-  getAllStructureTemplates,
-  subscribeTemplatesLoaded,
-  TEMPLATE_CATEGORIES,
-  type TemplateCategory,
-} from '../kernel/templateLibrary';
 import {
   useWorkspaceStore,
   type InspectorTab,
@@ -89,14 +75,10 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
   const inspectorTab: InspectorTab = forcedTab ?? storeInspectorTab;
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
-  const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
-  const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
   const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
   const setHighlightedAtomIds = useWorkspaceStore((s) => s.setHighlightedAtomIds);
   const orbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
   const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
-  const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
-  const setActiveTemplate = useWorkspaceStore((s) => s.setActiveTemplate);
   const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
   const pendingExpSpecImport = useWorkspaceStore((s) => s.pendingExpSpecImport);
@@ -116,6 +98,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
     : canvasActiveNode;
 
   // Spectroscopy tab state
+  const [cipListExpanded, setCipListExpanded] = useState(false);
   const [solvent, setSolvent] = useState<NmrSolvent>('CDCl3');
   const [specSubTab, setSpecSubTab] = useState<'all' | 'hnmr' | 'cnmr' | 'ir' | 'hrms'>('hnmr');
   const [expSpec, setExpSpec] = useState<ExperimentalSpectrum | null>(null);
@@ -136,22 +119,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
       setPendingExpSpecImport(null);
     }
   }, [pendingExpSpecImport, setPendingExpSpecImport, setInspectorTab]);
-
-  // Build tab state (48 Templates + Peptide + DNA/RNA)
-  const [buildSubTab, setBuildSubTab] = useState<'templates' | 'peptide' | 'nucleic'>('templates');
-  const [tplCategory, setTplCategory] = useState<TemplateCategory | 'all'>('all');
-  const [tplQuery, setTplQuery] = useState('');
-  const [tplRev, setTplRev] = useState(0);
-
-  useEffect(() => {
-    void ensureExtendedTemplatesLoaded().then(() => setTplRev((v) => v + 1));
-    return subscribeTemplatesLoaded(() => setTplRev((v) => v + 1));
-  }, []);
-  const [pepSeq, setPepSeq] = useState('');
-  const [pepNAcetyl, setPepNAcetyl] = useState(false);
-  const [pepCAmide, setPepCAmide] = useState(false);
-  const [nucSeq, setNucSeq] = useState('');
-  const [nucKind, setNucKind] = useState<'DNA' | 'RNA'>('DNA');
 
   // PhysChem / Orbital / Coordination tab state (molecule-bound only; standalone CFT lives in top Toolbox)
   const [toolSubTab, setToolSubTab] = useState<'physchem' | 'orbital' | 'coord'>('physchem');
@@ -222,51 +189,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
     const en = cleanNodeIupacEn || offlineIupac;
     return en ? translateIupacEnToZh(en) : '';
   }, [cleanNodeIupacEn, offlineIupac]);
-
-  const allTemplates = useMemo(() => getAllStructureTemplates(), [tplRev]);
-
-  const filteredTemplates = useMemo(() => {
-    const q = tplQuery.trim().toLowerCase();
-    return allTemplates.filter((t) => {
-      if (tplCategory !== 'all' && t.category !== tplCategory) return false;
-      if (!q) return true;
-      return (
-        t.nameZh.toLowerCase().includes(q) ||
-        t.nameEn.toLowerCase().includes(q) ||
-        t.smiles.toLowerCase().includes(q) ||
-        t.formulaHint.toLowerCase().includes(q)
-      );
-    });
-  }, [allTemplates, tplCategory, tplQuery]);
-
-  const peptidePreview = useMemo(() => {
-    if (!pepSeq.trim()) return { ok: false as const, empty: true as const, error: '' };
-    try {
-      return {
-        ok: true as const,
-        empty: false as const,
-        data: buildPeptideFromSequence(pepSeq, {
-          nTermCap: pepNAcetyl ? 'Ac' : 'H',
-          cTermCap: pepCAmide ? 'NH2' : 'OH',
-        }),
-      };
-    } catch (e) {
-      return { ok: false as const, empty: false as const, error: e instanceof Error ? e.message : String(e) };
-    }
-  }, [pepSeq, pepNAcetyl, pepCAmide]);
-
-  const nucleicPreview = useMemo(() => {
-    if (!nucSeq.trim()) return { ok: false as const, empty: true as const, error: '' };
-    try {
-      return {
-        ok: true as const,
-        empty: false as const,
-        data: buildNucleicFromSequence(nucSeq, nucKind),
-      };
-    } catch (e) {
-      return { ok: false as const, empty: false as const, error: e instanceof Error ? e.message : String(e) };
-    }
-  }, [nucSeq, nucKind]);
 
   const detectedComplex = useMemo(() => {
     const graph: ChemGraph | undefined = activeNode?.graph;
@@ -358,7 +280,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
     };
   }, [activeNode]);
 
-  const DEFAULT_TAB_ORDER: InspectorTab[] = ['3d', 'tools', 'quantum', 'spec', 'build'];
+  const DEFAULT_TAB_ORDER: InspectorTab[] = ['3d', 'tools', 'quantum', 'spec'];
   const [tabOrder, setTabOrder] = useState<InspectorTab[]>(() => {
     try {
       const saved = localStorage.getItem('carbene.inspectorTabOrder.v2');
@@ -402,7 +324,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
     tools: { id: 'tools', label: '物化', icon: <Activity className="w-3.5 h-3.5" /> },
     quantum: { id: 'quantum', label: '立体', icon: <GitFork className="w-3.5 h-3.5" /> },
     spec: { id: 'spec', label: '波谱', icon: <Waves className="w-3.5 h-3.5" /> },
-    build: { id: 'build', label: '模板', icon: <Dna className="w-3.5 h-3.5" /> },
   };
   const tabs = tabOrder.map((id) => tabMetaMap[id]);
 
@@ -1209,69 +1130,79 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-semibold text-slate-100">
                 <GitFork className="w-3.5 h-3.5 cb-text-kinetics" />
-                异构与共振工具
+                同分异构体与共振
               </div>
-              <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent">
-                {summary?.formula || '—'}
-              </span>
-            </div>
-            <p className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
-              一键展开当前分子的立体异构体（对映/非对映/顺反）、互变异构体、共振极限式，或按分子式查询全部构造同分异构体。
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowIsomerModal(true)}
-              className="cb-btn-secondary w-full py-1.5 px-2.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium inline-flex items-center justify-center gap-1.5"
-            >
-              <GitFork className="w-3.5 h-3.5 cb-text-kinetics" />
-              打开异构 / 共振 / 同分异构体展开器
-            </button>
-          </div>
-
-          {/* CIP Stereochemistry Card */}
-          <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-100">CIP 立体化学 (OpenChemLib)</span>
               <button
                 type="button"
-                onClick={toggleCipLabels}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
-                  showCipLabels
-                    ? 'cb-bg-kinetics-soft cb-text-kinetics cb-border-kinetics-soft'
-                    : 'bg-slate-800 text-slate-400 border-slate-700'
-                }`}
+                onClick={() => setShowIsomerModal(true)}
+                className="cb-btn-secondary py-1 px-2 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium inline-flex items-center gap-1"
               >
-                <Eye className="w-3 h-3" />
-                2D (R/S & E/Z & P/M) 标注 {showCipLabels ? '开' : '关'}
+                打开展开器
               </button>
+            </div>
+          </div>
+
+          {/* CIP Stereochemistry Card（2D 标注开关统一位于左下角绘图参数，此处仅做紧凑统计与按需高亮） */}
+          <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-100">手性中心与 E/Z 统计</span>
+              {cipAtomEntries.length + cipBondEntries.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setCipListExpanded((v) => !v)}
+                  className="text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent hover:underline"
+                >
+                  {cipListExpanded ? '收起明细' : `展开全部 (${cipAtomEntries.length + cipBondEntries.length})`}
+                </button>
+              )}
             </div>
             {cipAtomEntries.length === 0 && cipBondEntries.length === 0 ? (
               <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                当前结构未检出确定构型的手性中心或 E/Z 双键（可在 2D 编辑中使用楔形/虚线键标定手性，或导入如 <span className="font-mono cb-text-accent">ibuprofen</span>）。
+                未检出确定构型的手性中心或 E/Z 双键。
               </div>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {cipAtomEntries.map((item) => (
-                  <button
-                    key={`cip-a-${item.atomId}`}
-                    type="button"
-                    onMouseEnter={() => setHighlightedAtomIds([item.atomId])}
-                    onMouseLeave={() => setHighlightedAtomIds([])}
-                    className="px-2 py-0.5 rounded cb-bg-kinetics-soft border cb-border-kinetics-soft cb-text-kinetics font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  >
-                    原子 #{item.atomId}: ({item.label})
-                  </button>
-                ))}
-                {cipBondEntries.map((item) => (
-                  <span
-                    key={`cip-b-${item.bondId}`}
-                    className="px-2 py-0.5 rounded cb-bg-kinetics-soft border cb-border-kinetics-soft cb-text-kinetics font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  >
-                    双键 #{item.bondId}: ({item.label})
-                  </span>
-                ))}
-              </div>
-            )}
+            ) : (() => {
+              const rCnt = cipAtomEntries.filter((x) => x.label === 'R').length;
+              const sCnt = cipAtomEntries.filter((x) => x.label === 'S').length;
+              const eCnt = cipBondEntries.filter((x) => x.label === 'E').length;
+              const zCnt = cipBondEntries.filter((x) => x.label === 'Z').length;
+              const total = cipAtomEntries.length + cipBondEntries.length;
+              const showDetail = total <= 8 || cipListExpanded;
+              return (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-slate-300">
+                    {cipAtomEntries.length > 0 && (
+                      <span>手性中心 {cipAtomEntries.length} 个（{rCnt}R / {sCnt}S）</span>
+                    )}
+                    {cipBondEntries.length > 0 && (
+                      <span>双键 {cipBondEntries.length} 个（{eCnt}E / {zCnt}Z）</span>
+                    )}
+                  </div>
+                  {showDetail && (
+                    <div className="flex flex-wrap gap-1 max-h-36 overflow-y-auto pr-1">
+                      {cipAtomEntries.map((item) => (
+                        <button
+                          key={`cip-a-${item.atomId}`}
+                          type="button"
+                          onMouseEnter={() => setHighlightedAtomIds([item.atomId])}
+                          onMouseLeave={() => setHighlightedAtomIds([])}
+                          className="px-1.5 py-0.5 rounded cb-bg-kinetics-soft border cb-border-kinetics-soft cb-text-kinetics font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          #{item.atomId}:{item.label}
+                        </button>
+                      ))}
+                      {cipBondEntries.map((item) => (
+                        <span
+                          key={`cip-b-${item.bondId}`}
+                          className="px-1.5 py-0.5 rounded cb-bg-kinetics-soft border cb-border-kinetics-soft cb-text-kinetics font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          B#{item.bondId}:{item.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Hybridization & VSEPR */}
@@ -1298,279 +1229,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Tab 4: 48 Structure Templates + Biopolymer (Peptide / DNA / RNA) Builder */}
-      {inspectorTab === 'build' && (
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
-          <div className="p-2.5 border-b border-slate-800 flex gap-1 bg-slate-950/50 shrink-0">
-            {(
-              [
-                { id: 'templates', label: `结构模板 (${allTemplates.length})` },
-                { id: 'peptide', label: '多肽序列' },
-                { id: 'nucleic', label: 'DNA / RNA' },
-              ] as const
-            ).map((sub) => (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => setBuildSubTab(sub.id)}
-                className={`flex-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors ${
-                  buildSubTab === sub.id
-                    ? 'cb-block-active font-semibold'
-                    : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
-                }`}
-              >
-                {sub.label}
-              </button>
-            ))}
-          </div>
-
-          {buildSubTab === 'templates' && (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 space-y-2">
-              <div className="relative shrink-0">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
-                <input
-                  value={tplQuery}
-                  onChange={(e) => setTplQuery(e.target.value)}
-                  placeholder="搜索杂环/保护基/配体/药物（如 Boc, 吲哚, BINAP）"
-                  className="cb-search-input w-full pl-7 pr-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:cb-border-accent"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setTplCategory('all')}
-                  className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
-                    tplCategory === 'all'
-                      ? 'cb-block-active font-semibold'
-                      : 'cb-btn-secondary'
-                  }`}
-                >
-                  全部 ({allTemplates.length})
-                </button>
-                {TEMPLATE_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setTplCategory(cat)}
-                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
-                      tplCategory === cat
-                        ? 'cb-block-active font-semibold'
-                        : 'cb-btn-secondary'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-              <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 gap-1.5 pr-0.5 content-start">
-                {filteredTemplates.map((tpl) => (
-                  <div
-                    key={tpl.id}
-                    className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 space-y-1.5"
-                  >
-                    <div className="font-semibold text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] truncate">
-                      {tpl.nameZh}
-                    </div>
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
-                      {tpl.nameEn} · {tpl.formulaHint}
-                    </div>
-                    <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono cb-text-accent truncate">
-                      {tpl.smiles}
-                    </div>
-                    <div className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void insertTemplateSmiles(
-                            `${tpl.nameZh} (${tpl.nameEn})`,
-                            tpl.smiles,
-                            `模板库 · ${tpl.category}`
-                          )
-                        }
-                        className="flex-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 transition-colors"
-                        title="作为新分子节点插入主画布"
-                      >
-                        插入节点
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActiveTemplate({ id: tpl.id, nameZh: tpl.nameZh, smiles: tpl.smiles })
-                        }
-                        className="flex-1 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] transition-colors"
-                        style={{
-                          background: 'var(--cb-toggle-on-bg)',
-                          borderColor: 'var(--cb-toggle-on-border)',
-                          color: 'var(--cb-toggle-on-fg)',
-                        }}
-                        title="进入 2D 编辑器贴附/并环模式（点击原子挂载、点击键并环融合）"
-                      >
-                        贴附/并环
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {buildSubTab === 'peptide' && (
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
-              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                支持 20 种天然 L-氨基酸单字母（如 <span className="font-mono cb-text-accent">AGFV</span>、<span className="font-mono cb-text-accent">RGD</span>、<span className="font-mono cb-text-accent">YGGFL</span>）或三字母连字符写法（<span className="font-mono cb-text-accent">Ala-Gly-Phe-Val</span>）。也可在全局查库直接输入 <span className="font-mono cb-text-accent">pep:RGD</span>。
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 font-medium">肽链序列 (N → C)</label>
-                <input
-                  value={pepSeq}
-                  onChange={(e) => setPepSeq(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs text-slate-100 focus:outline-none focus:cb-border-accent"
-                  placeholder="例如 AGFV 或 Ala-Gly-Phe-Val"
-                />
-                <div className="flex items-center gap-3 pt-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                  <label className="inline-flex items-center gap-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={pepNAcetyl}
-                      onChange={(e) => setPepNAcetyl(e.target.checked)}
-                    />
-                    N-端乙酰化 (Ac-)
-                  </label>
-                  <label className="inline-flex items-center gap-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={pepCAmide}
-                      onChange={(e) => setPepCAmide(e.target.checked)}
-                    />
-                    C-端酰胺化 (-NH₂)
-                  </label>
-                </div>
-              </div>
-
-              {peptidePreview.ok ? (
-                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-                  <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent">
-                    {peptidePreview.data.sequence3}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">MW</div>
-                      <div>{peptidePreview.data.approxMw.toFixed(1)}</div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">等电点 pI</div>
-                      <div className="cb-text-success">{peptidePreview.data.isoelectricPoint}</div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">净电荷 pH7.4</div>
-                      <div className="cb-text-warn">
-                        {peptidePreview.data.netChargePh74 >= 0 ? '+' : ''}
-                        {peptidePreview.data.netChargePh74}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void insertTemplateSmiles(
-                        `多肽 ${peptidePreview.data.sequence3}`,
-                        peptidePreview.data.smiles,
-                        `多肽构建器 (MW=${peptidePreview.data.approxMw.toFixed(1)}, pI=${peptidePreview.data.isoelectricPoint})`
-                      )
-                    }
-                    className="w-full py-1.5 rounded-md cb-btn-primary font-semibold"
-                  >
-                    生成多肽 2D/3D 结构到画布
-                  </button>
-                </div>
-              ) : peptidePreview.empty ? (
-                <div className="p-2.5 rounded bg-slate-950/60 border border-slate-800 text-slate-400 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                  输入 1 字母或 3 字母氨基酸序列后，此处将实时显示分子量、等电点 pI 与生成按钮。
-                </div>
-              ) : (
-                <div className="p-2 rounded cb-bg-danger-soft border cb-border-danger-soft cb-text-danger text-[calc(0.6875rem*var(--cb-text-scale))]">
-                  {peptidePreview.error}
-                </div>
-              )}
-            </div>
-          )}
-
-          {buildSubTab === 'nucleic' && (
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
-              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                自动按 5&apos;→3&apos; 磷酸二酯键构建 DNA / RNA 寡核苷酸骨架与手性核糖，同时估算 GC% 与 Wallace 解链温度 Tₘ。全局查库支持 <span className="font-mono cb-text-accent">dna:ATGC</span> / <span className="font-mono cb-text-accent">rna:AUGC</span>。
-              </div>
-              <div className="flex gap-1.5">
-                {(['DNA', 'RNA'] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => {
-                      setNucKind(k);
-                      if (k === 'RNA') setNucSeq((s) => s.replace(/T/gi, 'U'));
-                      else setNucSeq((s) => s.replace(/U/gi, 'T'));
-                    }}
-                    className={`flex-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold ${
-                      nucKind === k
-                        ? 'cb-block-active'
-                        : 'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    {k}
-                  </button>
-                ))}
-              </div>
-              <input
-                value={nucSeq}
-                onChange={(e) => setNucSeq(e.target.value.toUpperCase())}
-                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs text-slate-100 focus:outline-none focus:cb-border-accent"
-                placeholder={nucKind === 'DNA' ? '例如 ATGC' : '例如 AUGC'}
-              />
-
-              {nucleicPreview.ok ? (
-                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">MW</div>
-                      <div>{nucleicPreview.data.approxMw.toFixed(1)}</div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">GC 含量</div>
-                      <div className="cb-text-accent">{nucleicPreview.data.gcPercent}%</div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">估算 Tₘ</div>
-                      <div className="cb-text-warn">{nucleicPreview.data.tmCelsius} °C</div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void insertTemplateSmiles(
-                        `${nucleicPreview.data.kind} 5'-${nucleicPreview.data.sequence}-3'`,
-                        nucleicPreview.data.smiles,
-                        `核酸构建器 (${nucleicPreview.data.kind}, GC=${nucleicPreview.data.gcPercent}%)`
-                      )
-                    }
-                    className="w-full py-1.5 rounded-md cb-btn-primary font-semibold"
-                  >
-                    生成寡核苷酸 2D/3D 结构到画布
-                  </button>
-                </div>
-              ) : nucleicPreview.empty ? (
-                <div className="p-2.5 rounded bg-slate-950/60 border border-slate-800 text-slate-400 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                  输入 5&apos;→3&apos; 碱基序列后，此处将实时计算 MW、GC% 与估算 Tₘ。
-                </div>
-              ) : (
-                <div className="p-2 rounded cb-bg-danger-soft border cb-border-danger-soft cb-text-danger text-[calc(0.6875rem*var(--cb-text-scale))]">
-                  {nucleicPreview.error}
-                </div>
-              )}
             </div>
           )}
         </div>

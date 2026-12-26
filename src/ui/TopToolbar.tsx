@@ -13,9 +13,10 @@ import {
   FlaskConical,
   FolderOpen,
   FolderPlus,
-  GitFork,
+  GitBranch,
   Globe,
   Grid3X3,
+  Hexagon,
   Layers,
   LayoutGrid,
   MoveHorizontal,
@@ -27,6 +28,7 @@ import {
   Scale,
   Search,
   Settings,
+  Shuffle,
   Star,
   Terminal,
   TrendingUp,
@@ -36,6 +38,7 @@ import {
 import { isTauriRuntime, saveTextFile } from '../kernel/kernelBridge';
 import { useImeSearchQuery } from './useImeSearchQuery';
 import { TOOLBOX_GROUPS, type ToolboxIconName, type ToolboxToolId } from './toolboxRegistry';
+import { HealthCheckPanel } from './HealthCheckPanel';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
 import {
   generateElnMarkdown,
@@ -87,6 +90,7 @@ export const TopToolbar: React.FC = () => {
   const statusHistory = useWorkspaceStore((s) => s.statusHistory);
   const clearStatusHistory = useWorkspaceStore((s) => s.clearStatusHistory);
   const [statusFilter, setStatusFilter] = useState<'all' | 'working' | 'success' | 'warning' | 'error'>('all');
+  const [statusPopoverTab, setStatusPopoverTab] = useState<'tasks' | 'health'>('tasks');
   const [copiedLogs, setCopiedLogs] = useState(false);
   const wasWorkingRef = useRef(false);
   useEffect(() => {
@@ -121,6 +125,7 @@ export const TopToolbar: React.FC = () => {
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
   const openEncyclopediaAtlasModal = useWorkspaceStore((s) => s.openEncyclopediaAtlasModal);
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
+  const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
   const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
@@ -1329,7 +1334,7 @@ export const TopToolbar: React.FC = () => {
               >
                 {(() => {
                   const iconMap: Record<ToolboxIconName, React.ComponentType<{ className?: string }>> = {
-                    Grid3X3, BookOpen, Camera, FileSpreadsheet, FlaskConical, Scale, Radiation, TrendingUp, Box, GitFork, Atom,
+                    Grid3X3, BookOpen, Camera, GitBranch, FileSpreadsheet, FlaskConical, Scale, Radiation, TrendingUp, Hexagon, Shuffle, Atom,
                   };
                   const launchTool = (id: ToolboxToolId) => {
                     setOpenMenu(null);
@@ -1337,6 +1342,7 @@ export const TopToolbar: React.FC = () => {
                       case 'periodic': setShowPeriodicModal(true); break;
                       case 'encyclopedia': openEncyclopediaAtlasModal({ tab: 'encyclopedia' }); break;
                       case 'ocsr': setShowOcsrModal(true); break;
+                      case 'retro': setShowRetroModal(true); break;
                       case 'batch': toggleBatchDrawer(); break;
                       case 'macro_lab': setShowMacroLabModal(true, null); break;
                       case 'workbench': openWorkbenchModal('stoich'); break;
@@ -1552,29 +1558,55 @@ export const TopToolbar: React.FC = () => {
                       style={{ backgroundColor: 'var(--cb-surface-alt)', borderColor: 'var(--cb-border)' }}
                       className="px-3 py-2 border-b shrink-0 flex items-center justify-between gap-2"
                     >
-                      <span className="font-semibold text-[var(--cb-ink)]">
-                        任务状态 ({statusHistory.length}/100)
-                      </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={handleCopyStatusLogs}
-                          disabled={filteredHistory.length === 0 && liveWorkingItems.length === 0}
-                          className="cb-btn-crisp inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px]"
+                          onClick={() => setStatusPopoverTab('tasks')}
+                          className={`px-1.5 py-0.5 text-[11px] font-semibold ${
+                            statusPopoverTab === 'tasks' ? 'cb-text-accent' : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+                          }`}
                         >
-                          {copiedLogs ? <Check className="w-2.5 h-2.5 cb-text-success" /> : <Copy className="w-2.5 h-2.5" />}
-                          {copiedLogs ? '已复制' : '复制日志'}
+                          任务状态 ({statusHistory.length}/100)
                         </button>
+                        <span className="text-[var(--cb-ink-muted)] opacity-40">/</span>
                         <button
                           type="button"
-                          onClick={() => clearStatusHistory()}
-                          disabled={statusHistory.length === 0}
-                          className="cb-btn-crisp px-1.5 py-0.5 text-[10px]"
+                          onClick={() => setStatusPopoverTab('health')}
+                          className={`px-1.5 py-0.5 text-[11px] font-semibold ${
+                            statusPopoverTab === 'health' ? 'cb-text-accent' : 'text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]'
+                          }`}
                         >
-                          清空
+                          系统自检
                         </button>
                       </div>
+                      {statusPopoverTab === 'tasks' && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleCopyStatusLogs}
+                            disabled={filteredHistory.length === 0 && liveWorkingItems.length === 0}
+                            className="cb-btn-crisp inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px]"
+                          >
+                            {copiedLogs ? <Check className="w-2.5 h-2.5 cb-text-success" /> : <Copy className="w-2.5 h-2.5" />}
+                            {copiedLogs ? '已复制' : '复制日志'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => clearStatusHistory()}
+                            disabled={statusHistory.length === 0}
+                            className="cb-btn-crisp px-1.5 py-0.5 text-[10px]"
+                          >
+                            清空
+                          </button>
+                        </div>
+                      )}
                     </div>
+
+                    {statusPopoverTab === 'health' ? (
+                      <div className="h-[420px] max-h-[68vh] overflow-y-auto">
+                        <HealthCheckPanel />
+                      </div>
+                    ) : (<>
 
                     <div
                       style={{ borderColor: 'var(--cb-border)' }}
@@ -1698,6 +1730,7 @@ export const TopToolbar: React.FC = () => {
                         })
                       )}
                     </div>
+                    </>)}
                   </div>,
                   document.body
                 )}

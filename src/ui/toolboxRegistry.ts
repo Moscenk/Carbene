@@ -4,12 +4,13 @@
  * - 统一声明与当前画布的联动方式、快捷键提示与图标语义，供 TopToolbar 与 CommandPalette 复用。
  */
 
-export type ToolboxGroupId = 'reference' | 'reaction' | 'physical_nuclear' | 'micro_quantum';
+export type ToolboxGroupId = 'reference' | 'reaction' | 'physical_quantum' | 'structure';
 
 export type ToolboxToolId =
   | 'periodic'
   | 'encyclopedia'
   | 'ocsr'
+  | 'retro'
   | 'batch'
   | 'macro_lab'
   | 'workbench'
@@ -23,13 +24,14 @@ export type ToolboxIconName =
   | 'Grid3X3'
   | 'BookOpen'
   | 'Camera'
+  | 'GitBranch'
   | 'FileSpreadsheet'
   | 'FlaskConical'
   | 'Scale'
   | 'Radiation'
   | 'TrendingUp'
-  | 'Box'
-  | 'GitFork'
+  | 'Hexagon'
+  | 'Shuffle'
   | 'Atom';
 
 export interface ToolboxToolSpec {
@@ -62,26 +64,27 @@ export const TOOLBOX_GROUPS: ToolboxGroupSpec[] = [
     id: 'reaction',
     label: '反应与实验',
     tools: [
+      { id: 'retro', label: '逆合成规划器', shortDesc: '收敛式战略断键与多步树展开', icon: 'GitBranch', accentClass: 'text-violet-400', canvasLinked: true },
       { id: 'batch', label: '批量筛选表', shortDesc: '多分子 SDF 高通量筛选 · 亚结构与 Lipinski 过滤', icon: 'FileSpreadsheet', accentClass: 'text-emerald-400', canvasLinked: false },
       { id: 'macro_lab', label: '宏观实验模拟器', shortDesc: '7 种装置 · 动力学/产气/温升', icon: 'FlaskConical', accentClass: 'text-amber-400', canvasLinked: true },
       { id: 'workbench', label: '称量与滴定', shortDesc: '配料单 · 滴定曲线写入画布', icon: 'Scale', accentClass: 'text-amber-400', canvasLinked: true },
     ],
   },
   {
-    id: 'physical_nuclear',
-    label: '物理、材料与核化学',
+    id: 'physical_quantum',
+    label: '物化与量子',
     tools: [
-      { id: 'nuclear', label: '核化学实验室', shortDesc: '衰变链/Bateman · Q值 · 同位素标记', icon: 'Radiation', accentClass: 'text-amber-400', canvasLinked: true },
       { id: 'phase', label: '热力学与相图', shortDesc: 'T–x/P–x · Pourbaix · VBT 晶格热力学', icon: 'TrendingUp', accentClass: 'text-amber-400', canvasLinked: true },
-      { id: 'crystal', label: '晶体与结构', shortDesc: '.cif 超胞 · 粉末 XRD · 写入画布', icon: 'Box', accentClass: 'text-sky-400', canvasLinked: true },
+      { id: 'quantum', label: '量子计算器', shortDesc: 'MO/VSEPR/氢轨道/波谱/CFT', icon: 'Atom', accentClass: 'text-amber-400', canvasLinked: true },
+      { id: 'nuclear', label: '核化学实验室', shortDesc: '衰变链/Bateman · Q值 · 同位素标记', icon: 'Radiation', accentClass: 'text-amber-400', canvasLinked: true },
     ],
   },
   {
-    id: 'micro_quantum',
-    label: '微观结构与量子',
+    id: 'structure',
+    label: '结构分析',
     tools: [
-      { id: 'isomer', label: '异构与共振', shortDesc: '立体/互变/共振枚举写回画布', icon: 'GitFork', accentClass: 'text-sky-400', canvasLinked: true },
-      { id: 'quantum', label: '量子计算器', shortDesc: 'MO/VSEPR/氢轨道/波谱/CFT', icon: 'Atom', accentClass: 'text-amber-400', canvasLinked: true },
+      { id: 'crystal', label: '晶体学与 XRD', shortDesc: '.cif 晶胞/超胞 · 粉末 XRD 衍射', icon: 'Hexagon', accentClass: 'text-sky-400', canvasLinked: true },
+      { id: 'isomer', label: '同分异构体展开', shortDesc: '立体/互变/共振/构造异构枚举写回画布', icon: 'Shuffle', accentClass: 'text-sky-400', canvasLinked: true },
     ],
   },
 ];

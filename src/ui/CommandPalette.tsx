@@ -31,6 +31,7 @@ export const CommandPalette: React.FC = () => {
   const toggleAtomIds = useWorkspaceStore((s) => s.toggleAtomIds);
   const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
+  const openQuickAddModal = useWorkspaceStore((s) => s.openQuickAddModal);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
@@ -149,10 +150,10 @@ export const CommandPalette: React.FC = () => {
       },
       {
         id: 'inspector-build',
-        category: '多功能查看器',
-        label: '打开模板库与多肽 / DNA / RNA 序列构建器',
+        category: '添加物质与构建',
+        label: '打开结构模板与多肽 / DNA / RNA 序列构建器',
         keywords: 'template peptide dna rna biopolymer 模板 多肽 核酸 大分子',
-        run: () => setInspectorTab('build'),
+        run: () => openQuickAddModal('templates'),
       },
       {
         id: 'inspector-tools',

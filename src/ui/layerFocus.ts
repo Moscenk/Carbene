@@ -57,6 +57,7 @@ export function hasOpenGlobalModal(state: GlobalModalFlags): boolean {
       state.showPeriodicModal ||
       state.showEncyclopediaModal ||
       state.showOcsrModal ||
+      state.showRetroModal ||
       state.showBatchDrawer ||
       state.showThemeModal ||
       state.showPhaseModal ||
