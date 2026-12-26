@@ -171,7 +171,7 @@ fn load_or_get_graphedit_session(
         let model_dir = onnx_path.parent();
         let env = get_ort_env(model_dir)?;
         let (session, _used_gpu) =
-            crate::sidecar_rxn::build_onnx_session_with_accel(env, onnx_path, 2)?;
+            crate::sidecar_rxn::build_onnx_session_with_accel(env, onnx_path, 2, true)?;
         *guard = Some(CachedGraphEditEngine {
             model_path: onnx_path.to_path_buf(),
             session,

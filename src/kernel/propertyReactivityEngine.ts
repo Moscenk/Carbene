@@ -2169,6 +2169,8 @@ export function recommendOptimalSolvent(
   const hasAzide = profiles.some((p) => p.isAzide);
   const hasCyanideOrSulfide = profiles.some((p) => p.isCyanideOrSulfide);
   const hasStrongAcid = profiles.some((p) => p.isStrongAcid);
+  // 用统一的分子图路易斯酸/亲电指数识别强亲电体系：推荐溶剂必须避开亲核/可配位溶剂
+  const hasStrongElectrophile = nodes.some((n, idx) => computeLewisElectrophileConflictScore(n, profiles[idx]).score >= 0.78);
   const hasOrganicSubstrate = profiles.some((p) => p.isOrganicSubstrate);
   const hasSn2Substrate = profiles.some((p) => p.hasSn2AlkylHalide);
   const hasSn2Nu = profiles.some((p) => p.isSn2Nucleophile);
@@ -2233,6 +2235,28 @@ export function recommendOptimalSolvent(
     avoidSet.add('water');
     avoidSet.add('ccl4');
     avoidSet.add('toluene');
+  }
+
+  // Stage 1b：用与实时溶剂预警条相同的 inspectSolventReagentConflicts 做全候选扫描，
+  // 任何致命冲突溶剂（如 AsF5 遇 DMSO/DMF）都必须进入 avoidSet，绝不可能再被标成「★ 推荐」。
+  const CONFLICT_SCAN_SOLVENTS: Array<Exclude<SandboxSolvent, 'neat'>> = [
+    'water', 'ccl4', 'dcm', 'anhydrous_thf', 'toluene', 'acetonitrile', 'dmso', 'dmf', 'protic_alcohol', 'liquid_nh3',
+  ];
+  for (const candidateSolvent of CONFLICT_SCAN_SOLVENTS) {
+    if (avoidSet.has(candidateSolvent)) continue;
+    const conflict = inspectSolventReagentConflicts(nodes, candidateSolvent, tempK);
+    if (conflict && conflict.severity === 'fatal') {
+      avoidSet.add(candidateSolvent);
+      if (!safetyWarnings.includes(conflict.shortReason)) safetyWarnings.push(conflict.shortReason);
+    }
+  }
+  if (hasStrongElectrophile) {
+    // 强亲电/路易斯酸（如 AsF5、酰卤）遇水/醇会水解；仅用于溶剂推荐排除，不改变反应路径判定
+    avoidSet.add('water');
+    avoidSet.add('protic_alcohol');
+    if (!safetyWarnings.some((w) => /水解|质子性/.test(w))) {
+      safetyWarnings.push('强亲电/路易斯酸体系遇水/醇相易发生水解或醇解，溶剂推荐已排除水与醇相');
+    }
   }
 
   const makeRec = (
@@ -2479,6 +2503,11 @@ export function recommendOptimalSolvent(
     if (hasDiene && hasDienophile && s === 'toluene') {
       score += 14;
       reasonTag = '甲苯高沸点且非极性惰性，适合 Diels–Alder 协同环加成加热推进';
+    }
+    // 强亲电/路易斯酸体系：亲核配位溶剂（乙腈/醚/液氨）即使未达致命阈值也显著降权，优先非配位 DCM/甲苯/CCl4 或 neat
+    if (hasStrongElectrophile) {
+      if (s === 'acetonitrile' || s === 'anhydrous_thf' || s === 'liquid_nh3') score -= 26;
+      if (s === 'dcm' || s === 'toluene' || s === 'ccl4') score += 8;
     }
     // 液氨仅在低温（< 240 K）或高压下自然胜出，常温不强推
     if (s === 'liquid_nh3' && tempK > 245 && pressureAtm < 8) {

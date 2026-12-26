@@ -404,6 +404,53 @@ export async function resolveStructureName(
     };
   }
 
+  // 多聚硫属阳离子六氟砷酸盐：真实结构为 [S_n]2+·2[AsF6]-，不能退化成 As2F12Sn 平铺经验式
+  const knownIonicRaySalts: Array<{ smiles: string; nameZh: string; nameEn: string; commonNameZh: string }> = [
+    {
+      smiles: 'S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+      nameZh: '四硫(2+)双(六氟砷酸根)',
+      nameEn: 'tetrasulfur(2+) bis(hexafluoroarsenate)',
+      commonNameZh: 'S4(AsF6)2',
+    },
+    {
+      smiles: 'S1SS[S+]2SSS[S+]1SS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+      nameZh: '环八硫(2+)双(六氟砷酸根)',
+      nameEn: 'cyclooctasulfur(2+) bis(hexafluoroarsenate)',
+      commonNameZh: 'S8(AsF6)2',
+    },
+    {
+      smiles: 'S1SSSSSS[S+]1SSSSS[S+]2SSSSSS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+      nameZh: '十九硫(2+)双(六氟砷酸根)',
+      nameEn: 'nonadecasulfur(2+) bis(hexafluoroarsenate)',
+      commonNameZh: 'S19(AsF6)2',
+    },
+    {
+      smiles: '[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+      nameZh: '四硒(2+)双(六氟砷酸根)',
+      nameEn: 'tetraselenium(2+) bis(hexafluoroarsenate)',
+      commonNameZh: 'Se4(AsF6)2',
+    },
+    {
+      smiles: '[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+      nameZh: '四碲(2+)双(六氟砷酸根)',
+      nameEn: 'tetratellurium(2+) bis(hexafluoroarsenate)',
+      commonNameZh: 'Te4(AsF6)2',
+    },
+  ];
+  for (const salt of knownIonicRaySalts) {
+    const code = getSmilesIdCode(Molecule, salt.smiles);
+    if (code && code === ident.idCode) {
+      const res: ResolvedStructureName = {
+        nameZh: salt.nameZh,
+        nameEn: salt.nameEn,
+        commonNameZh: salt.commonNameZh,
+        source: 'kb-tier0',
+      };
+      resolvedCache.set(ident.idCode, res);
+      return res;
+    }
+  }
+
   const normFormulaEarly = normalizeFormula(computeSummary(graph).formula);
   const l0Override = getUserOverrideNameSync([ident.isomericSmiles, ident.idCode, fallbackSys.nameEn, normFormulaEarly]);
   if (l0Override) {

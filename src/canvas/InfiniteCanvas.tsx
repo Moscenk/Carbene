@@ -4144,14 +4144,24 @@ export const InfiniteCanvas: React.FC = () => {
             }
 
             return doc.edges.map((edge) => {
-            const rNodes = edge.reactants
+            const rawRNodes = edge.reactants
               .map((r) => nodeMap.get(r.node_id))
               .filter((n): n is CanvasNode => Boolean(n));
-            const pNodes = edge.products
+            const rawPNodes = edge.products
               .map((p) => nodeMap.get(p.node_id))
               .filter((n): n is CanvasNode => Boolean(n));
+            // 溶剂副反应预警边没有产物节点：用溶剂冲突卡片作为箭头终点，
+            // 把「试剂 + 不相容溶剂」以原生反应连线可视化（而不是两张孤立卡片）
+            const isSolventConflictEdge =
+              rawPNodes.length === 0 && rawRNodes.some((n) => n.node_role === 'solvent_conflict');
+            if (rawRNodes.length === 0 || (rawPNodes.length === 0 && !isSolventConflictEdge)) return null;
+            const rNodes = isSolventConflictEdge
+              ? rawRNodes.filter((n) => n.node_role !== 'solvent_conflict')
+              : rawRNodes;
+            const pNodes = isSolventConflictEdge
+              ? rawRNodes.filter((n) => n.node_role === 'solvent_conflict')
+              : rawPNodes;
             if (rNodes.length === 0 || pNodes.length === 0) return null;
-
             const sortedR = [...rNodes].sort((a, b) => a.y - b.y);
             const sortedP = [...pNodes].sort((a, b) => a.y - b.y);
             const rxMax = Math.max(...sortedR.map((n) => n.x + CARD_W));
@@ -4181,7 +4191,7 @@ export const InfiniteCanvas: React.FC = () => {
                 ? 'var(--cb-node-border-solvent-conflict)'
                 : 'var(--cb-arrow-default)';
             const strokeCol = isDirty || isEdgeOpen ? 'var(--cb-arrow-active)' : semanticEdgeCol;
-            const strokeDash = isDirty ? '6 4' : undefined;
+            const strokeDash = isDirty ? '6 4' : isSolventConflictEdge ? '7 5' : undefined;
             const sw = isEdgeOpen ? 3.0 : 2.2;
             const markerEnd = isDirty || isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
 
@@ -4724,12 +4734,21 @@ export const InfiniteCanvas: React.FC = () => {
 
         {/* 交互式反应边条件与机理下拉触发条（直接内嵌在主画布反应箭头上） */}
         {doc.edges.map((edge) => {
-          const rNodes = edge.reactants
+          const rawRNodes = edge.reactants
             .map((r) => nodeMap.get(r.node_id))
             .filter((n): n is CanvasNode => Boolean(n));
-          const pNodes = edge.products
+          const rawPNodes = edge.products
             .map((p) => nodeMap.get(p.node_id))
             .filter((n): n is CanvasNode => Boolean(n));
+          const isSolventConflictEdge =
+            rawPNodes.length === 0 && rawRNodes.some((n) => n.node_role === 'solvent_conflict');
+          if (rawRNodes.length === 0 || (rawPNodes.length === 0 && !isSolventConflictEdge)) return null;
+          const rNodes = isSolventConflictEdge
+            ? rawRNodes.filter((n) => n.node_role !== 'solvent_conflict')
+            : rawRNodes;
+          const pNodes = isSolventConflictEdge
+            ? rawRNodes.filter((n) => n.node_role === 'solvent_conflict')
+            : rawPNodes;
           if (rNodes.length === 0 || pNodes.length === 0) return null;
 
           const x1 = Math.max(...rNodes.map((n) => n.x + CARD_W));

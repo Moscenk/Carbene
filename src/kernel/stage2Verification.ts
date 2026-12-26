@@ -1,7 +1,7 @@
 import * as OCL from 'openchemlib';
 import { identifyCatalyst } from './catalystRegistry';
 import { resolveCanonicalReactionName } from './reactionNameRegistry';
-import { formatDisplayFormulaSubscript } from './physicalStateEngine';
+import { formatDisplayFormulaSubscript, resolveFormulaPhaseCode } from './physicalStateEngine';
 import { estimateReactionDeltaGBenson } from './thermoGroupEstimator';
 import {
   estimateWebLiteReactionDeltaG,
@@ -926,6 +926,17 @@ export function buildCanonicalMultisetKey(
   return parts.join('||');
 }
 
+
+/** 把 ONNX/DirectML 原生 C++ 错误压缩成可读的一行，避免把 provider 堆栈反复刷进推演报告 */
+function summarizeModelError(raw: string): string {
+  const text = (raw || '').trim();
+  const first = text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? text;
+  if (/DmlExecutionProvider|onnxruntime\.dll|Non-zero status code|Reshape node|Application Error|8007023E/i.test(text)) {
+    return '推理后端执行异常（DirectML 动态算子限制），已跳过该引擎';
+  }
+  return first.replace(/^执行 (?:Encoder|Decoder) ONNX 推理失败[:：]?\s*/i, '模型推理失败：').slice(0, 180);
+}
+
 export async function runStage2ReactionVerification(
   reactantNodes: CanvasNode[],
   productBlueprints: SandboxNodeBlueprint[],
@@ -1316,7 +1327,7 @@ export async function runStage2ReactionVerification(
                 smiles: sanitizeGemSmiles(p.smiles, p.formula || p.displayFormula) || p.displayFormula,
                 coeff: p.moles,
                 plausibility: 'common',
-                note: `${p.nameZh} (${p.phase === 'gas' ? 'g' : p.phase === 'aqueous' ? 'aq' : p.phase === 'liquid' ? 'l' : 's'})`,
+                note: `${p.nameZh} (${resolveFormulaPhaseCode(p.displayFormula || p.formula, conditions.tempK, p.phase)})`,
               })),
               byproductAudit: {
                 verdict: missingThermoData ? 'suspicious_byproduct' : 'confirmed_stable',
@@ -2052,7 +2063,7 @@ export async function runStage2ReactionVerification(
         }
       }
     } catch (e) {
-      t5Error = e instanceof Error ? e.message : String(e);
+      t5Error = summarizeModelError(e instanceof Error ? e.message : String(e));
       details.push(`ReactionT5v2 校验跳过：${t5Error}`);
     }
   } else if (!isPureInorganicMixture && opts.enableReactionT5) {

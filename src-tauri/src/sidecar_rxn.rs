@@ -52,8 +52,9 @@ pub(crate) fn build_onnx_session_with_accel(
     env: &Environment,
     path: &Path,
     intra_threads: usize,
+    allow_dml: bool,
 ) -> Result<(Session, bool), String> {
-    let try_dml = get_onnx_hardware_accel() && detect_dml_dll_support();
+    let try_dml = allow_dml && get_onnx_hardware_accel() && detect_dml_dll_support();
     #[cfg(target_os = "windows")]
     if try_dml {
         let dml = ort::ep::DirectML::default().build();
@@ -459,8 +460,8 @@ fn load_or_get_engine(model_dir: &Path) -> Result<std::sync::MutexGuard<'static,
             .map(|n| (n.get() / 2).clamp(2, 6))
             .unwrap_or(4);
 
-        let (encoder, enc_gpu) = build_onnx_session_with_accel(env, &enc_path, intra_threads)?;
-        let (decoder, dec_gpu) = build_onnx_session_with_accel(env, &dec_path, intra_threads)?;
+        let (encoder, enc_gpu) = build_onnx_session_with_accel(env, &enc_path, intra_threads, false)?;
+        let (decoder, dec_gpu) = build_onnx_session_with_accel(env, &dec_path, intra_threads, false)?;
         if let Ok(mut dev) = active_device_slot().lock() {
             *dev = if enc_gpu && dec_gpu {
                 "GPU · DirectML".to_string()

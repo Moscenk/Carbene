@@ -4461,15 +4461,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             if (!solventNodeId) {
               const mol2d = await smilesTo2DMolfileWorker(solventSmi);
               const [, parsedGraph] = await parseMolfileV2000(mol2d, `solv-${Date.now()}`);
-              const minX = Math.min(...offendingNodes.map((n) => n.x));
-              const maxY = Math.max(...offendingNodes.map((n) => n.y));
+              const rightEdge = Math.max(...offendingNodes.map((n) => n.x + 300));
+              const topY = Math.min(...offendingNodes.map((n) => n.y));
               solventNodeId = `node-solv-${Date.now()}`;
               parsedGraph.id = solventNodeId;
               nextNodes.push({
                 id: solventNodeId,
                 title: `${sc.solventLabel}（溶剂）`,
-                x: Math.round(minX),
-                y: Math.round(maxY + 236),
+                // 放到试剂卡片右侧，直接复用普通反应箭头（不新增专用箭头逻辑）
+                x: Math.round(rightEdge + 64),
+                y: Math.round(topY),
                 graph: parsedGraph,
                 notes: sc.shortReason,
                 kind: 'reagent',
@@ -4838,7 +4839,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           competingPathways: res.competingPathways,
           stage1Products: sortStage1Products(
             res.newNodes.map((bp, idx) => ({
-              title: bp.title,
+              title: createdNodes[idx]?.title ?? bp.title,
               formula: computeSummary(bp.graph).formula,
               notes: bp.notes,
               graph: cloneGraph(bp.graph),
@@ -4892,6 +4893,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           }
         }
         const sys = resolveStructureNameSync(g);
+        let namingHit: Awaited<ReturnType<typeof resolveStructureName>> | null = null;
+        try {
+          namingHit = await resolveStructureName(g, { allowOnline: false });
+        } catch {
+          // 同步规则名兜底
+        }
         const isGeneric =
           /^(?:开环单酯酸产物|酰胺产物|酯产物|羧酸产物|亚胺产物|醇产物|马氏加成产物|N-烷基胺|推演产物|预测产物|预测碎片|副产物)\s*\(/.test(
             bp.title
@@ -4899,16 +4906,51 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           /(?:可溶盐副产物|主产物|副产物|环加成产物|加成产物|取代产物|消除产物|氧化产物|还原产物|水解产物|缩合产物|偶联产物|脱羧产物|重排产物|热解产物|分解产物|产物)$/.test(
             bp.title.trim()
           );
-        const hasValidSys = sys.nameEn !== 'inorganic species' && sys.nameEn !== 'Empty';
-        const initialTitle =
-          isGeneric
-            ? (hasValidSys && sys.nameZh
-                ? sys.nameZh
-                : hasValidSys && sys.nameEn
-                  ? sys.nameEn
-                  : computeSummary(g).formula || bp.title)
-            : bp.title;
+        const formulaPlain = computeSummary(g).formula;
+        const rawTitle = (bp.title || '').trim();
+        const compactTitle = rawTitle.replace(/\s+/g, '');
+        const formulaLikeTitle =
+          !rawTitle ||
+          compactTitle === formulaPlain ||
+          (/^[A-Za-z0-9()[\]{}^+\-=·.]+$/.test(compactTitle) &&
+            /\d/.test(compactTitle) &&
+            !/[a-z]{3,}/.test(compactTitle) &&
+            compactTitle.length <= 48);
+        const hasValidHitZh =
+          Boolean(namingHit?.nameZh) &&
+          namingHit!.nameZh !== '空结构' &&
+          namingHit!.nameZh !== '无机物种' &&
+          !isDatabaseRegistryId(namingHit!.nameZh);
+        const hasValidHitEn =
+          Boolean(namingHit?.nameEn) &&
+          namingHit!.nameEn !== 'Empty' &&
+          namingHit!.nameEn !== 'inorganic species' &&
+          namingHit!.nameEn !== formulaPlain;
+        const hasValidSysZh =
+          Boolean(sys.nameZh) &&
+          sys.nameZh !== '空结构' &&
+          sys.nameZh !== '无机物种' &&
+          !isDatabaseRegistryId(sys.nameZh);
+        const hasValidSysEn =
+          Boolean(sys.nameEn) &&
+          sys.nameEn !== 'Empty' &&
+          sys.nameEn !== 'inorganic species' &&
+          sys.nameEn !== formulaPlain;
+        const resolvedTitle =
+          (hasValidHitZh ? namingHit!.nameZh : '') ||
+          (hasValidSysZh ? sys.nameZh : '') ||
+          (hasValidHitEn ? namingHit!.nameEn : '') ||
+          (hasValidSysEn ? sys.nameEn : '') ||
+          formulaPlain ||
+          rawTitle;
+        const initialTitle = isGeneric || formulaLikeTitle ? resolvedTitle : rawTitle;
         const cleanTitle = stripFormulaSuffixFromTitle(initialTitle) || initialTitle;
+        const iupacEn = hasValidHitEn ? namingHit!.nameEn : hasValidSysEn ? sys.nameEn : undefined;
+        const commonName = formatDistinctCommonName(
+          namingHit?.commonNameZh || namingHit?.commonNameEn,
+          cleanTitle,
+          iupacEn
+        );
         const cleanSpin = sanitizeNodeSpinLabel(bp.spinLabel);
         return {
           id,
@@ -4918,7 +4960,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           kind: bp.kind,
           spin_label: cleanSpin,
           notes: bp.notes,
-          iupac_en: sys.nameEn !== 'Empty' ? sys.nameEn : undefined,
+          iupac_en: iupacEn,
+          common_name: commonName,
+          inchikey: namingHit?.inchikey,
+          medium_state: resolveMediumState({ title: cleanTitle, graph: g }),
           graph: g,
         };
       })
@@ -5391,7 +5436,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         competingPathways: res.competingPathways,
         stage1Products: sortStage1Products(
           res.newNodes.map((bp, idx) => ({
-            title: bp.title,
+            title: createdNodes[idx]?.title ?? bp.title,
             formula: computeSummary(bp.graph).formula,
             notes: bp.notes,
             graph: cloneGraph(bp.graph),
@@ -5434,7 +5479,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           competingPathways: res.competingPathways,
           stage1Products: sortStage1Products(
             res.newNodes.map((bp, idx) => ({
-              title: bp.title,
+              title: createdNodes[idx]?.title ?? bp.title,
               formula: computeSummary(bp.graph).formula,
               notes: bp.notes,
               graph: cloneGraph(bp.graph),

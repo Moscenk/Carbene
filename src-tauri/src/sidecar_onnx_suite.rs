@@ -263,7 +263,7 @@ where
     if !guard.contains_key(onnx_path) {
         let env = get_ort_env(onnx_path.parent())?;
         let (session, _used_gpu) =
-            crate::sidecar_rxn::build_onnx_session_with_accel(env, onnx_path, 2)?;
+            crate::sidecar_rxn::build_onnx_session_with_accel(env, onnx_path, 2, true)?;
         guard.insert(onnx_path.to_path_buf(), session);
     }
     let session = guard

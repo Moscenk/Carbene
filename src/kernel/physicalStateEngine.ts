@@ -623,6 +623,9 @@ const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
   Br2Cu: [{ mpC: 498.0, bpC: 900.0, waterSoluble: true, label: 'CuBr₂' }],
   Cl2Pd: [{ mpC: 679.0, bpC: 679.0, waterSoluble: false, label: 'PdCl₂' }],
   Cl4Ti: [{ mpC: -24.1, bpC: 136.4, waterSoluble: false, label: 'TiCl₄' }],
+  // 砷卤化物：AsF3 常温为无色发烟液体（mp -6°C / bp 57.8°C），AsF5 为气体（bp -53.1°C）
+  AsF3: [{ mpC: -6.0, bpC: 57.8, waterSoluble: false, label: 'AsF₃' }],
+  AsF5: [{ mpC: -79.8, bpC: -53.1, waterSoluble: false, label: 'AsF₅' }],
   Cl4Sn: [{ mpC: -33.0, bpC: 114.1, waterSoluble: false, label: 'SnCl₄' }],
   C8H19Al: [{ mpC: -80.0, bpC: 140.0, waterSoluble: false, label: 'DIBAL-H' }],
   C7H8: [{ mpC: -95.0, bpC: 110.6, waterSoluble: false, label: '甲苯' }],
@@ -1654,4 +1657,22 @@ export function resolvePhysicalState(
     tempC,
     `${methodLabel}（MW ${mw.toFixed(1)} · HBD ${hbdEst}${topo.ringCount > 0 ? ` · ${topo.ringCount}环` : ''} · 估算 mp ≈ ${mpEst} °C / ${bpDesc}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
   );
+}
+
+/** 按分子式查询实测相态（用于只有分子式/无图的热力学副产物标注，如 GEM 的 AsF3(l)） */
+export function resolveFormulaPhaseCode(
+  rawFormula: string,
+  tempK = 298.15,
+  fallbackPhase?: string
+): PhysicalStateCode {
+  const fKey = canonicalFormulaKey(rawFormula);
+  const curated = CURATED_MEASURED_PHYS[fKey]?.[0];
+  if (curated) {
+    const tempC = (Number.isFinite(tempK) ? tempK : 298.15) - 273.15;
+    return decideStateFromPoints(fKey, tempC, 'neat', curated.mpC, curated.bpC, curated.waterSoluble);
+  }
+  if (fallbackPhase === 'gas') return 'g';
+  if (fallbackPhase === 'aqueous') return 'aq';
+  if (fallbackPhase === 'liquid') return 'l';
+  return 's';
 }
