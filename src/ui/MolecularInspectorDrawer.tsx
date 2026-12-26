@@ -3,6 +3,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Box,
+  Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   FileUp,
   Gem,
@@ -24,7 +27,7 @@ import {
 import { generateOfflineIupacName, translateIupacEnToZh } from '../kernel/iupacEngine';
 import { formatDistinctCommonName } from '../services/structureNamingService';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from '../kernel/pkaMicrospeciesEngine';
-import { computeSummary, elementByNum } from '../kernel/localKernel';
+import { computeGasteigerCharges, computeSummary, elementByNum } from '../kernel/localKernel';
 import { resolvePhysicalState } from '../kernel/physicalStateEngine';
 import {
   analyzeHybridizationVsepr,
@@ -99,6 +102,8 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
 
   // Spectroscopy tab state
   const [cipListExpanded, setCipListExpanded] = useState(false);
+  const [expandedAtomIds, setExpandedAtomIds] = useState<Record<number, boolean>>({});
+  const [copiedXyz, setCopiedXyz] = useState(false);
   const [solvent, setSolvent] = useState<NmrSolvent>('CDCl3');
   const [specSubTab, setSpecSubTab] = useState<'all' | 'hnmr' | 'cnmr' | 'ir' | 'hrms'>('hnmr');
   const [expSpec, setExpSpec] = useState<ExperimentalSpectrum | null>(null);
@@ -167,6 +172,139 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
     () => (activeNode ? analyzeHybridizationVsepr(activeNode.graph) : []),
     [activeNode]
   );
+
+  const atomGeomDetailMap = useMemo(() => {
+    const empty = {
+      byAtomId: new Map<
+        number,
+        {
+          formal: number;
+          q: number;
+          fMinus: string;
+          fPlus: string;
+          x: number;
+          y: number;
+          z: number;
+          bonds: Array<{ id: number; peerId: number; label: string; order: number; len: number; strain: boolean }>;
+          angles: Array<{ key: string; atoms: number[]; label: string; deg: number }>;
+        }
+      >(),
+      rg: 0,
+      dipoleD: 0,
+      maxSpan: 0,
+      xyzText: '',
+    };
+    if (!activeNode || activeNode.graph.atoms.length === 0) return empty;
+    const g = activeNode.graph;
+    const has3d = g.atoms.some(
+      (a) =>
+        Array.isArray(a.pos_3d) &&
+        (Math.abs(a.pos_3d[0]) > 1e-4 || Math.abs(a.pos_3d[1]) > 1e-4 || Math.abs(a.pos_3d[2]) > 1e-4)
+    );
+    const scale = 1.54 / 42;
+    const pos3: Array<[number, number, number]> = g.atoms.map((a) =>
+      has3d && a.pos_3d ? [a.pos_3d[0], a.pos_3d[1], a.pos_3d[2]] : [a.pos_2d[0] * scale, -a.pos_2d[1] * scale, 0]
+    );
+    const idxMap = new Map(g.atoms.map((a, i) => [a.id, i]));
+    const charges = computeGasteigerCharges(g);
+    const adj = new Map<number, Array<{ peerId: number; bondId: number; order: number }>>();
+    for (const b of g.bonds) {
+      if (!adj.has(b.from)) adj.set(b.from, []);
+      if (!adj.has(b.to)) adj.set(b.to, []);
+      adj.get(b.from)!.push({ peerId: b.to, bondId: b.id, order: b.order });
+      adj.get(b.to)!.push({ peerId: b.from, bondId: b.id, order: b.order });
+    }
+    const dist = (p1: [number, number, number], p2: [number, number, number]) =>
+      Math.hypot(p1[0] - p2[0], p1[1] - p2[1], p1[2] - p2[2]);
+    const calcAngle = (
+      a: [number, number, number],
+      b: [number, number, number],
+      c: [number, number, number]
+    ) => {
+      const u = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+      const v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+      const lu = Math.hypot(u[0], u[1], u[2]);
+      const lv = Math.hypot(v[0], v[1], v[2]);
+      if (lu < 1e-6 || lv < 1e-6) return 0;
+      const cos = Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (lu * lv)));
+      return (Math.acos(cos) * 180) / Math.PI;
+    };
+
+    const byAtomId = empty.byAtomId;
+    const xyzLines: string[] = [String(g.atoms.length), `${activeNode.title} (Carbene XYZ)`];
+
+    for (let i = 0; i < g.atoms.length; i++) {
+      const a = g.atoms[i];
+      const sym = elementByNum(a.atomic_num)?.symbol ?? 'C';
+      const [x, y, z] = pos3[i];
+      const q = charges[i] ?? 0;
+      xyzLines.push(
+        `${sym.padEnd(3)} ${x.toFixed(6).padStart(11)} ${y.toFixed(6).padStart(11)} ${z.toFixed(6).padStart(11)}`
+      );
+      const nbs = adj.get(a.id) ?? [];
+      const bonds = nbs.map((nb) => {
+        const j = idxMap.get(nb.peerId) ?? 0;
+        const peerSym = elementByNum(g.atoms[j]?.atomic_num ?? 6)?.symbol ?? 'C';
+        const len = dist(pos3[i], pos3[j]);
+        const ideal = nb.order >= 3 ? 1.2 : nb.order >= 2 ? 1.34 : 1.5;
+        return {
+          id: nb.bondId,
+          peerId: nb.peerId,
+          label: `${sym}#${a.id}${nb.order >= 3 ? '≡' : nb.order === 2 ? '=' : '–'}${peerSym}#${nb.peerId}`,
+          order: nb.order,
+          len,
+          strain: Math.abs(len - ideal) > 0.35,
+        };
+      });
+      const angles: Array<{ key: string; atoms: number[]; label: string; deg: number }> = [];
+      for (let m = 0; m < nbs.length; m++) {
+        for (let n = m + 1; n < nbs.length; n++) {
+          const i1 = idxMap.get(nbs[m].peerId);
+          const i2 = idxMap.get(nbs[n].peerId);
+          if (i1 === undefined || i2 === undefined) continue;
+          const s1 = elementByNum(g.atoms[i1].atomic_num)?.symbol ?? 'C';
+          const s2 = elementByNum(g.atoms[i2].atomic_num)?.symbol ?? 'C';
+          angles.push({
+            key: `${nbs[m].peerId}-${a.id}-${nbs[n].peerId}`,
+            atoms: [nbs[m].peerId, a.id, nbs[n].peerId],
+            label: `${s1}#${nbs[m].peerId}–${sym}#${a.id}–${s2}#${nbs[n].peerId}`,
+            deg: calcAngle(pos3[i1], pos3[i], pos3[i2]),
+          });
+        }
+      }
+      byAtomId.set(a.id, {
+        formal: a.formal_charge ?? 0,
+        q,
+        fMinus: Math.max(0.01, Math.min(0.95, 0.22 - q * 0.65)).toFixed(2),
+        fPlus: Math.max(0.01, Math.min(0.95, 0.22 + q * 0.65)).toFixed(2),
+        x,
+        y,
+        z,
+        bonds,
+        angles,
+      });
+    }
+
+    const n = pos3.length;
+    const cx = pos3.reduce((s, p) => s + p[0], 0) / n;
+    const cy = pos3.reduce((s, p) => s + p[1], 0) / n;
+    const cz = pos3.reduce((s, p) => s + p[2], 0) / n;
+    const rg = Math.sqrt(
+      pos3.reduce((s, p) => s + (p[0] - cx) ** 2 + (p[1] - cy) ** 2 + (p[2] - cz) ** 2, 0) / n
+    );
+    const dx = pos3.reduce((s, p, idx) => s + (charges[idx] ?? 0) * (p[0] - cx), 0);
+    const dy = pos3.reduce((s, p, idx) => s + (charges[idx] ?? 0) * (p[1] - cy), 0);
+    const dz = pos3.reduce((s, p, idx) => s + (charges[idx] ?? 0) * (p[2] - cz), 0);
+    const dipoleD = Math.hypot(dx, dy, dz) * 4.803;
+    let maxSpan = 0;
+    for (let i = 0; i < n && i < 160; i++) {
+      for (let j = i + 1; j < n && j < 160; j++) {
+        const d = dist(pos3[i], pos3[j]);
+        if (d > maxSpan) maxSpan = d;
+      }
+    }
+    return { byAtomId, rg, dipoleD, maxSpan, xyzText: xyzLines.join('\n') };
+  }, [activeNode]);
 
   const offlineIupac = useMemo(
     () =>
@@ -1205,29 +1343,116 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
             })()}
           </div>
 
-          {/* Hybridization & VSEPR */}
+          {/* Hybridization & VSEPR + 原子几何数据下拉详情 */}
           {hybridList.length > 0 && (
             <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
-              <div className="flex items-center gap-1 font-semibold text-slate-100">
-                <Layers className="w-3.5 h-3.5 cb-text-accent" />
-                杂化轨道与 VSEPR 空间构型
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 font-semibold text-slate-100">
+                  <Layers className="w-3.5 h-3.5 cb-text-accent" />
+                  杂化轨道、VSEPR 与几何数据
+                </div>
+                {atomGeomDetailMap.xyzText && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(atomGeomDetailMap.xyzText);
+                      setCopiedXyz(true);
+                      window.setTimeout(() => setCopiedXyz(false), 1200);
+                    }}
+                    className="cb-btn-crisp inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px]"
+                    title="复制当前分子 3D XYZ 坐标"
+                  >
+                    {copiedXyz ? <Check className="w-2.5 h-2.5 cb-text-success" /> : <Copy className="w-2.5 h-2.5" />}
+                    {copiedXyz ? '已复制 XYZ' : 'XYZ'}
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-400">
+                <span>Rg {atomGeomDetailMap.rg.toFixed(2)} Å</span>
+                <span>偶极 {atomGeomDetailMap.dipoleD.toFixed(2)} D</span>
+                <span>跨度 {atomGeomDetailMap.maxSpan.toFixed(2)} Å</span>
               </div>
               <div className="divide-y divide-slate-800/70 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
-                {hybridList.map((h) => (
-                  <div
-                    key={h.atomId}
-                    onMouseEnter={() => setHighlightedAtomIds([h.atomId])}
-                    onMouseLeave={() => setHighlightedAtomIds([])}
-                    className="py-1 flex items-center justify-between gap-2 hover:bg-slate-900/70 px-1 rounded"
-                  >
-                    <span className="text-slate-100 font-semibold">
-                      {h.symbol}#{h.atomId}
-                    </span>
-                    <span className="cb-text-accent">{h.hybridization}</span>
-                    <span className="cb-text-success">{h.idealAngle}</span>
-                    <span className="font-sans text-slate-300 truncate">{h.molecularGeometry}</span>
-                  </div>
-                ))}
+                {hybridList.map((h) => {
+                  const expanded = Boolean(expandedAtomIds[h.atomId]);
+                  const detail = atomGeomDetailMap.byAtomId.get(h.atomId);
+                  return (
+                    <div key={h.atomId} className="py-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedAtomIds((prev) => ({ ...prev, [h.atomId]: !prev[h.atomId] }))
+                        }
+                        onMouseEnter={() => setHighlightedAtomIds([h.atomId])}
+                        onMouseLeave={() => setHighlightedAtomIds([])}
+                        className="w-full py-1 flex items-center justify-between gap-1.5 hover:bg-slate-900/70 px-1 rounded text-left"
+                      >
+                        <span className="inline-flex items-center gap-1 text-slate-100 font-semibold shrink-0">
+                          {expanded ? (
+                            <ChevronDown className="w-3 h-3 text-slate-400" />
+                          ) : (
+                            <ChevronRight className="w-3 h-3 text-slate-500" />
+                          )}
+                          {h.symbol}#{h.atomId}
+                        </span>
+                        <span className="cb-text-accent shrink-0">{h.hybridization}</span>
+                        <span className="cb-text-success shrink-0">{h.idealAngle}</span>
+                        <span className="font-sans text-slate-300 truncate">{h.molecularGeometry}</span>
+                      </button>
+                      {expanded && detail && (
+                        <div className="mt-1 mb-1.5 ml-4 mr-1 p-2 rounded bg-slate-900/80 border border-slate-800 space-y-1.5 text-[10px]">
+                          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-slate-300">
+                            <span>形式电荷: {detail.formal >= 0 ? `+${detail.formal}` : detail.formal}</span>
+                            <span>偏电荷 q: {detail.q >= 0 ? `+${detail.q.toFixed(3)}` : detail.q.toFixed(3)}</span>
+                            <span>Fukui f⁻: {detail.fMinus}</span>
+                            <span>Fukui f⁺: {detail.fPlus}</span>
+                          </div>
+                          <div className="text-slate-400">
+                            坐标 (Å): ({detail.x.toFixed(3)}, {detail.y.toFixed(3)}, {detail.z.toFixed(3)})
+                          </div>
+                          {detail.bonds.length > 0 && (
+                            <div className="space-y-0.5">
+                              <div className="font-sans text-slate-400">相连键长</div>
+                              <div className="flex flex-wrap gap-1">
+                                {detail.bonds.map((b) => (
+                                  <span
+                                    key={b.id}
+                                    onMouseEnter={() => setHighlightedAtomIds([h.atomId, b.peerId])}
+                                    onMouseLeave={() => setHighlightedAtomIds([])}
+                                    className={`px-1.5 py-0.5 rounded border ${
+                                      b.strain
+                                        ? 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn'
+                                        : 'bg-slate-950/80 border-slate-800 text-slate-200'
+                                    }`}
+                                  >
+                                    {b.label}: {b.len.toFixed(3)} Å{b.strain ? ' !' : ''}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {detail.angles.length > 0 && (
+                            <div className="space-y-0.5">
+                              <div className="font-sans text-slate-400">实测键角</div>
+                              <div className="flex flex-wrap gap-1">
+                                {detail.angles.map((ang) => (
+                                  <span
+                                    key={ang.key}
+                                    onMouseEnter={() => setHighlightedAtomIds(ang.atoms)}
+                                    onMouseLeave={() => setHighlightedAtomIds([])}
+                                    className="px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-800 text-slate-200"
+                                  >
+                                    {ang.label}: {ang.deg.toFixed(1)}°
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

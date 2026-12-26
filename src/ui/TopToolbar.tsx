@@ -1210,7 +1210,9 @@ export const TopToolbar: React.FC = () => {
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
                 className="cb-bauhaus-card w-60 max-h-[calc(100dvh-56px)] overflow-y-auto bg-[var(--cb-surface)] text-[var(--cb-ink)] border border-[color:var(--cb-border)] p-2 space-y-1.5 text-xs font-sans shadow-2xl"
               >
-                {(['right1', 'right2', 'bottom1'] as const).map((slot, si) => {
+                {(['right1', 'right2', 'bottom1'] as const)
+                  .filter((slot) => SLOT_WIDGET_IDS[slot].length > 0)
+                  .map((slot, si) => {
                   const slotOpen =
                     workspaceLayout.slots[slot].open && workspaceLayout.layoutMode !== 'fullscreen';
                   const isFloatingSlot = workspaceLayout.slots[slot].mode === 'floating';

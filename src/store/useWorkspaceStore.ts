@@ -2148,16 +2148,19 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
         slots.right1 = { ...slots.right1, tabOrder: ['3d', 'reaction', ...r1Order.slice(2)] };
       }
     }
-    if ((parsed.sizeMigration ?? 0) < 7) {
+    if ((parsed.sizeMigration ?? 0) < 8) {
       if (slots.right1.dockedSize === 351) {
         slots.right1 = { ...slots.right1, dockedSize: def.slots.right1.dockedSize };
       }
       if (
-        slots.right2.dockedSize === 301 ||
-        slots.right2.dockedSize === 251 ||
-        slots.right2.dockedSize === 201
+        slots.right2.dockedSize === 151 ||
+        slots.right2.dockedSize === 201 ||
+        slots.right2.dockedSize === 301
       ) {
         slots.right2 = { ...slots.right2, dockedSize: def.slots.right2.dockedSize };
+      }
+      if (SLOT_WIDGET_IDS.bottom1.length === 0) {
+        slots.bottom1 = { ...slots.bottom1, open: false, activeWidget: null, tabOrder: [] };
       }
     }
 
@@ -2180,7 +2183,7 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       startupLayoutPref: pref,
       canvasMinWidthPx: migratedMinW,
       autoComputeDeltaG: autoDg,
-      sizeMigration: 7,
+      sizeMigration: 8,
       singleRightSplitRatio,
       singleBottomSplitRatio,
       slots,

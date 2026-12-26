@@ -76,8 +76,8 @@ export const SLOT_LABEL_ZH: Record<DockSlotId, string> = {
 
 export const SLOT_WIDGET_IDS: Record<DockSlotId, WorkspaceWidgetId[]> = {
   right1: ['3d', 'reaction', 'tools', 'quantum', 'spec'],
-  right2: ['copilot', 'scratchpad'],
-  bottom1: ['geom_data', 'stoich', 'compute_card'],
+  right2: ['copilot', 'scratchpad', 'stoich', 'compute_card'],
+  bottom1: [], // 底栏基础设施完整保留，当前所有辅助/分析组件均归入右侧两栏
 };
 
 export const WIDGET_HOME_SLOT: Record<WorkspaceWidgetId, DockSlotId> = {
@@ -88,9 +88,9 @@ export const WIDGET_HOME_SLOT: Record<WorkspaceWidgetId, DockSlotId> = {
   spec: 'right1',
   copilot: 'right2',
   scratchpad: 'right2',
+  stoich: 'right2',
+  compute_card: 'right2',
   geom_data: 'bottom1',
-  stoich: 'bottom1',
-  compute_card: 'bottom1',
 };
 
 export const WIDGET_LABEL_ZH: Record<WorkspaceWidgetId, string> = {
@@ -127,13 +127,13 @@ export const WIDGET_DEFAULT_FLOAT_RECT: Record<WorkspaceWidgetId, WidgetFloatRec
 
 export const DEFAULT_SLOT_DOCKED_SIZE: Record<DockSlotId, number | null> = {
   right1: 301, // 5 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
-  right2: 151, // 2 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
+  right2: 251, // 4 × 50px + 50px 按钮格 + 1px border-l（所有页签与按钮格严格 50×50px 正方形）
   bottom1: null, // 默认自适应内容高度，拖动后锁定真实像素高度
 };
 
 export const SLOT_SIZE_LIMITS: Record<DockSlotId, { min: number; max: number }> = {
   right1: { min: 301, max: 680 }, // 5 × 50px + 50px + 1px
-  right2: { min: 151, max: 620 }, // 2 × 50px + 50px + 1px
+  right2: { min: 251, max: 620 }, // 4 × 50px + 50px + 1px
   bottom1: { min: 102, max: 302 }, // single 102–202px (4×25..50+2)；multi 202–302px (4×50..75+2)，左轨绝无空隙
 };
 
@@ -220,7 +220,7 @@ export function createDefaultWorkspaceLayout(pref: StartupLayoutPref = 'remember
       dockedSize: null,
       floatRect: { ...SLOT_DEFAULT_FLOAT_RECT.bottom1 },
       zIndex: 32,
-      activeWidget: 'stoich',
+      activeWidget: SLOT_WIDGET_IDS.bottom1[0] ?? null,
       tabOrder: [...SLOT_WIDGET_IDS.bottom1],
     },
   };
@@ -230,7 +230,7 @@ export function createDefaultWorkspaceLayout(pref: StartupLayoutPref = 'remember
     startupLayoutPref: pref,
     canvasMinWidthPx: 300,
     autoComputeDeltaG: true,
-    sizeMigration: 7,
+    sizeMigration: 8,
     singleRightSplitRatio: 0.58,
     singleBottomSplitRatio: 0.65,
     slots,
@@ -525,14 +525,14 @@ export function applySetLayoutMode(
   }
 
   if (mode === 'single') {
-    // 单栏工作台：右侧上下堆叠 right1（多功能查看器）+ right2（演算与草稿），左下默认开启实验与筛选
+    // 单栏工作台：右侧上下堆叠 right1（扩展信息）+ right2（辅助工具）；底栏有组件时才自动展开
     slots.right1 = { ...slots.right1, open: true, mode: 'docked' };
     slots.right2 = { ...slots.right2, open: true, mode: 'docked' };
     slots.bottom1 = {
       ...slots.bottom1,
-      open: true,
+      open: SLOT_WIDGET_IDS.bottom1.length > 0,
       mode: 'docked',
-      activeWidget: slots.bottom1.activeWidget ?? 'stoich',
+      activeWidget: slots.bottom1.activeWidget ?? SLOT_WIDGET_IDS.bottom1[0] ?? null,
     };
     return { ...layout, layoutMode: 'single', slots, preFullscreenSlots: null };
   }
