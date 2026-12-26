@@ -1550,18 +1550,23 @@ export function deduceGeneralInorganicAndOrganicRules(
       }
     }
   }
-  const pOx = get('O10P4', 'O5P2');
-  if (h2o && pOx) {
+  // 通用磷氧化物水合：由 P/O 二元组成识别 P₄O₁₀ / P₄O₆ 等磷氧化物，不再维护 formula 白名单
+  const pOxNode = h2o
+    ? selectedNodes.find((n) => {
+        if (n.id === h2o.id) return false;
+        const atoms = n.graph.atoms;
+        const pCount = atoms.filter((a) => a.atomic_num === 15).length;
+        const oCount = atoms.filter((a) => a.atomic_num === 8).length;
+        return pCount > 0 && oCount > 0 && pCount + oCount === atoms.length;
+      })
+    : null;
+  if (h2o && pOxNode) {
     return buildBalancedResult({
-      reactantNodes: [pOx, h2o],
+      reactantNodes: [pOxNode, h2o],
       products: [{ title: '磷酸 (H₃PO₄)', graph: gH3PO4() }],
-      title: '五氧化二磷水合制磷酸（P₄O₁₀ + 6 H₂O → 4 H₃PO₄）',
-      summary: 'P₄O₁₀ 强烈吸水发生 P–O–P 键水解，生成正磷酸（H₃PO₄）。',
-      stepLabel: '水解反应',
-      reagentsText: '水解生成磷酸',
-      reactionClass: 'acid_base',
-      deltaGKjMol: -290,
-      cond,
+      title: `磷氧化物水合制磷酸（${pOxNode.title} + H₂O → H₃PO₄）`,
+      summary: '由 P/O 二元组成识别酸性磷氧化物；P–O–P 键水解生成正磷酸（H₃PO₄）。',
+      stepLabel: '水解反应', reagentsText: '水解生成磷酸', reactionClass: 'acid_base', deltaGKjMol: -290, cond,
     });
   }
 
