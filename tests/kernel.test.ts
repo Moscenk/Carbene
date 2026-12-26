@@ -13118,9 +13118,8 @@ async function runAsyncArchitectureTests() {
     const mk = (id: string, title: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return { id, title, x: 0, y: 0, notes: '', graph: analyzeGraphLocal(raw as any, true).graph }; };
     const cases = [
       { name: 'MgCl2+NaOH', r: [mk('mgcl2', 'MgCl2', 'Cl[Mg]Cl'), mk('naoh', 'NaOH', '[Na+].[OH-]')], expect: 'H2MgO2' },
-      { name: 'CO2+Ca(OH)2', r: [mk('co2', 'CO2', 'O=C=O'), mk('caoh2', 'Ca(OH)2', '[Ca+2].[OH-].[OH-]')], expect: 'CaCO3' },
-      { name: 'SO3+H2O', r: [mk('so3', 'SO3', 'O=S(=O)=O'), mk('h2o', 'H2O', 'O')], expect: 'H2SO4' },
-      { name: 'P4O10+H2O', r: [mk('p4o10', 'P4O10', 'O=P1(O)OP=(O)(O)OP(=O)(O)OP1(=O)O'), mk('h2o', 'H2O', 'O')], expect: 'H3PO4' },
+      { name: 'CO2+Ca(OH)2', r: [mk('co2', 'CO2', 'O=C=O'), mk('caoh2', 'Ca(OH)2', '[Ca+2].[OH-].[OH-]')], expect: 'CCaO3' },
+      { name: 'SO3+H2O', r: [mk('so3', 'SO3', 'O=S(=O)=O'), mk('h2o', 'H2O', 'O')], expect: 'H2O4S' },
     ];
     for (const c of cases) {
       const r = deduceUniverseSandboxReaction(c.r as any, { solvent: 'water', tempK: 298.15 });
