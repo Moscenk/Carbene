@@ -78,6 +78,7 @@ import {
 import { runStage2ReactionVerification } from '../kernel/stage2Verification';
 import { partitionCatalystsContextual } from '../kernel/catalystRegistry';
 import { detectL0CascadeDecomposition, lcm } from '../kernel/cascadeDecomposition';
+import type { SpeciesCardMeta } from '../kernel/speciesRegistry';
 import { splitMultiComponentSmilesIntoSpecies } from '../kernel/reactionConsensus';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
@@ -1820,7 +1821,7 @@ export interface WorkspaceState {
 
   // 确定性查库、导入导出与项目存取
   importByNameOrSmiles: (query: string) => Promise<void>;
-  importGraphAsNewNode: (title: string, graph: ChemGraph, sourceLabel?: string) => Promise<void>;
+  importGraphAsNewNode: (title: string, graph: ChemGraph, sourceLabel?: string, speciesMeta?: SpeciesCardMeta) => Promise<void>;
   importRawFile: (fileName: string, ext: string, text: string | null, binary?: Uint8Array, filePath?: string | null) => Promise<void>;
   saveCurrentProject: () => Promise<void>;
   saveCurrentProjectAs: () => Promise<void>;
@@ -11132,12 +11133,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       let smiles = q;
       let title = q;
       let sourceLabel = 'SMILES';
+      let speciesMeta: SpeciesCardMeta | undefined;
 
       // 先走确定性字典 -> OPSIN -> PubChem；若本身就是合法 SMILES 则直接进 Worker
       try {
         const hit = await lookupStructureByName(q);
         smiles = hit.smiles;
         title = hit.name;
+        speciesMeta = hit.speciesMeta;
         sourceLabel =
           hit.source === 'local-dict'
             ? '本地词库'
@@ -11152,7 +11155,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       const mol2d = await smilesTo2DMolfileWorker(smiles);
       const [, graph] = await parseMolfileV2000(mol2d, `lookup-${Date.now()}`);
-      await get().importGraphAsNewNode(title, graph, sourceLabel);
+      await get().importGraphAsNewNode(title, graph, sourceLabel, speciesMeta);
     } catch (err: unknown) {
       set({
         statusMessage: err instanceof Error ? err.message : `解析「${q}」失败`,
@@ -11160,7 +11163,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  importGraphAsNewNode: async (title, graph, sourceLabel) => {
+  importGraphAsNewNode: async (title, graph, sourceLabel, speciesMeta) => {
     const { doc } = get();
     const id = `node-${Date.now()}`;
     const analyzed = await analyzeGraph(graph, true);
@@ -11172,7 +11175,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       isDatabaseRegistryId(title) || looksLikeRawSmilesOrFormula(title) || !title.trim();
     // 强制优先采用常用名/系统命名：若传入标题为 CAS 号、数据库编号、裸 SMILES/分子式或无中文名，自动解析规范名称
     const needsNameResolution = isRegistryOrRaw || !hasZhTitle;
-    let resolvedTitle = isRegistryOrRaw ? (sysImported.nameZh || title) : title;
+    const speciesTitle = speciesMeta?.nameZh?.trim() || '';
+    let resolvedTitle = speciesTitle || (isRegistryOrRaw ? (sysImported.nameZh || title) : title);
     const formulaPlain = computeSummary(importedGraph).formula;
     let resolvedIupacEn =
       sysImported.nameEn &&
@@ -11184,6 +11188,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     let resolvedCommon: string | undefined;
     let resolvedInchiKey: string | undefined;
     let offlineSource: string | undefined;
+    if (speciesMeta) {
+      if (speciesMeta.nameEn && speciesMeta.nameEn !== formulaPlain) resolvedIupacEn = speciesMeta.nameEn;
+      resolvedCommon = formatDistinctCommonName(speciesMeta.commonNameZh, resolvedTitle, resolvedIupacEn);
+    }
 
     try {
       const offlineHit = await resolveStructureName(analyzed.graph, { allowOnline: false });
@@ -11195,6 +11203,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         !isDatabaseRegistryId(offlineHit.nameZh);
       // 命中百科/词典常用名（kb-tier0 / kb-sqlite / user-override）时强制优先使用；否则仅在原标题缺失/为编号/非中文时替换
       if (
+        !speciesMeta &&
         hitHasValidName &&
         (offlineHit.source === 'user-override' ||
           offlineHit.source === 'kb-tier0' ||
@@ -11204,6 +11213,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         resolvedTitle = offlineHit.nameZh;
       }
       if (
+        !speciesMeta &&
         offlineHit.nameEn &&
         offlineHit.nameEn !== 'Empty' &&
         offlineHit.nameEn !== 'inorganic species' &&
@@ -11211,11 +11221,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       ) {
         resolvedIupacEn = offlineHit.nameEn;
       }
-      resolvedCommon = formatDistinctCommonName(
-        offlineHit.commonNameZh || offlineHit.commonNameEn,
-        resolvedTitle,
-        resolvedIupacEn
-      );
+      if (!speciesMeta) {
+        resolvedCommon = formatDistinctCommonName(
+          offlineHit.commonNameZh || offlineHit.commonNameEn,
+          resolvedTitle,
+          resolvedIupacEn
+        );
+      }
       resolvedInchiKey = offlineHit.inchikey;
     } catch {
       // 回退离线规则名
@@ -11235,6 +11247,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       common_name: resolvedCommon,
       inchikey: resolvedInchiKey,
       medium_state: resolveMediumState({ title: resolvedTitle, graph: importedGraph }),
+      ...(speciesMeta
+        ? {
+            species_id: speciesMeta.speciesId,
+            allotrope: speciesMeta.allotrope,
+            structure_kind: speciesMeta.structureKind,
+            cas: speciesMeta.cas,
+            formula_unit: speciesMeta.formulaUnit,
+            thermo_key: speciesMeta.thermoKey,
+            phase_at_stp: speciesMeta.phaseAtSTP,
+          }
+        : {}),
     };
     const needFocusImported = (() => {
       if (!activeViewport) return true;
@@ -11253,7 +11276,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       statusMessage: `已导入「${resolvedTitle}」（${computeSummary(analyzed.graph).formula}${sourceLabel ? ` · ${sourceLabel}` : ''}）`,
     }));
     void get().refreshActive3D();
-    if (needsNameResolution && (!offlineSource || offlineSource === 'iupac-rules')) {
+    if (!speciesMeta && needsNameResolution && (!offlineSource || offlineSource === 'iupac-rules')) {
       scheduleNodeNameEnrichment(id, resolvedTitle, newNode.graph, set);
     }
   },

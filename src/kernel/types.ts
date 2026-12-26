@@ -302,6 +302,20 @@ export interface CanvasNode {
   inchikey?: string;
   /** 介质与活度状态（用于 Nernst 动态电势分流与无水/水相体系区分） */
   medium_state?: MediumState;
+  /** 同素异形体/晶型物种主键（Species Registry）；CAS 与分子式只是其别名/属性 */
+  species_id?: string;
+  /** 同素异形体/晶型标签，如 白磷 P₄、红磷（聚合网络）、石墨 sp² 层状碳 */
+  allotrope?: string;
+  /** 'molecular' | 'covalent_network' | 'amorphous' | 'polyatomic' */
+  structure_kind?: 'molecular' | 'covalent_network' | 'amorphous' | 'polyatomic';
+  /** 该物种条目的主 CAS（通用 CAS 存放在别名中，不作为唯一主键） */
+  cas?: string;
+  /** 计量基准单元（如 S8 / P4 / C60；用于与通用元素换算） */
+  formula_unit?: string;
+  /** 分类热力学键（如 S8.alpha / P4.white / C.graphite） */
+  thermo_key?: string;
+  /** 标准状态相态（s/l/g） */
+  phase_at_stp?: 's' | 'l' | 'g';
   /** 若该节点是从某条反应边展开到画布上的关键中间体，记录其归属反应边键（供一键收回） */
   intermediate_of_edge_id?: string;
   /**

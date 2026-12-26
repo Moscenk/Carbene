@@ -12888,6 +12888,56 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #169（v1.1.2 物种层）：同素异形体/CAS 别名解析与独立卡片条目
+  try {
+    const speciesMod = await import('../src/kernel/speciesRegistry');
+    const OCLmod = await import('openchemlib');
+    const casCases: Array<[string, string]> = [
+      ['7704-34-9', 'S8.alpha'],
+      ['10544-50-0', 'S8.alpha'],
+      ['7723-14-0', 'P.red'],
+      ['12185-10-3', 'P4.white'],
+      ['7782-42-5', 'C.graphite'],
+      ['7782-40-3', 'C.diamond'],
+      ['7440-44-0', 'C.amorphous'],
+      ['99685-96-8', 'C60'],
+      ['7782-44-7', 'O2'],
+      ['10028-15-6', 'O3'],
+    ];
+    for (const [cas, expected] of casCases) {
+      const hit = speciesMod.findSpeciesByQuery(cas);
+      if (!hit || hit.speciesId !== expected) {
+        throw new Error(`CAS ${cas} expected ${expected}, got ${hit?.speciesId ?? 'null'}`);
+      }
+    }
+    const phosphorus = speciesMod.searchSpeciesRegistry('磷').map((x: { speciesId: string }) => x.speciesId).sort();
+    const carbon = speciesMod.searchSpeciesRegistry('碳').map((x: { speciesId: string }) => x.speciesId).sort();
+    if (!phosphorus.includes('P4.white') || !phosphorus.includes('P.red')) {
+      throw new Error('磷 search missing allotropes: ' + JSON.stringify(phosphorus));
+    }
+    if (!(carbon.includes('C.graphite') && carbon.includes('C.diamond') && carbon.includes('C60') && carbon.includes('C.amorphous'))) {
+      throw new Error('碳 search missing allotropes: ' + JSON.stringify(carbon));
+    }
+    const s8 = speciesMod.findSpeciesByQuery('7704-34-9');
+    const p4 = speciesMod.findSpeciesByQuery('12185-10-3');
+    const c60 = speciesMod.findSpeciesByQuery('C60');
+    if (!s8 || s8.elementCounts.S !== 8 || s8.casPrimary !== '10544-50-0') throw new Error('S8 generic mapping mismatch');
+    if (!p4 || p4.elementCounts.P !== 4 || p4.nameZh !== '白磷') throw new Error('P4 white mismatch');
+    const c60mol = OCLmod.Molecule.fromSmiles(c60?.smiles ?? '');
+    if (!c60 || c60mol.getAllAtoms() !== 60) throw new Error('C60 graph should have 60 carbon atoms');
+    results.push({
+      name: '回归测试 #169（v1.1.2 物种层）：通用/具体 CAS 映射同素异形体、磷与碳搜索多条目、S8 1:8 基准与 C60 60 原子结构',
+      ok: true,
+      detail: JSON.stringify({ phosphorus, carbon, s8Unit: s8?.formulaUnit, p4: p4?.nameZh, c60Atoms: c60mol.getAllAtoms() }),
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #169（v1.1.2 物种层）：通用/具体 CAS 映射同素异形体、磷与碳搜索多条目、S8 1:8 基准与 C60 60 原子结构',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

@@ -3,6 +3,7 @@ import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
 import { searchKbSqlite } from '../kernel/kernelBridge';
 import { ensureExtendedSubstancesLoaded, getAllSubstances } from '../kernel/substanceEncyclopedia';
 import { getAllStructureTemplates } from '../kernel/templateLibrary';
+import { findSpeciesByQuery, speciesToCardMeta, type SpeciesCardMeta } from '../kernel/speciesRegistry';
 
 const UNICODE_SUB_MAP: Record<string, string> = {
   '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
@@ -282,6 +283,8 @@ export interface LookupResult {
   smiles: string;
   source: 'local-dict' | 'sqlite-kb' | 'opsin' | 'pubchem';
   verified: boolean;
+  /** 同素异形体/晶型物种元数据（speciesId、CAS、结构类型、相态、热力学键等） */
+  speciesMeta?: SpeciesCardMeta;
 }
 
 export const LOCAL_MOLECULE_DICT: Array<{ aliases: string[]; name: string; smiles: string }> = [
@@ -387,6 +390,18 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
         verified: true,
       };
     }
+  }
+
+  // 0.7 同素异形体/晶型物种注册表：CAS/通用名/具体晶型名优先解析（通用硫→α-S₈、通用磷→红磷等）
+  const speciesHit = findSpeciesByQuery(q);
+  if (speciesHit) {
+    return {
+      name: speciesHit.nameZh,
+      smiles: speciesHit.smiles,
+      source: 'local-dict',
+      verified: true,
+      speciesMeta: speciesToCardMeta(speciesHit),
+    };
   }
 
   // 1. 本地离线字典优先（直连 10,000 条 Tier 0 本地物质百科 + 304+ 结构模板 + 基础别名）

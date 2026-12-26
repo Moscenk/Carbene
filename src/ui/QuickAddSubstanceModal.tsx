@@ -342,6 +342,13 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
 
   const handleInsertSubstance = async (entry: SubstanceEntryWithSource) => {
     if (!entry.smiles) return;
+    if (entry.id.startsWith('species:')) {
+      // 物种注册表条目必须走 lookup/import 链路，才能把 speciesId、晶型、CAS、相态写入卡片
+      await useWorkspaceStore.getState().importByNameOrSmiles(entry.nameZh);
+      setAddedCount((c) => c + 1);
+      setLastAddedLabel(entry.nameZh);
+      return;
+    }
     await insertTemplateSmiles(
       entry.nameZh,
       entry.smiles,

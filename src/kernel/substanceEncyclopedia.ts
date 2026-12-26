@@ -14,6 +14,7 @@ import {
 } from './kernelBridge';
 import { isStrictElementalSubstance } from './substanceTaxonomy';
 import type { MediumState } from './types';
+import { searchSpeciesRegistry } from './speciesRegistry';
 
 export type SubstanceCategory =
   | '溶剂'
@@ -3087,9 +3088,44 @@ export function searchLocalSubstances(
   limit?: number
 ): SubstanceEntryWithSource[] {
   const customIds = extraSubstances.length > 0 ? new Set(extraSubstances.map((s) => s.id)) : null;
-  return searchSubstances(query, category, limit).map((s) => ({
+  const base = searchSubstances(query, category, limit).map((s) => ({
     ...s,
     source: customIds && customIds.has(s.id) ? ('custom' as const) : ('builtin' as const),
     tier: 0,
   }));
+  const allowAllotrope = !category || category === 'all' || category === '单质';
+  if (!allowAllotrope || !query.trim()) return base;
+  const speciesEntries: SubstanceEntryWithSource[] = searchSpeciesRegistry(query).map((sp) => ({
+    id: `species:${sp.speciesId}`,
+    nameZh: sp.nameZh,
+    nameEn: sp.nameEn,
+    aliases: [...sp.aliases, ...(sp.casAliases ?? [])],
+    cas: sp.casPrimary ?? '',
+    category: '单质',
+    formula: sp.formulaDisplay,
+    mw: sp.mw,
+    smiles: sp.smiles,
+    mpC: sp.mpC !== undefined && sp.mpC !== null ? `${sp.mpC} °C` : '—',
+    bpC: sp.bpC !== undefined && sp.bpC !== null ? `${sp.bpC} °C` : '—',
+    density: '—',
+    solubility: '—',
+    ghsHazards: [],
+    safetyTips: sp.notes || '同素异形体/晶型条目（Carbene Species Registry）；结构类型与相态按物种记录区分。',
+    typicalUses: sp.typicalUses || '同素异形体/晶型物种条目。',
+    source: 'builtin',
+    dataSource: 'Carbene Species Registry',
+    tier: 0,
+  }));
+  const seenIds = new Set<string>();
+  const seenCas = new Set<string>();
+  const merged: SubstanceEntryWithSource[] = [];
+  for (const e of [...speciesEntries, ...base]) {
+    const casKey = (e.cas || '').trim().toLowerCase();
+    if (seenIds.has(e.id) || (casKey && seenCas.has(casKey))) continue;
+    seenIds.add(e.id);
+    if (casKey) seenCas.add(casKey);
+    merged.push(e);
+    if (limit && limit > 0 && merged.length >= limit) break;
+  }
+  return merged;
 }
