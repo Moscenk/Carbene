@@ -136,10 +136,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const safeRenderScale = Math.max(0.05, Math.min(3.5, renderScale ?? 1));
   // 「粗细倍率」：标准 1.0× = 1.0 px 标准键宽，范围 0.5×–2.0×。
   // 骨架键长恒定不变；文字采用更纱黑体 400 字重 + 线性描边（0.5×→0px, 1.0×→0.5px, 2.0×→1.5px）；
-  // 字号与形式电荷/角标按方案 B 温和联动：保持默认 1.0× = 14px，每提高 0.5× 增加 1px（0.5×→13px, 1.0×→14px, 1.5×→15px, 2.0×→16px），
+  // 字号与形式电荷/角标按 1.0× = 16px 基准温和联动，每提高 0.5× 增加 1px（0.5×→15px, 1.0×→16px, 1.5×→17px, 2.0×→18px），
   // 其余下标、质量数、形式电荷图标、孤对电子与键端裁剪盒统一按 textScale = F / 14 同步微调，适配高倍率下更宽的多键间距。
   const typeScale = Math.max(0.5, Math.min(2.0, typographyScale ?? bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1));
-  const textScale = (14 + 2 * (typeScale - 1)) / 14;
+  const textScale = (16 + 2 * (typeScale - 1)) / 14;
   const tm = getAtomTypographyMetrics(textScale);
   const ATOM_FONT_WEIGHT = 400;
   const rawTextStroke = Math.max(0, typeScale - 0.5); // 0.5x -> 0px, 1.0x -> 0.5px, 2.0x -> 1.5px

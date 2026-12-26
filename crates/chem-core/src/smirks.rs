@@ -548,6 +548,7 @@ pub fn apply_smirks(
                 isotope: None,
                 superatom_label: None,
                 r_group_label: None,
+                explicit_zero_h: None,
             });
             p_idx_to_atom_id[pi] = new_id;
         }

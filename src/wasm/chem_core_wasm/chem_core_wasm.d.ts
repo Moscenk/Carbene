@@ -4,6 +4,18 @@ export function export_cdxml_json(graph_json: string): string;
 export function parse_molfile_v3000_json(content: string, id: string): string;
 export function project_3d_to_2d_json(graph_json: string, rx_deg: number, ry_deg: number, rz_deg: number): string;
 export function convert_projection_json(graph_json: string, kind_json: string, front_atom_id?: number | null, back_atom_id?: number | null): string;
+/**
+ * 生成多构象 3D 系综（按 L-BFGS 能量排序并执行距离矩阵 RMSD 去重）
+ */
+export function generate_3d_conformers_json(graph_json: string, count: number, max_iters: number, rmsd_threshold: number): string;
+/**
+ * 纯 Rust SMIRKS 反应变换（支持单/多组分输入，返回按规范 SMILES 去重后的产物集合）
+ */
+export function apply_smirks_json(reactants_json: string, smirks: string, max_products: number): string;
+/**
+ * 批量 SMARTS 匹配（单次编译 + 位掩码预筛选）
+ */
+export function batch_smarts_match_json(graphs_json: string, smarts: string): string;
 export function expand_superatom_json(abbr: string): string;
 export function detect_contractible_groups_json(graph_json: string): string;
 export function export_latex_chemnum_json(figure_pdf_path: string, compound_keys_json: string, caption: string, label: string): string;
@@ -38,14 +50,34 @@ export function evaluate_18e_rule_json(graph_json: string, metal_atom_id: number
 export function parse_smiles_json(smiles: string, id: string, auto_layout_2d: boolean): string;
 export function to_canonical_smiles_json(graph_json: string): string;
 export function compute_extended_descriptors_json(graph_json: string): string;
+/**
+ * 长生命周期 WASM 分子上下文句柄：单次反序列化并预计算 CSR 拓扑、SSSR 环集与位掩码，
+ * 避免多次跨边界 JSON 拷贝与重复环感知。
+ */
+export class WasmMolContext {
+  free(): void;
+  atom_count(): number;
+  ring_count(): number;
+  static from_smiles(smiles: string, id: string): WasmMolContext;
+  smarts_match(smarts: string): boolean;
+  constructor(graph_json: string);
+  canonical_smiles(): string;
+  descriptors_json(): string;
+  apply_smirks_json(smirks: string, max_products: number): string;
+  functional_groups_json(): string;
+  cip_json(): string;
+}
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
+  readonly __wbg_wasmmolcontext_free: (a: number, b: number) => void;
   readonly analyze_graph_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly analyze_workstation_json: (a: number, b: number) => [number, number, number, number];
+  readonly apply_smirks_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly assign_cip_json: (a: number, b: number) => [number, number, number, number];
+  readonly batch_smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly canonicalize_tautomer_json: (a: number, b: number) => [number, number, number, number];
   readonly chem_core_version: () => [number, number];
   readonly compute_ecfp4_tanimoto_json: (a: number, b: number, c: number, d: number) => [number, number, number];
@@ -62,6 +94,7 @@ export interface InitOutput {
   readonly export_latex_chemfig_json: (a: number, b: number) => [number, number, number, number];
   readonly export_latex_chemnum_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
   readonly generate_3d_conformer_json: (a: number, b: number, c: number) => [number, number, number, number];
+  readonly generate_3d_conformers_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly parse_cdxml_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly parse_clipboard_svg_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_molfile_v2000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -75,6 +108,16 @@ export interface InitOutput {
   readonly run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
   readonly to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
+  readonly wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly wasmmolcontext_atom_count: (a: number) => number;
+  readonly wasmmolcontext_canonical_smiles: (a: number) => [number, number];
+  readonly wasmmolcontext_cip_json: (a: number) => [number, number, number, number];
+  readonly wasmmolcontext_descriptors_json: (a: number) => [number, number, number, number];
+  readonly wasmmolcontext_from_graph_json: (a: number, b: number) => [number, number, number];
+  readonly wasmmolcontext_from_smiles: (a: number, b: number, c: number, d: number) => [number, number, number];
+  readonly wasmmolcontext_functional_groups_json: (a: number) => [number, number, number, number];
+  readonly wasmmolcontext_ring_count: (a: number) => number;
+  readonly wasmmolcontext_smarts_match: (a: number, b: number, c: number) => [number, number, number];
   readonly __wbindgen_export_0: WebAssembly.Table;
   readonly __wbindgen_malloc: (a: number, b: number) => number;
   readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

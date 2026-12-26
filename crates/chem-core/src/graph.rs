@@ -65,6 +65,9 @@ pub struct AtomNode {
     pub r_group_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superatom_label: Option<String>,
+    /// 显式零氢标记（对应 V2000 原子行 valence=15 或 SMILES 方括号零氢单原子如 [S]/[C]/[P]/[Si]）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explicit_zero_h: Option<bool>,
 }
 
 impl AtomNode {
@@ -81,6 +84,7 @@ impl AtomNode {
             isotope: None,
             r_group_label: None,
             superatom_label: None,
+            explicit_zero_h: None,
         }
     }
 }
@@ -180,6 +184,16 @@ impl ChemGraph {
             }
             let explicit_sum = topo.bond_order_sum[idx];
             let elem = element_by_num(atom.atomic_num);
+            // 显式零氢原子（V2000 valence=15 / 单质 [S]、[C]、[P]、[Si]、[B]、[Se]、[Te]、[As]）：
+            // 严格保留 implicit_h = 0，绝不误补为 H₂S / CH₄ / PH₃
+            if atom.explicit_zero_h == Some(true) && explicit_sum == 0 {
+                atom.implicit_h = 0;
+                let nb = (elem.valence_electrons as i16)
+                    - (atom.formal_charge as i16)
+                    - (atom.radical_electrons as i16);
+                atom.lone_pairs = if nb >= 2 { (nb / 2) as u8 } else { 0 };
+                continue;
+            }
             let is_main_group_metal = matches!(
                 atom.atomic_num,
                 3 | 4 | 11 | 12 | 13 | 19 | 20 | 31 | 37 | 38 | 49 | 50 | 55 | 56 | 81 | 82 | 83

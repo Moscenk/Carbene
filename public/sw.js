@@ -7,7 +7,7 @@
  *  - 网络请求（PubChem / LLM API）：不缓存，直接放行
  */
 
-const VERSION = 'carbene-v1.0.1';
+const VERSION = 'carbene-v1.0.2';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 
@@ -30,9 +30,10 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-/** 需要 cache-first 的大文件类型 */
+/** 需要 cache-first 的大文件类型（不含 /data/kb/*.json，词库走 stale-while-revalidate 保证更新即时生效） */
 function isHeavyAsset(url) {
-  return /\.(wasm|onnx|json|woff2?)$/i.test(url.pathname) ||
+  if (url.pathname.includes('/data/kb/')) return false;
+  return /\.(wasm|onnx|woff2?)$/i.test(url.pathname) ||
     url.pathname.includes('/assets/ocl') ||
     url.pathname.includes('/assets/resources');
 }

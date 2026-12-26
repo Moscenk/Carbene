@@ -59,11 +59,15 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
         let y: f64 = line.get(10..20).unwrap_or("0").trim().parse().unwrap_or(0.0);
         let z: f64 = line.get(20..30).unwrap_or("0").trim().parse().unwrap_or(0.0);
         let sym = line.get(31..34).unwrap_or("C").trim();
+        let valence_code: u8 = line.get(48..51).unwrap_or("0").trim().parse().unwrap_or(0);
         let atomic_num = element_by_symbol(sym).map(|e| e.atomic_num).unwrap_or(6);
 
         let mut atom = AtomNode::new((i + 1) as u32, atomic_num, 300.0 + x * 46.0, 240.0 - y * 46.0);
         if z.abs() > 1e-4 {
             atom.pos_3d = Some([x, y, z]);
+        }
+        if valence_code == 15 {
+            atom.explicit_zero_h = Some(true);
         }
         graph.atoms.push(atom);
     }

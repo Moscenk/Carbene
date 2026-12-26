@@ -1,9 +1,12 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const __wbg_wasmmolcontext_free: (a: number, b: number) => void;
 export const analyze_graph_json: (a: number, b: number, c: number) => [number, number, number, number];
 export const analyze_workstation_json: (a: number, b: number) => [number, number, number, number];
+export const apply_smirks_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const assign_cip_json: (a: number, b: number) => [number, number, number, number];
+export const batch_smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const canonicalize_tautomer_json: (a: number, b: number) => [number, number, number, number];
 export const chem_core_version: () => [number, number];
 export const compute_ecfp4_tanimoto_json: (a: number, b: number, c: number, d: number) => [number, number, number];
@@ -20,6 +23,7 @@ export const export_clipboard_svg_json: (a: number, b: number) => [number, numbe
 export const export_latex_chemfig_json: (a: number, b: number) => [number, number, number, number];
 export const export_latex_chemnum_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
 export const generate_3d_conformer_json: (a: number, b: number, c: number) => [number, number, number, number];
+export const generate_3d_conformers_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const parse_cdxml_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const parse_clipboard_svg_json: (a: number, b: number) => [number, number, number, number];
 export const parse_molfile_v2000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -33,6 +37,16 @@ export const recompute_stoich_dag_json: (a: number, b: number) => [number, numbe
 export const run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
+export const wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const wasmmolcontext_atom_count: (a: number) => number;
+export const wasmmolcontext_canonical_smiles: (a: number) => [number, number];
+export const wasmmolcontext_cip_json: (a: number) => [number, number, number, number];
+export const wasmmolcontext_descriptors_json: (a: number) => [number, number, number, number];
+export const wasmmolcontext_from_graph_json: (a: number, b: number) => [number, number, number];
+export const wasmmolcontext_from_smiles: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const wasmmolcontext_functional_groups_json: (a: number) => [number, number, number, number];
+export const wasmmolcontext_ring_count: (a: number) => number;
+export const wasmmolcontext_smarts_match: (a: number, b: number, c: number) => [number, number, number];
 export const __wbindgen_export_0: WebAssembly.Table;
 export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
