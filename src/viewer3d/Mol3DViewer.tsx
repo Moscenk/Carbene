@@ -822,7 +822,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       }
 
       if (style !== 'sphere' && showDelocalizedPi && graph) {
-        renderDelocalizedPi3DOverlay(viewer, graph, true, isDarkTheme);
+        renderDelocalizedPi3DOverlay(viewer, graph, true, isDarkTheme, style);
       }
 
       viewer.render();

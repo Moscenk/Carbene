@@ -101,11 +101,17 @@ export function applyDelocalizedPiToSdf(
  * - 开放链 / 部分离域大 π 键：沿键内侧偏移绘制 1:1 虚线圆柱；
  * - Clar 开壳双自由基 / 多自由基：在未配对电子位点绘制红色自旋点球。
  */
+const VDW_RADIUS_3D: Record<number, number> = {
+  1: 1.20, 5: 1.92, 6: 1.70, 7: 1.55, 8: 1.52, 9: 1.47,
+  14: 2.10, 15: 1.80, 16: 1.80, 17: 1.75, 34: 1.90, 35: 1.85, 53: 1.98,
+};
+
 export function renderDelocalizedPi3DOverlay(
   viewer: $3Dmol.GLViewer,
   graph: ChemGraph | undefined | null,
   enabled: boolean,
-  isDark = true
+  isDark = true,
+  renderStyle: 'ball-stick' | 'stick' | 'sphere' = 'ball-stick'
 ): void {
   if (!enabled || !graph || graph.atoms.length === 0) return;
   const deloc = analyzeDelocalizedPiSystems(graph);
@@ -146,6 +152,33 @@ export function renderDelocalizedPi3DOverlay(
   const piColor = isDark ? '#38bdf8' : '#0284c7';
   const radColor = isDark ? '#f87171' : '#dc2626';
 
+  // 与 2D MoleculeSvg 完全统一的几何基准：
+  // - 净空隙统一为 0.10 L̄（全分子 3D 平均键长的 10%）；
+  // - 3D 圆柱中心距 = r_stick + r_pi + 0.10 L̄（扣除键棍半径与 π 虚线半径后，净间隙严格等于 0.10 L̄）。
+  const rStick = renderStyle === 'stick' ? 0.18 : 0.14;
+  const rPi = 0.052;
+  const atomById = new Map(graph.atoms.map((a) => [a.id, a]));
+  let bondLenSum = 0;
+  let bondLenCnt = 0;
+  for (const b of graph.bonds) {
+    const p1 = posByAtomId.get(b.from);
+    const p2 = posByAtomId.get(b.to);
+    if (!p1 || !p2) continue;
+    const l = vLen(vSub(p2, p1));
+    if (l > 0.3 && l < 3.5) {
+      bondLenSum += l;
+      bondLenCnt++;
+    }
+  }
+  const avgBondLen = bondLenCnt > 0 ? bondLenSum / bondLenCnt : 1.4;
+  const unifiedInset3D = rStick + rPi + 0.10 * avgBondLen;
+  const atomEndTrim3D = (aid: number): number => {
+    if (renderStyle === 'stick') return 0.10 * avgBondLen;
+    const z = atomById.get(aid)?.atomic_num ?? 6;
+    const vdw = VDW_RADIUS_3D[z] ?? 1.7;
+    return 0.28 * vdw + rPi + 0.04;
+  };
+
   const computeRing3D = (atomIds: number[]): { center: Vec3; radius: number; uAxis: Vec3; vAxis: Vec3 } | null => {
     const pts: Vec3[] = [];
     for (const aid of atomIds) {
@@ -171,18 +204,15 @@ export function renderDelocalizedPi3DOverlay(
     const uAxis = vNorm(vSub(refVec, vScale(normal, vDot(refVec, normal))));
     const vAxis = vNorm(vCross(normal, uAxis));
     let minApothem = Infinity;
-    let edgeSum = 0;
     for (let i = 0; i < pts.length; i++) {
       const p1 = pts[i];
       const p2 = pts[(i + 1) % pts.length];
       const e = vSub(p2, p1);
       const eLen = vLen(e) || 1;
-      edgeSum += eLen;
       const d = vLen(vCross(vSub(center, p1), e)) / eLen;
       if (d < minApothem) minApothem = d;
     }
-    const avgEdge = edgeSum / pts.length;
-    const radius = Math.max(0.32, (Number.isFinite(minApothem) ? minApothem : 1.0) - 0.20 * avgEdge);
+    const radius = Math.max(0.24, (Number.isFinite(minApothem) ? minApothem : 1.0) - unifiedInset3D);
     return { center, radius, uAxis, vAxis };
   };
 
@@ -201,7 +231,7 @@ export function renderDelocalizedPi3DOverlay(
       viewer.addCylinder({
         start: p0,
         end: p1,
-        radius: 0.055,
+        radius: rPi,
         fromCap: 1,
         toCap: 1,
         color: piColor,
@@ -347,60 +377,98 @@ export function renderDelocalizedPi3DOverlay(
         .map((id) => posByAtomId.get(id))
         .filter((p): p is Vec3 => Boolean(p));
       if (chainPts.length >= 3) {
-        const offDist = 0.17;
-        const trimDist = 0.16;
-        // 为每个顶点求内侧偏移点：拐角取内角平分线，端点沿相邻键垂线向同一内侧偏移
-        const offsetPts: Vec3[] = [];
-        for (let i = 0; i < chainPts.length; i++) {
-          const p = chainPts[i];
-          if (i === 0) {
-            const pNext = chainPts[1];
-            const pNext2 = chainPts[2];
-            const d1 = vNorm(vSub(pNext, p));
-            const d2 = vNorm(vSub(pNext2, pNext));
-            const bend = vSub(d2, vScale(d1, vDot(d2, d1)));
-            const perp = vLen(bend) > 1e-3 ? vNorm(bend) : vNorm(vCross(d1, { x: 0, y: 0, z: 1 }));
-            offsetPts.push(vAdd(vAdd(p, vScale(d1, trimDist)), vScale(perp, offDist)));
-          } else if (i === chainPts.length - 1) {
-            const pPrev = chainPts[i - 1];
-            const pPrev2 = chainPts[i - 2];
-            const d1 = vNorm(vSub(p, pPrev));
-            const d0 = vNorm(vSub(pPrev2, pPrev));
-            const bend = vSub(d0, vScale(d1, vDot(d0, d1)));
-            const perp = vLen(bend) > 1e-3 ? vNorm(bend) : vNorm(vCross(d1, { x: 0, y: 0, z: 1 }));
-            offsetPts.push(vAdd(vSub(p, vScale(d1, trimDist)), vScale(perp, offDist)));
-          } else {
-            const u = vNorm(vSub(chainPts[i - 1], p));
-            const v = vNorm(vSub(chainPts[i + 1], p));
-            const bis = vAdd(u, v);
-            const bisLen = vLen(bis);
-            const halfSin = Math.max(0.45, Math.sqrt(Math.max(0.1, (1 - vDot(u, v)) * 0.5)));
-            const inDir =
-              bisLen > 1e-2 ? vScale(bis, 1 / bisLen) : vNorm(vCross(v, { x: 0, y: 0, z: 1 }));
-            offsetPts.push(vAdd(p, vScale(inDir, Math.min(offDist * 1.45, offDist / halfSin))));
+        // 与 2D MoleculeSvg 完全同口径：每个拐点按等边多边形内切圆弧 r = a - d3d 生成光滑 3D 圆弧
+        const sampleCornerArc = (
+          pPrev: Vec3,
+          pVert: Vec3,
+          pNext: Vec3,
+          trimStart: number,
+          trimEnd: number
+        ): Vec3[] => {
+          const e1Vec = vSub(pPrev, pVert);
+          const e2Vec = vSub(pNext, pVert);
+          const l1 = vLen(e1Vec) || 1;
+          const l2 = vLen(e2Vec) || 1;
+          const e1 = vScale(e1Vec, 1 / l1);
+          const e2 = vScale(e2Vec, 1 / l2);
+          const dot = Math.max(-1, Math.min(1, vDot(e1, e2)));
+          const alpha = Math.acos(dot);
+          const bisRaw = vAdd(e1, e2);
+          const bisLen = vLen(bisRaw);
+          if (bisLen < 1e-3 || alpha > (172 * Math.PI) / 180) {
+            // 近 180° 退化为单侧平行偏移
+            const d = vNorm(vSub(pNext, pPrev));
+            const perp = vNorm(vCross(d, { x: 0, y: 0, z: 1 }));
+            const off = vScale(perp, unifiedInset3D);
+            return [
+              vAdd(vAdd(pPrev, vScale(d, trimStart)), off),
+              vAdd(vSub(pNext, vScale(d, trimEnd)), off),
+            ];
           }
-        }
-        // 在内侧偏移点之间做二次 Bézier 圆角采样，生成连续光滑 3D 弧线
-        const smoothPoly: Vec3[] = [offsetPts[0]];
-        for (let i = 1; i < offsetPts.length - 1; i++) {
-          const p0 = i === 1 ? offsetPts[0] : vScale(vAdd(offsetPts[i - 1], offsetPts[i]), 0.5);
-          const p1 = offsetPts[i];
-          const p2 =
-            i === offsetPts.length - 2
-              ? offsetPts[offsetPts.length - 1]
-              : vScale(vAdd(offsetPts[i], offsetPts[i + 1]), 0.5);
-          const steps = 10;
-          for (let k = 1; k <= steps; k++) {
-            const t = k / steps;
-            const omt = 1 - t;
-            const pt = vAdd(
-              vAdd(vScale(p0, omt * omt), vScale(p1, 2 * omt * t)),
-              vScale(p2, t * t)
+          const halfA = Math.min(Math.max(alpha * 0.5, (30 * Math.PI) / 180), (84 * Math.PI) / 180);
+          const bis = vScale(bisRaw, 1 / bisLen);
+          const localL = (l1 + l2) * 0.5;
+          const circumR = localL / Math.max(0.18, 2 * Math.cos(halfA));
+          const apothem = circumR * Math.sin(halfA);
+          const rArc = Math.max(0.24, apothem - unifiedInset3D);
+          const oCenter = vAdd(pVert, vScale(bis, circumR));
+
+          const uVec = vSub(pPrev, oCenter);
+          const wVec = vSub(pNext, oCenter);
+          const planeN = vCross(uVec, wVec);
+          if (vLen(planeN) < 1e-5) return [];
+          const nHat = vNorm(planeN);
+          const uHat = vNorm(uVec);
+          const vHat = vNorm(vCross(nHat, uHat));
+
+          const a0 = 0;
+          let a1 = Math.atan2(vDot(wVec, vHat), vDot(wVec, uHat));
+          if (a1 < 0) a1 += Math.PI * 2;
+          const totalSpan = a1 - a0;
+          const dStart = Math.min(totalSpan * 0.38, trimStart / Math.max(0.35, rArc));
+          const dEnd = Math.min(totalSpan * 0.38, trimEnd / Math.max(0.35, rArc));
+          const startAng = a0 + dStart;
+          const endAng = a1 - dEnd;
+          if (endAng <= startAng + 0.04) return [];
+
+          const segs = 16;
+          const out: Vec3[] = [];
+          for (let k = 0; k <= segs; k++) {
+            const ang = startAng + ((endAng - startAng) * k) / segs;
+            out.push(
+              vAdd(
+                oCenter,
+                vAdd(vScale(uHat, rArc * Math.cos(ang)), vScale(vHat, rArc * Math.sin(ang)))
+              )
             );
-            smoothPoly.push(pt);
           }
+          return out;
+        };
+
+        if (chainPts.length === 3) {
+          const arcPoly = sampleCornerArc(
+            chainPts[0],
+            chainPts[1],
+            chainPts[2],
+            atomEndTrim3D(chainIds[0]),
+            atomEndTrim3D(chainIds[2])
+          );
+          drawDashedPolyline3D(arcPoly, 0.14, 0.14);
+        } else {
+          // 多折开放链：逐拐点生成内切圆弧，相邻段首尾自然衔接
+          const combined: Vec3[] = [];
+          for (let i = 1; i < chainPts.length - 1; i++) {
+            const segPoly = sampleCornerArc(
+              chainPts[i - 1],
+              chainPts[i],
+              chainPts[i + 1],
+              i === 1 ? atomEndTrim3D(chainIds[0]) : 0.05,
+              i === chainPts.length - 2 ? atomEndTrim3D(chainIds[chainIds.length - 1]) : 0.05
+            );
+            for (const pt of segPoly) combined.push(pt);
+          }
+          drawDashedPolyline3D(combined, 0.14, 0.14);
         }
-        drawDashedPolyline3D(smoothPoly, 0.14, 0.14);
         continue;
       }
     }
@@ -421,12 +489,13 @@ export function renderDelocalizedPi3DOverlay(
       const toCenter = vSub(gCenter, mid);
       const perp = vSub(toCenter, vScale(dir, vDot(toCenter, dir)));
       const offDir = vLen(perp) > 1e-3 ? vNorm(perp) : vNorm(vCross(dir, { x: 0, y: 0, z: 1 }));
-      const off = vScale(offDir, 0.17);
-      const trim = vScale(dir, 0.14);
+      const off = vScale(offDir, unifiedInset3D);
+      const trim1 = vScale(dir, atomEndTrim3D(b.from) * 0.75);
+      const trim2 = vScale(dir, atomEndTrim3D(b.to) * 0.75);
       viewer.addCylinder({
-        start: vAdd(vAdd(p1, trim), off),
-        end: vAdd(vSub(p2, trim), off),
-        radius: 0.052,
+        start: vAdd(vAdd(p1, trim1), off),
+        end: vAdd(vSub(p2, trim2), off),
+        radius: rPi,
         dashed: true,
         dashLength: 0.14,
         gapLength: 0.14,
