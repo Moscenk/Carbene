@@ -1,7 +1,7 @@
 {
-  "run_id": "run_20261226_181429",
+  "run_id": "run_20261226_215903",
   "mode": "full-stack",
-  "seed": 850923,
+  "seed": 543995,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
@@ -35,15 +35,15 @@
     },
     "rare_polyfunc": {
       "total": 30,
-      "pass": 3,
+      "pass": 0,
       "fail": 0,
-      "uncovered": 27
+      "uncovered": 30
     },
     "inorganic_redox": {
       "total": 20,
-      "pass": 11,
+      "pass": 14,
       "fail": 0,
-      "uncovered": 9
+      "uncovered": 6
     },
     "metamorphic": {
       "total": 30,
@@ -60,9 +60,15 @@
     "positive_passed": 27,
     "positive_recall": 1,
     "negative_total": 16,
-    "negative_rejected": 16,
-    "negative_rejection_rate": 1,
+    "negative_rejected": 15,
+    "negative_rejection_rate": 0.9375,
     "symmetry_rate": 1,
-    "failures": []
+    "failures": [
+      {
+        "case_id": "gold_neg_ethane_o2_298k",
+        "kind": "NEGATIVE_FALSE_POSITIVE",
+        "detail": "class=combustion title=在 298.15 K、1 bar、neat 条件下，有机底物的 C/H/O/N/S/卤素按完全氧化去向（C→CO₂、H→"
+      }
+    ]
   }
 }
