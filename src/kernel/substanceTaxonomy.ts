@@ -3,7 +3,7 @@
  *
  * 1. 红组 · 本体（严格互斥单主归属）：单质 | 无机物 | 有机物 | 混合物
  * 2. 蓝组 · 角色（可多选，允许为空）：溶剂 | 酸碱 | 氧化还原剂 | 催化剂 | 合成剂 | 基础原料 | 生物学
- * 3. 黑组 · 常温相态（298 K, 1 atm，可为空）：g | l | s | aq
+ * 3. 黑组 · 常温相态（298 K, 1 bar，可为空）：g | l | s | aq
  * 4. 二级标题：与当前筛选命中的物质集合动态取交集，避免出现 0 结果的废标签
  */
 
@@ -35,9 +35,9 @@ export const SUBSTANCE_ROLES: SubstanceRole[] = [
 ];
 
 export const SUBSTANCE_STATES: Array<{ code: SubstanceState298K; label: string; title: string }> = [
-  { code: 'g', label: '气态', title: '气态 (298 K, 1 atm)' },
-  { code: 'l', label: '液态', title: '液态 (298 K, 1 atm)' },
-  { code: 's', label: '固态', title: '固态 (298 K, 1 atm)' },
+  { code: 'g', label: '气态', title: '气态 (298 K, 1 bar)' },
+  { code: 'l', label: '液态', title: '液态 (298 K, 1 bar)' },
+  { code: 's', label: '固态', title: '固态 (298 K, 1 bar)' },
   { code: 'aq', label: '水溶液', title: '水溶液 (aqueous)' },
 ];
 

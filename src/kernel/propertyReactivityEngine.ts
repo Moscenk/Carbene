@@ -138,6 +138,8 @@ export interface KineticAssessmentLocal {
   reactionClass: string;
   deltaGKjMol: number;
   deltaGDaggerKjMol: number;
+  /** Eyring 半衰期数值（秒）；用于观察窗比较，不要求调用方解析标签字符串 */
+  halfLifeSeconds?: number | null;
   tempK: number;
   halfLifeLabel: string;
   kineticVerdict: 'instantaneous' | 'room_temp_feasible' | 'needs_heating_or_catalyst' | 'kinetically_blocked';
@@ -227,7 +229,7 @@ export interface Stage1GateVerdict {
 
 export interface ReactionContextInput {
   equiv?: number;
-  pressureAtm?: number;
+  pressureBar?: number;
   lightMode?: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' | 'uv';
   wavelengthNm?: number | null;
 }
@@ -406,19 +408,22 @@ export function buildKineticFromBarrier(
   else if (halfLifeS < 3600.0) halfLifeLabel = `${(halfLifeS / 60).toFixed(1)} min · 分钟级`;
   else if (halfLifeS < 86400.0 * 30) halfLifeLabel = `${(halfLifeS / 3600).toFixed(1)} h · 小时/天级`;
 
+  // 动力学判定必须考虑实际温度（Eyring 半衰期），不能只看 298 K 式能垒阈值：
+  // 同一 195 kJ/mol 的燃烧引发能垒在 800 K 下半衰期可以到秒级，而在 298 K 下接近永不反应。
   const kineticVerdict: KineticAssessmentLocal['kineticVerdict'] =
-    safeBarrier <= 45
-      ? 'instantaneous'
-      : safeBarrier <= 92
-        ? 'room_temp_feasible'
-        : safeBarrier <= 135
-          ? 'needs_heating_or_catalyst'
-          : 'kinetically_blocked';
+    !Number.isFinite(halfLifeS) || halfLifeS > 86400 * 30
+      ? 'kinetically_blocked'
+      : halfLifeS > 3600
+        ? 'needs_heating_or_catalyst'
+        : halfLifeS > 1.0
+          ? 'room_temp_feasible'
+          : 'instantaneous';
 
   return {
     reactionClass,
     deltaGKjMol: Math.round(deltaGKjMol * 10) / 10,
     deltaGDaggerKjMol: Math.round(safeBarrier * 10) / 10,
+    halfLifeSeconds: Number.isFinite(halfLifeS) ? Math.round(halfLifeS * 100) / 100 : null,
     tempK: t,
     halfLifeLabel,
     kineticVerdict,
@@ -1830,6 +1835,30 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
   const finalIsCyanideOrSulfide = isCyanideOrSulfide || ['CNaN', 'CKN', 'CHN', 'H2S', 'Na2S'].includes(formula);
   isPseudohalideNucleophile = finalIsAzide || anions.includes('SCN-') || anions.includes('CN-') || ['CNaN', 'CKN'].includes(formula);
 
+  // 通用主族路易斯酸中心描述符：高价缺电子中心（如 BF3/AlCl3/AsF5/SbF5/SiF4/SO3）由全吸电子配体与配位数自动识别，
+  // 不依赖分子式/名称白名单；供通用给体-受体配位引擎使用。
+  {
+    const LEWIS_ACID_CENTERS = new Set([5, 13, 14, 15, 16, 31, 33, 50, 51]);
+    const EWG_Z = new Set([7, 8, 9, 17, 35, 53]);
+    for (const a of g.atoms) {
+      if (!LEWIS_ACID_CENTERS.has(a.atomic_num)) continue;
+      if ((a.formal_charge ?? 0) > 0) continue;
+      const heavyNbs = (adj.get(a.id) ?? []).filter((e) => amap.get(e.to)?.atomic_num !== 1);
+      if (heavyNbs.length < 3 || heavyNbs.length > 5) continue;
+      const ewgCount = heavyNbs.filter((e) => EWG_Z.has(amap.get(e.to)!.atomic_num)).length;
+      if (ewgCount < 3 || ewgCount < heavyNbs.length) continue;
+      if (acceptorSites.some((site) => site.atomId === a.id && site.role !== 'polarized_electrophile')) continue;
+      acceptorSites.push({
+        atomId: a.id,
+        atomicNum: a.atomic_num,
+        role: 'lewis_acid_center',
+        score: 0.82 + Math.min(0.13, (ewgCount - 3) * 0.045),
+        rationale: `缺电子主族路易斯酸中心（${heavyNbs.length} 个全吸电子配体，具备空轨道/可扩张配位层）`,
+      });
+      isLewisAcid = true;
+    }
+  }
+
   donorSites.sort((a, b) => b.score - a.score);
   acceptorSites.sort((a, b) => b.score - a.score);
 
@@ -2076,7 +2105,7 @@ const SOLVENT_LABELS: Record<SandboxSolvent, string> = {
 
 export interface SolventRecommendationOptions {
   tempK?: number;
-  pressureAtm?: number;
+  pressureBar?: number;
   wavelengthNm?: number | null;
   lightMode?: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' | 'uv';
 }
@@ -2106,8 +2135,8 @@ const SOLVENT_PHYS_PROPS: Record<Exclude<SandboxSolvent, 'neat'>, SolventPhysPro
   liquid_nh3:     { mpK: 195.42, bp1AtmK: 239.81, dHvapKjMol: 23.35, uvCutoffNm: 195, solvesIonic: 7,  solvesPolarOrg: 5,  solvesNonpolar: 2,  polarAprotic: false, protic: true  },
 };
 
-function boilingPointAtPressureK(prop: SolventPhysProp, pressureAtm: number): number {
-  const p = Math.max(1e-4, Math.min(1e4, Number.isFinite(pressureAtm) ? pressureAtm : 1.0));
+function boilingPointAtPressureK(prop: SolventPhysProp, pressureBar: number): number {
+  const p = Math.max(1e-4, Math.min(1e4, Number.isFinite(pressureBar) ? pressureBar : 1.0));
   if (Math.abs(p - 1.0) < 1e-4) return prop.bp1AtmK;
   const invT = 1 / prop.bp1AtmK - (8.31446e-3 * Math.log(p)) / prop.dHvapKjMol;
   if (invT <= 1e-4) return 2000;
@@ -2138,7 +2167,7 @@ export function recommendOptimalSolvent(
   const opts: SolventRecommendationOptions =
     typeof tempKOrOpts === 'number' ? { tempK: tempKOrOpts } : (tempKOrOpts ?? {});
   const tempK = opts.tempK !== undefined && Number.isFinite(opts.tempK) ? opts.tempK : 298.15;
-  const pressureAtm = opts.pressureAtm !== undefined && Number.isFinite(opts.pressureAtm) ? opts.pressureAtm : 1.0;
+  const pressureBar = opts.pressureBar !== undefined && Number.isFinite(opts.pressureBar) ? opts.pressureBar : 1.0;
   const rawWave = opts.wavelengthNm != null && Number.isFinite(opts.wavelengthNm) && opts.wavelengthNm > 0
     ? opts.wavelengthNm
     : opts.lightMode === 'uvc' ? 254
@@ -2350,7 +2379,7 @@ export function recommendOptimalSolvent(
         a.atomic_num === 14
     )
   );
-  const waterBpAtP = boilingPointAtPressureK(SOLVENT_PHYS_PROPS.water, pressureAtm);
+  const waterBpAtP = boilingPointAtPressureK(SOLVENT_PHYS_PROPS.water, pressureBar);
   const isHighTempAboveWaterBp = tempK >= waterBpAtP;
   // 多相态（气-液 / 气相）烃类与氧气反应（如三环庚烷 + O₂、烷烃/环烷烃/芳烃燃烧或本体氧化）：
   // 不含液相离子盐/酸碱/水相试剂时，直接按无溶剂（气相/本体多相）处理，严禁推荐甲苯等易燃有机溶剂
@@ -2432,7 +2461,7 @@ export function recommendOptimalSolvent(
   for (const s of ALL_LIQUID_SOLVENTS) {
     if (avoidSet.has(s)) continue;
     const prop = SOLVENT_PHYS_PROPS[s];
-    const bpAtP = boilingPointAtPressureK(prop, pressureAtm);
+    const bpAtP = boilingPointAtPressureK(prop, pressureBar);
     const liquidOk = tempK >= prop.mpK && tempK <= bpAtP + 2;
     const uvOk = rawWave === null || rawWave >= prop.uvCutoffNm;
 
@@ -2510,7 +2539,7 @@ export function recommendOptimalSolvent(
       if (s === 'dcm' || s === 'toluene' || s === 'ccl4') score += 8;
     }
     // 液氨仅在低温（< 240 K）或高压下自然胜出，常温不强推
-    if (s === 'liquid_nh3' && tempK > 245 && pressureAtm < 8) {
+    if (s === 'liquid_nh3' && tempK > 245 && pressureBar < 8) {
       score -= 20;
     }
 
@@ -2520,14 +2549,14 @@ export function recommendOptimalSolvent(
       bpAtP,
       liquidOk,
       uvOk,
-      reasonTag: reasonTag || `在 ${Math.round(tempK)} K / ${pressureAtm} atm${rawWave ? ` / ${rawWave} nm` : ''} 条件下保持液相且透光，化学惰性且对反应物溶解度匹配`,
+      reasonTag: reasonTag || `在 ${Math.round(tempK)} K / ${pressureBar} bar${rawWave ? ` / ${rawWave} nm` : ''} 条件下保持液相且透光，化学惰性且对反应物溶解度匹配`,
     });
   }
 
   scored.sort((a, b) => b.score - a.score);
 
   if (scored.length === 0) {
-    const condDesc = `${Math.round(tempK)} K · ${pressureAtm} atm${rawWave ? ` · ${rawWave} nm` : ''}`;
+    const condDesc = `${Math.round(tempK)} K · ${pressureBar} bar${rawWave ? ` · ${rawWave} nm` : ''}`;
     return makeRec(
       'neat',
       '无溶剂（当前条件无兼容液相溶剂）',
@@ -2539,7 +2568,7 @@ export function recommendOptimalSolvent(
 
   const best = scored[0];
   const alts = scored.slice(1, 3).map((x) => x.solvent);
-  const physNote = `当前 ${Math.round(tempK)} K / ${pressureAtm} atm 下沸点约 ${Math.round(best.bpAtP)} K${rawWave ? `（${rawWave} nm 透光）` : ''}`;
+  const physNote = `当前 ${Math.round(tempK)} K / ${pressureBar} bar 下沸点约 ${Math.round(best.bpAtP)} K${rawWave ? `（${rawWave} nm 透光）` : ''}`;
   const bestLabel =
     best.solvent === 'water' && hasOxidizingMineralAcid
       ? '水 H₂O（或浓酸自身液相）'
@@ -2724,7 +2753,7 @@ export function evaluateMixtureReactivityLocal(
   const warnings: string[] = [];
   const recommendedSolvent = recommendOptimalSolvent(nodes, {
     tempK,
-    pressureAtm: context?.pressureAtm,
+    pressureBar: context?.pressureBar,
     wavelengthNm: context?.wavelengthNm,
     lightMode: context?.lightMode,
   });

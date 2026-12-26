@@ -3118,7 +3118,7 @@ async function runAsyncArchitectureTests() {
     const report = await runStage2ReactionVerification(
       [rA, rB],
       [],
-      { tempK: 298.15, solvent: 'anhydrous_thf', atmosphere: 'n2', catalyst: 'none', hv: false },
+      { tempK: 298.15, solvent: 'anhydrous_thf', barosphere: 'n2', catalyst: 'none', hv: false },
       {
         mode: 'fallback_predict',
         enableReactionT5: false,
@@ -6388,7 +6388,7 @@ async function runAsyncArchitectureTests() {
     const nh3Low = hbLow.points[0].speciesMoles.NH3 ?? 0;
     const nh3High = hbHigh.points[0].speciesMoles.NH3 ?? 0;
     if (!(nh3High > nh3Low + 0.3)) {
-      throw new Error(`Expected higher NH3 yield at 200 atm: low=${nh3Low}, high=${nh3High}`);
+      throw new Error(`Expected higher NH3 yield at 200 bar: low=${nh3Low}, high=${nh3High}`);
     }
     results.push({
       name: '回归测试 #82：动态 T-x/P-x 连续热力学平衡扫描（CaCO₃ 拐点 & Haber-Bosch 高压响应）',
@@ -7101,7 +7101,7 @@ async function runAsyncArchitectureTests() {
     );
     const h2so4 = { id: 't99-a', title: '浓硫酸', x: 0, y: 0, graph: h2so4Graph };
     const kscn = { id: 't99-b', title: '硫氰酸钾', x: 100, y: 0, graph: kscnGraph };
-    const res1 = deduceUniverseSandboxReaction([h2so4, kscn], { solvent: 'neat', tempK: 298.15, pressureAtm: 1 });
+    const res1 = deduceUniverseSandboxReaction([h2so4, kscn], { solvent: 'neat', tempK: 298.15, pressureBar: 1 });
     const formulas = res1.newNodes.map((n) => computeSummary(n.graph).formula).sort();
     const titles = res1.newNodes.map((n) => n.title);
     if (formulas.join(',') !== 'CHNS,HKO4S') {
@@ -7126,7 +7126,7 @@ async function runAsyncArchitectureTests() {
     const rc = await runStage2ReactionVerification(
       [h2so4, kscn],
       res1.newNodes.map((n, i) => ({ tempKey: `p${i}`, title: n.title, notes: n.notes, graph: n.graph })),
-      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureAtm: 1, enableStage2Verify: true },
+      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureBar: 1, enableStage2Verify: true },
       { mode: 'verify', reactantCoeffs: [1, 1], productCoeffs: [1, 1], enableReactionT5: false, enableXtbThermo: false }
     );
     if (rc.deltaGSource !== 'pKa-Eq' || rc.deltaGKjMol === null || rc.deltaGKjMol > 0) {
@@ -7142,7 +7142,7 @@ async function runAsyncArchitectureTests() {
     const rcWithXtb = await runStage2ReactionVerification(
       [h2so4, kscn],
       res1.newNodes.map((n, i) => ({ tempKey: `p${i}`, title: n.title, notes: n.notes, graph: n.graph })),
-      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureAtm: 1, enableStage2Verify: true },
+      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureBar: 1, enableStage2Verify: true },
       {
         mode: 'verify',
         reactantCoeffs: [1, 1],
@@ -7196,7 +7196,7 @@ async function runAsyncArchitectureTests() {
         ...res1.newNodes.map((n, i) => ({ tempKey: `p${i}`, title: n.title, notes: n.notes, graph: n.graph })),
         { tempKey: 'p2', title: '苯', notes: '', graph: spectatorBz.graph },
       ],
-      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureAtm: 1, enableStage2Verify: true },
+      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureBar: 1, enableStage2Verify: true },
       { mode: 'verify', reactantCoeffs: [1, 1, 1], productCoeffs: [1, 1, 1], enableReactionT5: false, enableXtbThermo: false }
     );
     if (rc3.deltaGSource !== 'pKa-Eq' || rc3.deltaGKjMol === null || rc3.deltaGKjMol > 0) {
@@ -7286,7 +7286,7 @@ async function runAsyncArchitectureTests() {
     if (rolesMix[2]?.role === 'catalyst') {
       throw new Error(`AlCl3 in H2SO4+DMSO must NOT be catalyst, got ${rolesMix[2]?.role}`);
     }
-    const res2 = deduceUniverseSandboxReaction([h2so4, dmso, alcl3], { solvent: 'neat', tempK: 298.15, pressureAtm: 1 });
+    const res2 = deduceUniverseSandboxReaction([h2so4, dmso, alcl3], { solvent: 'neat', tempK: 298.15, pressureBar: 1 });
     if (res2.summary.includes('未参与反应的旁观组分') && res2.summary.includes('三氯化铝')) {
       throw new Error(`AlCl3 still mislabeled as inert spectator: ${res2.summary}`);
     }
@@ -7705,7 +7705,7 @@ async function runAsyncArchitectureTests() {
     const eq1 = evaluateContinuousEquilibrium({
       deltaGKjMol: -33,
       tempK: 673,
-      pressureAtm: 1,
+      pressureBar: 1,
       reactantFormulas: ['N2', 'H2'],
       productFormulas: ['NH3'],
       titleHint: 'Haber–Bosch 合成氨',
@@ -7713,7 +7713,7 @@ async function runAsyncArchitectureTests() {
     const eq200 = evaluateContinuousEquilibrium({
       deltaGKjMol: -33,
       tempK: 673,
-      pressureAtm: 200,
+      pressureBar: 200,
       reactantFormulas: ['N2', 'H2'],
       productFormulas: ['NH3'],
       titleHint: 'Haber–Bosch 合成氨',
@@ -7723,7 +7723,7 @@ async function runAsyncArchitectureTests() {
     }
     const boundaries = evaluateThermalPhaseBoundaries({
       tempK: 738,
-      pressureAtm: 1,
+      pressureBar: 1,
       solvent: 'water',
       species: [
         { title: '氢化铝锂', formula: 'AlH4Li' },
@@ -7846,7 +7846,7 @@ async function runAsyncArchitectureTests() {
     if (!gm || gm.grade === 'A+' || gm.grade === 'A' || gm.hazardPenalties.length < 2) {
       throw new Error(`Expected Br2+HBr EHS red-card downgrade below A, got grade=${gm?.grade}, penalties=${gm?.hazardPenalties.length}`);
     }
-    const sop = buildReactionSopCard(brDoc, 'e-br', { tempK: 298.15, pressureAtm: 1, solvent: 'dcm' });
+    const sop = buildReactionSopCard(brDoc, 'e-br', { tempK: 298.15, pressureBar: 1, solvent: 'dcm' });
     if (!sop || !sop.chargingOrder.includes('液溴') || !sop.quenchAndScrubber.includes('NaOH')) {
       throw new Error(`Lab SOP card missing expected bromine charging/scrubber guidance`);
     }
@@ -8013,7 +8013,7 @@ async function runAsyncArchitectureTests() {
         { id: 'cpd', title: '环戊二烯', x: 0, y: 0, notes: '', graph: cpdGraph },
         { id: 'ma', title: '马来酸酐', x: 200, y: 0, notes: '', graph: maleicGraph },
       ],
-      { equiv: 1, solvent: 'neat', tempK: 298, pressureAtm: 1 }
+      { equiv: 1, solvent: 'neat', tempK: 298, pressureBar: 1 }
     );
     const fastProd = daFast.newNodes?.[0];
     if (!fastProd || !fastProd.title.includes('纳迪克酸酐')) {
@@ -8028,13 +8028,13 @@ async function runAsyncArchitectureTests() {
       throw new Error('Expected nadic anhydride product to carry Wedge/Dash endo stereobonds');
     }
 
-    // 2. 1,3-丁二烯 + 乙烯 (298 K · 1 atm) -> 热力学有利 (ΔG ≈ -110) 但动力学受阻，不写产物
+    // 2. 1,3-丁二烯 + 乙烯 (298 K · 1 bar) -> 热力学有利 (ΔG ≈ -110) 但动力学受阻，不写产物
     const daSlow298 = deduceUniverseSandboxReaction(
       [
         { id: 'bd', title: '1,3-丁二烯', x: 0, y: 0, notes: '', graph: butadieneGraph },
         { id: 'et', title: '乙烯', x: 200, y: 0, notes: '', graph: ethyleneGraph },
       ],
-      { equiv: 1, solvent: 'neat', tempK: 298, pressureAtm: 1 }
+      { equiv: 1, solvent: 'neat', tempK: 298, pressureBar: 1 }
     );
     if (daSlow298.newNodes.length > 0) {
       throw new Error(`Expected unactivated 1,3-butadiene + ethylene at 298 K to be kinetically blocked, got ${daSlow298.newNodes.length} products`);
@@ -8043,13 +8043,13 @@ async function runAsyncArchitectureTests() {
       throw new Error(`Expected ΔG≈-110 & ΔG‡≈155 for 298 K unactivated DA, got ΔG=${daSlow298.deltaGKjMol} ΔG‡=${daSlow298.deltaGDaggerKjMol}`);
     }
 
-    // 3. 1,3-丁二烯 + 乙烯 (500 K · 10 atm) -> 生成环己烯 + 4-乙烯基环己烯自二聚竞争预警
+    // 3. 1,3-丁二烯 + 乙烯 (500 K · 10 bar) -> 生成环己烯 + 4-乙烯基环己烯自二聚竞争预警
     const daSlow500 = deduceUniverseSandboxReaction(
       [
         { id: 'bd', title: '1,3-丁二烯', x: 0, y: 0, notes: '', graph: butadieneGraph },
         { id: 'et', title: '乙烯', x: 200, y: 0, notes: '', graph: ethyleneGraph },
       ],
-      { equiv: 1, solvent: 'neat', tempK: 500, pressureAtm: 10 }
+      { equiv: 1, solvent: 'neat', tempK: 500, pressureBar: 10 }
     );
     const cycProd = daSlow500.newNodes?.[0];
     if (!cycProd || !cycProd.title.includes('环己烯')) {
@@ -8087,7 +8087,7 @@ async function runAsyncArchitectureTests() {
     };
     const alum = { id:'t112-alum', title:'硫酸铝钾', x:0, y:0, notes:'', graph: gFromSmi('O.O.O.O.O.O.O.O.O.O.O.O.[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-].[Al+3].[K+]','alum') };
     const baoh2 = { id:'t112-baoh2', title:'氢氧化钡', x:0, y:0, notes:'', graph: gFromSmi('[OH-].[OH-].[Ba+2]','baoh2') };
-    const r1 = deduceUniverseSandboxReaction([alum, baoh2] as any, { solvent:'water', tempK:298.15, pressureAtm:1 } as any);
+    const r1 = deduceUniverseSandboxReaction([alum, baoh2] as any, { solvent:'water', tempK:298.15, pressureBar:1 } as any);
     const forms1 = (r1.newNodes || []).map((n:any)=>computeSummary(n.graph).formula).sort();
     if (forms1.join(',') !== 'AlH3O3,BaO4S,H2O,K2O4S') {
       throw new Error('Expected Al(OH)3 + BaSO4 + K2SO4 + H2O, got ' + forms1.join(','));
@@ -8099,7 +8099,7 @@ async function runAsyncArchitectureTests() {
     // 硫酸铝 + 氢氧化钠（A12(SO4)3 也必须识别 Al3+ 阳离子）
     const al2so43 = { id:'t112-al2so43', title:'硫酸铝', x:0, y:0, notes:'', graph: gFromSmi('[Al+3].[Al+3].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-]','al2so43') };
     const naoh = { id:'t112-naoh', title:'氢氧化钠', x:0, y:0, notes:'', graph: gFromSmi('[Na+].[OH-]','naoh') };
-    const r2 = deduceUniverseSandboxReaction([al2so43, naoh] as any, { solvent:'water', tempK:298.15, pressureAtm:1 } as any);
+    const r2 = deduceUniverseSandboxReaction([al2so43, naoh] as any, { solvent:'water', tempK:298.15, pressureBar:1 } as any);
     const forms2 = (r2.newNodes || []).map((n:any)=>computeSummary(n.graph).formula).sort();
     if (!r2.matched || forms2.join(',') !== 'AlH3O3,Na2O4S') {
       throw new Error('Al2(SO4)3+NaOH expected Al(OH)3+Na2SO4, got matched=' + r2.matched + ' ' + forms2.join(','));
@@ -8167,9 +8167,9 @@ async function runAsyncArchitectureTests() {
     };
     const malonic = { id: 't114-mal', title: '丙二酸', x: 0, y: 0, notes: '', graph: gFromSmi('O=C(O)CC(=O)O', 'mal') };
     const water = { id: 't114-h2o', title: '水', x: 0, y: 0, notes: '', graph: gFromSmi('O', 'h2o') };
-    const rCold = deduceUniverseSandboxReaction([malonic, water] as any, { solvent: 'neat', tempK: 298.15, pressureAtm: 1 } as any);
+    const rCold = deduceUniverseSandboxReaction([malonic, water] as any, { solvent: 'neat', tempK: 298.15, pressureBar: 1 } as any);
     if (rCold.matched) throw new Error('Malonic acid + water at 298 K should NOT react, got: ' + rCold.title);
-    const rHot = deduceUniverseSandboxReaction([malonic, water] as any, { solvent: 'neat', tempK: 430.15, pressureAtm: 1 } as any);
+    const rHot = deduceUniverseSandboxReaction([malonic, water] as any, { solvent: 'neat', tempK: 430.15, pressureBar: 1 } as any);
     const hotForms = (rHot.newNodes || []).map((n: any) => computeSummary(n.graph).formula).sort();
     if (!rHot.matched || hotForms.join(',') !== 'C2H4O2,CO2') {
       throw new Error('Malonic acid at 430.15 K expected C2H4O2,CO2, got matched=' + rHot.matched + ' ' + hotForms.join(','));
@@ -8180,7 +8180,7 @@ async function runAsyncArchitectureTests() {
     // Cl2 + H2O2 -> 2 HCl + O2
     const cl2 = { id: 't114-cl2', title: '氯气', x: 0, y: 0, notes: '', graph: gFromSmi('ClCl', 'cl2') };
     const h2o2 = { id: 't114-h2o2', title: '过氧化氢', x: 0, y: 0, notes: '', graph: gFromSmi('OO', 'h2o2') };
-    const rClH2O2 = deduceUniverseSandboxReaction([cl2, h2o2] as any, { solvent: 'water', tempK: 314.27, pressureAtm: 1 } as any);
+    const rClH2O2 = deduceUniverseSandboxReaction([cl2, h2o2] as any, { solvent: 'water', tempK: 314.27, pressureBar: 1 } as any);
     const clForms = (rClH2O2.newNodes || []).map((n: any) => computeSummary(n.graph).formula).sort();
     if (!rClH2O2.matched || clForms.join(',') !== 'ClH,O2') {
       throw new Error('Cl2 + H2O2 expected ClH,O2, got matched=' + rClH2O2.matched + ' ' + clForms.join(','));
@@ -8189,7 +8189,7 @@ async function runAsyncArchitectureTests() {
     // MnO2 + 4 HCl (360 K) -> MnCl2 + Cl2 + 2 H2O
     const mno2 = { id: 't114-mno2', title: '二氧化锰', x: 0, y: 0, notes: '', graph: gFromSmi('O=[Mn]=O', 'mno2') };
     const hcl = { id: 't114-hcl', title: '氯化氢', x: 0, y: 0, notes: '', graph: gFromSmi('Cl', 'hcl') };
-    const rScheele = deduceUniverseSandboxReaction([mno2, hcl] as any, { solvent: 'neat', tempK: 360, pressureAtm: 1 } as any);
+    const rScheele = deduceUniverseSandboxReaction([mno2, hcl] as any, { solvent: 'neat', tempK: 360, pressureBar: 1 } as any);
     const scForms = (rScheele.newNodes || []).map((n: any) => computeSummary(n.graph).formula).sort();
     if (!rScheele.matched || scForms.join(',') !== 'Cl2,Cl2Mn,H2O') {
       throw new Error('MnO2 + HCl (360 K) expected Cl2,Cl2Mn,H2O, got matched=' + rScheele.matched + ' ' + scForms.join(','));
@@ -8218,17 +8218,17 @@ async function runAsyncArchitectureTests() {
     };
     const pTolAcid = { id: 't115-a1', title: '4-甲基苯甲酸', x: 0, y: 0, notes: '', graph: gFromSmi('Cc1ccc(C(=O)O)cc1', 'a1') };
     const pyrimPhos = { id: 't115-b1', title: '二嗪磷氧代类似物', x: 0, y: 0, notes: '', graph: gFromSmi('CCOP(=O)(OCC)Oc1cc(C)nc(C(C)C)n1', 'b1') };
-    const rPyrim = deduceUniverseSandboxReaction([pTolAcid, pyrimPhos] as any, { solvent: 'dcm', tempK: 353.15, pressureAtm: 1 } as any);
+    const rPyrim = deduceUniverseSandboxReaction([pTolAcid, pyrimPhos] as any, { solvent: 'dcm', tempK: 353.15, pressureBar: 1 } as any);
     if (rPyrim.matched) throw new Error('Pyrimidine phosphate + 4-methylbenzoic acid in DCM should NOT proton-transfer, got: ' + rPyrim.title);
 
     const nalidixic = { id: 't115-a2', title: '萘啶酸', x: 0, y: 0, notes: '', graph: gFromSmi('CCN1C=C(C(=O)c2c1nc(C)cc2)C(=O)O', 'a2') };
     const salsalate = { id: 't115-b2', title: '双水杨酯', x: 0, y: 0, notes: '', graph: gFromSmi('O=C(O)c1ccccc1OC(=O)c1ccccc1O', 'b2') };
-    const rNal = deduceUniverseSandboxReaction([nalidixic, salsalate] as any, { solvent: 'acetonitrile', tempK: 298.15, pressureAtm: 1 } as any);
+    const rNal = deduceUniverseSandboxReaction([nalidixic, salsalate] as any, { solvent: 'acetonitrile', tempK: 298.15, pressureBar: 1 } as any);
     if (rNal.matched) throw new Error('Nalidixic acid + salsalate in MeCN should NOT react, got: ' + rNal.title);
 
     const aminoSulf = { id: 't115-a3', title: '氨基磺酸酯', x: 0, y: 0, notes: '', graph: gFromSmi('NOS(=O)(=O)N', 'a3') };
     const peroxyBenz = { id: 't115-b3', title: '2-氢过氧苯甲酸', x: 0, y: 0, notes: '', graph: gFromSmi('O=C(O)c1ccccc1OO', 'b3') };
-    const rSulf = deduceUniverseSandboxReaction([aminoSulf, peroxyBenz] as any, { solvent: 'toluene', tempK: 353.15, pressureAtm: 1 } as any);
+    const rSulf = deduceUniverseSandboxReaction([aminoSulf, peroxyBenz] as any, { solvent: 'toluene', tempK: 353.15, pressureBar: 1 } as any);
     if (rSulf.matched) throw new Error('O-sulfamoylhydroxylamine + carboxylic acid in toluene should NOT proton-transfer, got: ' + rSulf.title);
 
     results.push({
@@ -8904,7 +8904,7 @@ async function runAsyncArchitectureTests() {
       reactants: [mkN125('m1', '氯酸钾', '[K+].[O-]Cl(=O)=O')],
       products: [mkN125('m2', '氯化钾', '[K+].[Cl-]'), mkN125('m3', '氧气', 'O=O')],
       catalysts: [mkN125('m4', '二氧化锰', 'O=[Mn]=O')],
-      conditions: { tempK: 490, solvent: 'neat', pressureAtm: 1 },
+      conditions: { tempK: 490, solvent: 'neat', pressureBar: 1 },
       scaleMmol: 10,
     });
     const finalGasKclo3 = snapKclo3.timeline[snapKclo3.timeline.length - 1].gasVolumeMl;
@@ -8917,7 +8917,7 @@ async function runAsyncArchitectureTests() {
       reactants: [mkN125('s1', '苯', 'c1ccccc1'), mkN125('s2', '液溴', 'BrBr')],
       products: [mkN125('s3', '溴苯', 'Brc1ccccc1'), mkN125('s4', '溴化氢', 'Br')],
       catalysts: [mkN125('s5', '三溴化铁', 'Br[Fe](Br)Br')],
-      conditions: { tempK: 298, solvent: 'dcm', pressureAtm: 1 },
+      conditions: { tempK: 298, solvent: 'dcm', pressureBar: 1 },
       scaleMmol: 10,
     });
     const t0Color = snapSear.timeline[0].solutionHex;
@@ -8929,7 +8929,7 @@ async function runAsyncArchitectureTests() {
     const snapAgcl = simulateMacroProcess({
       reactants: [mkN125('a1', '硝酸银', '[Ag+].[O-][N+](=O)[O-]'), mkN125('a2', '氯化钠', '[Na+].[Cl-]')],
       products: [mkN125('a3', '氯化银', '[Ag+].[Cl-]'), mkN125('a4', '硝酸钠', '[Na+].[O-][N+](=O)[O-]')],
-      conditions: { tempK: 298, solvent: 'water', pressureAtm: 1 },
+      conditions: { tempK: 298, solvent: 'water', pressureBar: 1 },
       scaleMmol: 10,
     });
     const pStart = snapAgcl.timeline[0].precipitateLoad;
@@ -9390,7 +9390,7 @@ async function runAsyncArchitectureTests() {
     });
     const nK = mkKclo3();
     const nM = mkMno2();
-    const rec298 = recommendOptimalSolvent([nK, nM], { tempK: 298.15, pressureAtm: 1.0 });
+    const rec298 = recommendOptimalSolvent([nK, nM], { tempK: 298.15, pressureBar: 1.0 });
     if (rec298.solvent !== 'neat') {
       throw new Error(`KClO3+MnO2 @298K should recommend neat (solid-state), got ${rec298.solvent} (${rec298.label})`);
     }
@@ -9434,7 +9434,7 @@ async function runAsyncArchitectureTests() {
     );
     const recUv254 = recommendOptimalSolvent(
       [benz, { id: 't129-br2', title: '液溴', x: 0, y: 0, graph: br2 }],
-      { tempK: 298.15, pressureAtm: 1.0, wavelengthNm: 254 }
+      { tempK: 298.15, pressureBar: 1.0, wavelengthNm: 254 }
     );
     if (recUv254.solvent === 'toluene' || recUv254.solvent === 'ccl4') {
       throw new Error(`254nm UVC should exclude toluene/ccl4 (UV cutoff > 254nm), got ${recUv254.solvent}`);
@@ -9715,7 +9715,7 @@ async function runAsyncArchitectureTests() {
         { id: 'n-p4s3', title: '三硫化四磷', x: 0, y: 0, notes: '', graph: p4s3G },
         { id: 'n-hno3', title: '浓硝酸', x: 0, y: 200, notes: '', graph: hno3G },
       ],
-      { ...DEFAULT_SANDBOX_CONDITIONS, tempK: 298, pressureAtm: 1, solvent: 'neat', light: 'none' }
+      { ...DEFAULT_SANDBOX_CONDITIONS, tempK: 298, pressureBar: 1, solvent: 'neat', light: 'none' }
     );
     if (!sb.matched || sb.newEdges.length === 0) {
       throw new Error('P4S3 + conc HNO3 did not match');
@@ -9985,7 +9985,7 @@ async function runAsyncArchitectureTests() {
       { name: 'NH3+HCl', reactants: [['NH3', 'N'], ['HCl', 'Cl']], expectFormulas: ['H4N', 'Cl'] },
       { name: 'NH4Cl+Ca(OH)2(Δ)', reactants: [['NH4Cl', '[NH4+].[Cl-]'], ['Ca(OH)2', '[Ca+2].[OH-].[OH-]']], cond: { tempK: 423 }, expectFormulas: ['H3N'] },
       { name: 'NH4HCO3(Δ)', reactants: [['NH4HCO3', '[NH4+].OC(=O)[O-]']], cond: { tempK: 373 }, expectFormulas: ['H3N', 'CO2'] },
-      { name: 'N2+H2(Fe)', reactants: [['N2', 'N#N'], ['H2', '[H][H]'], ['Fe', '[Fe]']], cond: { tempK: 773, pressureAtm: 200 }, expectFormulas: ['H3N'] },
+      { name: 'N2+H2(Fe)', reactants: [['N2', 'N#N'], ['H2', '[H][H]'], ['Fe', '[Fe]']], cond: { tempK: 773, pressureBar: 200 }, expectFormulas: ['H3N'] },
       { name: 'C+浓H2SO4(Δ)', reactants: [['C', '[C]'], ['浓硫酸', 'OS(=O)(=O)O']], cond: { tempK: 423 }, expectFormulas: ['CO2', 'O2S'] },
       { name: 'C+浓HNO3(Δ)', reactants: [['C', '[C]'], ['浓硝酸', 'O=[N+]([O-])O']], cond: { tempK: 373 }, expectFormulas: ['CO2', 'NO2'] },
       { name: 'SiO2+NaOH', reactants: [['SiO2', 'O=[Si]=O'], ['NaOH', '[Na+].[OH-]']], expectFormulas: ['H2O'] },
@@ -10300,7 +10300,7 @@ async function runAsyncArchitectureTests() {
         notes: '',
       };
     };
-    const baseCond = { equiv: 1, solvent: 'neat' as const, tempK: 298.15, pressureAtm: 1 };
+    const baseCond = { equiv: 1, solvent: 'neat' as const, tempK: 298.15, pressureBar: 1 };
 
     // 1. KClO3 + MnO2 固相干烧（523 K）-> test_tube_dry + O2 气体 + MnO2 催化剂守恒
     const kclo3 = mkM('m1_kclo3', '氯酸钾 KClO3', '[K+].[O-][Cl](=O)=O');
@@ -10424,17 +10424,17 @@ async function runAsyncArchitectureTests() {
       throw new Error(`Scenario 9 photoreactor failed: app=${s9.recommendedApparatus}, nm=${s9.photonInfo?.wavelengthNm}`);
     }
 
-    // 10. 高压反应釜：N2 + 3 H2 @ 673 K, 200 atm -> autoclave
+    // 10. 高压反应釜：N2 + 3 H2 @ 673 K, 200 bar -> autoclave
     const n2 = mkM('m10_n2', '氮气 N2', 'N#N');
     const h2 = mkM('m10_h2', '氢气 H2', '[H][H]');
     const nh3 = mkM('m10_nh3', '氨气 NH3', 'N');
     const s10 = simulateMacroProcess({
       reactants: [n2, h2],
       products: [nh3],
-      conditions: { ...baseCond, solvent: 'neat', tempK: 673.15, pressureAtm: 200 },
+      conditions: { ...baseCond, solvent: 'neat', tempK: 673.15, pressureBar: 200 },
     });
-    if (s10.recommendedApparatus !== 'autoclave' || s10.pressureAtm !== 200) {
-      throw new Error(`Scenario 10 autoclave failed: app=${s10.recommendedApparatus}, P=${s10.pressureAtm}`);
+    if (s10.recommendedApparatus !== 'autoclave' || s10.pressureBar !== 200) {
+      throw new Error(`Scenario 10 autoclave failed: app=${s10.recommendedApparatus}, P=${s10.pressureBar}`);
     }
 
     results.push({
@@ -11598,7 +11598,7 @@ async function runAsyncArchitectureTests() {
         { id: 'r-ch4', title: '甲烷', graph: ch4 },
         { id: 'r-o2', title: '氧气', graph: o2 },
       ],
-      { tempK: 1000, pressureAtm: 1, solvent: 'neat', equiv: 1, lightMode: 'dark' }
+      { tempK: 1000, pressureBar: 1, solvent: 'neat', equiv: 1, lightMode: 'dark' }
     );
     if (!combRes) throw new Error('Combustion rule did not match CH4 + O2 at 1000 K');
     const primaryEdge = combRes.newEdges?.[0];
@@ -12936,6 +12936,137 @@ async function runAsyncArchitectureTests() {
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
+  }
+
+  // 回归测试 #170（通用路易斯酸碱配位引擎）：AsF5 + DMSO 不再依赖分子式专属规则
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal, computeSummary } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { deduceUniverseSandboxReaction } = await import('../src/kernel/universalReactionSandbox');
+    const mkNode = (id: string, title: string, smi: string) => {
+      const m = OCLm.Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return { id, title, x: 0, y: 0, notes: '', graph: analyzeGraphLocal(raw as any, true).graph };
+    };
+    const r = deduceUniverseSandboxReaction(
+      [mkNode('asf5', '五氟化砷', 'F[As](F)(F)(F)F'), mkNode('dmso', '二甲基亚砜', 'CS(=O)C')],
+      { solvent: 'dcm', tempK: 298.15, pressureBar: 1 }
+    );
+    const prod = r.newNodes[0]?.graph ? computeSummary(r.newNodes[0].graph).formula : '';
+    const netQ = r.newNodes[0]?.graph ? r.newNodes[0].graph.atoms.reduce((sum: number, a: any) => sum + (a.formal_charge || 0), 0) : null;
+    if (!r.matched || prod !== 'C2H6AsF5OS' || netQ !== 0) {
+      throw new Error(`generic Lewis adduct failed: matched=${r.matched} product=${prod} netQ=${netQ} title=${r.title}`);
+    }
+    results.push({
+      name: '回归测试 #170（通用路易斯酸碱配位引擎）：AsF5 + DMSO 由给体/受体描述符生成加合物，不依赖专属分子式规则',
+      ok: true,
+      detail: JSON.stringify({ title: r.title, product: prod, netCharge: netQ, stepLabel: r.newEdges[0]?.stepLabel }),
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #170（通用路易斯酸碱配位引擎）：AsF5 + DMSO 由给体/受体描述符生成加合物，不依赖专属分子式规则',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #171（通用有机高温氧化）：按元素去向生成产物，不按具体分子式分支
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal, computeSummary } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { deduceUniverseSandboxReaction } = await import('../src/kernel/universalReactionSandbox');
+    const mkNode = (id: string, title: string, smi: string) => {
+      const m = OCLm.Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return { id, title, x: 0, y: 0, notes: '', graph: analyzeGraphLocal(raw as any, true).graph };
+    };
+    const cases: Array<{ name: string; smi: string; expected: string[] }> = [
+      { name: '乙腈 + O₂ @800K', smi: 'CC#N', expected: ['CO2', 'H2O', 'N2'] },
+      { name: '噻吩 + O₂ @800K', smi: 'c1ccsc1', expected: ['CO2', 'H2O', 'O2S'] },
+    ];
+    const resultsCheck: any[] = [];
+    for (const c of cases) {
+      const org = mkNode('org', c.name, c.smi);
+      const o2 = mkNode('o2', '氧气', 'O=O');
+      const r = deduceUniverseSandboxReaction([org, o2], { solvent: 'neat', tempK: 800, pressureBar: 1 });
+      const formulas = r.newNodes.map((n: any) => (n.graph ? computeSummary(n.graph).formula : ''));
+      if (!r.matched) throw new Error(`${c.name}: no oxidation path`);
+      for (const f of c.expected) {
+        if (!formulas.includes(f)) throw new Error(`${c.name}: missing ${f} in ${formulas.join(',')}`);
+      }
+      resultsCheck.push({ case: c.name, products: formulas, step: r.newEdges[0]?.stepLabel });
+    }
+    // 不能有硬编码“>=600 K 才燃烧”：同一反应在 298 K 与 800 K 都必须返回氧化候选，
+    // 但要由 BEP/Eyring 动力学给出不同置信度/半衰期，而不是温度门直接拦截。
+    const lowOrg = mkNode('org-low', '乙腈', 'CC#N');
+    const lowO2 = mkNode('o2-low', '氧气', 'O=O');
+    const lowT = deduceUniverseSandboxReaction([lowOrg, lowO2], { solvent: 'neat', tempK: 298.15, pressureBar: 1 });
+    const highT = deduceUniverseSandboxReaction([lowOrg, lowO2], { solvent: 'neat', tempK: 800, pressureBar: 1 });
+    if (!lowT.matched) throw new Error('乙腈+O2 @298K: 不应因为低温被硬性判无反应路径');
+    if (lowT.confidenceTier === 'high') throw new Error('乙腈+O2 @298K 不应被标为高确定度自发');
+    if (typeof lowT.deltaGDaggerKjMol !== 'number' || !Number.isFinite(lowT.deltaGDaggerKjMol)) {
+      throw new Error(`乙腈+O2 @298K: ΔG‡ 应为模型估算数值或明确未计算，得到 ${lowT.deltaGDaggerKjMol}`);
+    }
+    if (!highT.matched || highT.confidenceTier !== 'high') throw new Error(`乙腈+O2 @800K: 应匹配并由动力学升为高确定度，得到 ${highT.confidenceTier}`);
+    resultsCheck.push({
+      lowT: { matched: lowT.matched, confidenceTier: lowT.confidenceTier, dG: lowT.deltaGKjMol, dGd: lowT.deltaGDaggerKjMol, halfLife: lowT.halfLifeLabel, summary: (lowT.kineticsSummary || '').slice(0, 120) },
+      highT: { matched: highT.matched, confidenceTier: highT.confidenceTier, dG: highT.deltaGKjMol, dGd: highT.deltaGDaggerKjMol, halfLife: highT.halfLifeLabel },
+    });
+    results.push({
+      name: '回归测试 #171（通用有机高温氧化）：按元素去向生成产物，不按具体分子式分支',
+      ok: true,
+      detail: JSON.stringify(resultsCheck),
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #171（通用有机高温氧化）：按元素去向生成产物，不按具体分子式分支',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #172：半衰期观察窗策略（预设 30m/3h/24h/1w/1mo/1y、24h 转化率、自动写入门控）
+  try {
+    const pol = await import('../src/kernel/reactionTimePolicy');
+    const labels = pol.REACTION_HALF_LIFE_PRESETS.map((p: any) => p.label);
+    if (labels.join(',') !== '30 min,3 h,24 h,1 周,1 月,1 年') throw new Error('preset labels changed: ' + labels.join(','));
+    if (pol.DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC !== 86400) throw new Error('default threshold must be 24h');
+    const conv24 = pol.conversionWithinWindow(86400, 86400);
+    if (conv24 === null || Math.abs(conv24 - 0.5) > 1e-6) throw new Error('t1/2=24h must yield 50% conversion in 24h, got ' + conv24);
+    const fast = pol.decideReactionAutoMaterialization(3600, 86400);
+    if (!fast.autoMaterialize) throw new Error('t1/2=3h should auto-materialize under 24h window');
+    const slow = pol.decideReactionAutoMaterialization(7 * 86400, 86400);
+    if (slow.autoMaterialize) throw new Error('t1/2=1w must not auto-materialize under 24h window');
+    if (!/手动/.test(slow.reason)) throw new Error('deferred reason should mention manual confirmation');
+    const old = pol.decideReactionAutoMaterialization(null, 86400);
+    if (old.autoMaterialize) throw new Error('unknown half-life must not auto-materialize');
+    results.push({ name: '回归测试 #172：半衰期观察窗（预设滑块/24h 50% 转化/自动写入门控）', ok: true, detail: JSON.stringify({ labels, conv24, fast: fast.autoMaterialize, slow: slow.autoMaterialize, unknown: old.autoMaterialize }) });
+  } catch (err) {
+    results.push({ name: '回归测试 #172：半衰期观察窗（预设滑块/24h 50% 转化/自动写入门控）', ok: false, detail: err instanceof Error ? err.message : String(err) });
+  }
+
+  // 回归测试 #173：基础单位制（K/bar/kJ·mol⁻¹）与 Eyring 时间窗映射、三区分类
+  try {
+    const ud = await import('../src/kernel/universalReactionSandbox');
+    if (ud.DEFAULT_SANDBOX_CONDITIONS.tempK !== 298.15) throw new Error(`default tempK expected 298.15, got ${ud.DEFAULT_SANDBOX_CONDITIONS.tempK}`);
+    if (ud.DEFAULT_SANDBOX_CONDITIONS.pressureBar !== 1.0) throw new Error(`default pressureBar expected 1.0, got ${ud.DEFAULT_SANDBOX_CONDITIONS.pressureBar}`);
+    const norm = ud.normalizeSandboxConditions({ tempK: 298.15, pressureBar: 10 });
+    if (norm.pressureBar !== 10 || norm.tempK !== 298.15) throw new Error('normalizeSandboxConditions did not preserve K/bar');
+    const pol = await import('../src/kernel/reactionTimePolicy');
+    const b24 = pol.eyringBarrierForHalfLifeSeconds(86400, 298.15);
+    const kcal24 = pol.eyringBarrierForHalfLifeKcal(86400, 298.15);
+    if (b24 === null || Math.abs(b24 - 102.1) > 0.6) throw new Error(`24h Eyring ΔG‡ expected ~102.1 kJ/mol, got ${b24}`);
+    if (kcal24 === null || Math.abs(kcal24 - 24.4) > 0.2) throw new Error(`24h Eyring ΔG‡ expected ~24.4 kcal/mol, got ${kcal24}`);
+    if (pol.classifyReactionTimescale(3 * 3600, 86400).zone !== 'reactive') throw new Error('3h should be reactive zone');
+    if (pol.classifyReactionTimescale(7 * 86400, 86400).zone !== 'slow_gray') throw new Error('1 week should be slow_gray, not inert');
+    if (pol.classifyReactionTimescale(2 * 365 * 86400, 86400).zone !== 'kinetically_inert') throw new Error('2 years should be kinetically_inert');
+    results.push({ name: '回归测试 #173：底层单位 K/bar、默认 25 °C + 1 bar、Eyring 阈值映射与三区分类', ok: true, detail: JSON.stringify({ defaultTempK: ud.DEFAULT_SANDBOX_CONDITIONS.tempK, defaultPressureBar: ud.DEFAULT_SANDBOX_CONDITIONS.pressureBar, dG24kJ: b24, dG24kcal: kcal24 }) });
+  } catch (err) {
+    results.push({ name: '回归测试 #173：底层单位 K/bar、默认 25 °C + 1 bar、Eyring 阈值映射与三区分类', ok: false, detail: err instanceof Error ? err.message : String(err) });
   }
 
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');

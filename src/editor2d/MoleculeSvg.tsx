@@ -1706,7 +1706,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
           if (effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond) {
             const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap);
-            if (layout.mode === 'inner') {
+            // 粗细倍率 > 1 时，环内双键改用对称居中双线：两线中点始终落在原子字母中心的键轴上，
+            // 不再因线宽增大而只把内侧 π 线越推越靠内导致多键视觉中心向内偏移。
+            if (layout.mode === 'inner' && targetStrokePx <= 1.0) {
               const { ix1, iy1, ix2, iy2 } = computeInnerDoubleEndpoints(layout);
               return (
                 <g>

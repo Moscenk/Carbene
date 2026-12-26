@@ -58,7 +58,7 @@ export const THERMO_SWEEP_PRESETS: ThermoSweepPreset[] = [
     tMinK: 300,
     tMaxK: 1000,
     defaultTempK: 673,
-    descriptionZh: '放热减分子数反应（Δνg = -2）：低温高压热力学更有利，但低温动力学极慢，工业常在 673–773 K + 150–250 atm 折中。',
+    descriptionZh: '放热减分子数反应（Δνg = -2）：低温高压热力学更有利，但低温动力学极慢，工业常在 673–773 K + 150–250 bar 折中。',
     species: [
       { key: 'N2', formula: 'N₂', nameZh: '氮气 (g)', phase: 'gas', stoichCoeff: -1, initialMoles: 1 },
       { key: 'H2', formula: 'H₂', nameZh: '氢气 (g)', phase: 'gas', stoichCoeff: -3, initialMoles: 3 },
@@ -91,7 +91,7 @@ export const THERMO_SWEEP_PRESETS: ThermoSweepPreset[] = [
     tMinK: 300,
     tMaxK: 850,
     defaultTempK: 620,
-    descriptionZh: '吸热高增熵反应：约 618 K（345 °C）附近 1 atm 下达到分解压，冷却后可重新化合为白烟状 NH₄Cl。',
+    descriptionZh: '吸热高增熵反应：约 618 K（345 °C）附近 1 bar 下达到分解压，冷却后可重新化合为白烟状 NH₄Cl。',
     species: [
       { key: 'NH4Cl', formula: 'NH₄Cl', nameZh: '氯化铵 (s)', phase: 'solid', stoichCoeff: -1, initialMoles: 1 },
       { key: 'NH3', formula: 'NH₃', nameZh: '氨气 (g)', phase: 'gas', stoichCoeff: 1, initialMoles: 0 },
@@ -145,7 +145,7 @@ export interface OfflineSweepPoint {
 
 export interface OfflineSweepResult {
   preset: ThermoSweepPreset;
-  pressureAtm: number;
+  pressureBar: number;
   transitionTempK: number | null;
   points: OfflineSweepPoint[];
 }
@@ -153,10 +153,10 @@ export interface OfflineSweepResult {
 function solveExtentAtTP(
   preset: ThermoSweepPreset,
   tempK: number,
-  pressureAtm: number
+  pressureBar: number
 ): { kp: number; extent: number; dgStd: number; dgEff: number } {
   const T = Math.max(150, tempK);
-  const P = Math.max(1e-4, Math.min(1e4, pressureAtm));
+  const P = Math.max(1e-4, Math.min(1e4, pressureBar));
   const dgStd = preset.deltaHKj - (T * preset.deltaSJ) / 1000;
 
   let deltaNuGas = 0;
@@ -235,14 +235,14 @@ export function simulateOfflineThermoSweep(
   presetId: string,
   tMinK?: number,
   tMaxK?: number,
-  pressureAtm = 1.0,
+  pressureBar = 1.0,
   steps = 31
 ): OfflineSweepResult {
   const preset = THERMO_SWEEP_PRESETS.find((p) => p.id === presetId) ?? THERMO_SWEEP_PRESETS[0];
   const minT = Math.max(150, tMinK ?? preset.tMinK);
   const maxT = Math.max(minT + 40, tMaxK ?? preset.tMaxK);
   const nPts = Math.max(5, Math.min(81, Math.round(steps)));
-  const P = Math.max(1e-4, Math.min(1e4, pressureAtm));
+  const P = Math.max(1e-4, Math.min(1e4, pressureBar));
 
   const points: OfflineSweepPoint[] = [];
   for (let i = 0; i < nPts; i++) {
@@ -299,7 +299,7 @@ export function simulateOfflineThermoSweep(
 
   return {
     preset,
-    pressureAtm: P,
+    pressureBar: P,
     transitionTempK,
     points,
   };
@@ -639,7 +639,7 @@ export interface ContinuousEquilibriumSummary {
   isReversibleWindow: boolean;
   systemLabelZh: string;
   tempK: number;
-  pressureAtm: number;
+  pressureBar: number;
   deltaGKj: number;
   deltaHKj: number;
   deltaSJMolK: number;
@@ -673,14 +673,14 @@ export function evaluateContinuousEquilibrium(opts: {
   deltaHKjMol?: number;
   deltaSJMolK?: number;
   tempK: number;
-  pressureAtm: number;
+  pressureBar: number;
   deltaNuGas?: number;
   reactantFormulas?: string[];
   productFormulas?: string[];
   titleHint?: string;
 }): ContinuousEquilibriumSummary {
   const T = Math.max(150, Math.min(3000, Number.isFinite(opts.tempK) ? opts.tempK : 298.15));
-  const P = Math.max(0.01, Math.min(2000, Number.isFinite(opts.pressureAtm) ? opts.pressureAtm : 1.0));
+  const P = Math.max(0.01, Math.min(2000, Number.isFinite(opts.pressureBar) ? opts.pressureBar : 1.0));
   const rSet = new Set((opts.reactantFormulas ?? []).map((f) => f.trim()));
   const pSet = new Set((opts.productFormulas ?? []).map((f) => f.trim()));
   const titleNorm = (opts.titleHint ?? '').toLowerCase();
@@ -703,7 +703,7 @@ export function evaluateContinuousEquilibrium(opts: {
     dNuGas = -2;
     tMin = 300;
     tMax = 950;
-    catalyticWindowZh = '工业铁基催化窗：673–773 K · 50–200 atm（Fe / K₂O / Al₂O₃，兼顾活化能垒与转化率）';
+    catalyticWindowZh = '工业铁基催化窗：673–773 K · 50–200 bar（Fe / K₂O / Al₂O₃，兼顾活化能垒与转化率）';
   } else if (rSet.has('CaCO3') || rSet.has('CCaO3') || /碳酸钙.*分解/.test(titleNorm)) {
     matchedPreset = THERMO_SWEEP_PRESETS.find((p) => p.id === 'caco3_decomp') ?? null;
     systemLabelZh = '碳酸钙煅烧气固平衡 (CaCO₃(s) ⇌ CaO(s) + CO₂(g))';
@@ -829,7 +829,7 @@ export function evaluateContinuousEquilibrium(opts: {
     isReversibleWindow: cur.alpha > 0.01 && cur.alpha < 0.99,
     systemLabelZh,
     tempK: Math.round(T * 10) / 10,
-    pressureAtm: P,
+    pressureBar: P,
     deltaGKj: Math.round(cur.dgEff * 10) / 10,
     deltaHKj: Math.round(dH * 10) / 10,
     deltaSJMolK: Math.round(dS * 10) / 10,
@@ -883,13 +883,13 @@ const CRYSTALLINE_3D_SOLIDS = new Set([
  */
 export function evaluateThermalPhaseBoundaries(opts: {
   tempK: number;
-  pressureAtm: number;
+  pressureBar: number;
   solvent: string;
   species: Array<{ title: string; formula: string }>;
 }): ThermalPhaseBoundaryWarning[] {
   const warnings: ThermalPhaseBoundaryWarning[] = [];
   const T = Number.isFinite(opts.tempK) ? opts.tempK : 298.15;
-  const P = Number.isFinite(opts.pressureAtm) ? opts.pressureAtm : 1.0;
+  const P = Number.isFinite(opts.pressureBar) ? opts.pressureBar : 1.0;
 
   // 1. 溶剂沸点与超临界边界检测
   const solv = SOLVENT_PHASE_LIMITS[(opts.solvent || '').toLowerCase()];
@@ -899,14 +899,14 @@ export function evaluateThermalPhaseBoundaries(opts: {
         kind: 'solvent_supercritical',
         severity: 'danger',
         title: `超出溶剂临界温度 (${solv.nameZh} Tc = ${solv.tcK.toFixed(0)} K)`,
-        detail: `当前 ${Math.round(T)} K · ${P} atm 已进入超临界/高压过热气相区，已自动切出常温液相水合模型，常规水溶液 pKa 与离子化规则不再适用。`,
+        detail: `当前 ${Math.round(T)} K · ${P} bar 已进入超临界/高压过热气相区，已自动切出常温液相水合模型，常规水溶液 pKa 与离子化规则不再适用。`,
       });
     } else if (T > solv.bpK + 5 && P <= 1.5) {
       warnings.push({
         kind: 'solvent_boiling',
         severity: 'warning',
         title: `高于溶剂常压沸点 (${solv.nameZh} bp = ${solv.bpK.toFixed(0)} K)`,
-        detail: `当前 ${Math.round(T)} K · ${P} atm 下溶剂将沸腾汽化；若需维持液相反应请加压至耐压釜体系或更换高沸点溶剂。`,
+        detail: `当前 ${Math.round(T)} K · ${P} bar 下溶剂将沸腾汽化；若需维持液相反应请加压至耐压釜体系或更换高沸点溶剂。`,
       });
     }
   }

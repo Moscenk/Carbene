@@ -9,6 +9,8 @@ import {
   runWebLiteXtbEstimate,
 } from './webLiteChemEngine';
 import { analyzeGraphLocal, computeSummary, elementByNum } from './localKernel';
+import { estimateGraphStabilizationKj, estimateReactionDeltaGLocal } from './thermoLite';
+export { estimateReactionDeltaGLocal };
 import {
   autoCompleteSmallByproducts,
   checkRearrangementPlausibility,
@@ -47,8 +49,6 @@ import {
 import type { CanvasNode, ChemGraph } from './types';
 import {
   normalizeSandboxConditions,
-  SANDBOX_PRESSURE_ATM_MAX,
-  SANDBOX_PRESSURE_ATM_MIN,
   type SandboxNodeBlueprint,
   type SandboxReactionConditions,
   type Stage2ByproductAudit,
@@ -59,235 +59,6 @@ import {
 import { graphToSmilesWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 
 const HARTREE_TO_KJ_MOL = 2625.499639;
-
-/**
- * 常用共价键平均键解离能 BDE (kJ/mol)，用于无 GFN2-xTB 时的 L1 热力学估算回退。
- * 键能越负表示成键越稳，ΔH ≈ Σ BDE(断键) - Σ BDE(成键)。
- */
-function lookupBondEnergyKj(z1: number, z2: number, order: number): number {
-  const a = Math.min(z1, z2);
-  const b = Math.max(z1, z2);
-  const key = `${a}-${b}-${Math.round(order)}`;
-  const table: Record<string, number> = {
-    '1-1-1': 436, // H-H
-    '1-6-1': 413, // C-H
-    '1-7-1': 391, // N-H
-    '1-8-1': 463, // O-H
-    '1-17-1': 431, // H-Cl
-    '1-35-1': 366, // H-Br
-    '6-6-1': 348, // C-C
-    '6-6-2': 614, // C=C
-    '6-6-3': 839, // C#C
-    '6-7-1': 305, // C-N
-    '6-7-2': 615, // C=N
-    '6-7-3': 891, // C#N
-    '6-8-1': 358, // C-O
-    '6-8-2': 799, // C=O
-    '6-9-1': 485, // C-F
-    '6-17-1': 328, // C-Cl
-    '6-35-1': 276, // C-Br
-    '6-53-1': 240, // C-I
-    '7-8-1': 201, // N-O
-    '7-8-2': 607, // N=O
-    '8-8-1': 146, // O-O
-    '8-8-2': 498, // O=O
-    '1-15-1': 322, // P-H
-    '6-15-1': 264, // P-C
-    '8-15-1': 335, // P-O
-    '8-15-2': 544, // P=O
-    '15-17-1': 326, // P-Cl
-    '1-16-1': 347, // S-H
-    '6-16-1': 272, // C-S
-    '8-16-1': 265, // S-O
-    '8-16-2': 523, // S=O
-    '16-17-1': 255, // S-Cl
-  };
-  if (table[key] !== undefined) return table[key];
-  if (order >= 2) return 560;
-  return 310;
-}
-
-/**
- * 估算单个分子图的内部键能总和 + 离子对稳定化修正（kJ/mol，越大越稳定）。
- */
-const STANDARD_GAS_FORMULAS = new Set([
-  'H2', 'O2', 'O3', 'N2', 'F2', 'Cl2', 'He', 'Ne', 'Ar', 'Kr', 'Xe',
-  'CO', 'CO2', 'NO', 'NO2', 'N2O', 'SO2', 'O2S', 'H2S', 'NH3', 'H3N',
-  'HCl', 'ClH', 'HBr', 'BrH', 'HI', 'IH', 'HF', 'FH',
-  'CH4', 'C2H6', 'C2H4', 'C2H2', 'C3H8', 'C3H6', 'C4H10', 'C4H8',
-  'PH3', 'H3P', 'SiH4', 'B2H6', 'SF6', 'BF3', 'COCl2', 'CCl2O',
-]);
-
-function isGasAtTempLocal(graph: ChemGraph, formula: string, tempK: number): boolean {
-  if (STANDARD_GAS_FORMULAS.has(formula)) return true;
-  if (formula === 'H2O' && tempK >= 373.15) return true;
-  // 高温（如点燃/燃烧 >= 420 K）下中小分子烃类（C1–C8）为气相
-  if (tempK >= 420 && graph.atoms.length > 0 && graph.atoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1)) {
-    const cCount = graph.atoms.filter((a) => a.atomic_num === 6).length;
-    if (cCount >= 1 && cCount <= 8) return true;
-  }
-  return false;
-}
-
-function estimateGraphStabilizationKj(graph: ChemGraph, tempK = 298): { bondSumKj: number; isGas: boolean } {
-  const amap = new Map(graph.atoms.map((a) => [a.id, a]));
-  let bondSum = 0;
-
-  for (const b of graph.bonds) {
-    const a1 = amap.get(b.from);
-    const a2 = amap.get(b.to);
-    if (!a1 || !a2) continue;
-    bondSum += lookupBondEnergyKj(a1.atomic_num, a2.atomic_num, b.order);
-    // Pauling 相邻同号电荷库仑排斥惩罚（如 [O+]=[N+]、[OH+]-[N+] 显著不稳定）
-    if (
-      (a1.formal_charge > 0 && a2.formal_charge > 0) ||
-      (a1.formal_charge < 0 && a2.formal_charge < 0)
-    ) {
-      bondSum -= 120;
-    }
-  }
-
-  let positiveMetalIons = 0;
-  let negativeAnions = 0;
-  for (const a of graph.atoms) {
-    const ih = a.implicit_h || 0;
-    if (ih > 0) {
-      bondSum += ih * lookupBondEnergyKj(1, a.atomic_num, 1);
-    }
-    if ((a.atomic_num === 3 || a.atomic_num === 11 || a.atomic_num === 19) && a.formal_charge > 0) {
-      positiveMetalIons += 1;
-    }
-    if (a.formal_charge < 0) {
-      negativeAnions += 1;
-    }
-  }
-
-  const ionPairs = Math.min(positiveMetalIons, negativeAnions);
-  bondSum += ionPairs * 265;
-
-  // 扣减高张力三元环（≈115 kJ/mol）与四元环（≈110 kJ/mol）角张力（避免 N1=N[N-]1 等伪环化被误算为放能）
-  const adjIds = new Map<number, number[]>();
-  for (const a of graph.atoms) adjIds.set(a.id, []);
-  for (const b of graph.bonds) {
-    adjIds.get(b.from)?.push(b.to);
-    adjIds.get(b.to)?.push(b.from);
-  }
-  const triKeys = new Set<string>();
-  const quadKeys = new Set<string>();
-  for (const b of graph.bonds) {
-    const uNbs = adjIds.get(b.from) ?? [];
-    const vNbs = adjIds.get(b.to) ?? [];
-    const vSet = new Set(vNbs);
-    for (const w of uNbs) {
-      if (w !== b.to && vSet.has(w)) {
-        triKeys.add([b.from, b.to, w].sort((x, y) => x - y).join('-'));
-      }
-    }
-  }
-  if (graph.atoms.length <= 48) {
-    for (const a of graph.atoms) {
-      const nbs1 = adjIds.get(a.id) ?? [];
-      for (let i = 0; i < nbs1.length; i++) {
-        for (let j = i + 1; j < nbs1.length; j++) {
-          const u = nbs1[i];
-          const v = nbs1[j];
-          const uSet = new Set(adjIds.get(u) ?? []);
-          if (uSet.has(v)) continue; // already a triangle
-          for (const w of adjIds.get(v) ?? []) {
-            if (w !== a.id && w !== u && uSet.has(w)) {
-              quadKeys.add([a.id, u, v, w].sort((x, y) => x - y).join('-'));
-            }
-          }
-        }
-      }
-    }
-  }
-  bondSum -= triKeys.size * 115 + quadKeys.size * 110;
-
-  const summary = computeSummary(graph);
-  const isGas = isGasAtTempLocal(graph, summary.formula, tempK);
-  return { bondSumKj: bondSum, isGas };
-}
-
-/**
- * L1 确定性热力学估算器（基于平均键解离能 BDE + 气相摩尔数变化熵变 -TΔS）。
- * 在 Web Demo 或桌面端未安装 xTB 时作为透明回退。
- */
-export function estimateReactionDeltaGLocal(
-  reactantGraphs: Array<{ graph: ChemGraph; coeff?: number }>,
-  productGraphs: Array<{ graph: ChemGraph; coeff?: number }>,
-  tempK = 298,
-  pressureAtm = 1.0
-): {
-  deltaHKjMol: number;
-  minusTDeltaSKjMol: number;
-  deltaGKjMol: number;
-  gasEvolvedMoles: number;
-  /** 当反应物与产物原子守恒但平均 BDE 差与气相摩尔数变化均为 0（如同分异构体/立体异构/构象重排）时，L1 键能模型无分辨能力，不得伪造 ΔG = 0 */
-  isIsomericUnresolved: boolean;
-  /** 经异构分辨力检查后的可靠 ΔG（无法分辨时为 null，UI 应显示未知而非 0.0） */
-  reliableDeltaGKjMol: number | null;
-} {
-  let reactantStability = 0;
-  let productStability = 0;
-  let gasReactants = 0;
-  let gasProducts = 0;
-
-  for (const r of reactantGraphs) {
-    const c = r.coeff ?? 1;
-    const st = estimateGraphStabilizationKj(r.graph, tempK);
-    reactantStability += st.bondSumKj * c;
-    if (st.isGas) gasReactants += c;
-  }
-
-  for (const p of productGraphs) {
-    const c = p.coeff ?? 1;
-    const st = estimateGraphStabilizationKj(p.graph, tempK);
-    productStability += st.bondSumKj * c;
-    if (st.isGas) gasProducts += c;
-  }
-
-  const deltaHKjMol = Math.round((reactantStability - productStability) * 10) / 10;
-  const gasDeltaMoles = gasProducts - gasReactants;
-  const gasEvolvedMoles = Math.max(0, gasDeltaMoles);
-  // 气相平动/转动净熵变（带符号，约 0.125 kJ/(mol·K) 每净增 1 mol 气体）
-  const deltaSKjPerK = gasDeltaMoles * 0.125;
-  const minusTDeltaSKjMol = Math.round(-tempK * deltaSKjPerK * 10) / 10;
-  // 气相压力修正 ΔG(P) = ΔG° + RT·Δν_g·ln(P / 1 atm)
-  const pSafe = Math.max(
-    SANDBOX_PRESSURE_ATM_MIN,
-    Math.min(SANDBOX_PRESSURE_ATM_MAX, Number.isFinite(pressureAtm) ? pressureAtm : 1.0)
-  );
-  const pressureCorrKj =
-    gasDeltaMoles !== 0 && Math.abs(pSafe - 1.0) > 1e-6
-      ? 0.0083144626 * tempK * gasDeltaMoles * Math.log(pSafe)
-      : 0;
-  const deltaGKjMol = Math.round((deltaHKjMol + minusTDeltaSKjMol + pressureCorrKj) * 10) / 10;
-
-  const isZeroBdeDiff =
-    reactantGraphs.length > 0 &&
-    productGraphs.length > 0 &&
-    Math.abs(deltaHKjMol) < 1e-6 &&
-    gasDeltaMoles === 0 &&
-    Math.abs(deltaGKjMol) < 1e-6;
-  const isIsomericUnresolved =
-    isZeroBdeDiff &&
-    checkReactionAtomBalance(
-      reactantGraphs.map((r) => r.graph),
-      productGraphs.map((p) => p.graph),
-      reactantGraphs.map((r) => r.coeff ?? 1),
-      productGraphs.map((p) => p.coeff ?? 1)
-    ).balanced;
-
-  return {
-    deltaHKjMol,
-    minusTDeltaSKjMol,
-    deltaGKjMol,
-    gasEvolvedMoles,
-    isIsomericUnresolved,
-    reliableDeltaGKjMol: isIsomericUnresolved ? null : deltaGKjMol,
-  };
-}
 
 function countElements(graphs: ChemGraph[], coeffs?: number[]): Map<number, number> {
   const counts = new Map<number, number>();
@@ -320,6 +91,18 @@ export function checkReactionAtomBalance(
       const sym = elementByNum(z).symbol;
       diffs.push(`${sym}: 左${r}/右${p}`);
     }
+  }
+  // 电荷守恒与元素守恒同等重要：带电候选不能因原子数量凑巧相同而放行
+  const rCharge = reactantGraphs.reduce(
+    (acc, g, i) => acc + g.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0) * (reactantCoeffs?.[i] ?? 1),
+    0
+  );
+  const pCharge = productGraphs.reduce(
+    (acc, g, i) => acc + g.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0) * (productCoeffs?.[i] ?? 1),
+    0
+  );
+  if (Math.abs(rCharge - pCharge) > 1e-6) {
+    diffs.push(`电荷: 左${rCharge}/右${pCharge}`);
   }
   return { balanced: diffs.length === 0, diffText: diffs.join(', ') };
 }
@@ -1091,7 +874,7 @@ export async function runStage2ReactionVerification(
           };
         }),
         tempK: conditions.tempK,
-        pressureAtm: conditions.pressureAtm ?? 1.0,
+        pressureBar: conditions.pressureBar ?? 1.0,
         solvent: conditions.solvent,
       };
       inorganicGemResult = await (opts.solveInorganicFn ?? solveInorganicEquilibrium)(inorgReq);
@@ -1523,6 +1306,46 @@ export async function runStage2ReactionVerification(
           return `${atomsKey}|b=${g.bonds.length}`;
         };
         const reactantSigSet = new Set(reactantGraphs.map(graphSig));
+// 把每张图拆成连通分量后做「分量签名多重集」，才能识别 CC#N.O=O 这类把全部原反应物原样拼回的多组分回显
+const graphComponentSigParts = (g: ChemGraph): string[] => {
+  const atomById = new Map(g.atoms.map((a) => [a.id, a]));
+  const adj = new Map<number, number[]>();
+  for (const a of g.atoms) adj.set(a.id, []);
+  for (const b of g.bonds) {
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
+  }
+  const visited = new Set<number>();
+  const parts: string[] = [];
+  for (const start of g.atoms) {
+    if (visited.has(start.id)) continue;
+    const comp = new Set<number>([start.id]);
+    const stack = [start.id];
+    visited.add(start.id);
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      for (const nxt of adj.get(cur) ?? []) {
+        if (!visited.has(nxt) && atomById.has(nxt)) {
+          visited.add(nxt);
+          comp.add(nxt);
+          stack.push(nxt);
+        }
+      }
+    }
+    const counts = new Map<number, number>();
+    for (const id of comp) {
+      const a = atomById.get(id);
+      if (!a) continue;
+      counts.set(a.atomic_num, (counts.get(a.atomic_num) ?? 0) + 1);
+      if (a.implicit_h > 0) counts.set(1, (counts.get(1) ?? 0) + a.implicit_h);
+    }
+    const atomKey = [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([z, c]) => `${z}:${c}`).join(',');
+    const bondCount = g.bonds.filter((b) => comp.has(b.from) && comp.has(b.to)).length;
+    parts.push(`${atomKey}|b=${bondCount}`);
+  }
+  return parts;
+};
+const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).sort().join('||');
 
         // 对 ReactionT5 返回的 Top-3 候选产物先做底物回显拦截与原子守恒门控，仅对严格配平候选计算 ΔG
         for (let idx = 0; idx < pred.candidates.length; idx++) {
@@ -1548,7 +1371,7 @@ export async function runStage2ReactionVerification(
             details.push(`已硬过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：${hardCheck.reason}`);
             continue;
           }
-          const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
+          let candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
           if (!candGraph) {
             rejectedHallucinations += 1;
             details.push(
@@ -1556,9 +1379,10 @@ export async function runStage2ReactionVerification(
             );
             continue;
           }
-          if (reactantSigSet.has(graphSig(candGraph))) {
+          const candComponentSigKey = graphComponentSigParts(candGraph).sort().join('||');
+          if (reactantSigSet.has(graphSig(candGraph)) || reactantComponentSigKey === candComponentSigKey) {
             t5EchoFilteredCount += 1;
-            details.push(`已过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：分子图与原反应物一致（原样回显未反应底物），不作为新产物展示`);
+            details.push(`已过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：分子图与原反应物一致（原样回显未反应底物/原样拼接），不作为新产物展示`);
             continue;
           }
           if (candGraph) {
@@ -1656,7 +1480,7 @@ export async function runStage2ReactionVerification(
                     reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
                     [{ graph: candGraph, coeff: 1 }],
                     conditions.tempK,
-                    conditions.pressureAtm ?? 1.0
+                    conditions.pressureBar ?? 1.0
                   );
                   candDeltaG = est.reliableDeltaGKjMol;
                   candSource = 'L1-BDE-Est';
@@ -1717,7 +1541,7 @@ export async function runStage2ReactionVerification(
                     `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 虽可凑出副产物（+ ${autoBal.byproductsText}），但化学存在性存疑（${plaus.reason}），已保留并标红提示`
                   );
                 } else {
-                  const pSafe = Math.max(1e-4, conditions.pressureAtm ?? 1.0);
+                  const pSafe = Math.max(1e-4, conditions.pressureBar ?? 1.0);
                   const pressureCorrKj =
                     autoBal.extraGasMoles !== 0 && Math.abs(pSafe - 1.0) > 1e-6
                       ? 0.0083144626 * conditions.tempK * autoBal.extraGasMoles * Math.log(pSafe)
@@ -1796,7 +1620,7 @@ export async function runStage2ReactionVerification(
                       reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
                       [{ graph: candGraph, coeff: 1 }],
                       conditions.tempK,
-                      conditions.pressureAtm ?? 1.0
+                      conditions.pressureBar ?? 1.0
                     );
                     const balancedDeltaH = Math.round((rawEst.deltaHKjMol - autoBal.extraBondSumKj) * 10) / 10;
                     const balancedMinusTDS =
@@ -1850,6 +1674,19 @@ export async function runStage2ReactionVerification(
                       note: mildFix.repairSummary,
                     }));
                   }
+                  // 修复后的图必须替换原候选展示（否则页面仍显示未修复的带电 [NH4+] 等，造成电荷不守恒的假象）
+                  try {
+                    const repairedSmiles = opts.graphToSmilesFn
+                      ? await opts.graphToSmilesFn(mildFix.repairedGraph)
+                      : await graphToSmilesWorker(mildFix.repairedGraph);
+                    if (repairedSmiles && repairedSmiles.trim()) {
+                      cand.smiles = repairedSmiles.trim();
+                      candGraph = mildFix.repairedGraph;
+                    }
+                  } catch {
+                    // 保留原 SMILES，但下面会标记守恒警告
+                  }
+                  candAtomMismatch = undefined;
                   candByproductAudit = {
                     verdict: 'confirmed_stable',
                     label: '质子化修正后守恒闭环',
@@ -2381,7 +2218,7 @@ export async function runStage2ReactionVerification(
                   reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
                   [{ graph: candGraph, coeff: 1 }],
                   conditions.tempK,
-                  conditions.pressureAtm ?? 1.0
+                  conditions.pressureBar ?? 1.0
                 ).reliableDeltaGKjMol;
               }
             }
@@ -2878,7 +2715,7 @@ export async function runStage2ReactionVerification(
           reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
           productBlueprints.map((bp, i) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[i] ?? 1 })),
           conditions.tempK,
-          conditions.pressureAtm ?? 1.0
+          conditions.pressureBar ?? 1.0
         );
         // 若配平式主底物（优先首含碳底物或首反应物）计量系数 > 1（如 2 C7H10 + 19 O2），统一折算为每 1 mol 主底物基准并显式标注
         const primaryIdxForBasis = reactantNodes.findIndex((n) =>
@@ -2978,6 +2815,25 @@ export async function runStage2ReactionVerification(
       (inorganicGemResult.summaryZh.includes('缺失标准') ||
         inorganicGemResult.diagnostics.some((d) => d.includes('缺失')))
   );
+  // 对 T5/GraphEdit 候选补齐 Barrier-GNN 能垒（桌面端可用时），无可用能垒的来源绝不伪造数值
+  if (tauri && aiCandidates.length > 0) {
+    for (const cand of aiCandidates.slice(0, 4)) {
+      if (cand.atomMismatchWarning || cand.deltaGDaggerKjMol != null) continue;
+      try {
+        const barRes = await predictBarrierOffline(cand.netProductSmiles ?? cand.smiles);
+        if (barRes && Number.isFinite(barRes.barrierKjMol)) {
+          cand.deltaGDaggerKjMol = Math.round(barRes.barrierKjMol * 10) / 10;
+          cand.barrierSource = 'Barrier-GNN';
+        }
+      } catch {
+        // 无模型/推理失败时保留 ΔG‡ 未计算
+      }
+    }
+  }
+  const topBarrierCandidate = aiCandidates.find(
+    (c) => !c.atomMismatchWarning && typeof c.deltaGDaggerKjMol === 'number' && Number.isFinite(c.deltaGDaggerKjMol)
+  );
+  const gnnFallbackBarrierKj = topBarrierCandidate?.deltaGDaggerKjMol ?? null;
   const inheritedBarrier = realPathBarrierKj ?? opts.stage1DeltaGDaggerKjMol;
   const inheritedHalfLife = opts.stage1HalfLifeLabel;
   const xtbVsStage1Diverged =
@@ -3041,7 +2897,7 @@ export async function runStage2ReactionVerification(
         : usedFukuiBeXtb && aiTopSmiles
           ? `Fukui-BE + GFN2-xTB 闭环预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}${realPathBarrierKj !== null ? `；ΔG‡ ≈ ${realPathBarrierKj} kJ/mol` : ''}）`
           : aiTopSmiles
-            ? `${consensusSummary ? `${consensusSummary} · ` : ''}${t5Ran ? 'ReactionT5' : 'GraphEdit-BE'} + ${deltaGSource} 预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
+            ? `${consensusSummary ? `${consensusSummary} · ` : ''}${t5Ran ? 'ReactionT5' : 'GraphEdit-BE'} + ${deltaGSource} 预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}${topBarrierCandidate && !/ΔG‡/.test(thermoVerdictText) ? `；ΔG‡ ≈ ${topBarrierCandidate.deltaGDaggerKjMol} kJ/mol（${topBarrierCandidate.barrierSource ?? 'Barrier-GNN'}）` : ''}）`
             : unchangedNoReactionCount > 0
               ? `${t5Ran ? 'ReactionT5v2' : '图编辑轨道'} 仅检出部分反应物参与的竞争或单组分路径，已保留候选供下方审阅`
               : t5RejectedHallucinations > 0
@@ -3074,7 +2930,7 @@ export async function runStage2ReactionVerification(
               : `热力学校验：${thermoVerdictText}`;
 
   // 仅当真正完成 GFN2-xTB --path 过渡态搜索时才报告 ΔG‡，禁止对未知反应类型硬编码 SN2 BEP 伪造能垒
-  const effectiveBarrierKj = realPathBarrierKj ?? acidBaseBarrierKj ?? null;
+  const effectiveBarrierKj = realPathBarrierKj ?? acidBaseBarrierKj ?? gnnFallbackBarrierKj ?? null;
   const effectiveKineticVerdict =
     realPathBarrierKj !== null
       ? realPathBarrierKj <= 85
@@ -3084,7 +2940,9 @@ export async function runStage2ReactionVerification(
           : `动力学受阻 (GFN2-xTB --path ΔG‡ = ${realPathBarrierKj} kJ/mol)`
       : acidBaseBarrierKj !== null
         ? `酸碱质子转移（pKa-Eq，ΔG‡ ≈ ${acidBaseBarrierKj} kJ/mol，实际速率受混合/传质控制）`
-        : null;
+        : gnnFallbackBarrierKj !== null
+          ? `Barrier-GNN 估算能垒 ΔG‡ ≈ ${gnnFallbackBarrierKj} kJ/mol（轻量模型估算，需实验/高阶计算复核）`
+          : null;
   const curvedArrowSuggestions = proposeCurvedArrowsLocal(reactantNodes, 3);
   const reactantFormulaSet = new Set(reactantNodes.map((n) => computeSummary(n.graph).formula));
   const hasHighRiskCompetingMix =

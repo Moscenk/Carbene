@@ -294,7 +294,7 @@ export interface ReactionSopCard {
 export function buildReactionSopCard(
   doc: CanvasDocument,
   focusEdgeId?: string | null,
-  conditions?: { tempK?: number; pressureAtm?: number; solvent?: string }
+  conditions?: { tempK?: number; pressureBar?: number; solvent?: string }
 ): ReactionSopCard | null {
   if (doc.edges.length === 0) return null;
   const routes = partitionConnectedEdgeRoutes(doc);
@@ -316,7 +316,7 @@ export function buildReactionSopCard(
   }
   const allTitles = titleTextParts.join(' ').toLowerCase();
   const tempK = conditions?.tempK ?? 298.15;
-  const pressureAtm = conditions?.pressureAtm ?? 1.0;
+  const pressureBar = conditions?.pressureBar ?? 1.0;
   const solvent = (conditions?.solvent ?? 'neat').toLowerCase();
 
   const hasBr2 = formulaSet.has('Br2') || /液溴|溴素|bromine/.test(allTitles);
@@ -344,8 +344,8 @@ export function buildReactionSopCard(
   }
 
   let tempAtmosphere =
-    pressureAtm > 2
-      ? `需高压釜/耐压反应器（目标 ${pressureAtm} atm · ${Math.round(tempK)} K），升温前用惰性气体置换并检漏。`
+    pressureBar > 2
+      ? `需高压釜/耐压反应器（目标 ${pressureBar} bar · ${Math.round(tempK)} K），升温前用惰性气体置换并检漏。`
       : tempK >= 350
         ? `配置回流冷凝管与油浴控温（目标 ${Math.round(tempK)} K / ${Math.round(tempK - 273.15)} °C），避免局部过热。`
         : `常规室温或水浴控温（${Math.round(tempK)} K / ${Math.round(tempK - 273.15)} °C），保持良好机械/磁力搅拌。`;

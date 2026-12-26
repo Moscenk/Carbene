@@ -138,7 +138,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
   const greenMetrics = evaluateRouteGreenMetrics(doc, focusEdgeId);
   const sopCard = buildReactionSopCard(doc, focusEdgeId, {
     tempK: sandboxConditions.tempK,
-    pressureAtm: sandboxConditions.pressureAtm,
+    pressureBar: sandboxConditions.pressureBar,
     solvent: sandboxConditions.solvent,
   });
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));

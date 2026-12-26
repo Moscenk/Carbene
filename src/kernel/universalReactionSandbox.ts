@@ -8,6 +8,7 @@ import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bim
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
 import { identifyCatalyst, partitionCatalystsContextual } from './catalystRegistry';
+import { MECHANISM_VISUAL_ATLAS } from './mechanismVisualAtlas';
 import {
   formatCanonicalStepLabel,
   resolveCanonicalReactionName,
@@ -27,6 +28,7 @@ import {
   evaluateMixtureReactivityLocal,
   hasTransitionMetalCoordinationComplex,
   inspectSolventReagentConflicts,
+  profileSpeciesLocal,
   type CurvedArrowSuggestionLocal,
   type SolventConflictReport,
   type SolventRecommendation,
@@ -150,8 +152,8 @@ export interface SandboxReactionConditions {
   solvent: SandboxSolvent;
   /** 反应温度 K（默认 298 K / 25 °C） */
   tempK: number;
-  /** 反应压力 atm（默认 1.0 atm / 标准大气压） */
-  pressureAtm?: number;
+  /** 反应压力 bar（默认 1.0 bar / 标准大气压） */
+  pressureBar?: number;
   /** 是否自动执行二阶段校验（ReactionT5 + GFN2-xTB ΔG 筛选） */
   enableStage2Verify?: boolean;
   /** 催化剂（可选，如 DMAP / 吡啶 / 强酸），影响能垒估算 */
@@ -190,24 +192,24 @@ export function normalizeLightMode(raw?: SandboxReactionConditions['lightMode'] 
 
 export const SANDBOX_TEMP_K_MIN = 0;
 export const SANDBOX_TEMP_K_MAX = 9999;
-export const SANDBOX_PRESSURE_ATM_MIN = 1e-4;
-export const SANDBOX_PRESSURE_ATM_MAX = 1e4;
+export const SANDBOX_PRESSURE_BAR_MIN = 1e-4;
+export const SANDBOX_PRESSURE_BAR_MAX = 1e4;
 
 export const DEFAULT_SANDBOX_CONDITIONS: SandboxReactionConditions = {
   equiv: 1.0,
   solvent: 'neat',
-  tempK: 298,
-  pressureAtm: 1.0,
+  tempK: 298.15,
+  pressureBar: 1.0,
   lightMode: 'dark',
   enableStage2Verify: true,
 };
 
-/** Stage 1 与 Stage 2 强制共用的唯一条件归一化入口（温度 0–9999 K，压力 1e-4–1e4 atm） */
+/** Stage 1 与 Stage 2 强制共用的唯一条件归一化入口（温度 0–9999 K，压力 1e-4–1e4 bar） */
 export function normalizeSandboxConditions(
   raw?: Partial<SandboxReactionConditions>
 ): SandboxReactionConditions {
   const rawTemp = Number(raw?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK);
-  const rawP = Number(raw?.pressureAtm ?? DEFAULT_SANDBOX_CONDITIONS.pressureAtm ?? 1.0);
+  const rawP = Number(raw?.pressureBar ?? DEFAULT_SANDBOX_CONDITIONS.pressureBar ?? 1.0);
   const rawWave = raw?.wavelengthNm;
   const hasExplicitWave = rawWave !== undefined;
   const cleanWave =
@@ -224,9 +226,9 @@ export function normalizeSandboxConditions(
     tempK: Number.isFinite(rawTemp)
       ? Math.round(Math.max(SANDBOX_TEMP_K_MIN, Math.min(SANDBOX_TEMP_K_MAX, rawTemp)) * 100) / 100
       : DEFAULT_SANDBOX_CONDITIONS.tempK,
-    pressureAtm: Number.isFinite(rawP)
-      ? Math.round(Math.max(SANDBOX_PRESSURE_ATM_MIN, Math.min(SANDBOX_PRESSURE_ATM_MAX, rawP)) * 10000) / 10000
-      : 1.0,
+    pressureBar: Number.isFinite(rawP)
+      ? Math.round(Math.max(SANDBOX_PRESSURE_BAR_MIN, Math.min(SANDBOX_PRESSURE_BAR_MAX, rawP)) * 10000) / 10000
+      : DEFAULT_SANDBOX_CONDITIONS.pressureBar ?? 1.0,
     catalyst: raw?.catalyst ?? DEFAULT_SANDBOX_CONDITIONS.catalyst,
     lightMode: resolvedLightMode,
     wavelengthNm: resolvedWave,
@@ -276,7 +278,7 @@ export interface Stage2CandidateEval {
   deltaGKjMol: number | null;
   deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   deltaGDaggerKjMol?: number | null;
-  barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | null;
+  barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | 'BEP-Eyring' | null;
   reactionLabel?: string;
   isRuleMatch?: boolean;
   atomMismatchWarning?: string;
@@ -366,6 +368,9 @@ export interface SandboxDeductionResult {
   kineticsSummary?: string;
   deltaGDaggerKjMol?: number;
   halfLifeLabel?: string;
+  halfLifeSeconds?: number | null;
+  /** 能垒数据来源：物理实算 / GNN 估算 / BEP-Eyring 经验模型 / 未计算；UI 不得混淆来源 */
+  barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | 'BEP-Eyring' | null;
   /** 守恒型 Top-K 弯箭头建议 */
   curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
   /** 分步反应机理名称、骨架类型与关键中间体/过渡态清单 */
@@ -788,7 +793,7 @@ function deduceMultiReactantMixture(
       const hasAl2O3 = promoterNodes.some((n) => computeSummary(n.graph).formula === 'Al2O3');
       const allCatNodes = [...catMetalNodes, ...promoterNodes];
       const allCatIds = Array.from(new Set(allCatNodes.map((n) => n.id)));
-      const pAtm = Math.max(0.01, cond.pressureAtm ?? 1.0);
+      const pAtm = Math.max(0.01, cond.pressureBar ?? 1.0);
       // 标准热力学（N2 + 3 H2 ⇌ 2 NH3）：ΔH° = -92.4 kJ/mol, ΔS° = -198.8 J/(mol·K), Δn = -2
       const dgStd = -92.4 + 0.1988 * cond.tempK;
       const dgPress = -2 * 0.008314 * cond.tempK * Math.log(pAtm);
@@ -840,11 +845,11 @@ function deduceMultiReactantMixture(
         deltaGKjMol: dgTotal,
         deltaGDaggerKjMol: dgBarrier,
         halfLifeLabel: cond.tempK >= 573 ? '秒级（表面催化）' : '分钟级（表面催化）',
-        kineticsSummary: `ΔG(${cond.tempK} K, ${pAtm} atm) ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol · ΔG‡ ≈ ${dgBarrier} kJ/mol（多相铁基催化）`,
+        kineticsSummary: `ΔG(${cond.tempK} K, ${pAtm} bar) ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol · ΔG‡ ≈ ${dgBarrier} kJ/mol（多相铁基催化）`,
         confidenceTier: 'high',
         catalystNodeIds: allCatIds,
         title: `哈伯-博施催化合成氨（N₂ + 3 H₂ ⇌ 2 NH₃）`,
-        summary: `在 ${cond.tempK} K、${pAtm} atm 与铁基催化剂${promoterDesc}表面上，N₂ 发生解离化学吸附（决速步 ΔG‡ ≈ ${dgBarrier} kJ/mol），随后与吸附态 *H 逐步加氢生成 NH₃（N₂ + 3 H₂ ⇌ 2 NH₃，ΔG ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol）。加压（Δn = -2）显著推动平衡向合成氨方向移动。`,
+        summary: `在 ${cond.tempK} K、${pAtm} bar 与铁基催化剂${promoterDesc}表面上，N₂ 发生解离化学吸附（决速步 ΔG‡ ≈ ${dgBarrier} kJ/mol），随后与吸附态 *H 逐步加氢生成 NH₃（N₂ + 3 H₂ ⇌ 2 NH₃，ΔG ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol）。加压（Δn = -2）显著推动平衡向合成氨方向移动。`,
         safetyWarning: hasLiAlH4
           ? '⚠ 检测到同锅含氢化铝锂（LiAlH₄）：LiAlH₄ 在 > 423 K（150 °C）即发生剧烈热分解（放 H₂），不可与高温高压哈伯法合成氨体系同锅共存，已将其标记为非催化旁观/失活组分。'
           : undefined,
@@ -877,7 +882,7 @@ function deduceMultiReactantMixture(
           {
             tempKey: 'haber_nh3',
             title: '氨 (NH₃)',
-            notes: `哈伯-博施法主产物（${cond.tempK} K, ${pAtm} atm, ΔG ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol）`,
+            notes: `哈伯-博施法主产物（${cond.tempK} K, ${pAtm} bar, ΔG ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol）`,
             graph: nh3Graph,
             spinLabel: '主产物',
           },
@@ -888,7 +893,7 @@ function deduceMultiReactantMixture(
             productRefs: ['new:haber_nh3'],
             reactantCoeffs: [1, 3],
             productCoeffs: [2],
-            reagentsText: `Fe${hasAl2O3 ? '/Al₂O₃' : ''}${hasK2O ? '/K₂O' : ''} · ${cond.tempK} K · ${pAtm} atm`,
+            reagentsText: `Fe${hasAl2O3 ? '/Al₂O₃' : ''}${hasK2O ? '/K₂O' : ''} · ${cond.tempK} K · ${pAtm} bar`,
             stepLabel: 'Haber-Bosch 合成氨',
             yieldPercent: pAtm >= 30 ? 32 : 12,
             arrowKind: 'equilibrium',
@@ -1337,8 +1342,8 @@ export function deduceUniverseSandboxReaction(
         : joined;
     }
   }
-  // 若一阶段给出了定量 ΔG 且压力偏离 1 atm，按理想气体化学势修正 ΔG(P) = ΔG° + RT·Δν_g·ln(P / 1 atm)
-  const pUsed = gated.conditionsUsed?.pressureAtm ?? rawConditions?.pressureAtm ?? 1.0;
+  // 若一阶段给出了定量 ΔG 且压力偏离 1 bar，按理想气体化学势修正 ΔG(P) = ΔG° + RT·Δν_g·ln(P / 1 bar)
+  const pUsed = gated.conditionsUsed?.pressureBar ?? rawConditions?.pressureBar ?? 1.0;
   const tUsed = gated.conditionsUsed?.tempK ?? rawConditions?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK;
   if (typeof gated.deltaGKjMol === 'number' && Math.abs(pUsed - 1.0) > 1e-6 && gated.newNodes.length > 0) {
     const GAS_FORMULAS = new Set([
@@ -1349,7 +1354,7 @@ export function deduceUniverseSandboxReaction(
     const gasOut = gated.newNodes.filter((n) => GAS_FORMULAS.has(computeSummary(n.graph).formula)).length;
     const deltaNuG = gasOut - gasIn;
     if (deltaNuG !== 0) {
-      const pCorr = 0.0083144626 * Math.max(0, tUsed) * deltaNuG * Math.log(Math.max(SANDBOX_PRESSURE_ATM_MIN, pUsed));
+      const pCorr = 0.0083144626 * Math.max(0, tUsed) * deltaNuG * Math.log(Math.max(SANDBOX_PRESSURE_BAR_MIN, pUsed));
       gated.deltaGKjMol = Math.round((gated.deltaGKjMol + pCorr) * 10) / 10;
     }
   }
@@ -1620,6 +1625,220 @@ function deduceUniverseSandboxReactionInner(
     }
     return analyzeGraphLocal(g, false).graph;
   };
+
+  // 0. 通用路易斯酸碱配位引擎：高给体位点 × 缺电子主族路易斯酸中心，
+  // 不按分子式/名称硬编码具体反应；按电子结构描述符打分生成 Dative 键加合物。
+  {
+    const profiles = selectedNodes.map((node) => profileSpeciesLocal(node));
+    type PairChoice = {
+      donorNode: CanvasNode;
+      acceptorNode: CanvasNode;
+      donorSite: (typeof profiles)[number]['donorSites'][number];
+      acceptorSite: (typeof profiles)[number]['acceptorSites'][number];
+      score: number;
+    };
+    let bestPair: PairChoice | null = null;
+    const pairCount = selectedNodes.length === 2 ? selectedNodes.length : 0;
+    for (let i = 0; i < pairCount; i++) {
+      for (let j = 0; j < pairCount; j++) {
+        if (i === j) continue;
+        const donorNode = selectedNodes[i];
+        const acceptorNode = selectedNodes[j];
+        const donorProfile = profiles[i];
+        const acceptorProfile = profiles[j];
+        if (donorProfile.donorSites.length === 0) continue;
+        // 仅限中性给体 + 中性缺电子路易斯酸：排除离子盐/氰化物/叠氮/强酸等已有专属酸碱或氧化还原路径的体系
+        if (
+          donorProfile.isIonicSalt || donorProfile.isCyanideOrSulfide || donorProfile.isAzide || donorProfile.isStrongAcid ||
+          acceptorProfile.isIonicSalt || acceptorProfile.isStrongAcid || acceptorProfile.containsProticOrWater ||
+          acceptorProfile.isOrganicSubstrate || acceptorProfile.waterSensitiveHalide ||
+          acceptorProfile.isAcylHalide || acceptorProfile.isAnhydride
+        ) {
+          continue;
+        }
+        const donorNetCharge = donorNode.graph.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
+        const acceptorNetCharge = acceptorNode.graph.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
+        if (donorNetCharge !== 0 || acceptorNetCharge !== 0) continue;
+        // 受体不得含质子/氢（H2SO4、HCl 等质子酸不走配位加合；BF3/AlCl3/AsF5/SO3 等无 H 路易斯酸才进入）
+        if (acceptorNode.graph.atoms.some((a) => a.atomic_num === 1 || (a.implicit_h ?? 0) > 0)) continue;
+        const acceptorCandidates = acceptorProfile.acceptorSites.filter((site) => site.role === 'lewis_acid_center');
+        if (acceptorCandidates.length === 0) continue;
+        for (const donorSite of donorProfile.donorSites) {
+          if (donorSite.score < 0.75) continue;
+          if ((donorNode.graph.atoms.find((a) => a.id === donorSite.atomId)?.formal_charge ?? 0) !== 0) continue;
+          for (const acceptorSite of acceptorCandidates) {
+            if (acceptorSite.score < 0.80) continue;
+            const score = donorSite.score * acceptorSite.score;
+            if (!bestPair || score > bestPair.score) {
+              bestPair = {
+                donorNode: selectedNodes[i],
+                acceptorNode: selectedNodes[j],
+                donorSite,
+                acceptorSite,
+                score,
+              };
+            }
+          }
+        }
+      }
+    }
+    if (bestPair) {
+      try {
+        const acceptorGraph = cloneGraph(bestPair.acceptorNode.graph);
+        const donorGraph = cloneGraph(bestPair.donorNode.graph);
+        const acceptorAtom = acceptorGraph.atoms.find((a) => a.id === bestPair!.acceptorSite.atomId);
+        const donorAtomSource = donorGraph.atoms.find((a) => a.id === bestPair!.donorSite.atomId);
+        if (acceptorAtom && donorAtomSource) {
+          const donorImplicitH = donorAtomSource.implicit_h ?? 0;
+          const acceptorImplicitH = acceptorAtom.implicit_h ?? 0;
+          const donorChargeWasZero = (donorAtomSource.formal_charge ?? 0) === 0;
+          const acceptorChargeWasZero = (acceptorAtom.formal_charge ?? 0) === 0;
+          let nextId = Math.max(0, ...acceptorGraph.atoms.map((a) => a.id), ...acceptorGraph.bonds.map((b) => b.id)) + 1;
+          const idMap = new Map<number, number>();
+          // 把给体靠近受体空轨道中心（保持合理键长 ~1.6 倍平均键长）
+          const dist = 72;
+          const donorCenter = donorAtomSource.pos_2d;
+          const acceptorCenter = acceptorAtom.pos_2d;
+          const dx = acceptorCenter[0] + dist - donorCenter[0];
+          const dy = acceptorCenter[1] - donorCenter[1];
+          for (const atom of donorGraph.atoms) {
+            const nid = nextId++;
+            idMap.set(atom.id, nid);
+            acceptorGraph.atoms.push({
+              ...atom,
+              id: nid,
+              pos_2d: [atom.pos_2d[0] + dx, atom.pos_2d[1] + dy],
+              pos_3d: null,
+            });
+          }
+          for (const bond of donorGraph.bonds) {
+            acceptorGraph.bonds.push({
+              ...bond,
+              id: nextId++,
+              from: idMap.get(bond.from)!,
+              to: idMap.get(bond.to)!,
+            });
+          }
+          const donorAtom = acceptorGraph.atoms.find((a) => a.id === idMap.get(donorAtomSource.id))!;
+          if (donorChargeWasZero && acceptorChargeWasZero) {
+            donorAtom.formal_charge = 1;
+            acceptorAtom.formal_charge = -1;
+          }
+          acceptorGraph.bonds.push({
+            id: nextId++,
+            from: donorAtom.id,
+            to: acceptorAtom.id,
+            order: 1,
+            stereo: 'None',
+            bond_style: 'Dative',
+          });
+          const analyzed = analyzeGraphLocal(acceptorGraph, true).graph;
+          const analyzedAcceptor = analyzed.atoms.find((a) => a.id === acceptorAtom.id);
+          const analyzedDonor = analyzed.atoms.find((a) => a.id === donorAtom.id);
+          if (analyzedAcceptor) {
+            analyzedAcceptor.implicit_h = acceptorImplicitH;
+            if (acceptorImplicitH === 0) analyzedAcceptor.explicit_zero_h = true;
+          }
+          if (analyzedDonor) {
+            analyzedDonor.implicit_h = donorImplicitH;
+            if (donorImplicitH === 0) analyzedDonor.explicit_zero_h = true;
+          }
+          const formula = computeSummary(analyzed).formula;
+          // 机理图谱按关键词组成匹配（数据驱动，不是反应对硬编码）：关键词若表示与给体/受体相同的元素组成则绑定 atlasId
+          const ELEMENT_SYMBOLS = new Set('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' '));
+          const compositionVariantsOfToken = (token: string): Array<Map<string, number>> => {
+            const t = token.trim().replace(/[₀-₉]/g, (d) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(d)));
+            if (!t || !/^[A-Za-z0-9]+$/.test(t)) return [];
+            const out: Array<Map<string, number>> = [];
+            const walk = (pos: number, counts: Map<string, number>) => {
+              if (pos >= t.length) {
+                out.push(new Map(counts));
+                return;
+              }
+              for (const len of [2, 1]) {
+                if (pos + len > t.length) continue;
+                const raw = t.slice(pos, pos + len);
+                if (!/^[A-Za-z]+$/.test(raw)) continue;
+                const sym = raw[0].toUpperCase() + raw.slice(1).toLowerCase();
+                if (!ELEMENT_SYMBOLS.has(sym)) continue;
+                let p = pos + len;
+                let digits = '';
+                while (p < t.length && /\d/.test(t[p])) {
+                  digits += t[p];
+                  p += 1;
+                }
+                const n = digits ? Number(digits) : 1;
+                if (!Number.isFinite(n) || n <= 0) continue;
+                counts.set(sym, (counts.get(sym) ?? 0) + n);
+                walk(p, counts);
+                const prev = (counts.get(sym) ?? 0) - n;
+                if (prev <= 0) counts.delete(sym);
+                else counts.set(sym, prev);
+              }
+            };
+            walk(0, new Map());
+            return out;
+          };
+          const graphComposition = (g: ChemGraph): Map<string, number> => {
+            const counts = new Map<string, number>();
+            for (const atom of g.atoms) {
+              const sym = atom.atomic_num === 1 ? 'H' : atom.atomic_num === 6 ? 'C' : atom.atomic_num === 7 ? 'N' : atom.atomic_num === 8 ? 'O' : atom.atomic_num === 9 ? 'F' : atom.atomic_num === 5 ? 'B' : atom.atomic_num === 15 ? 'P' : atom.atomic_num === 16 ? 'S' : atom.atomic_num === 17 ? 'Cl' : atom.atomic_num === 35 ? 'Br' : atom.atomic_num === 53 ? 'I' : atom.atomic_num === 33 ? 'As' : atom.atomic_num === 13 ? 'Al' : atom.atomic_num === 14 ? 'Si' : atom.atomic_num === 51 ? 'Sb' : atom.atomic_num === 31 ? 'Ga' : '';
+              if (!sym) continue;
+              const hCount = (atom.implicit_h ?? 0) + (atom.atomic_num === 1 ? 1 : 0);
+              if (hCount > 0) counts.set('H', (counts.get('H') ?? 0) + hCount);
+              if (atom.atomic_num !== 1) counts.set(sym, (counts.get(sym) ?? 0) + 1);
+            }
+            return counts;
+          };
+          const sameComposition = (a: Map<string, number>, b: Map<string, number>): boolean => {
+            if (a.size !== b.size) return false;
+            for (const [k, v] of a) if ((b.get(k) ?? 0) !== v) return false;
+            return true;
+          };
+          const donorComposition = graphComposition(bestPair.donorNode.graph);
+          const acceptorComposition = graphComposition(bestPair.acceptorNode.graph);
+          const atlasMatch = MECHANISM_VISUAL_ATLAS.find((entry) => {
+            const kws = entry.keywords ?? [];
+            const parsed = kws.flatMap(compositionVariantsOfToken);
+            return parsed.some((c) => sameComposition(c, donorComposition)) && parsed.some((c) => sameComposition(c, acceptorComposition));
+          });
+          analyzed.id = `sb-lewis-adduct-${Date.now()}`;
+          const donorTitle = bestPair.donorNode.title;
+          const acceptorTitle = bestPair.acceptorNode.title;
+          return {
+            matched: true,
+            ...(atlasMatch ? { atlasId: atlasMatch.id } : {}),
+            title: `路易斯酸碱配位加合（${donorTitle} + ${acceptorTitle}）`,
+            summary: `${donorTitle} 的给体位点（${bestPair.donorSite.rationale}）向 ${acceptorTitle} 的缺电子中心（${bestPair.acceptorSite.rationale}）提供孤对电子，形成 O/N/S→E Dative 配位键加合物；按电子与原子守恒生成 1:1 加合产物。`,
+            confidenceTier: 'high',
+            newNodes: [
+              {
+                tempKey: 'prod_adduct',
+                title: formula,
+                spinLabel: '路易斯酸碱配位加合物',
+                notes: `由通用给体-受体配位引擎生成：给体 ${donorTitle} / 受体 ${acceptorTitle}；${bestPair.donorSite.rationale}；${bestPair.acceptorSite.rationale}`,
+                graph: analyzed,
+              },
+            ],
+            newEdges: [
+              {
+                reactantRefs: [`existing:${bestPair.donorNode.id}`, `existing:${bestPair.acceptorNode.id}`],
+                productRefs: ['new:prod_adduct'],
+                reactantCoeffs: [1, 1],
+                productCoeffs: [1],
+                reagentsText: '路易斯酸碱配位（孤对电子 → 空轨道/缺电子中心）',
+                stepLabel: '路易斯酸碱配位加合',
+                yieldPercent: 96,
+                arrowKind: 'forward',
+              },
+            ],
+          };
+        }
+      } catch {
+        // 配位引擎失败时继续走后续通用图重写/知识库路径
+      }
+    }
+  }
 
   // 1. 氯仿 + 强碱 HO- -> [Cl3C-] -> :CCl2 + Cl- + H2O（严格按分子式校验）
   const chcl3 = findByFormula(['CHCl3']);
@@ -1988,146 +2207,6 @@ function deduceUniverseSandboxReactionInner(
         },
       ],
     };
-  }
-
-  // 4. 无机：BF3 + NH3 -> F3B-NH3 路易斯酸碱加合物
-  const bf3 = findByFormula(['BF3']);
-  const nh3 = findByFormula(['H3N', 'NH3']);
-  if (bf3 && nh3) {
-    const adduct = buildPresetGraph(
-      'sb-bf3-nh3',
-      [
-        { id: 1, z: 5, x: 224, y: 190, formal_charge: -1, implicit_h: 0 },
-        { id: 2, z: 9, x: 170, y: 138, implicit_h: 0, lone_pairs: 3 },
-        { id: 3, z: 9, x: 170, y: 242, implicit_h: 0, lone_pairs: 3 },
-        { id: 4, z: 9, x: 214, y: 122, implicit_h: 0, lone_pairs: 3 },
-        { id: 5, z: 7, x: 304, y: 190, formal_charge: 1, implicit_h: 3 },
-      ],
-      [
-        { id: 1, from: 1, to: 2, order: 1, stereo: 'Wedge' },
-        { id: 2, from: 1, to: 3, order: 1, stereo: 'Dash' },
-        { id: 3, from: 1, to: 4, order: 1 },
-        { id: 4, from: 1, to: 5, order: 1 },
-      ],
-      true
-    );
-    return {
-      matched: true,
-      title: '无机路易斯酸碱配位加合（BF₃ + :NH₃）',
-      summary: ':NH₃ 孤对电子直接注入 BF₃ 的空 2p 轨道形成 B←N 配位键，硼原子杂化由 sp² 平面三角转为 sp³ 四面体。',
-      atlasId: 'inorg_lewis_bf3_nh3',
-      newNodes: [
-        {
-          tempKey: 'prod_adduct',
-          title: '三氟化硼合氨 (F₃B⁻–N⁺H₃)',
-          spinLabel: 'sp³ 四面体配合物',
-          notes: '典型无机路易斯酸碱配位加合物',
-          graph: adduct,
-        },
-      ],
-      newEdges: [
-        {
-          reactantRefs: [`existing:${bf3.id}`, `existing:${nh3.id}`],
-          productRefs: ['new:prod_adduct'],
-          reagentsText: '配位给电子 (2e)',
-          stepLabel: '路易斯酸碱加合',
-          yieldPercent: 98,
-          arrowKind: 'forward',
-          atlasId: 'inorg_lewis_bf3_nh3',
-        },
-      ],
-    };
-  }
-
-  // 4b. 强路易斯酸 AsF5 + 高给体溶剂 DMSO → 1:1 配位加合物 DMSO·AsF5（正常作为反应物成键）
-  const asf5Node = findByFormula(['AsF5', 'F5As']);
-  const dmsoNode =
-    findByFormula(['C2H6OS']) ??
-    findBy(['dmso', '二甲基亚砜', 'dimethyl sulfoxide', 'methyl sulfoxide']);
-  if (asf5Node && dmsoNode && asf5Node.id !== dmsoNode.id) {
-    try {
-      const merged = cloneGraph(asf5Node.graph);
-      const asAtom = merged.atoms.find((a) => a.atomic_num === 33);
-      const dmsoCopy = cloneGraph(dmsoNode.graph);
-      const oAtomSource = dmsoCopy.atoms.find((a) => a.atomic_num === 8);
-      if (asAtom && oAtomSource) {
-        let nextId = Math.max(0, ...merged.atoms.map((a) => a.id), ...merged.bonds.map((b) => b.id)) + 1;
-        const idMap = new Map<number, number>();
-        const dx = asAtom.pos_2d[0] + 120 - oAtomSource.pos_2d[0];
-        const dy = asAtom.pos_2d[1] + 70 - oAtomSource.pos_2d[1];
-        for (const atom of dmsoCopy.atoms) {
-          const nid = nextId++;
-          idMap.set(atom.id, nid);
-          merged.atoms.push({
-            ...atom,
-            id: nid,
-            pos_2d: [atom.pos_2d[0] + dx, atom.pos_2d[1] + dy],
-            pos_3d: null,
-          });
-        }
-        for (const bond of dmsoCopy.bonds) {
-          merged.bonds.push({
-            ...bond,
-            id: nextId++,
-            from: idMap.get(bond.from)!,
-            to: idMap.get(bond.to)!,
-          });
-        }
-        const oAtom = merged.atoms.find((a) => a.id === idMap.get(oAtomSource.id))!;
-        asAtom.formal_charge = (asAtom.formal_charge ?? 0) - 1;
-        oAtom.formal_charge = (oAtom.formal_charge ?? 0) + 1;
-        merged.bonds.push({
-          id: nextId++,
-          from: oAtom.id,
-          to: asAtom.id,
-          order: 1,
-          stereo: 'None',
-          bond_style: 'Dative',
-        });
-        const analyzed = analyzeGraphLocal(merged, true).graph;
-        // 两性离子加合物中 As⁻/O⁺ 已饱和，避免自动补氢把配位氧误补成 O–H（C2H7 应为 C2H6）
-        const analyzedAs = analyzed.atoms.find((a) => a.id === asAtom.id);
-        const analyzedO = analyzed.atoms.find((a) => a.id === oAtom.id);
-        if (analyzedAs) {
-          analyzedAs.implicit_h = 0;
-          analyzedAs.explicit_zero_h = true;
-        }
-        if (analyzedO) {
-          analyzedO.implicit_h = 0;
-          analyzedO.explicit_zero_h = true;
-        }
-        analyzed.id = 'sb-dmso-asf5-adduct';
-        return {
-          matched: true,
-          title: '路易斯酸碱配位加合（AsF₅ + DMSO）',
-          summary: 'DMSO 的亚砜氧孤对电子配位至缺电子 AsF₅，形成 1:1 O→As 加合物（DMSO·AsF₅）；该加合放热强，需低温/惰性气氛控温。',
-          confidenceTier: 'high',
-          newNodes: [
-            {
-              tempKey: 'prod_adduct',
-              title: '二甲基亚砜·五氟化砷加合物（DMSO·AsF₅）',
-              spinLabel: '1:1 O→As 配位加合物',
-              notes: 'DMSO 高给体溶剂与 AsF₅ 强路易斯酸放热配位生成；红框仅标识溶剂冲突，两者按普通反应物成键。',
-              graph: analyzed,
-            },
-          ],
-          newEdges: [
-            {
-              reactantRefs: [`existing:${asf5Node.id}`, `existing:${dmsoNode.id}`],
-              productRefs: ['new:prod_adduct'],
-              reactantCoeffs: [1, 1],
-              productCoeffs: [1],
-              reagentsText: 'O→As 配位（DMSO 孤对电子给 AsF₅ 空轨道）',
-              stepLabel: '路易斯酸碱配位加合',
-              yieldPercent: 96,
-              arrowKind: 'forward',
-            },
-          ],
-        };
-      }
-    } catch {
-      // 配位加合图构建失败时继续后续规则
-    }
   }
 
   // 5. 无机配合物：[Co(NH3)5Cl]2+ + H2O -> [Co(NH3)5]3+ -> [Co(NH3)5(H2O)]3+ + Cl-

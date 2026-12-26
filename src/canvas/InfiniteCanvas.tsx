@@ -86,8 +86,8 @@ import {
   evaluateThermalPhaseBoundaries,
 } from '../kernel/phaseDiagramEngine';
 import {
-  SANDBOX_PRESSURE_ATM_MAX,
-  SANDBOX_PRESSURE_ATM_MIN,
+  SANDBOX_PRESSURE_BAR_MAX,
+  SANDBOX_PRESSURE_BAR_MIN,
   SANDBOX_TEMP_K_MAX,
   SANDBOX_TEMP_K_MIN,
   type SandboxSolvent,
@@ -508,10 +508,18 @@ export const InfiniteCanvas: React.FC = () => {
   }, []);
   const [ratioDraft, setRatioDraft] = useState<string>('');
   const [tempUnit, setTempUnit] = useState<'K' | 'C' | 'F'>(() => unitTemp);
-  const [tempDraft, setTempDraft] = useState<string>(() => String(sandboxConditions.tempK));
+  const [tempDraft, setTempDraft] = useState<string>(() => {
+    const k = sandboxConditions.tempK;
+    if (unitTemp === 'C') return String(Math.round((k - 273.15) * 100) / 100);
+    return String(Math.round(k * 100) / 100);
+  });
   const [isTempFocused, setIsTempFocused] = useState(false);
   const [pressureUnit, setPressureUnit] = useState<'atm' | 'bar' | 'kPa' | 'MPa'>(() => unitPressure);
-  const [pressureDraft, setPressureDraft] = useState<string>(() => String(sandboxConditions.pressureAtm ?? 1.0));
+  const [pressureDraft, setPressureDraft] = useState<string>(() => {
+    const bar = sandboxConditions.pressureBar ?? 1.0;
+    const raw = unitPressure === 'atm' ? bar / 1.01325 : unitPressure === 'kPa' ? bar * 100 : bar;
+    return String(Math.round(raw * 10000) / 10000);
+  });
   const [isPressureFocused, setIsPressureFocused] = useState(false);
 
   // 响应设置面板中的默认温度/压力单位制变更，立即同步框选悬浮条件条的显示单位与数值换算
@@ -523,48 +531,49 @@ export const InfiniteCanvas: React.FC = () => {
     setPressureUnit(unitPressure);
   }, [unitPressure]);
 
-  const pressureAtmToUnitValue = (atm: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): number => {
+  // 内部压力基准一律是 bar；atm/kPa/MPa 仅在边界换算，默认显示 1 bar。
+  const pressureBarToUnitValue = (bar: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): number => {
     const raw =
-      unit === 'bar'
-        ? atm * 1.01325
+      unit === 'atm'
+        ? bar / 1.01325
         : unit === 'kPa'
-          ? atm * 101.325
+          ? bar * 100
           : unit === 'MPa'
-            ? atm * 0.101325
-            : atm;
+            ? bar / 10
+            : bar;
     return Math.round(raw * 10000) / 10000;
   };
-  const unitValueToPressureAtm = (v: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): number => {
-    const rawAtm =
-      unit === 'bar'
-        ? v / 1.01325
+  const unitValueToPressureBar = (v: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): number => {
+    const rawBar =
+      unit === 'atm'
+        ? v * 1.01325
         : unit === 'kPa'
-          ? v / 101.325
+          ? v / 100
           : unit === 'MPa'
-            ? v / 0.101325
+            ? v * 10
             : v;
-    return Math.round(Math.max(SANDBOX_PRESSURE_ATM_MIN, Math.min(SANDBOX_PRESSURE_ATM_MAX, rawAtm)) * 10000) / 10000;
+    return Math.round(Math.max(SANDBOX_PRESSURE_BAR_MIN, Math.min(SANDBOX_PRESSURE_BAR_MAX, rawBar)) * 10000) / 10000;
   };
-  const formatPressureDisplay = (atm: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): string => {
-    const val = pressureAtmToUnitValue(atm, unit);
-    return unit === 'atm' ? `${val} atm` : `${val} ${unit} (${Math.round(atm * 1000) / 1000} atm)`;
+  const formatPressureDisplay = (bar: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): string => {
+    const val = pressureBarToUnitValue(bar, unit);
+    return unit === 'bar' ? `${val} bar` : `${val} ${unit} (${Math.round(bar * 1000) / 1000} bar)`;
   };
   const commitPressureDraft = (raw: string, unit: 'atm' | 'bar' | 'kPa' | 'MPa') => {
     const trimmed = raw.trim();
     const parsed = Number(trimmed);
     if (trimmed !== '' && Number.isFinite(parsed) && parsed > 0) {
-      const nextAtm = unitValueToPressureAtm(parsed, unit);
-      setSandboxConditions({ pressureAtm: nextAtm });
-      setPressureDraft(String(pressureAtmToUnitValue(nextAtm, unit)));
+      const nextAtm = unitValueToPressureBar(parsed, unit);
+      setSandboxConditions({ pressureBar: nextAtm });
+      setPressureDraft(String(pressureBarToUnitValue(nextAtm, unit)));
     } else {
-      setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, unit)));
+      setPressureDraft(String(pressureBarToUnitValue(sandboxConditions.pressureBar ?? 1.0, unit)));
     }
   };
   useEffect(() => {
     if (!isPressureFocused) {
-      setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, pressureUnit)));
+      setPressureDraft(String(pressureBarToUnitValue(sandboxConditions.pressureBar ?? 1.0, pressureUnit)));
     }
-  }, [sandboxConditions.pressureAtm, pressureUnit, isPressureFocused]);
+  }, [sandboxConditions.pressureBar, pressureUnit, isPressureFocused]);
 
   const [lightUnit, setLightUnit] = useState<'nm' | 'eV' | 'kJ/mol'>('nm');
   const [openConditionPreset, setOpenConditionPreset] = useState<'temp' | 'pressure' | 'light' | null>(null);
@@ -705,14 +714,6 @@ export const InfiniteCanvas: React.FC = () => {
   };
   const tempUnitSuffix = tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F';
 
-  const formatPressureBound = (atm: number): string => {
-    const v = pressureAtmToUnitValue(atm, pressureUnit);
-    if (v >= 100) return String(Math.round(v));
-    if (v >= 10) return String(Math.round(v * 10) / 10);
-    if (v >= 0.1) return String(Math.round(v * 100) / 100);
-    return String(Math.round(v * 10000) / 10000);
-  };
-
   const formatLightRange = (minNm: number | null, maxNm: number | null): string => {
     const fmt = (nm: number) => {
       if (lightUnit === 'eV') return (1239.84193 / nm).toFixed(2);
@@ -761,7 +762,8 @@ export const InfiniteCanvas: React.FC = () => {
   const formatTempDisplay = (k: number, unit: 'K' | 'C' | 'F'): string => {
     const val = tempKToUnitValue(k, unit);
     const label = unit === 'K' ? 'K' : unit === 'C' ? '°C' : '°F';
-    return unit === 'K' ? `${val} K` : `${val} ${label} (${Math.round(k * 10) / 10} K)`;
+    const kText = Number.isInteger(k) ? String(k) : String(Math.round(k * 100) / 100);
+    return unit === 'K' ? `${val} K` : `${val} ${label} (${kText} K)`;
   };
   const commitTempDraft = (raw: string, unit: 'K' | 'C' | 'F') => {
     const trimmed = raw.trim();
@@ -783,7 +785,7 @@ export const InfiniteCanvas: React.FC = () => {
     const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
     return recommendOptimalSolvent(picked.length > 0 ? picked : doc.nodes.slice(0, 4), {
       tempK: sandboxConditions.tempK,
-      pressureAtm: sandboxConditions.pressureAtm,
+      pressureBar: sandboxConditions.pressureBar,
       wavelengthNm: sandboxConditions.wavelengthNm,
       lightMode: sandboxConditions.lightMode,
     });
@@ -791,7 +793,7 @@ export const InfiniteCanvas: React.FC = () => {
     doc.nodes,
     selectedNodeIds,
     sandboxConditions.tempK,
-    sandboxConditions.pressureAtm,
+    sandboxConditions.pressureBar,
     sandboxConditions.wavelengthNm,
     sandboxConditions.lightMode,
   ]);
@@ -1363,11 +1365,11 @@ export const InfiniteCanvas: React.FC = () => {
     const cond = lastSandboxReport?.conditionsUsed ?? sandboxConditions;
     const tempK = cond.tempK ?? 298.15;
     const solvent = cond.solvent ?? 'neat';
-    const pressureAtm = cond.pressureAtm ?? 1.0;
-    const key = `${activeReportEdge.id}|${tempK}|${solvent}|${pressureAtm}`;
+    const pressureBar = cond.pressureBar ?? 1.0;
+    const key = `${activeReportEdge.id}|${tempK}|${solvent}|${pressureBar}`;
     if (autoDgRequestedRef.current.has(key)) return;
     autoDgRequestedRef.current.add(key);
-    void computeEdgeThermodynamics(activeReportEdge.id, tempK, solvent, pressureAtm);
+    void computeEdgeThermodynamics(activeReportEdge.id, tempK, solvent, pressureBar);
   }, [
     autoComputeDeltaG,
     sandboxReportOpen,
@@ -2461,7 +2463,7 @@ export const InfiniteCanvas: React.FC = () => {
               }
               parts.push(formatSolventLabelZh(usedCond.solvent, effectiveReportTitle));
               parts.push(formatTempDisplay(usedCond.tempK, tempUnit));
-              parts.push(formatPressureDisplay(usedCond.pressureAtm ?? 1.0, pressureUnit));
+              parts.push(formatPressureDisplay(usedCond.pressureBar ?? 1.0, pressureUnit));
               if (usedCond.wavelengthNm) {
                 parts.push(`hν ${usedCond.wavelengthNm} nm`);
               }
@@ -2877,7 +2879,7 @@ export const InfiniteCanvas: React.FC = () => {
                   : null;
                 const phaseWarnings = evaluateThermalPhaseBoundaries({
                   tempK: usedCond.tempK ?? 298.15,
-                  pressureAtm: usedCond.pressureAtm ?? 1.0,
+                  pressureBar: usedCond.pressureBar ?? 1.0,
                   solvent: usedCond.solvent ?? 'neat',
                   species: (lastSandboxReport.stage1ReactantIds ?? [])
                     .map((id) => doc.nodes.find((n) => n.id === id))
@@ -2941,7 +2943,7 @@ export const InfiniteCanvas: React.FC = () => {
                                   activeReportEdge.id,
                                   usedCond.tempK,
                                   usedCond.solvent,
-                                  usedCond.pressureAtm ?? 1.0
+                                  usedCond.pressureBar ?? 1.0
                                 )
                               }
                               className="cb-btn-accent-soft border inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium disabled:opacity-50"
@@ -3016,7 +3018,7 @@ export const InfiniteCanvas: React.FC = () => {
                         const eqSummary = evaluateContinuousEquilibrium({
                           deltaGKjMol: dg,
                           tempK: usedCond.tempK ?? 298.15,
-                          pressureAtm: usedCond.pressureAtm ?? 1.0,
+                          pressureBar: usedCond.pressureBar ?? 1.0,
                           reactantFormulas,
                           productFormulas,
                           titleHint: effectiveReportTitle,
@@ -3450,6 +3452,16 @@ export const InfiniteCanvas: React.FC = () => {
                                             {cand.deltaGKjMol} kJ/mol
                                             {reportViewMode === 'audit' ? ` · ${cand.deltaGSource}` : ''}
                                           </span>
+                                        )}
+                                        {!cand.atomMismatchWarning && (
+                                          cand.deltaGDaggerKjMol != null && Number.isFinite(cand.deltaGDaggerKjMol) ? (
+                                            <span className="font-mono cb-text-warn">
+                                              ΔG‡ ≈ {cand.deltaGDaggerKjMol} kJ/mol
+                                              {reportViewMode === 'audit' ? ` · ${cand.barrierSource || 'Barrier-GNN'}` : ''}
+                                            </span>
+                                          ) : (
+                                            <span className="font-mono text-[var(--cb-ink-muted)]">ΔG‡ 未计算</span>
+                                          )
                                         )}
                                         {cand.atomMismatchWarning && (
                                           <span className="font-mono cb-text-danger">
@@ -6266,13 +6278,13 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { k: 77, name: '深冷', range: `< ${formatTempBound(120)} ${tempUnitSuffix}`, ex: '液氮', dot: 'cb-text-kinetics' },
-                      { k: 195, name: '极低温', range: `${formatTempBound(120)}–${formatTempBound(220)} ${tempUnitSuffix}`, ex: '干冰浴', dot: 'cb-text-kinetics' },
-                      { k: 273, name: '低温', range: `${formatTempBound(220)}–${formatTempBound(280)} ${tempUnitSuffix}`, ex: '冰水浴', dot: 'cb-text-accent' },
-                      { k: 298, name: '常温', range: `${formatTempBound(280)}–${formatTempBound(320)} ${tempUnitSuffix}`, ex: '室温', dot: 'cb-text-success' },
-                      { k: 353, name: '加热', range: `${formatTempBound(320)}–${formatTempBound(480)} ${tempUnitSuffix}`, ex: '回流', dot: 'cb-text-warn' },
-                      { k: 800, name: '高温', range: `${formatTempBound(480)}–${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '管式炉', dot: 'cb-text-warn' },
-                      { k: 1500, name: '超高温', range: `≥ ${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '烧结', dot: 'cb-text-danger' },
+                      { k: 77.15, name: '深冷', range: `< ${formatTempBound(120)} ${tempUnitSuffix}`, ex: '液氮 (-196 °C)', dot: 'cb-text-kinetics' },
+                      { k: 195.15, name: '极低温', range: `${formatTempBound(120)}–${formatTempBound(220)} ${tempUnitSuffix}`, ex: '干冰浴 (-78 °C)', dot: 'cb-text-kinetics' },
+                      { k: 273.15, name: '低温', range: `${formatTempBound(220)}–${formatTempBound(280)} ${tempUnitSuffix}`, ex: '冰水浴 (0 °C)', dot: 'cb-text-accent' },
+                      { k: 298.15, name: '常温', range: `${formatTempBound(280)}–${formatTempBound(320)} ${tempUnitSuffix}`, ex: '室温 (25 °C)', dot: 'cb-text-success' },
+                      { k: 353.15, name: '加热', range: `${formatTempBound(320)}–${formatTempBound(480)} ${tempUnitSuffix}`, ex: '回流 (80 °C)', dot: 'cb-text-warn' },
+                      { k: 800.15, name: '高温', range: `${formatTempBound(480)}–${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '管式炉 (527 °C)', dot: 'cb-text-warn' },
+                      { k: 1500.15, name: '超高温', range: `≥ ${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '烧结 (1227 °C)', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -6312,7 +6324,7 @@ export const InfiniteCanvas: React.FC = () => {
                   if (trimmed !== '' && trimmed !== '.') {
                     const parsed = Number(trimmed);
                     if (Number.isFinite(parsed) && parsed > 0) {
-                      setSandboxConditions({ pressureAtm: unitValueToPressureAtm(parsed, pressureUnit) });
+                      setSandboxConditions({ pressureBar: unitValueToPressureBar(parsed, pressureUnit) });
                     }
                   }
                 }}
@@ -6325,23 +6337,23 @@ export const InfiniteCanvas: React.FC = () => {
                     commitPressureDraft(pressureDraft, pressureUnit);
                     (e.currentTarget as HTMLInputElement).blur();
                   } else if (e.key === 'Escape') {
-                    setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, pressureUnit)));
+                    setPressureDraft(String(pressureBarToUnitValue(sandboxConditions.pressureBar ?? 1.0, pressureUnit)));
                     (e.currentTarget as HTMLInputElement).blur();
                   }
                 }}
-                title="反应压力（支持 0.0001–10000 atm，影响气相平衡与 ΔG）"
+                title="反应压力（支持 0.0001–10000 bar，影响气相平衡与 ΔG）"
                 className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:cb-border-accent"
               />
               <button
                 type="button"
                 onClick={() => {
-                  const order: Array<'atm' | 'bar' | 'kPa' | 'MPa'> = ['atm', 'bar', 'kPa', 'MPa'];
+                  const order: Array<'atm' | 'bar' | 'kPa' | 'MPa'> = ['bar', 'atm', 'kPa', 'MPa'];
                   const nextUnit = order[(order.indexOf(pressureUnit) + 1) % order.length];
                   setPressureUnit(nextUnit);
-                  setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, nextUnit)));
+                  setPressureDraft(String(pressureBarToUnitValue(sandboxConditions.pressureBar ?? 1.0, nextUnit)));
                 }}
                 aria-label="切换压力单位"
-                title="点击循环切换压力单位（atm → bar → kPa → MPa，自动换算数值）"
+                title="点击循环切换压力单位（bar → bar → kPa → MPa，自动换算数值）"
                 className="min-w-[30px] px-1 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-center whitespace-nowrap"
               >
                 {pressureUnit}
@@ -6350,10 +6362,10 @@ export const InfiniteCanvas: React.FC = () => {
                 type="button"
                 onClick={() => setOpenConditionPreset((prev) => (prev === 'pressure' ? null : 'pressure'))}
                 aria-label="压力状态与预设"
-                title={`当前压区：${getPressureStatusLabel(sandboxConditions.pressureAtm ?? 1.0)}（${formatPressureDisplay(sandboxConditions.pressureAtm ?? 1.0, pressureUnit)}）· 点击选择常用压力`}
-                className={`inline-flex items-center justify-center w-6 h-6 rounded border transition-colors ${getPressureStatusMeta(sandboxConditions.pressureAtm ?? 1.0).tone}`}
+                title={`当前压区：${getPressureStatusLabel(sandboxConditions.pressureBar ?? 1.0)}（${formatPressureDisplay(sandboxConditions.pressureBar ?? 1.0, pressureUnit)}）· 点击选择常用压力`}
+                className={`inline-flex items-center justify-center w-6 h-6 rounded border transition-colors ${getPressureStatusMeta(sandboxConditions.pressureBar ?? 1.0).tone}`}
               >
-                {renderPressureStatusIcon(sandboxConditions.pressureAtm ?? 1.0)}
+                {renderPressureStatusIcon(sandboxConditions.pressureBar ?? 1.0)}
               </button>
               {openConditionPreset === 'pressure' && (
                 <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
@@ -6362,27 +6374,26 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { atm: 0.001, name: '真空', range: `< ${formatPressureBound(0.01)} ${pressureUnit}`, ex: '', dot: 'cb-text-kinetics' },
-                      { atm: 0.1, name: '低压', range: `${formatPressureBound(0.01)}–${formatPressureBound(0.8)} ${pressureUnit}`, ex: '减压', dot: 'cb-text-accent' },
-                      { atm: 1, name: '常压', range: `${formatPressureBound(0.8)}–${formatPressureBound(1.5)} ${pressureUnit}`, ex: '标准', dot: 'cb-text-success' },
-                      { atm: 10, name: '高压', range: `${formatPressureBound(1.5)}–${formatPressureBound(50)} ${pressureUnit}`, ex: '高压釜', dot: 'cb-text-warn' },
-                      { atm: 200, name: '超高压', range: `${formatPressureBound(50)}–${formatPressureBound(500)} ${pressureUnit}`, ex: '', dot: 'cb-text-warn' },
-                      { atm: 1000, name: '超超高压', range: `> ${formatPressureBound(500)} ${pressureUnit}`, ex: '', dot: 'cb-text-danger' },
+                      { bar: 0.001, name: '真空', range: `< 0.01 ${pressureUnit}`, ex: '抽真空', dot: 'cb-text-kinetics' },
+                      { bar: 1, name: '常压', range: `0.8–1.5 ${pressureUnit}`, ex: '1 bar 标准', dot: 'cb-text-success' },
+                      { bar: 10, name: '高压', range: `1.5–50 ${pressureUnit}`, ex: '10 bar', dot: 'cb-text-warn' },
+                      { bar: 100, name: '超高压', range: `50–500 ${pressureUnit}`, ex: '100 bar', dot: 'cb-text-warn' },
+                      { bar: 1000, name: '超超高压', range: `> 500 ${pressureUnit}`, ex: '1000 bar', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
                     <button
-                      key={item.atm}
+                      key={item.bar}
                       type="button"
                       onClick={() => {
-                        setSandboxConditions({ pressureAtm: item.atm });
-                        setPressureDraft(String(pressureAtmToUnitValue(item.atm, pressureUnit)));
+                        setSandboxConditions({ pressureBar: item.bar });
+                        setPressureDraft(String(pressureBarToUnitValue(item.bar, pressureUnit)));
                         setOpenConditionPreset(null);
                       }}
                       className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
                     >
                       <span className={`font-semibold ${item.dot}`}>{item.name}</span>
                       <span className="text-[10px] font-mono text-slate-400">
-                        {item.ex ? `${item.range} · ${item.ex}` : item.range}
+                        {item.range}{item.ex ? ` · ${item.ex}` : ''}
                       </span>
                     </button>
                   ))}
@@ -7059,18 +7070,27 @@ export const InfiniteCanvas: React.FC = () => {
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
                   <span>粗细倍率</span>
-                  <span className="font-mono text-[var(--cb-ink)]">{Math.min(2.0, bondStrokeWidth).toFixed(1)}×</span>
+                  <span className="font-mono text-[var(--cb-ink)] inline-flex items-center gap-1">
+                    {Math.min(2.0, bondStrokeWidth).toFixed(1)}×
+                    {Math.abs(bondStrokeWidth - 1.0) < 0.001 && <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] font-sans font-normal">默认</span>}
+                  </span>
                 </div>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={2.0}
-                  step={0.1}
-                  value={bondStrokeWidth}
-                  onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
-                  className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                  aria-label="粗细倍率（0.5×–2.0×；1.0× 为标准 1.0 px 键宽，同时缩放图面键距、字体/标注与键宽）"
-                />
+                <div className="relative pb-4">
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.0}
+                    step={0.1}
+                    value={bondStrokeWidth}
+                    onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
+                    className="w-full accent-[var(--cb-accent)] cursor-pointer"
+                    aria-label="粗细倍率（0.5×–2.0×；1.0× 为标准 1.0 px 键宽，同时缩放图面键距、字体/标注与键宽）"
+                  />
+                  <div className="pointer-events-none absolute left-[33.333%] bottom-0 -translate-x-1/2 flex flex-col items-center gap-0.5">
+                    <span className="w-0 h-0 border-l-[4px] border-r-[4px] border-b-[6px] border-l-transparent border-r-transparent border-b-[var(--cb-accent)]" aria-hidden="true" />
+                    <span className="text-[9px] leading-none text-[var(--cb-accent)] whitespace-nowrap">1.0 默认</span>
+                  </div>
+                </div>
               </div>
             </div>,
             document.body

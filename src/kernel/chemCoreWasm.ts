@@ -179,7 +179,7 @@ export interface WasmGemThermoSpecies {
 export interface WasmGemSolveRequest {
   reactants: Array<{ formula: string; moles?: number; title?: string; isExcess?: boolean }>;
   tempK?: number;
-  pressureAtm?: number;
+  pressureBar?: number;
   solvent?: string;
   speciesPool: WasmGemThermoSpecies[];
 }

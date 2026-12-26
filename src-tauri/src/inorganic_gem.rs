@@ -44,7 +44,7 @@ pub struct InorganicEquilibriumRequest {
     #[serde(default = "default_solvent")]
     pub solvent: String,
     #[serde(default)]
-    pub pressure_atm: Option<f64>,
+    pub pressure_bar: Option<f64>,
 }
 
 fn default_temp_k() -> f64 {
@@ -108,7 +108,7 @@ pub struct InorganicSweepRequest {
     #[serde(default = "default_sweep_steps")]
     pub steps: usize,
     #[serde(default)]
-    pub pressure_atm: Option<f64>,
+    pub pressure_bar: Option<f64>,
     #[serde(default = "default_solvent")]
     pub solvent: String,
 }
@@ -150,7 +150,7 @@ pub struct InorganicSweepPoint {
 #[serde(rename_all = "camelCase")]
 pub struct InorganicSweepResult {
     pub mode: String,
-    pub pressure_atm: f64,
+    pub pressure_bar: f64,
     pub transition_temp_k: Option<f64>,
     pub species_keys: Vec<String>,
     pub points: Vec<InorganicSweepPoint>,
@@ -2037,9 +2037,9 @@ pub fn solve_equilibrium_with_conn(
         .map_err(|e| format!("扫描 thermo_inorganic 失败: {e}"))?;
 
     // 按 (formula_ascii, phase) 去重，优先保留覆盖当前 temp_k 且吉布斯自由能更稳定的晶型
-    let pressure_atm = req.pressure_atm.unwrap_or(1.0).clamp(1e-4, 1e4);
-    let gas_p_corr_kj = if (pressure_atm - 1.0).abs() > 1e-6 {
-        R_KJ_MOL_K * temp_k * pressure_atm.ln()
+    let pressure_bar = req.pressure_bar.unwrap_or(1.0).clamp(1e-4, 1e4);
+    let gas_p_corr_kj = if (pressure_bar - 1.0).abs() > 1e-6 {
+        R_KJ_MOL_K * temp_k * pressure_bar.ln()
     } else {
         0.0
     };
@@ -2756,8 +2756,8 @@ pub fn solve_equilibrium_with_conn(
         }
     }
 
-    let cond_tag = if (pressure_atm - 1.0).abs() > 1e-3 {
-        format!("{temp_k:.0} K · {pressure_atm} atm")
+    let cond_tag = if (pressure_bar - 1.0).abs() > 1e-3 {
+        format!("{temp_k:.0} K · {pressure_bar} bar")
     } else {
         format!("{temp_k:.0} K")
     };
@@ -2835,7 +2835,7 @@ pub fn sweep_inorganic_equilibrium_with_conn(
     let t_min = req.t_min_k.clamp(0.0, 9999.0);
     let t_max = req.t_max_k.clamp(t_min + 1.0, 9999.0);
     let steps = req.steps.clamp(5, 35);
-    let pressure_atm = req.pressure_atm.unwrap_or(1.0).clamp(1e-4, 1e4);
+    let pressure_bar = req.pressure_bar.unwrap_or(1.0).clamp(1e-4, 1e4);
 
     let mut points = Vec::with_capacity(steps);
     let mut keys_set: BTreeMap<String, ()> = BTreeMap::new();
@@ -2852,7 +2852,7 @@ pub fn sweep_inorganic_equilibrium_with_conn(
             reactants: req.reactants.clone(),
             temp_k,
             solvent: req.solvent.clone(),
-            pressure_atm: Some(pressure_atm),
+            pressure_bar: Some(pressure_bar),
         };
         let res = solve_equilibrium_with_conn(conn, &single_req)?;
         if idx == 0 && res.mode != "none" {
@@ -2935,16 +2935,16 @@ pub fn sweep_inorganic_equilibrium_with_conn(
 
     let summary_zh = match transition_temp_k {
         Some(tc) => format!(
-            "在 P = {pressure_atm:.2} atm 下扫描 {t_min:.0}–{t_max:.0} K（{steps} 点），检测到热力学相变/反应拐点 T* ≈ {tc:.1} K"
+            "在 P = {pressure_bar:.2} bar 下扫描 {t_min:.0}–{t_max:.0} K（{steps} 点），检测到热力学相变/反应拐点 T* ≈ {tc:.1} K"
         ),
         None => format!(
-            "在 P = {pressure_atm:.2} atm 下完成 {t_min:.0}–{t_max:.0} K 连续热力学平衡扫描（{steps} 点）"
+            "在 P = {pressure_bar:.2} bar 下完成 {t_min:.0}–{t_max:.0} K 连续热力学平衡扫描（{steps} 点）"
         ),
     };
 
     Ok(InorganicSweepResult {
         mode: mode_seen,
-        pressure_atm,
+        pressure_bar,
         transition_temp_k,
         species_keys: keys_set.into_keys().collect(),
         points,
@@ -3030,7 +3030,7 @@ mod tests {
             ],
             temp_k: 298.15,
             solvent: "water".into(),
-            pressure_atm: None,
+            pressure_bar: None,
         };
         let res = solve_equilibrium_with_conn(None, &req_redox).unwrap();
         assert!(res.reacted);
@@ -3057,7 +3057,7 @@ mod tests {
             ],
             temp_k: 298.15,
             solvent: "water".into(),
-            pressure_atm: None,
+            pressure_bar: None,
         };
         let ksp_res = solve_equilibrium_with_conn(None, &req_ksp).unwrap();
         assert!(ksp_res.reacted);
@@ -3082,7 +3082,7 @@ mod tests {
             ],
             temp_k: 298.15,
             solvent: "water".into(),
-            pressure_atm: None,
+            pressure_bar: None,
         };
         let scn_res = solve_equilibrium_with_conn(None, &req_scn).unwrap();
         assert!(scn_res.reacted);
@@ -3107,7 +3107,7 @@ mod tests {
             }],
             temp_k: 298.15,
             solvent: "neat".into(),
-            pressure_atm: None,
+            pressure_bar: None,
         };
         let res_low = solve_equilibrium_at_path(&db, &req_low).unwrap();
         assert!(!res_low.reacted, "CaCO3 should not decompose at 298 K");
@@ -3134,7 +3134,7 @@ mod tests {
             }],
             temp_k: 650.0,
             solvent: "neat".into(),
-            pressure_atm: None,
+            pressure_bar: None,
         };
         let res_nh4cl = solve_equilibrium_at_path(&db, &req_nh4cl).unwrap();
         assert!(res_nh4cl.reacted, "NH4Cl should decompose at 650 K");
@@ -3161,7 +3161,7 @@ mod tests {
             ],
             temp_k: 500.0,
             solvent: "neat".into(),
-            pressure_atm: None,
+            pressure_bar: None,
         };
         let res_cuo = solve_equilibrium_at_path(&db, &req_cuo).unwrap();
         assert!(res_cuo.reacted, "CuO + H2 must react at 500 K");
@@ -3189,7 +3189,7 @@ mod tests {
             ],
             temp_k: 298.15,
             solvent: "neat".into(),
-            pressure_atm: Some(1.0),
+            pressure_bar: Some(1.0),
         };
         let res_p4s3 = solve_equilibrium_at_path(&db, &req_p4s3).unwrap();
         eprintln!("P4S3 + conc HNO3 => eq: {} | dG: {} | summary: {}", res_p4s3.equation_text, res_p4s3.delta_g_kj, res_p4s3.summary_zh);
@@ -3209,7 +3209,7 @@ mod tests {
             ],
             temp_k: 298.15,
             solvent: "water".into(),
-            pressure_atm: Some(1.0),
+            pressure_bar: Some(1.0),
         };
         let res_nh4no3 = solve_equilibrium_at_path(&db, &req_nh4no3).unwrap();
         assert!(res_nh4no3.reacted && res_nh4no3.products.iter().any(|p| p.formula == "H4N2O3"), "Expected NH4NO3, got {:?}", res_nh4no3.products);
@@ -3222,7 +3222,7 @@ mod tests {
             ],
             temp_k: 298.15,
             solvent: "neat".into(),
-            pressure_atm: Some(1.0),
+            pressure_bar: Some(1.0),
         };
         let res_fecl3 = solve_equilibrium_at_path(&db, &req_fecl3).unwrap();
         assert!(res_fecl3.reacted && res_fecl3.products.iter().any(|p| p.formula == "Cl3Fe"), "Expected FeCl3, got {:?}", res_fecl3.products);
@@ -3235,7 +3235,7 @@ mod tests {
             ],
             temp_k: 298.15,
             solvent: "water".into(),
-            pressure_atm: Some(1.0),
+            pressure_bar: Some(1.0),
         };
         let res_ag2s = solve_equilibrium_at_path(&db, &req_ag2s).unwrap();
         assert!(res_ag2s.reacted && res_ag2s.products.iter().any(|p| p.formula == "Ag2S"), "Expected Ag2S, got {:?}", res_ag2s.products);
@@ -3264,7 +3264,7 @@ mod tests {
             t_min_k: 280.0,
             t_max_k: 360.0,
             steps: 5,
-            pressure_atm: Some(1.0),
+            pressure_bar: Some(1.0),
             solvent: "water".into(),
         };
         let aq_sweep = sweep_inorganic_equilibrium_with_conn(None, &req_aq).unwrap();
@@ -3287,7 +3287,7 @@ mod tests {
             t_min_k: 600.0,
             t_max_k: 1400.0,
             steps: 9,
-            pressure_atm: Some(1.0),
+            pressure_bar: Some(1.0),
             solvent: "neat".into(),
         };
         let res_1atm = crate::kb_sqlite::with_db_at_path_readonly(&db, |conn| {
@@ -3299,9 +3299,9 @@ mod tests {
         let tc = res_1atm.transition_temp_k.unwrap();
         assert!(tc > 900.0 && tc < 1300.0, "CaCO3 decomposition crossover should be ~1150 K, got {tc}");
 
-        // 低压 (0.05 atm) 应使分解拐点明显下降（勒夏特列原理）
+        // 低压 (0.05 bar) 应使分解拐点明显下降（勒夏特列原理）
         let req_low_p = InorganicSweepRequest {
-            pressure_atm: Some(0.05),
+            pressure_bar: Some(0.05),
             ..req_caco3
         };
         let res_low_p = crate::kb_sqlite::with_db_at_path_readonly(&db, |conn| {
@@ -3334,7 +3334,7 @@ mod tests {
             ],
             temp_k: 298.15,
             solvent: "acetonitrile".into(),
-            pressure_atm: Some(1.0),
+            pressure_bar: Some(1.0),
         };
         let res = solve_equilibrium_with_conn(None, &req).unwrap();
         assert!(res.reacted, "Br2 + NaN3 must react");

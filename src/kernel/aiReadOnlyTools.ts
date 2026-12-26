@@ -7,7 +7,7 @@
  */
 
 import { computeMolecularAnnotation, formatCardFormulaSubscript } from './condensedFormula';
-import type { AiToolCall, AiToolDefinition } from './kernelBridge';
+import { isTauriRuntime, type AiToolCall, type AiToolDefinition } from './kernelBridge';
 import { computeSummary } from './localKernel';
 import { searchMechanismVisualAtlas } from './mechanismVisualAtlas';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from './pkaMicrospeciesEngine';
@@ -29,6 +29,7 @@ import {
   type SubstanceCategory,
 } from './substanceEncyclopedia';
 import type { ChemGraph } from './types';
+import { findSpeciesByQuery, searchSpeciesRegistry } from './speciesRegistry';
 
 export type ReadOnlyChemToolName =
   | 'get_canvas_state'
@@ -36,7 +37,9 @@ export type ReadOnlyChemToolName =
   | 'get_app_state_and_settings'
   | 'lookup_substance_encyclopedia'
   | 'search_reaction_mechanism_kb'
-  | 'run_chem_kernel_check';
+  | 'run_chem_kernel_check'
+  | 'search_species_registry'
+  | 'get_runtime_capabilities';
 
 export const READONLY_CHEM_TOOL_NAMES = new Set<string>([
   'get_canvas_state',
@@ -45,6 +48,8 @@ export const READONLY_CHEM_TOOL_NAMES = new Set<string>([
   'lookup_substance_encyclopedia',
   'search_reaction_mechanism_kb',
   'run_chem_kernel_check',
+  'search_species_registry',
+  'get_runtime_capabilities',
 ]);
 
 export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
@@ -53,7 +58,7 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'get_canvas_state',
       description:
-        '实时读取当前画布的完整状态，包括所有分子节点（id、名称、结构简式、分子式、分子量、备注、是否激活）、已有反应连线（含 edge_id）以及当前反应环境条件（温度 K、压力 atm、溶剂）。在操作、删除、修改或对画布物质运行推演前请先调用以获取准确 node_id / edge_id。',
+        '实时读取当前画布的完整状态，包括所有分子节点（id、名称、结构简式、分子式、分子量、备注、是否激活）、已有反应连线（含 edge_id）以及当前反应环境条件（温度 K、压力 bar、溶剂）。在操作、删除、修改或对画布物质运行推演前请先调用以获取准确 node_id / edge_id。',
       parameters: {
         type: 'object',
         properties: {},
@@ -145,6 +150,33 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'search_species_registry',
+      description:
+        '查询 Carbene 的同素异形体/晶型物种注册表（speciesId、名称、CAS、分子式、结构类型、标准态相态、结构 SMILES）。例如“磷”会列出白磷 P₄ 与红磷，“碳”会列出石墨/金刚石/C₆₀/无定形碳，“7704-34-9”会解析为通用硫默认 α-S₈。用于在添加/反应前确认正确物种与 CAS。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '名称、别名、CAS、speciesId 或分子式（如 磷、白磷、7704-34-9、石墨、C60）' },
+        },
+        required: ['query'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_runtime_capabilities',
+      description:
+        '读取当前 Carbene 运行时的真实计算能力与模型状态：桌面/Web、chem-core WASM、xTB 是否可用、ReactionT5 / GraphEdit / Barrier-GNN 等模型是否已安装并就绪、ONNX 套件模型列表、当前半衰期观察窗阈值。用于在解释能垒缺失、反应推演能力限制或决定是否建议用户下载模型前，先确认软件真实状态，禁止编造能力。',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
 ];
 
 export interface ExecutedReadOnlyToolTrace {
@@ -190,7 +222,7 @@ export async function executeReadOnlyChemTool(
       const pNames = e.products.map((p) => doc.nodes.find((n) => n.id === p.node_id)?.title ?? p.node_id).join(' + ');
       return `${idx + 1}. edge_id="${e.id}" | ${rNames} → ${pNames}（条件: ${e.reagents_text || '—'}，步骤: ${e.step_label || '—'}${e.user_edited ? '，已人工编辑' : ''}）`;
     });
-    const condLine = `当前环境条件: T=${sandboxConditions.tempK} K (${(sandboxConditions.tempK - 273.15).toFixed(1)} °C), P=${sandboxConditions.pressureAtm} atm, 溶剂=${sandboxConditions.solvent}`;
+    const condLine = `当前环境条件: T=${sandboxConditions.tempK} K (${(sandboxConditions.tempK - 273.15).toFixed(1)} °C), P=${sandboxConditions.pressureBar} bar, 溶剂=${sandboxConditions.solvent}`;
     const resultText = [
       condLine,
       `画布节点 (${doc.nodes.length}):`,
@@ -242,8 +274,13 @@ export async function executeReadOnlyChemTool(
         : report?.stage1DeltaGKjMol !== undefined
           ? `一阶段估算 ΔG: ${report.stage1DeltaGKjMol} kJ/mol`
           : '实时 ΔG: 尚未核算',
-      report?.deltaGDaggerKjMol !== undefined ? `活化能垒 ΔG‡: ${report.deltaGDaggerKjMol} kJ/mol` : '',
+      report?.deltaGDaggerKjMol !== undefined
+      ? `活化能垒 ΔG‡: ${report.deltaGDaggerKjMol} kJ/mol（来源: ${report.barrierSource ?? '未注明'}）`
+      : '活化能垒 ΔG‡: 未计算',
       report?.safetyWarning ? `安全警报: ${report.safetyWarning}` : '',
+    report?.kineticsSummary ? `动力学/能垒: ${report.kineticsSummary}` : '',
+    report?.halfLifeLabel ? `半衰期: ${report.halfLifeLabel}` : '',
+    report?.autoMaterializeDeferredReason ? `未自动写入画布原因: ${report.autoMaterializeDeferredReason}` : '',
       report?.stage1Products && report.stage1Products.length > 0
         ? `产物列表: ${report.stage1Products.map((p) => `${p.title}(${p.formula})`).join('、')}`
         : '',
@@ -308,6 +345,92 @@ export async function executeReadOnlyChemTool(
       badge: '读取应用设置与组件状态',
       argsSummary,
       hitCount: 1,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
+    };
+  }
+
+  if (name === 'get_runtime_capabilities') {
+    const st = useWorkspaceStore.getState();
+    const modelList = st.onnxSuiteStatus?.models?.map((m: any) => ({
+      key: m.key,
+      name: m.name,
+      webSupported: Boolean(m.webSupported),
+      installed: Boolean(m.installed),
+      onnxReady: Boolean(m.onnxReady),
+      sizeBytes: m.sizeBytes,
+    })) ?? [];
+    const capabilities = st.capabilities
+      ? {
+          xtb: st.capabilities.xtb,
+          obabel: st.capabilities.obabel,
+          onnx: st.capabilities.onnx,
+        }
+      : null;
+    const payload = {
+      runtime: isTauriRuntime() ? 'desktop(Tauri)' : 'web',
+      version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'unknown',
+      capabilities,
+      reactionModelStatus: st.reactionModelStatus
+        ? { installed: st.reactionModelStatus.installed, onnxReady: Boolean(st.reactionModelStatus.onnxReady), pythonAvailable: st.reactionModelStatus.pythonAvailable, depsOk: Boolean(st.reactionModelStatus.depsOk), message: st.reactionModelStatus.message }
+        : null,
+      graphEditModelStatus: st.graphEditModelStatus
+        ? { installed: st.graphEditModelStatus.installed, onnxReady: st.graphEditModelStatus.onnxReady, message: st.graphEditModelStatus.message }
+        : null,
+      onnxSuiteStatus: st.onnxSuiteStatus
+        ? { installedCount: st.onnxSuiteStatus.installedCount, totalCount: st.onnxSuiteStatus.totalCount, models: modelList }
+        : null,
+      reactionHalfLifeThresholdSec: st.reactionHalfLifeThresholdSec,
+      notes:
+        'Web 端不能运行桌面 xTB/ORT；Web 可运行 chem-core WASM、GraphEdit-BE ONNX 与用户安装的小模型；未安装 Barrier-GNN/ReactionT5 时必须显示“未计算/未安装”，不得假定可用。',
+    };
+    const resultText = JSON.stringify(payload, null, 2);
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `运行能力 · ${payload.runtime}`,
+      argsSummary,
+      hitCount: 1,
+      status: 'ok',
+      resultPreview: makePreview(resultText),
+      resultText,
+    };
+  }
+
+  if (name === 'search_species_registry') {
+    const q = String(args.query || '').trim();
+    const exact = q ? findSpeciesByQuery(q) : null;
+    const hits = q ? searchSpeciesRegistry(q) : [];
+    if (hits.length === 0 && !exact) {
+      const msg = `物种注册表未找到与「${q}」匹配的同素异形体/晶型条目。`;
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: `物种注册表("${q}") · 0 条`,
+        argsSummary,
+        hitCount: 0,
+        status: 'empty',
+        resultPreview: msg,
+        resultText: msg,
+      };
+    }
+    const rows = hits.map((sp) => {
+      const counts = Object.entries(sp.elementCounts).map(([z, c]) => `${z}×${c}`).join(' ');
+      return [
+        `speciesId=${sp.speciesId} | 名称=${sp.nameZh} / ${sp.nameEn} | CAS=${sp.casPrimary ?? '—'}${sp.casAliases?.length ? ` (通用别名 CAS: ${sp.casAliases.join(', ')})` : ''}`,
+        `分子式=${sp.formulaDisplay} | 计量单元=${sp.formulaUnit} | 元素计数=${counts} | MW=${sp.mw}`,
+        `结构类型=${sp.structureKind} | 晶型/形态=${sp.allotrope ?? '—'} | STP 相态=${sp.phaseAtSTP} | 热力学键=${sp.thermoKey ?? '—'}`,
+        sp.notes ? `说明: ${sp.notes}` : '',
+      ].filter(Boolean).join('\n');
+    });
+    const resultText = (exact ? `默认解析: ${exact.speciesId} — ${exact.nameZh}\n\n` : '') + rows.join('\n\n');
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `物种注册表("${q}") · 命中 ${rows.length || 1} 条`,
+      argsSummary,
+      hitCount: rows.length || 1,
       status: 'ok',
       resultPreview: makePreview(resultText),
       resultText,

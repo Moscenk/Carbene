@@ -1,3 +1,4 @@
+import { clampReactionHalfLifeThresholdSec, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC, decideReactionAutoMaterialization } from '../kernel/reactionTimePolicy';
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import { resolveMediumState } from '../kernel/mediumState';
 import {
@@ -606,7 +607,7 @@ export interface EdgeThermoEntry {
   halfLifeLabel?: string;
   source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   tempK: number;
-  pressureAtm?: number;
+  pressureBar?: number;
   solvent?: SandboxSolvent;
   verdict: string;
   summary: string;
@@ -1280,6 +1281,8 @@ export interface WorkspaceState {
   nameDisplayLocale: 'zh' | 'en';
   /** 2D 分子化学键与离域大Π键统一渲染线宽（CSS px，默认 1.0，范围 0.5–2.5） */
   bondStrokeWidth: number;
+  /** 反应动力学观察窗（半衰期阈值，秒；默认 24 h，可在设置中选预设或自定义） */
+  reactionHalfLifeThresholdSec: number;
   /** 顶栏状态指示灯在任务完成/成功/失败后的颜色持续时长（秒，默认 3s） */
   statusLightDurationSec: number;
   /** 顶栏状态指示灯瞬态提示（成功绿 / 警告黄 / 失败红） */
@@ -1517,6 +1520,9 @@ export interface WorkspaceState {
     kineticsSummary?: string;
     deltaGDaggerKjMol?: number;
     halfLifeLabel?: string;
+    halfLifeSeconds?: number | null;
+    barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | 'BEP-Eyring' | null;
+    autoMaterializeDeferredReason?: string;
     curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
     mechanismName?: string;
     mechanismStages?: MechanismStageSummary[];
@@ -1571,7 +1577,7 @@ export interface WorkspaceState {
     edgeId: string,
     tempK?: number,
     solventOverride?: SandboxSolvent,
-    pressureAtm?: number
+    pressureBar?: number
   ) => Promise<void>;
   clearCanvas: () => void;
   deleteNode: (nodeId: string) => Promise<void>;
@@ -1649,6 +1655,7 @@ export interface WorkspaceState {
   setCardShowMw: (show: boolean) => void;
   setNameDisplayLocale: (locale: 'zh' | 'en') => void;
   setBondStrokeWidth: (width: number) => void;
+  setReactionHalfLifeThresholdSec: (seconds: number) => void;
   setStatusLightDurationSec: (sec: number) => void;
   flashStatusLight: (tone: 'success' | 'warning' | 'error', text: string) => void;
   pushStatusHistory: (level: StatusHistoryEntry['level'], message: string) => void;
@@ -2617,6 +2624,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     return 1.0;
   })(),
+  reactionHalfLifeThresholdSec: (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_reaction_half_life_threshold_sec') : null;
+      if (raw !== null && raw !== '') {
+        const n = Number(raw);
+        if (Number.isFinite(n)) return clampReactionHalfLifeThresholdSec(n);
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC;
+  })(),
   statusLightDurationSec: (() => {
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_status_light_duration_sec') : null;
@@ -2688,7 +2707,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   autosaveIntervalSec: loadNumericPref(AUTOSAVE_INTERVAL_KEY, 30, 0, 3600),
   autosaveMaxCount: loadNumericPref(AUTOSAVE_MAX_COUNT_KEY, 5, 1, 50),
   unitTemp: initialExtPrefs.unitTemp ?? 'C',
-  unitPressure: initialExtPrefs.unitPressure ?? 'atm',
+  unitPressure: initialExtPrefs.unitPressure ?? 'bar',
   unitAmount: initialExtPrefs.unitAmount ?? 'mmol',
   unitMass: initialExtPrefs.unitMass ?? 'g',
   unitEnergy: initialExtPrefs.unitEnergy ?? 'kJ/mol',
@@ -4314,7 +4333,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         prevUsed !== undefined &&
         (prevUsed.solvent !== nextCond.solvent ||
           prevUsed.tempK !== nextCond.tempK ||
-          (prevUsed.pressureAtm ?? 1.0) !== (nextCond.pressureAtm ?? 1.0) ||
+          (prevUsed.pressureBar ?? 1.0) !== (nextCond.pressureBar ?? 1.0) ||
           prevUsed.equiv !== nextCond.equiv);
       const solventChanged = patch.solvent !== undefined && patch.solvent !== s.sandboxConditions.solvent;
       let nextDoc = s.doc;
@@ -4399,7 +4418,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         .sort((a, b) => a.id.localeCompare(b.id)),
       solvent: mergedCond.solvent,
       tempK: Number(mergedCond.tempK.toFixed(2)),
-      pressureAtm: Number((mergedCond.pressureAtm ?? 1.0).toFixed(4)),
+      pressureBar: Number((mergedCond.pressureBar ?? 1.0).toFixed(4)),
       equiv: mergedCond.equiv,
     });
 
@@ -4551,6 +4570,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           kineticsSummary: res.kineticsSummary,
           deltaGDaggerKjMol: res.deltaGDaggerKjMol,
           halfLifeLabel: res.halfLifeLabel,
+          halfLifeSeconds: res.halfLifeSeconds,
+          barrierSource: res.barrierSource,
           curvedArrowSuggestions: res.curvedArrowSuggestions,
           recommendedSolvent: res.recommendedSolvent,
           solventConflict: res.solventConflict,
@@ -4661,6 +4682,68 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         competingPathways: res.competingPathways,
         focusNodeIds: spawnedSolventFocusIds,
       };
+    }
+
+    // 半衰期观察窗策略：半衰期超过用户阈值时不自动把产物写入画布/生成反应卡片，
+    // 只在「扩展信息 → 反应」报告中展示路径与动力学信息，由用户手动确认写入。
+    if (res.halfLifeSeconds !== undefined && res.halfLifeSeconds !== null && Number.isFinite(res.halfLifeSeconds)) {
+      const decision = decideReactionAutoMaterialization(
+        res.halfLifeSeconds,
+        get().reactionHalfLifeThresholdSec ?? DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC
+      );
+      if (!decision.autoMaterialize) {
+        set({
+          lastSandboxReport: {
+            title: res.title,
+            summary: `${res.summary}\n${decision.reason}`,
+            safetyWarning: res.safetyWarning,
+            writeError: undefined,
+            conditionFingerprint: runFingerprint,
+            isStale: false,
+            stoichNotice: res.stoichNotice,
+            stoichSummary: res.stoichSummary,
+            confidenceTier: res.confidenceTier,
+            stage1DeltaGKjMol: res.deltaGKjMol,
+            kineticsSummary: res.kineticsSummary,
+            deltaGDaggerKjMol: res.deltaGDaggerKjMol,
+            halfLifeLabel: res.halfLifeLabel,
+            halfLifeSeconds: res.halfLifeSeconds,
+            barrierSource: res.barrierSource,
+            autoMaterializeDeferredReason: decision.reason,
+            curvedArrowSuggestions: res.curvedArrowSuggestions,
+            recommendedSolvent: res.recommendedSolvent,
+            solventConflict: res.solventConflict,
+            conditionsUsed: res.conditionsUsed ?? mergedCond,
+            competingPathways: res.competingPathways,
+            stage1Products: sortStage1Products(
+              res.newNodes.map((bp) => ({
+                title: bp.title,
+                formula: computeSummary(bp.graph).formula,
+                notes: bp.notes,
+                graph: cloneGraph(bp.graph),
+              }))
+            ),
+            stage1ReactantIds: selectedNodes.map((n) => n.id),
+            stage1ReagentsText: res.title,
+            stage1StepLabel: res.title,
+            funnelStage: res.funnelStage,
+            stage1Blocked: res.stage1Blocked,
+            stage2Resolved: res.stage2Resolved,
+            isStage2Running: false,
+          },
+          ...deriveLegacyFlagsFromLayout(applyOpenWidget(get().workspaceLayout, 'reaction')),
+          statusMessage: `⏳ ${decision.reason}`,
+        });
+        return {
+          matched: true,
+          title: res.title,
+          summary: res.summary,
+          atlasId: res.atlasId,
+          safetyWarning: res.safetyWarning,
+          competingPathways: res.competingPathways,
+          focusNodeIds: selectedNodes.map((n) => n.id),
+        };
+      }
     }
 
     // 预先计算上下文催化剂集合，确保幂等去重与产物公式比对同时覆盖：
@@ -5994,7 +6077,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  computeEdgeThermodynamics: async (edgeId, tempK = 298, solventOverride, pressureAtm) => {
+  computeEdgeThermodynamics: async (edgeId, tempK = 298.15, solventOverride, pressureBar) => {
     const state = get();
     const edge = state.doc.edges.find((e) => e.id === edgeId);
     if (!edge) return;
@@ -6009,7 +6092,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     const effectiveSolvent: SandboxSolvent =
       solventOverride ?? state.sandboxConditions.solvent ?? 'neat';
-    const effectivePressure = pressureAtm ?? state.sandboxConditions.pressureAtm ?? 1.0;
+    const effectivePressure = pressureBar ?? state.sandboxConditions.pressureBar ?? 1.0;
 
     set((s) => ({
       edgeThermoById: {
@@ -6019,7 +6102,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           deltaGDaggerKjMol: s.edgeThermoById[edgeId]?.deltaGDaggerKjMol ?? null,
           source: s.edgeThermoById[edgeId]?.source ?? 'L1-BDE-Est',
           tempK,
-          pressureAtm: effectivePressure,
+          pressureBar: effectivePressure,
           solvent: effectiveSolvent,
           verdict: '计算中…',
           summary: '正在计算反应热力学 ΔG…',
@@ -6043,7 +6126,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           equiv: edge.reactants[0]?.equiv ?? 1,
           solvent: effectiveSolvent,
           tempK,
-          pressureAtm: effectivePressure,
+          pressureBar: effectivePressure,
           enableStage2Verify: true,
         },
         {
@@ -6111,7 +6194,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             halfLifeLabel,
             source: report.deltaGSource ?? 'L1-BDE-Est',
             tempK,
-            pressureAtm: effectivePressure,
+            pressureBar: effectivePressure,
             solvent: effectiveSolvent,
             verdict,
             summary: report.summary,
@@ -6129,7 +6212,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             deltaGDaggerKjMol: null,
             source: 'L1-BDE-Est',
             tempK,
-            pressureAtm: effectivePressure,
+            pressureBar: effectivePressure,
             solvent: effectiveSolvent,
             verdict: '计算失败',
             summary: e instanceof Error ? e.message : String(e),
@@ -6452,8 +6535,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const condParts = [
       solventMap[sandboxConditions.solvent] ?? sandboxConditions.solvent,
       `${tempC}°C`,
-      ...(sandboxConditions.pressureAtm && sandboxConditions.pressureAtm !== 1
-        ? [`${sandboxConditions.pressureAtm} atm`]
+      ...(sandboxConditions.pressureBar && sandboxConditions.pressureBar !== 1
+        ? [`${sandboxConditions.pressureBar} bar`]
         : []),
       ...(lightLabel ? [lightLabel] : []),
       ...(sandboxConditions.catalyst?.trim() ? [`催化: ${sandboxConditions.catalyst.trim()}`] : []),
@@ -6542,8 +6625,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const condParts = [
       solventMap[sandboxConditions.solvent] ?? sandboxConditions.solvent,
       `${tempC}°C`,
-      ...(sandboxConditions.pressureAtm && sandboxConditions.pressureAtm !== 1
-        ? [`${sandboxConditions.pressureAtm} atm`]
+      ...(sandboxConditions.pressureBar && sandboxConditions.pressureBar !== 1
+        ? [`${sandboxConditions.pressureBar} bar`]
         : []),
       ...(lightLabel ? [lightLabel] : []),
       ...(sandboxConditions.catalyst?.trim() ? [`催化: ${sandboxConditions.catalyst.trim()}`] : []),
@@ -8173,6 +8256,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     set({ bondStrokeWidth: clamped });
   },
+  setReactionHalfLifeThresholdSec: (seconds) => {
+    const clamped = clampReactionHalfLifeThresholdSec(seconds);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_reaction_half_life_threshold_sec', String(clamped));
+      }
+    } catch {
+      // ignore
+    }
+    set({ reactionHalfLifeThresholdSec: clamped });
+  },
   setStatusLightDurationSec: (sec) => {
     const clamped = Math.max(1, Math.min(15, Math.round(Number(sec) || 3)));
     try {
@@ -8803,6 +8897,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       cardShowMw: s.cardShowMw,
       nameDisplayLocale: s.nameDisplayLocale,
       bondStrokeWidth: s.bondStrokeWidth,
+      reactionHalfLifeThresholdSec: s.reactionHalfLifeThresholdSec,
       statusLightDurationSec: s.statusLightDurationSec,
       networkProxyMode: s.networkProxyMode,
       networkProxyUrl: s.networkProxyUrl,
@@ -8897,6 +8992,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       if (typeof parsed.bondStrokeWidth === 'number' && Number.isFinite(parsed.bondStrokeWidth)) {
         st.setBondStrokeWidth(parsed.bondStrokeWidth);
+      }
+      if (typeof parsed.reactionHalfLifeThresholdSec === 'number' && Number.isFinite(parsed.reactionHalfLifeThresholdSec)) {
+        st.setReactionHalfLifeThresholdSec(parsed.reactionHalfLifeThresholdSec);
       }
       if (typeof parsed.statusLightDurationSec === 'number' && Number.isFinite(parsed.statusLightDurationSec)) {
         st.setStatusLightDurationSec(parsed.statusLightDurationSec);

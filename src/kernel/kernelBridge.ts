@@ -85,7 +85,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.1',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -1496,7 +1496,7 @@ export interface InorganicEquilibriumRequest {
   reactants: InorganicReactantInput[];
   tempK: number;
   solvent: string;
-  pressureAtm?: number;
+  pressureBar?: number;
 }
 
 export interface InorganicProductOutput {
@@ -1913,7 +1913,7 @@ export async function solveInorganicEquilibrium(
           isExcess: Boolean(r.isExcess),
         })),
         tempK: req.tempK ?? 298.15,
-        pressureAtm: req.pressureAtm ?? 1.0,
+        pressureBar: req.pressureBar ?? 1.0,
         solvent: req.solvent ?? 'neat',
         speciesPool: mergedPool,
       });
@@ -1951,7 +1951,7 @@ export interface InorganicSweepRequest {
   tMinK: number;
   tMaxK: number;
   steps?: number;
-  pressureAtm?: number;
+  pressureBar?: number;
   solvent?: string;
 }
 
@@ -1974,7 +1974,7 @@ export interface InorganicSweepPoint {
 
 export interface InorganicSweepResult {
   mode: string;
-  pressureAtm: number;
+  pressureBar: number;
   transitionTempK: number | null;
   speciesKeys: string[];
   points: InorganicSweepPoint[];
@@ -1997,7 +1997,7 @@ export async function sweepInorganicEquilibrium(
     const tMin = Math.max(150, request.tMinK);
     const tMax = Math.max(tMin + 20, request.tMaxK);
     const steps = Math.max(5, Math.min(45, request.steps ?? 25));
-    const pressureAtm = request.pressureAtm ?? 1.0;
+    const pressureBar = request.pressureBar ?? 1.0;
     const points: InorganicSweepPoint[] = [];
     const keySet = new Set<string>();
     let transitionTempK: number | null = null;
@@ -2013,7 +2013,7 @@ export async function sweepInorganicEquilibrium(
           isExcess: Boolean(r.isExcess),
         })),
         tempK,
-        pressureAtm,
+        pressureBar,
         solvent: request.solvent ?? 'neat',
         speciesPool: pool,
       });
@@ -2060,11 +2060,11 @@ export async function sweepInorganicEquilibrium(
 
     return {
       mode: 'wasm_gem_sweep',
-      pressureAtm,
+      pressureBar,
       transitionTempK,
       speciesKeys: Array.from(keySet),
       points,
-      summaryZh: `WASM 71 元素 GEM 连续温度扫描（${tMin.toFixed(0)}–${tMax.toFixed(0)} K，P = ${pressureAtm} atm，共 ${steps} 点）${transitionTempK ? `，热力学转折点 ≈ ${transitionTempK.toFixed(0)} K` : ''}`,
+      summaryZh: `WASM 71 元素 GEM 连续温度扫描（${tMin.toFixed(0)}–${tMax.toFixed(0)} K，P = ${pressureBar} bar，共 ${steps} 点）${transitionTempK ? `，热力学转折点 ≈ ${transitionTempK.toFixed(0)} K` : ''}`,
     };
   } catch {
     return null;
@@ -2403,7 +2403,7 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
     return invoke<AppUpdateInfo>('check_app_update');
   }
   const currentVersion =
-    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.1';
+    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0';
   const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   });

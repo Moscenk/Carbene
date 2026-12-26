@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Database, Download, FolderOpen, Globe, Languages, LayoutGrid, Maximize, Monitor, Palette, Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import {
+  REACTION_HALF_LIFE_PRESETS,
+  findMatchingHalfLifePresetIndex,
+  formatReactionHalfLifeThreshold,
+  eyringBarrierForHalfLifeSeconds,
+  eyringBarrierForHalfLifeKcal,
+} from '../kernel/reactionTimePolicy';
 import { formatBytesCompact } from '../kernel/computeEngineScheduler';
 import { isMobileRuntime } from '../kernel/runtimeEdition';
 import {
@@ -69,6 +76,105 @@ const CUSTOM_FIELD_GROUPS: Array<{
     ],
   },
 ];
+
+const HalfLifeThresholdSetting: React.FC = () => {
+  const thresholdSec = useWorkspaceStore((s) => s.reactionHalfLifeThresholdSec);
+  const setThreshold = useWorkspaceStore((s) => s.setReactionHalfLifeThresholdSec);
+  const [customHours, setCustomHours] = useState(() => Number((thresholdSec / 3600).toFixed(3)));
+  useEffect(() => {
+    setCustomHours(Number((thresholdSec / 3600).toFixed(3)));
+  }, [thresholdSec]);
+  const matchedIndex = findMatchingHalfLifePresetIndex(thresholdSec);
+  const sliderIndex = matchedIndex >= 0 ? matchedIndex : 2;
+  const selectedBarrierKj = eyringBarrierForHalfLifeSeconds(thresholdSec, 298.15);
+  const selectedBarrierKcal = eyringBarrierForHalfLifeKcal(thresholdSec, 298.15);
+  const applyCustom = () => {
+    const h = Number(customHours);
+    if (Number.isFinite(h) && h > 0) setThreshold(h * 3600);
+  };
+  return (
+    <div className="space-y-2 pt-2 border-t border-slate-800/70">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-slate-300">反应动力学观察窗（半衰期阈值）</span>
+        <span className="font-mono text-xs text-slate-200">{formatReactionHalfLifeThreshold(thresholdSec)}{matchedIndex >= 0 ? '（预设）' : '（自定义）'}</span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={REACTION_HALF_LIFE_PRESETS.length - 1}
+        step={1}
+        value={sliderIndex}
+        onChange={(e) => setThreshold(REACTION_HALF_LIFE_PRESETS[Number(e.target.value)].seconds)}
+        className="w-full accent-[var(--cb-accent)] cursor-pointer"
+        aria-label="反应半衰期观察窗预设：30 min、3 h、24 h、1 周、1 月、1 年"
+      />
+      <div className="flex justify-between text-[9px] text-slate-400 font-mono gap-1">
+        {REACTION_HALF_LIFE_PRESETS.map((preset, idx) => (
+          <button
+            key={preset.key}
+            type="button"
+            onClick={() => setThreshold(preset.seconds)}
+            className={`px-0.5 rounded ${matchedIndex === idx ? 'text-[var(--cb-accent)] font-semibold' : 'hover:text-slate-200'}`}
+            title={`${preset.label}：25 °C 参考 ΔG‡ ≈ ${eyringBarrierForHalfLifeSeconds(preset.seconds, 298.15) ?? '—'} kJ/mol`}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+      <div className="text-[10px] text-slate-400 leading-snug">
+        25 °C 参考：ΔG‡ ≈ <span className="font-mono text-slate-200">{selectedBarrierKj ?? '—'} kJ/mol</span>（{selectedBarrierKcal ?? '—'} kcal/mol）；三重分区：≤阈值直接可反应 / 阈值–1 年为极缓慢·长期风险灰区 / &gt;1 年按该温度下实质不反应。灰区不会直接判“不反应”。
+      </div>
+      <div className="text-[10px] text-slate-500 leading-snug">
+        半衰期按当前温度下 Eyring 模型估算；双分子反应还依赖初始浓度（本软件未自动补浓度项，默认参考 1 M 等摩尔，实际请以动力学实验为准）。
+      </div>
+      <div className="flex items-center gap-2 text-[11px] text-slate-300">
+        <span>自定义：</span>
+        <input
+          type="number"
+          min={0.0167}
+          step={0.5}
+          value={customHours}
+          onChange={(e) => setCustomHours(Number(e.target.value))}
+          onKeyDown={(e) => { if (e.key === 'Enter') applyCustom(); }}
+          className="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 font-mono text-xs text-slate-100"
+          aria-label="自定义半衰期阈值（小时）"
+        />
+        <span>小时</span>
+        <button type="button" onClick={applyCustom} className="px-2 py-0.5 rounded border border-[color:var(--cb-border)] text-slate-200 hover:border-[var(--cb-accent)]">应用</button>
+      </div>
+      <p className="text-[10px] text-slate-400 leading-snug">
+        超过该阈值的反应视为超出观察窗：不会自动写入画布，只在「扩展信息 → 反应」显示路径与能垒，需手动确认生成。
+      </p>
+    </div>
+  );
+};
+
+const RuntimeCapabilityCard: React.FC = () => {
+  const capabilities = useWorkspaceStore((s) => s.capabilities);
+  const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
+  const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
+  const onnxSuiteStatus = useWorkspaceStore((s) => s.onnxSuiteStatus);
+  const desktop = isTauriRuntime();
+  return (
+    <div className="space-y-1 pt-2 border-t border-slate-800/70 text-[11px] text-slate-300">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-slate-300">运行能力与模型状态</span>
+        <span className="px-1.5 py-0.5 rounded border border-[color:var(--cb-border)] font-mono text-[10px] text-slate-400">
+          {desktop ? '桌面 Tauri' : 'Web'}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px] text-slate-400">
+        <span>xTB</span><span className="font-mono">{capabilities?.xtb?.available ? '可用' : '不可用/未安装'}</span>
+        <span>ReactionT5</span><span className="font-mono">{reactionModelStatus?.installed ? (reactionModelStatus.onnxReady ? 'ONNX 就绪' : '已安装（依赖未就绪）') : '未安装'}</span>
+        <span>GraphEdit</span><span className="font-mono">{graphEditModelStatus?.onnxReady ? 'ONNX 就绪' : '内置 BE 核'}</span>
+        <span>ONNX 套件</span><span className="font-mono">{onnxSuiteStatus ? `${onnxSuiteStatus.installedCount}/${onnxSuiteStatus.totalCount}` : '状态未知'}</span>
+      </div>
+      <p className="text-[10px] text-slate-500 leading-snug">
+        Web 端使用 chem-core WASM 与内置 GraphEdit-BE 小模型；ReactionT5/Barrier-GNN 等重型模型按需下载缓存，不随首屏强制加载。任何未安装的模型都会明确显示为未就绪，不会伪装成可用。
+      </p>
+    </div>
+  );
+};
 
 export const ThemeModal: React.FC = () => {
   const open = useWorkspaceStore((s) => s.showThemeModal);
@@ -355,7 +461,7 @@ export const ThemeModal: React.FC = () => {
             <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">设置</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
-              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.1'}
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0'}
             </span>
           </div>
           <button
@@ -831,19 +937,31 @@ export const ThemeModal: React.FC = () => {
               <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-slate-300">粗细倍率（键 / 离域弧 / Clar 箭头 / 方括号 · 同时缩放图面键距、字体粗细与字号）</span>
-                  <span className="font-mono text-xs text-slate-200">{Math.min(2.0, bondStrokeWidth).toFixed(1)}×</span>
+                  <span className="font-mono text-xs text-slate-200 inline-flex items-center gap-1">
+                    {Math.min(2.0, bondStrokeWidth).toFixed(1)}×
+                    {Math.abs(bondStrokeWidth - 1.0) < 0.001 && <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] text-slate-400 font-sans">默认</span>}
+                  </span>
                 </div>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={2.0}
-                  step={0.1}
-                  value={bondStrokeWidth}
-                  onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
-                  className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                  aria-label="粗细倍率（0.5×–2.0×，1.0× = 1.0 px 标准键宽，同时缩放图面键距、字体粗细与字号）"
-                />
+                <div className="relative pb-4">
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.0}
+                    step={0.1}
+                    value={bondStrokeWidth}
+                    onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
+                    className="w-full accent-[var(--cb-accent)] cursor-pointer"
+                    aria-label="粗细倍率（0.5×–2.0×，1.0× = 1.0 px 标准键宽，同时缩放图面键距、字体粗细与字号）"
+                  />
+                  <div className="pointer-events-none absolute left-[33.333%] bottom-0 -translate-x-1/2 flex flex-col items-center gap-0.5">
+                    <span className="w-0 h-0 border-l-[4px] border-r-[4px] border-b-[6px] border-l-transparent border-r-transparent border-b-[var(--cb-accent)]" aria-hidden="true" />
+                    <span className="text-[9px] leading-none text-[var(--cb-accent)] whitespace-nowrap">1.0 默认</span>
+                  </div>
+                </div>
               </div>
+
+              <HalfLifeThresholdSetting />
+              <RuntimeCapabilityCard />
 
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-800/70">
                 <span className="text-xs text-slate-300">
@@ -1998,7 +2116,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.1')}
+                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0')}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">

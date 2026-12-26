@@ -32,6 +32,7 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 export type CanvasToolName =
   | 'add_molecule_node'
+  | 'add_substance_node'
   | 'add_reaction_route'
   | 'connect_reaction_edge'
   | 'update_node_notes'
@@ -72,6 +73,16 @@ export type CanvasToolArgs =
       tool: 'add_molecule_node';
       title: string;
       smiles: string;
+      notes?: string;
+      kind?: CanvasNodeKind;
+      spin_label?: string;
+      x?: number;
+      y?: number;
+    }
+  | {
+      tool: 'add_substance_node';
+      query: string;
+      title?: string;
       notes?: string;
       kind?: CanvasNodeKind;
       spin_label?: string;
@@ -129,7 +140,7 @@ export type CanvasToolArgs =
   | {
       tool: 'set_reaction_conditions';
       temp_k?: number;
-      pressure_atm?: number;
+      pressure_bar?: number;
       solvent?: string;
     }
   | {
@@ -231,6 +242,31 @@ export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
           y: { type: 'number', description: '可选画布 Y 坐标' },
         },
         required: ['title', 'smiles'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_substance_node',
+      description:
+        '按名称、CAS 号、同素异形体/晶型名或 SMILES 先查询 Carbene 本地物质百科与物种注册表（含斜方硫/白磷/红磷/石墨/金刚石/C60 等），解析成规范结构和物种元数据后，提议向画布新增一个物质节点（需用户人工批准后写入）。优先使用本工具而不是自行猜 SMILES。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '要添加的物质：中英文名、缩写、CAS 号、同素异形体名或 SMILES（如 白磷、10544-50-0、石墨、C60、乙腈）' },
+          title: { type: 'string', description: '可选自定义卡片标题；默认采用本地规范名称' },
+          notes: { type: 'string', description: '可选备注/用途/安全说明' },
+          kind: {
+            type: 'string',
+            enum: ['molecule', 'intermediate', 'transition_state', 'reagent'],
+            description: '节点类型，默认 molecule',
+          },
+          spin_label: { type: 'string', description: '可选自旋/相态徽标' },
+          x: { type: 'number', description: '可选画布 X 坐标' },
+          y: { type: 'number', description: '可选画布 Y 坐标' },
+        },
+        required: ['query'],
       },
     },
   },
@@ -406,13 +442,13 @@ export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
     type: 'function',
     function: {
       name: 'set_reaction_conditions',
-      description: '设置画布的反应环境条件（温度 K 或 ℃、压力 atm、反应溶剂/介质），用于后续反应推演与实时相态更新。',
+      description: '设置画布的反应环境条件（温度 K 或 ℃、压力 bar、反应溶剂/介质），用于后续反应推演与实时相态更新。',
       parameters: {
         type: 'object',
         properties: {
           temp_k: { type: 'number', description: '反应温度（开尔文 K，例如 298、373、500）' },
           temp_c: { type: 'number', description: '反应温度（摄氏度 °C，若提供将自动换算为 K）' },
-          pressure_atm: { type: 'number', description: '体系压力（atm，默认 1）' },
+          pressure_bar: { type: 'number', description: '体系压力（bar，默认 1 bar；底层统一以 bar 为标准单位）' },
           solvent: {
             type: 'string',
             enum: ['water', 'neat', 'ethanol', 'methanol', 'dmso', 'dmf', 'thf', 'dcm', 'toluene', 'acetonitrile', 'acidic', 'basic'],
@@ -695,6 +731,30 @@ function normalizeProposal(
     };
   }
 
+  if (name === 'add_substance_node') {
+    const query = asNonEmptyString(rawObj.query) || asNonEmptyString(rawObj.name) || asNonEmptyString(rawObj.cas);
+    if (!query) return null;
+    const title = asNonEmptyString(rawObj.title) || undefined;
+    const notes = asNonEmptyString(rawObj.notes) || undefined;
+    const kind = asOptionalNodeKind(rawObj.kind);
+    const spin_label = asNonEmptyString(rawObj.spin_label ?? rawObj.spinLabel) || undefined;
+    const x = asOptionalNumber(rawObj.x);
+    const y = asOptionalNumber(rawObj.y);
+    const details = [`查询: ${query}`];
+    if (title) details.push(`标题: ${title}`);
+    if (kind && kind !== 'molecule') details.push(`类型: ${kind}`);
+    if (notes) details.push(`备注: ${notes}`);
+    return {
+      id: rawId,
+      name,
+      label: '查库新增物质',
+      summary: `从本地物质/物种库解析「${query}」并提议写入画布`,
+      details,
+      args: { tool: 'add_substance_node', query, title, notes, kind, spin_label, x, y },
+      status: 'pending',
+    };
+  }
+
   if (name === 'add_reaction_route') {
     const routeTitle = asNonEmptyString(rawObj.title) || undefined;
     const rawNodes = Array.isArray(rawObj.nodes) ? rawObj.nodes : [];
@@ -889,12 +949,14 @@ function normalizeProposal(
     const rawTempK = asOptionalNumber(rawObj.temp_k);
     const rawTempC = asOptionalNumber(rawObj.temp_c);
     const temp_k = rawTempK ?? (rawTempC !== undefined ? Number((rawTempC + 273.15).toFixed(2)) : undefined);
-    const pressure_atm = asOptionalNumber(rawObj.pressure_atm);
+    const pressure_bar_val = asOptionalNumber(rawObj.pressure_bar);
+    const legacy_pressure_atm = asOptionalNumber(rawObj.pressure_atm);
+    const pressure_bar = pressure_bar_val ?? (legacy_pressure_atm !== undefined ? Math.round(legacy_pressure_atm * 1.01325 * 10000) / 10000 : undefined);
     const solvent = asNonEmptyString(rawObj.solvent) || undefined;
-    if (temp_k === undefined && pressure_atm === undefined && !solvent) return null;
+    if (temp_k === undefined && pressure_bar === undefined && !solvent) return null;
     const details: string[] = [];
     if (temp_k !== undefined) details.push(`温度：${temp_k} K (${(temp_k - 273.15).toFixed(1)} °C)`);
-    if (pressure_atm !== undefined) details.push(`压力：${pressure_atm} atm`);
+    if (pressure_bar !== undefined) details.push(`压力：${pressure_bar} bar`);
     if (solvent) details.push(`溶剂：${solvent}`);
     return {
       id: rawId,
@@ -902,7 +964,7 @@ function normalizeProposal(
       label: '设置反应条件',
       summary: `更新反应环境（${details.join(' · ')}）`,
       details,
-      args: { tool: 'set_reaction_conditions', temp_k, pressure_atm, solvent },
+      args: { tool: 'set_reaction_conditions', temp_k, pressure_bar, solvent },
       status: 'pending',
     };
   }
@@ -1372,6 +1434,59 @@ export async function executeCanvasToolProposal(
       : `已写入分子「${args.title}」（${computeSummary(graph).formula}）`;
   }
 
+  if (args.tool === 'add_substance_node') {
+    const hit = await lookupStructureByName(args.query);
+    if (!hit || !hit.smiles) throw new Error(`本地物质库未能解析「${args.query}」`);
+    const nodeId = `node-ai-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const title = args.title?.trim() || hit.name;
+    const { graph, resolvedSmiles, repairNote } = await buildAnalyzedGraphFromSmiles(
+      hit.smiles,
+      nodeId,
+      title
+    );
+    const meta = hit.speciesMeta;
+    const doc = useWorkspaceStore.getState().doc;
+    const x = args.x ?? 80 + (doc.nodes.length % 4) * 340;
+    const y = args.y ?? 120 + Math.floor(doc.nodes.length / 4) * 280;
+    const newNode: CanvasNode = {
+      id: nodeId,
+      title,
+      x,
+      y,
+      kind: args.kind,
+      spin_label: args.spin_label,
+      graph,
+      notes:
+        args.notes ||
+        `由 AI 副驾驶查库并经人工批准写入（${hit.name}${meta?.cas ? ` · CAS ${meta.cas}` : ''}；SMILES: ${resolvedSmiles}）`,
+      iupac_en: meta?.nameEn,
+      common_name: meta?.commonNameZh,
+      ...(meta
+        ? {
+            species_id: meta.speciesId,
+            allotrope: meta.allotrope,
+            structure_kind: meta.structureKind,
+            cas: meta.cas,
+            formula_unit: meta.formulaUnit,
+            thermo_key: meta.thermoKey,
+            phase_at_stp: meta.phaseAtSTP,
+          }
+        : {}),
+    };
+    useWorkspaceStore.setState((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
+      activeNodeId: nodeId,
+      editingNodeId: null,
+      statusMessage: `已批准并写入物质「${title}」（${computeSummary(graph).formula}）`,
+    }));
+    void useWorkspaceStore.getState().refreshActive3D();
+    return repairNote
+      ? `已写入物质「${title}」（${computeSummary(graph).formula}）· ${repairNote}`
+      : `已写入物质「${title}」（${computeSummary(graph).formula}）`;
+  }
+
   if (args.tool === 'add_reaction_route') {
     const doc = useWorkspaceStore.getState().doc;
     const baseY =
@@ -1605,7 +1720,7 @@ export async function executeCanvasToolProposal(
     const st = useWorkspaceStore.getState();
     const patch: Record<string, unknown> = {};
     if (args.temp_k !== undefined) patch.tempK = Math.max(10, Math.min(5000, args.temp_k));
-    if (args.pressure_atm !== undefined) patch.pressureAtm = Math.max(0.001, Math.min(1000, args.pressure_atm));
+    if (args.pressure_bar !== undefined) patch.pressureBar = Math.max(0.0001, Math.min(10000, args.pressure_bar));
     if (args.solvent) patch.solvent = args.solvent;
     st.setSandboxConditions(patch as Parameters<typeof st.setSandboxConditions>[0]);
     st.flashStatusLight('success', '条件已更新');

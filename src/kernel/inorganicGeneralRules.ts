@@ -8,6 +8,8 @@ import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
 import { balanceReactionEquation } from './dagAndExport';
 import { isAnhydrousNeat, isAqueousMedium, resolveMediumState } from './mediumState';
 import { evaluateNernstAcidRedox } from './inorganicRedoxEngine';
+import { estimateKineticBarrierBep } from './propertyReactivityEngine';
+import { estimateReactionDeltaGLocal } from './thermoLite';
 import type { CanvasNode, ChemGraph } from './types';
 import type {
   SandboxDeductionResult,
@@ -71,6 +73,8 @@ function mkGraph(id: string, atoms: AtomInit[], bonds: BondInit[], explicitH = t
 const gH2O = () => mkGraph('gr-h2o', [{ id: 1, z: 8, x: 0, y: 0, ih: 2, lp: 2 }], []);
 const gO2 = () => mkGraph('gr-o2', [{ id: 1, z: 8, x: -24, y: 0, lp: 2 }, { id: 2, z: 8, x: 24, y: 0, lp: 2 }], [{ from: 1, to: 2, order: 2 }]);
 const gCO2 = () => mkGraph('gr-co2', [{ id: 1, z: 6, x: 0, y: 0 }, { id: 2, z: 8, x: -42, y: 0, lp: 2 }, { id: 3, z: 8, x: 42, y: 0, lp: 2 }], [{ from: 1, to: 2, order: 2 }, { from: 1, to: 3, order: 2 }]);
+const gN2 = () => mkGraph('gr-n2', [{ id: 1, z: 7, x: -20, y: 0, lp: 1 }, { id: 2, z: 7, x: 20, y: 0, lp: 1 }], [{ from: 1, to: 2, order: 3 }]);
+const gX2 = (halZ: number) => mkGraph(`gr-x2-${halZ}`, [{ id: 1, z: halZ, x: -18, y: 0, lp: 3 }, { id: 2, z: halZ, x: 18, y: 0, lp: 3 }], [{ from: 1, to: 2, order: 1 }]);
 const gSO2 = () => mkGraph('gr-so2', [{ id: 1, z: 16, x: 0, y: 0, lp: 1 }, { id: 2, z: 8, x: -38, y: 22, lp: 2 }, { id: 3, z: 8, x: 38, y: 22, lp: 2 }], [{ from: 1, to: 2, order: 2 }, { from: 1, to: 3, order: 2 }]);
 const gNH3 = () => mkGraph('gr-nh3', [{ id: 1, z: 7, x: 0, y: 0, ih: 3, lp: 1 }], []);
 const gNO = () => mkGraph('gr-no', [{ id: 1, z: 7, x: -22, y: 0, lp: 1, rad: 1 }, { id: 2, z: 8, x: 22, y: 0, lp: 2 }], [{ from: 1, to: 2, order: 2 }]);
@@ -258,6 +262,12 @@ function buildBalancedResult(opts: {
   reagentsText: string;
   reactionClass: string;
   deltaGKjMol?: number;
+  deltaGDaggerKjMol?: number;
+  halfLifeLabel?: string;
+  halfLifeSeconds?: number | null;
+  kineticsSummary?: string;
+  barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | 'BEP-Eyring' | null;
+  confidenceTier?: 'high' | 'competing' | 'out_of_domain';
   cond: SandboxReactionConditions;
 }): SandboxDeductionResult | null {
   const bal = balanceReactionEquation(
@@ -296,7 +306,12 @@ function buildBalancedResult(opts: {
     funnelStage: 'Stage 2A',
     reactionClass: opts.reactionClass,
     deltaGKjMol: opts.deltaGKjMol,
-    confidenceTier: 'high',
+    deltaGDaggerKjMol: opts.deltaGDaggerKjMol,
+    halfLifeLabel: opts.halfLifeLabel,
+    halfLifeSeconds: opts.halfLifeSeconds,
+    kineticsSummary: opts.kineticsSummary,
+    barrierSource: opts.barrierSource,
+    confidenceTier: opts.confidenceTier ?? 'high',
     title: opts.title,
     summary: opts.summary,
     conditionsUsed: opts.cond,
@@ -1198,21 +1213,84 @@ export function deduceGeneralInorganicAndOrganicRules(
         }
       }
 
-      // (i) 有机物高温完全燃烧：C_xH_yO_z + O2 (T >= 600 K) -> CO2 + H2O
-      if (o2Node && selectedNodes.length === 2 && (cond?.tempK ?? 298.15) >= 600 && orgG.atoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1 || a.atomic_num === 8)) {
+      // (i) 通用有机氧化/燃烧：只按元素去向和可用氧化剂生成产物，不按具体分子式分支。
+      //     温度不设硬性上限/下限门槛；温度只进入 ΔG‡ 与 Eyring 动力学判定。
+      const ORG_OXIDATION_ELEMENTS = new Set([6, 1, 8, 7, 16, 9, 17, 35, 53]);
+      const oxZs = new Set(orgG.atoms.map((a) => a.atomic_num));
+      const isOxidizableOrganic = oxZs.has(6) && [...oxZs].every((z) => ORG_OXIDATION_ELEMENTS.has(z));
+      // 若条件中已指定/继承催化剂，优先交给对应催化规则（例如 Cu/Ag 醇氧化）；无催化剂的均相氧化/燃烧才在此按通用元素去向生成。
+      if (o2Node && selectedNodes.length === 2 && isOxidizableOrganic && !cond.catalyst) {
+        const oxidationProducts: Array<{ title: string; graph: ChemGraph; spinLabel?: string }> = [
+          { title: '二氧化碳', graph: gCO2() },
+        ];
+        const hydrogenCount = orgG.atoms.reduce((sum, a) => sum + (a.atomic_num === 1 ? 1 : 0) + (a.atomic_num === 1 ? 0 : (a.implicit_h ?? 0)), 0);
+        const hasN = oxZs.has(7);
+        const hasS = oxZs.has(16);
+        const halZList = [9, 17, 35, 53].filter((z) => oxZs.has(z));
+        if (hydrogenCount > 0) oxidationProducts.push({ title: '水 (H₂O)', graph: gH2O(), spinLabel: '产物' });
+        if (hasN) oxidationProducts.push({ title: '氮气 (N₂)', graph: gN2(), spinLabel: '产物' });
+        if (hasS) oxidationProducts.push({ title: '二氧化硫 (SO₂)', graph: gSO2(), spinLabel: '产物' });
+        const HAL_SYM: Record<number, string> = { 9: 'F', 17: 'Cl', 35: 'Br', 53: 'I' };
+        for (const hz of halZList) {
+          if (hydrogenCount > 0) {
+            oxidationProducts.push({ title: `${HAL_SYM[hz] === 'Cl' ? '氯化氢' : HAL_SYM[hz] === 'Br' ? '溴化氢' : HAL_SYM[hz] === 'F' ? '氟化氢' : '碘化氢'} (H${HAL_SYM[hz]})`, graph: gHX(hz), spinLabel: '产物' });
+          } else {
+            oxidationProducts.push({ title: `${HAL_SYM[hz]}₂`, graph: gX2(hz), spinLabel: '产物' });
+          }
+        }
+        const balanceProbe = balanceReactionEquation(
+          [orgNode.graph, o2Node.graph],
+          oxidationProducts.map((p) => p.graph)
+        );
+        let estimatedDeltaG: number | null = null;
+        let kinetic: ReturnType<typeof estimateKineticBarrierBep> | null = null;
+        if (balanceProbe && balanceProbe.balanced) {
+          const dgRes = estimateReactionDeltaGLocal(
+            [
+              { graph: orgNode.graph, coeff: balanceProbe.reactantCoeffs[0] },
+              { graph: o2Node.graph, coeff: balanceProbe.reactantCoeffs[1] },
+            ],
+            oxidationProducts.map((p, i) => ({ graph: p.graph, coeff: balanceProbe.productCoeffs[i] })),
+            cond.tempK,
+            cond.pressureBar ?? 1
+          );
+          estimatedDeltaG = dgRes.reliableDeltaGKjMol;
+          if (estimatedDeltaG !== null) {
+            kinetic = estimateKineticBarrierBep('combustion_alkane', estimatedDeltaG, cond.tempK);
+          }
+        }
+        const productNames = oxidationProducts.map((p) => p.title.replace(/\s*\([^)]*\)/, '')).join(' + ');
+        const confidenceTier: 'high' | 'competing' | 'out_of_domain' = kinetic
+          ? kinetic.kineticVerdict === 'kinetically_blocked'
+            ? 'out_of_domain'
+            : 'high'
+          : 'out_of_domain';
+        const kineticSummary = kinetic
+          ? `${kinetic.kineticVerdict === 'kinetically_blocked' ? '动力学受阻' : kinetic.kineticVerdict === 'needs_heating_or_catalyst' ? '需加热/催化剂或点火' : kinetic.kineticVerdict === 'room_temp_feasible' ? '室温时间尺度可行' : '快速'}（BEP/Eyring 模型估算：ΔG‡ ≈ ${kinetic.deltaGDaggerKjMol} kJ/mol，半衰期 ${kinetic.halfLifeLabel}，T=${cond.tempK} K）`
+          : 'ΔG/ΔG‡ 未能估算（热力学/动力学数据缺失），不能判定当前温度下的反应速率';
+        const summary =
+          `在 ${cond.tempK} K、${cond.pressureBar ?? 1} bar、${cond.solvent ?? 'neat'} 条件下，有机底物的 C/H/O/N/S/卤素按完全氧化去向（C→CO₂、H→H₂O、N→N₂、S→SO₂、卤素→HX 或 X₂）被 O₂ 氧化的守恒路径。` +
+          (estimatedDeltaG !== null ? `ΔG ≈ ${estimatedDeltaG} kJ/mol；` : 'ΔG 未知；') +
+          (kinetic
+            ? kinetic.kineticVerdict === 'kinetically_blocked'
+              ? `按 BEP/Eyring 模型估算（ΔG‡ ≈ ${kinetic.deltaGDaggerKjMol} kJ/mol，半衰期 ${kinetic.halfLifeLabel}）：热力学上有利但当前温度下动力学受阻，需要点火、高温或催化；不是“低于固定温度就不燃烧”的规则判定。`
+              : `按 BEP/Eyring 模型估算：ΔG‡ ≈ ${kinetic.deltaGDaggerKjMol} kJ/mol，半衰期 ${kinetic.halfLifeLabel}（模型估算，非实验实测）。`
+            : '由于缺少可用的热力学/能垒估算，无法判断当前温度下的动力学可行性（应显示 ΔG‡ 未计算）。');
         return buildBalancedResult({
           reactantNodes: [orgNode, o2Node],
-          products: [
-            { title: '二氧化碳', graph: gCO2() },
-            { title: '水 (H₂O)', graph: gH2O(), spinLabel: '产物' },
-          ],
-          title: `有机物完全燃烧（${orgNode.title} + O₂ —[点燃]→ CO₂ + H₂O）`,
-          summary:
-            '烃或含氧有机物在足量氧气中经点火克服引发能垒后，通过自由基链式氧化剧烈放热，完全燃烧生成 CO₂ 与 H₂O；若供氧或混合不足（尤其低 H/C 比烃类），易伴生不完全燃烧产物 CO 与积炭/烟炱。',
-          stepLabel: '完全燃烧',
+          products: oxidationProducts,
+          title: `有机物氧化/燃烧路径（${orgNode.title} + O₂ → ${productNames}）`,
+          summary,
+          stepLabel: '氧化 / 燃烧',
           reagentsText: '点燃',
           reactionClass: 'combustion',
-          deltaGKjMol: -890,
+          deltaGKjMol: estimatedDeltaG ?? undefined,
+          deltaGDaggerKjMol: kinetic?.deltaGDaggerKjMol,
+          halfLifeLabel: kinetic?.halfLifeLabel,
+          halfLifeSeconds: kinetic?.halfLifeSeconds,
+          kineticsSummary: kineticSummary,
+          barrierSource: kinetic ? 'BEP-Eyring' : null,
+          confidenceTier,
           cond,
         });
       }

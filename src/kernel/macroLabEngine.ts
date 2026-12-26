@@ -143,7 +143,7 @@ export interface MacroProcessSnapshot {
   solventName: string;
   solventBpC: number;
   targetTempC: number;
-  pressureAtm: number;
+  pressureBar: number;
   scaleMmol: number;
   deltaGKjMol: number | null;
   deltaGDaggerKjMol: number;
@@ -441,7 +441,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
 
   const targetTempK = Math.max(195, Math.min(1800, conditions.tempK || 298.15));
   const targetTempC = Math.round((targetTempK - 273.15) * 10) / 10;
-  const pressureAtm = Math.max(0.01, conditions.pressureAtm || 1);
+  const pressureBar = Math.max(0.01, conditions.pressureBar || 1);
 
   const solventKey = conditions.solvent || 'neat';
   const solventInfo = SOLVENT_META[solventKey] ?? { name: solventKey, bpC: 100, isAqueous: false, isDry: false };
@@ -710,7 +710,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
 
   // 推荐装置
   const recommendedApparatus: MacroApparatusId =
-    pressureAtm >= 3
+    pressureBar >= 3
       ? 'autoclave'
       : isSolidState
         ? 'test_tube_dry'
@@ -776,7 +776,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
       name: '不锈钢高压反应釜',
       subtitle: '高压/超沸点体系',
       recommended: recommendedApparatus === 'autoclave',
-      reason: `体系压力 ${pressureAtm} atm，需耐压密封釜与爆破片保护`,
+      reason: `体系压力 ${pressureBar} bar，需耐压密封釜与爆破片保护`,
     },
   ];
 
@@ -860,7 +860,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     const gasMmol = gasEvolution ? reactedExtMmol * gasEvolution.stoichPerLimiting : 0;
     const curTempK = curTempC + 273.15;
     const gasVolumeMl = gasEvolution
-      ? Math.round(((gasMmol * 1e-3 * 0.082057 * curTempK) / pressureAtm) * 1000 * 10) / 10
+      ? Math.round(((gasMmol * 1e-3 * 0.082057 * curTempK) / pressureBar) * 1000 * 10) / 10
       : 0;
     const prevGasMl = timeline.length > 0 ? timeline[timeline.length - 1].gasVolumeMl : 0;
     const gasRateMlPerSec = dt > 0 ? Math.max(0, (gasVolumeMl - prevGasMl) / dt) : 0;
@@ -921,7 +921,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     timeSec: 0,
     timeLabel: '0 s',
     kind: 'start',
-    text: `按 ${scaleMmol} mmol 规模投料（${solventInfo.name}，目标 ${targetTempC} °C，${pressureAtm} atm）`,
+    text: `按 ${scaleMmol} mmol 规模投料（${solventInfo.name}，目标 ${targetTempC} °C，${pressureBar} bar）`,
   });
   if (solventConflictWarning) {
     eventLog.push({
@@ -1045,7 +1045,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     `# 宏观实验记录单（Carbene v1.0）`,
     `- **反应**：${reactionTitle}`,
     `- **方程式**：${equationText}`,
-    `- **条件**：${solventInfo.name} · ${targetTempC} °C · ${pressureAtm} atm · 规模 ${scaleMmol} mmol`,
+    `- **条件**：${solventInfo.name} · ${targetTempC} °C · ${pressureBar} bar · 规模 ${scaleMmol} mmol`,
     `- **热力学/动力学**：ΔG ≈ ${deltaGKjMol} kJ/mol · ΔG‡ ≈ ${Math.round(baseBarrierKj)} kJ/mol · t½ ≈ ${halfLifeLabel}`,
     ``,
     `## 宏观现象预测`,
@@ -1080,7 +1080,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
         : solventInfo.name,
     solventBpC: solventInfo.bpC,
     targetTempC,
-    pressureAtm,
+    pressureBar,
     scaleMmol,
     deltaGKjMol,
     deltaGDaggerKjMol: Math.round(baseBarrierKj * 10) / 10,

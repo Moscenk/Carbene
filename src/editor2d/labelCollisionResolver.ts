@@ -104,15 +104,6 @@ export function segmentIntersectsRect(seg: Segment2D, rect: Rect2D, pad = 0): bo
   return t0 <= t1;
 }
 
-function pointToSegmentDist(px: number, py: number, seg: Segment2D): number {
-  const dx = seg.x2 - seg.x1;
-  const dy = seg.y2 - seg.y1;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq < 1e-9) return Math.hypot(px - seg.x1, py - seg.y1);
-  const t = Math.max(0, Math.min(1, ((px - seg.x1) * dx + (py - seg.y1) * dy) / lenSq));
-  return Math.hypot(px - (seg.x1 + t * dx), py - (seg.y1 + t * dy));
-}
-
 function computeAtomCoreRect(
   x: number,
   y: number,
@@ -253,11 +244,24 @@ export function resolveMoleculeBadgePlacements(
     const [ax, ay] = atom.pos_2d;
     const bondAngles = bondAnglesByAtom.get(req.atomId) ?? [];
     const gapBisectors = buildOpenGapBisectors(bondAngles);
-    const candidateAngles = [
-      ...gapBisectors,
+    // 稳定角度优先级：角标优先落在与 preferAngle 最近的开放键角扇区；
+    // 优先固定角度、只沿径向让出空间，避免粗细倍率变化时电荷/HBA 角标在多个象限间跳来跳去。
+    const angularDistance = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    const dedupeAngles = (angles: number[]) => {
+      const out: number[] = [];
+      for (const ang of angles) {
+        if (!out.some((prev) => angularDistance(prev, ang) < 0.02)) out.push(ang);
+      }
+      return out;
+    };
+    const preferRef = req.preferAngle ?? gapBisectors[0] ?? 0;
+    const sortAnglesByPreference = (angles: number[]) =>
+      angles.slice().sort((a, b) => angularDistance(a, preferRef) - angularDistance(b, preferRef));
+    const candidateAngles = dedupeAngles([
+      ...sortAnglesByPreference(gapBisectors),
       ...(req.preferAngle !== undefined ? [req.preferAngle] : []),
-      ...sweepAngles,
-    ];
+      ...sortAnglesByPreference(sweepAngles),
+    ]);
 
     const step = m.pad * 1.5;
     const radii = [
@@ -266,33 +270,25 @@ export function resolveMoleculeBadgePlacements(
       req.baseRadius + step * 2.2,
       req.baseRadius + step * 3.6,
       req.baseRadius + step * 5.2,
+      req.baseRadius + step * 7.2,
     ];
 
     let chosen: { x: number; y: number; box: Rect2D; score: number } | null = null;
 
-    for (let rIdx = 0; rIdx < radii.length; rIdx++) {
-      const r = radii[rIdx];
-      let bestAtRadius: { x: number; y: number; box: Rect2D; score: number } | null = null;
-
-      for (const ang of candidateAngles) {
+    // 严格沿用无撞键/无重叠约束，但先选稳定角度、再取该角度上最小可行半径
+    outerAngles: for (const ang of candidateAngles) {
+      for (const r of radii) {
         const cx = Math.round((ax + Math.cos(ang) * r) * 10) / 10;
         const cy = Math.round((ay + Math.sin(ang) * r) * 10) / 10;
         const box = makeCenteredRect(cx, cy, req.width, req.height);
-
-        // 严格检测与所有化学键线段是否碰撞
         let hitsBond = false;
-        let minSegDist = 999;
         for (const seg of segments) {
           if (segmentIntersectsRect(seg, box, m.pad * 0.65)) {
             hitsBond = true;
             break;
           }
-          const d = pointToSegmentDist(cx, cy, seg);
-          if (d < minSegDist) minSegDist = d;
         }
         if (hitsBond) continue;
-
-        // 严格检测与所有原子标签盒、孤对电子、已放角标是否重叠
         let hitsRect = false;
         for (const occ of occupiedRects) {
           if (rectsOverlap(box, occ, m.pad * 0.5)) {
@@ -301,30 +297,11 @@ export function resolveMoleculeBadgePlacements(
           }
         }
         if (hitsRect) continue;
-
-        // 评分：越远离化学键越优雅，略微偏好最大空旷扇区与自然象限
-        let score = Math.min(minSegDist, 40);
-        if (gapBisectors.length > 0) {
-          const dGap = Math.abs(Math.atan2(Math.sin(ang - gapBisectors[0]), Math.cos(ang - gapBisectors[0])));
-          score += (Math.PI - dGap) * 1.4;
-        }
-        if (req.preferAngle !== undefined) {
-          const dPref = Math.abs(Math.atan2(Math.sin(ang - req.preferAngle), Math.cos(ang - req.preferAngle)));
-          score += (Math.PI - dPref) * 0.45;
-        }
-
-        if (!bestAtRadius || score > bestAtRadius.score) {
-          bestAtRadius = { x: cx, y: cy, box, score };
-        }
-      }
-
-      if (bestAtRadius) {
-        chosen = bestAtRadius;
-        break;
+        chosen = { x: cx, y: cy, box, score: 0 };
+        break outerAngles;
       }
     }
 
-    // 极端致密结构兜底（理论上半径 +26 几乎总能找到空位）
     if (!chosen) {
       const ang = gapBisectors[0] ?? -Math.PI / 4;
       const r = req.baseRadius + step * 6;

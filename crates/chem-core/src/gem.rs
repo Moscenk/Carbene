@@ -60,7 +60,7 @@ pub struct GemSolveRequest {
     #[serde(default = "default_temp")]
     pub temp_k: f64,
     #[serde(default = "default_pressure")]
-    pub pressure_atm: f64,
+    pub pressure_bar: f64,
     #[serde(default)]
     pub solvent: String,
     /// Candidate thermodynamic species pool (from thermo_gem.json + optional ONNX out-of-table predictions)
@@ -435,9 +435,9 @@ fn fmt_coeff(m: f64) -> String {
 /// Solve an inorganic thermodynamic equilibrium problem using pure third-law GEM.
 pub fn solve_inorganic_gem(req: &GemSolveRequest) -> GemSolveResult {
     let temp_k = req.temp_k.clamp(100.0, 6000.0);
-    let pressure_atm = req.pressure_atm.clamp(1e-4, 1e4);
-    let gas_p_corr = if (pressure_atm - 1.0).abs() > 1e-6 {
-        R_KJ_MOL_K * temp_k * pressure_atm.ln()
+    let pressure_bar = req.pressure_bar.clamp(1e-4, 1e4);
+    let gas_p_corr = if (pressure_bar - 1.0).abs() > 1e-6 {
+        R_KJ_MOL_K * temp_k * pressure_bar.ln()
     } else {
         0.0
     };
@@ -930,7 +930,7 @@ mod tests {
                 GemReactantInput { formula: "AsF5".into(), moles: 3.0, title: "五氟化砷".into(), is_excess: false },
             ],
             temp_k: 298.15,
-            pressure_atm: 1.0,
+            pressure_bar: 1.0,
             solvent: "neat".into(),
             species_pool: sample_pool(),
         });
@@ -945,7 +945,7 @@ mod tests {
                 GemReactantInput { formula: "AsF5".into(), moles: 3.0, title: "五氟化砷".into(), is_excess: false },
             ],
             temp_k: 298.15,
-            pressure_atm: 1.0,
+            pressure_bar: 1.0,
             solvent: "neat".into(),
             species_pool: sample_pool(),
         });
@@ -959,7 +959,7 @@ mod tests {
                 GemReactantInput { formula: "AsF5".into(), moles: 3.0, title: "五氟化砷".into(), is_excess: false },
             ],
             temp_k: 298.15,
-            pressure_atm: 1.0,
+            pressure_bar: 1.0,
             solvent: "neat".into(),
             species_pool: sample_pool(),
         });
@@ -974,7 +974,7 @@ mod tests {
                 GemReactantInput { formula: "XeF4".into(), moles: 1.0, title: "XeF4".into(), is_excess: false },
             ],
             temp_k: 298.15,
-            pressure_atm: 1.0,
+            pressure_bar: 1.0,
             solvent: "neat".into(),
             species_pool: sample_pool(),
         });

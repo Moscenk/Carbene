@@ -573,7 +573,7 @@ export const MacroLabModal: React.FC = () => {
                         <circle cx="176" cy="54" r="14" fill="#0f172a" stroke="#94a3b8" strokeWidth="2" />
                         <line x1="176" y1="54" x2="184" y2="46" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" />
                         <text x="176" y="79" textAnchor="middle" fill="#fbbf24" fontSize="9" fontFamily="monospace">
-                          {snapshot.pressureAtm} atm
+                          {snapshot.pressureBar} bar
                         </text>
                       </g>
                     )}

@@ -103,7 +103,7 @@ export const PhaseDiagramModal: React.FC = () => {
 
   // T-x / P-x state
   const [presetId, setPresetId] = useState<string>(THERMO_SWEEP_PRESETS[0].id);
-  const [pressureAtm, setPressureAtm] = useState<number>(1.0);
+  const [pressureBar, setPressureBar] = useState<number>(1.0);
   const [cursorTempK, setCursorTempK] = useState<number>(THERMO_SWEEP_PRESETS[0].defaultTempK);
   const [canvasSweep, setCanvasSweep] = useState<InorganicSweepResult | null>(null);
   const [canvasLoading, setCanvasLoading] = useState(false);
@@ -129,8 +129,8 @@ export const PhaseDiagramModal: React.FC = () => {
   }, [showPhaseModal, setShowPhaseModal]);
 
   const offlineSweep = useMemo(
-    () => simulateOfflineThermoSweep(presetId, undefined, undefined, pressureAtm, 35),
-    [presetId, pressureAtm]
+    () => simulateOfflineThermoSweep(presetId, undefined, undefined, pressureBar, 35),
+    [presetId, pressureBar]
   );
 
   const pourbaix = useMemo(
@@ -189,7 +189,7 @@ export const PhaseDiagramModal: React.FC = () => {
         tMinK: 298.15,
         tMaxK: 1600,
         steps: 21,
-        pressureAtm,
+        pressureBar,
         solvent: 'neat',
       });
       if (!res || res.points.length === 0) {
@@ -578,7 +578,7 @@ export const PhaseDiagramModal: React.FC = () => {
                         系统总压 P
                       </span>
                       <span className="font-mono font-semibold cb-text-accent">
-                        {pressureAtm < 1 ? pressureAtm.toFixed(2) : pressureAtm.toFixed(1)} atm
+                        {pressureBar < 1 ? pressureBar.toFixed(2) : pressureBar.toFixed(1)} bar
                       </span>
                     </div>
                     <input
@@ -586,14 +586,14 @@ export const PhaseDiagramModal: React.FC = () => {
                       min={-2}
                       max={2.3}
                       step={0.05}
-                      value={Math.log10(pressureAtm)}
-                      onChange={(e) => setPressureAtm(Number(Math.pow(10, Number(e.target.value)).toPrecision(3)))}
+                      value={Math.log10(pressureBar)}
+                      onChange={(e) => setPressureBar(Number(Math.pow(10, Number(e.target.value)).toPrecision(3)))}
                       className="w-full cb-accent-accent"
                     />
                     <div className="flex justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 font-mono">
-                      <span>0.01 atm (真空)</span>
-                      <span>1 atm</span>
-                      <span>200 atm</span>
+                      <span>0.01 bar (真空)</span>
+                      <span>1 bar</span>
+                      <span>200 bar</span>
                     </div>
                   </div>
                 </div>
