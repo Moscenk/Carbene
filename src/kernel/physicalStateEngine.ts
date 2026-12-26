@@ -519,6 +519,8 @@ export function stripFormulaSuffixFromTitle(title: string): string {
   const base = m[1].trim();
   const inner = m[2].trim();
   if (!base) return s;
+  // (2+)/(2-)/(III) 等是离子电荷或氧化态，属于名称本身，不能当作冗余分子式剥离
+  if (/^[0-9]*[+\-−]$/.test(inner) || /^[IVXLCDM]+$/.test(inner)) return s;
   // 若括号内含数字/下标/↑↓/常见公式特征（如 H2O, p-TsOH, DIBAL-H, C7H4ClLiO3, NaCl, OH-），剥离避免与底部分子式和动态相态冲突
   const looksLikeFormulaOrAbbrev =
     /[0-9₀₁₂₃₄₅₆₇₈₉↑↓^+\-]/.test(inner) ||

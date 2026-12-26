@@ -70,6 +70,7 @@ import {
 } from '../kernel/universalReactionSandbox';
 import {
   autoCompleteSmallByproducts,
+  inspectSolventReagentConflicts,
   type CurvedArrowSuggestionLocal,
   type SolventConflictReport,
   type SolventRecommendation,
@@ -4424,7 +4425,37 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return fa.localeCompare(fb);
       });
 
-    const res = deduceUniverseSandboxReaction(selectedNodes, mergedCond);
+    // 若用户选中的红框溶剂卡片本身就在画布上，把它当普通反应物处理：
+    // 另选非冲突溶剂条件运行正常推演（例如 AsF₅ + DMSO → DMSO·AsF₅ 加合物），
+    // 而不是把溶剂卡当作特殊箭头终点或直接阻断反应。
+    const solventTitlePatterns: Partial<Record<SandboxSolvent, RegExp>> = {
+      water: /水|h2o|water/i,
+      protic_alcohol: /醇|alcohol/i,
+      dmso: /dmso|二甲基亚砜/i,
+      dmf: /dmf|二甲基甲酰胺/i,
+      acetonitrile: /乙腈|acetonitrile|mecn/i,
+      dcm: /二氯甲烷|dcm/i,
+      anhydrous_thf: /四氢呋喃|thf/i,
+      toluene: /甲苯|toluene/i,
+      ccl4: /四氯化碳|ccl4/i,
+      liquid_nh3: /液氨|ammonia|nh3/i,
+    };
+    const selectedSolventNode = selectedNodes.find(
+      (n) =>
+        (n.node_role === 'solvent_conflict' && n.solvent_conflict_meta?.solvent === mergedCond.solvent) ||
+        solventTitlePatterns[mergedCond.solvent]?.test(n.title)
+    );
+    let engineConditions = mergedCond;
+    if (selectedSolventNode) {
+      const otherSelected = selectedNodes.filter((n) => n.id !== selectedSolventNode.id);
+      if (otherSelected.length > 0) {
+        const preConflict = inspectSolventReagentConflicts(otherSelected, mergedCond.solvent, mergedCond.tempK);
+        if (preConflict && preConflict.severity === 'fatal') {
+          engineConditions = { ...mergedCond, solvent: preConflict.recommendedSolvent };
+        }
+      }
+    }
+    const res = deduceUniverseSandboxReaction(selectedNodes, engineConditions);
     if (!res.matched || res.newNodes.length === 0) {
       // 当检测到致命溶剂副反应冲突时，使用原生分子卡片（红框 + 溶剂标识）与原生反应连线展示溶剂参与反应，替代独立的悬浮红框
       let spawnedSolventFocusIds: string[] | undefined;
@@ -4484,45 +4515,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                 },
               });
             }
-            const nextEdges = [...curDoc.edges];
-            const hasLink = nextEdges.some(
-              (e) =>
-                e.step_label === '溶剂副反应' &&
-                e.reactants.some((r) => r.node_id === solventNodeId) &&
-                offendingNodes.some((on) => e.reactants.some((r) => r.node_id === on.id))
-            );
-            if (!hasLink && solventNodeId) {
-              nextEdges.push({
-                id: `edge-solv-${Date.now()}`,
-                reactants: [
-                  ...offendingNodes.map((n) => ({
-                    node_id: n.id,
-                    coeff: 1,
-                    equiv: 1,
-                    mass_g: null,
-                    moles_mmol: 1,
-                    is_limiting: true,
-                  })),
-                  {
-                    node_id: solventNodeId,
-                    coeff: 1,
-                    equiv: 1,
-                    mass_g: null,
-                    moles_mmol: 1,
-                    is_limiting: false,
-                  },
-                ],
-                products: [],
-                reagents_text: sc.shortReason,
-                step_label: '溶剂副反应',
-                yield_percent: 0,
-                arrow_kind: 'forward',
-                mechanism_arrows: [],
-              });
-            }
-            const recomputed = await recomputeCanvasDag({ ...curDoc, nodes: nextNodes, edges: nextEdges });
+            const recomputed = await recomputeCanvasDag({ ...curDoc, nodes: nextNodes });
             set({ doc: recomputed });
             if (solventNodeId) {
+              // 红框溶剂卡片已落下：把它和冲突试剂一起当作普通反应物，换用推荐非冲突溶剂条件
+              // 再走一次正常推演，生成真实的产物卡片与反应箭头（不再创建无产物的“终点”边）。
+              const retryIds = Array.from(new Set([...offendingNodes.map((n) => n.id), solventNodeId]));
+              const retried = await get().deduceSandboxReactionOnCanvas(retryIds, {
+                ...mergedCond,
+                solvent: sc.recommendedSolvent,
+              });
+              if (retried.matched) return retried;
               spawnedSolventFocusIds = [...offendingNodes.map((n) => n.id), solventNodeId];
             }
           } catch {

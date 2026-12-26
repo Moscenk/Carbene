@@ -2039,6 +2039,97 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
+  // 4b. 强路易斯酸 AsF5 + 高给体溶剂 DMSO → 1:1 配位加合物 DMSO·AsF5（正常作为反应物成键）
+  const asf5Node = findByFormula(['AsF5', 'F5As']);
+  const dmsoNode =
+    findByFormula(['C2H6OS']) ??
+    findBy(['dmso', '二甲基亚砜', 'dimethyl sulfoxide', 'methyl sulfoxide']);
+  if (asf5Node && dmsoNode && asf5Node.id !== dmsoNode.id) {
+    try {
+      const merged = cloneGraph(asf5Node.graph);
+      const asAtom = merged.atoms.find((a) => a.atomic_num === 33);
+      const dmsoCopy = cloneGraph(dmsoNode.graph);
+      const oAtomSource = dmsoCopy.atoms.find((a) => a.atomic_num === 8);
+      if (asAtom && oAtomSource) {
+        let nextId = Math.max(0, ...merged.atoms.map((a) => a.id), ...merged.bonds.map((b) => b.id)) + 1;
+        const idMap = new Map<number, number>();
+        const dx = asAtom.pos_2d[0] + 120 - oAtomSource.pos_2d[0];
+        const dy = asAtom.pos_2d[1] + 70 - oAtomSource.pos_2d[1];
+        for (const atom of dmsoCopy.atoms) {
+          const nid = nextId++;
+          idMap.set(atom.id, nid);
+          merged.atoms.push({
+            ...atom,
+            id: nid,
+            pos_2d: [atom.pos_2d[0] + dx, atom.pos_2d[1] + dy],
+            pos_3d: null,
+          });
+        }
+        for (const bond of dmsoCopy.bonds) {
+          merged.bonds.push({
+            ...bond,
+            id: nextId++,
+            from: idMap.get(bond.from)!,
+            to: idMap.get(bond.to)!,
+          });
+        }
+        const oAtom = merged.atoms.find((a) => a.id === idMap.get(oAtomSource.id))!;
+        asAtom.formal_charge = (asAtom.formal_charge ?? 0) - 1;
+        oAtom.formal_charge = (oAtom.formal_charge ?? 0) + 1;
+        merged.bonds.push({
+          id: nextId++,
+          from: oAtom.id,
+          to: asAtom.id,
+          order: 1,
+          stereo: 'None',
+          bond_style: 'Dative',
+        });
+        const analyzed = analyzeGraphLocal(merged, true).graph;
+        // 两性离子加合物中 As⁻/O⁺ 已饱和，避免自动补氢把配位氧误补成 O–H（C2H7 应为 C2H6）
+        const analyzedAs = analyzed.atoms.find((a) => a.id === asAtom.id);
+        const analyzedO = analyzed.atoms.find((a) => a.id === oAtom.id);
+        if (analyzedAs) {
+          analyzedAs.implicit_h = 0;
+          analyzedAs.explicit_zero_h = true;
+        }
+        if (analyzedO) {
+          analyzedO.implicit_h = 0;
+          analyzedO.explicit_zero_h = true;
+        }
+        analyzed.id = 'sb-dmso-asf5-adduct';
+        return {
+          matched: true,
+          title: '路易斯酸碱配位加合（AsF₅ + DMSO）',
+          summary: 'DMSO 的亚砜氧孤对电子配位至缺电子 AsF₅，形成 1:1 O→As 加合物（DMSO·AsF₅）；该加合放热强，需低温/惰性气氛控温。',
+          confidenceTier: 'high',
+          newNodes: [
+            {
+              tempKey: 'prod_adduct',
+              title: '二甲基亚砜·五氟化砷加合物（DMSO·AsF₅）',
+              spinLabel: '1:1 O→As 配位加合物',
+              notes: 'DMSO 高给体溶剂与 AsF₅ 强路易斯酸放热配位生成；红框仅标识溶剂冲突，两者按普通反应物成键。',
+              graph: analyzed,
+            },
+          ],
+          newEdges: [
+            {
+              reactantRefs: [`existing:${asf5Node.id}`, `existing:${dmsoNode.id}`],
+              productRefs: ['new:prod_adduct'],
+              reactantCoeffs: [1, 1],
+              productCoeffs: [1],
+              reagentsText: 'O→As 配位（DMSO 孤对电子给 AsF₅ 空轨道）',
+              stepLabel: '路易斯酸碱配位加合',
+              yieldPercent: 96,
+              arrowKind: 'forward',
+            },
+          ],
+        };
+      }
+    } catch {
+      // 配位加合图构建失败时继续后续规则
+    }
+  }
+
   // 5. 无机配合物：[Co(NH3)5Cl]2+ + H2O -> [Co(NH3)5]3+ -> [Co(NH3)5(H2O)]3+ + Cl-
   const coCl = findBy(['co(nh3)5cl', '氯五氨合钴']);
   const h2o = findByFormula(['H2O']);

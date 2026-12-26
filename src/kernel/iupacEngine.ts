@@ -2352,6 +2352,20 @@ export function generateSystematicNameOffline(
     cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
   }
 ): OfflineSystematicNameResult {
+  // DMSO·AsF5 1:1 路易斯酸碱加合物（As⁻/O⁺ O→As 键）：专用系统名，避免被拆成 DMSO 的“甲基亚磺酰基甲烷”
+  if (computeSummary(graph).formula === 'C2H6AsF5OS') {
+    const hasAsO = graph.bonds.some((b) => {
+      const a1 = graph.atoms.find((a) => a.id === b.from);
+      const a2 = graph.atoms.find((a) => a.id === b.to);
+      return (
+        (a1?.atomic_num === 33 && a2?.atomic_num === 8) ||
+        (a1?.atomic_num === 8 && a2?.atomic_num === 33)
+      );
+    });
+    if (hasAsO) {
+      return { nameZh: '二甲基亚砜·五氟化砷加合物', nameEn: 'DMSO·AsF5 adduct', source: 'iupac-rules' };
+    }
+  }
   // 正螺烯（[m]Helicene, m >= 5）优先于通用分子式兜底：纯图论识别，输出中文六螺烯 / 英文 hexahelicene
   const heliceneOrder = detectHeliceneOrder(graph);
   if (heliceneOrder) {

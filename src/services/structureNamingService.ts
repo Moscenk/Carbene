@@ -404,35 +404,59 @@ export async function resolveStructureName(
     };
   }
 
+  // DMSO·AsF5 1:1 路易斯酸碱配位加合物（As⁻/O⁺ 两性离子 O→As 键）
+  const adductFormula = computeSummary(graph).formula;
+  const hasAsDativeO =
+    graph.atoms.some((a) => a.atomic_num === 33) &&
+    graph.atoms.some((a) => a.atomic_num === 8) &&
+    graph.bonds.some((b) => {
+      const a1 = graph.atoms.find((a) => a.id === b.from);
+      const a2 = graph.atoms.find((a) => a.id === b.to);
+      return (
+        (a1?.atomic_num === 33 && a2?.atomic_num === 8) ||
+        (a1?.atomic_num === 8 && a2?.atomic_num === 33)
+      );
+    });
+  if (adductFormula === 'C2H6AsF5OS' && hasAsDativeO) {
+    const res: ResolvedStructureName = {
+      nameZh: '二甲基亚砜·五氟化砷加合物',
+      nameEn: 'DMSO·AsF5 adduct',
+      commonNameZh: 'DMSO·AsF5',
+      source: 'kb-tier0',
+    };
+    resolvedCache.set(ident.idCode, res);
+    return res;
+  }
+
   // 多聚硫属阳离子六氟砷酸盐：真实结构为 [S_n]2+·2[AsF6]-，不能退化成 As2F12Sn 平铺经验式
   const knownIonicRaySalts: Array<{ smiles: string; nameZh: string; nameEn: string; commonNameZh: string }> = [
     {
       smiles: 'S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-      nameZh: '四硫(2+)双(六氟砷酸根)',
+      nameZh: '六氟砷酸四硫(2+)',
       nameEn: 'tetrasulfur(2+) bis(hexafluoroarsenate)',
       commonNameZh: 'S4(AsF6)2',
     },
     {
       smiles: 'S1SS[S+]2SSS[S+]1SS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-      nameZh: '环八硫(2+)双(六氟砷酸根)',
+      nameZh: '六氟砷酸环八硫(2+)',
       nameEn: 'cyclooctasulfur(2+) bis(hexafluoroarsenate)',
       commonNameZh: 'S8(AsF6)2',
     },
     {
       smiles: 'S1SSSSSS[S+]1SSSSS[S+]2SSSSSS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-      nameZh: '十九硫(2+)双(六氟砷酸根)',
+      nameZh: '六氟砷酸十九硫(2+)',
       nameEn: 'nonadecasulfur(2+) bis(hexafluoroarsenate)',
       commonNameZh: 'S19(AsF6)2',
     },
     {
       smiles: '[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-      nameZh: '四硒(2+)双(六氟砷酸根)',
+      nameZh: '六氟砷酸四硒(2+)',
       nameEn: 'tetraselenium(2+) bis(hexafluoroarsenate)',
       commonNameZh: 'Se4(AsF6)2',
     },
     {
       smiles: '[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-      nameZh: '四碲(2+)双(六氟砷酸根)',
+      nameZh: '六氟砷酸四碲(2+)',
       nameEn: 'tetratellurium(2+) bis(hexafluoroarsenate)',
       commonNameZh: 'Te4(AsF6)2',
     },
