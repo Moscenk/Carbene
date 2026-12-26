@@ -558,6 +558,13 @@ export const InfiniteCanvas: React.FC = () => {
     const val = pressureBarToUnitValue(bar, unit);
     return unit === 'bar' ? `${val} bar` : `${val} ${unit} (${Math.round(bar * 1000) / 1000} bar)`;
   };
+  const formatPressureBound = (bar: number): string => {
+    const v = pressureBarToUnitValue(bar, pressureUnit);
+    if (v >= 100) return String(Math.round(v));
+    if (v >= 10) return String(Math.round(v * 10) / 10);
+    if (v >= 0.1) return String(Math.round(v * 100) / 100);
+    return String(Math.round(v * 10000) / 10000);
+  };
   const commitPressureDraft = (raw: string, unit: 'atm' | 'bar' | 'kPa' | 'MPa') => {
     const trimmed = raw.trim();
     const parsed = Number(trimmed);
@@ -640,26 +647,37 @@ export const InfiniteCanvas: React.FC = () => {
     }
   };
 
+  // ITS-90 规范化温度档位（Sn/Al/Cu 熔点等整数摄氏度预设）；档位边界取相邻预设的几何/算术中点。
+  const TEMP_TIER_BOUNDS_K = [136.2, 234.2, 285.7, 335.7, 439.2, 719.2, 1145.7];
   const getTempStatusMeta = (k: number) => {
-    if (k < 120) return { label: '深冷', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'snowflake' as const };
-    if (k < 220) return { label: '极低温', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'snowflake' as const };
-    if (k < 280) return { label: '低温', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', icon: 'snowflake' as const };
-    if (k <= 320) return { label: '常温', tone: 'cb-bg-success-soft cb-border-success-soft cb-text-success', icon: 'thermometer' as const };
-    if (k <= 480) return { label: '加热', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
-    if (k < 1200) return { label: '高温', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
+    if (k < TEMP_TIER_BOUNDS_K[0]) return { label: '超低温', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'snowflake' as const };
+    if (k < TEMP_TIER_BOUNDS_K[1]) return { label: '低温', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', icon: 'snowflake' as const };
+    if (k < TEMP_TIER_BOUNDS_K[2]) return { label: '中低温', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', icon: 'snowflake' as const };
+    if (k < TEMP_TIER_BOUNDS_K[3]) return { label: '常温', tone: 'cb-bg-success-soft cb-border-success-soft cb-text-success', icon: 'thermometer' as const };
+    if (k < TEMP_TIER_BOUNDS_K[4]) return { label: '加热', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
+    if (k < TEMP_TIER_BOUNDS_K[5]) return { label: '中高温', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
+    if (k < TEMP_TIER_BOUNDS_K[6]) return { label: '高温', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
     return { label: '超高温', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', icon: 'flame' as const };
   };
   const getTempStatusLabel = (k: number): string => getTempStatusMeta(k).label;
 
-  const getPressureStatusMeta = (atm: number) => {
-    if (atm < 0.01) return { label: '真空', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', angle: -90 as number | null };
-    if (atm < 0.8) return { label: '低压', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', angle: -45 as number | null };
-    if (atm <= 1.5) return { label: '常压', tone: 'cb-bg-success-soft cb-border-success-soft cb-text-success', angle: 0 as number | null };
-    if (atm <= 50) return { label: '高压', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', angle: 45 as number | null };
-    if (atm <= 500) return { label: '超高压', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', angle: 90 as number | null };
-    return { label: '超超高压', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', angle: null as number | null };
+  // 压力档位：相邻预设（0.01/0.1/1/10/100/1000 bar）的几何中点作为分界；指针方向沿用现有 -90°→-45°→0°→45°→90°→星芒 插值。
+  const PRESSURE_TIER_BOUNDS_BAR = [
+    Math.sqrt(0.01 * 0.1),
+    Math.sqrt(0.1 * 1),
+    Math.sqrt(1 * 10),
+    Math.sqrt(10 * 100),
+    Math.sqrt(100 * 1000),
+  ];
+  const getPressureStatusMeta = (bar: number) => {
+    if (bar < PRESSURE_TIER_BOUNDS_BAR[0]) return { label: '超低压', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', angle: -90 as number | null };
+    if (bar < PRESSURE_TIER_BOUNDS_BAR[1]) return { label: '低压', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', angle: -45 as number | null };
+    if (bar < PRESSURE_TIER_BOUNDS_BAR[2]) return { label: '常压', tone: 'cb-bg-success-soft cb-border-success-soft cb-text-success', angle: 0 as number | null };
+    if (bar < PRESSURE_TIER_BOUNDS_BAR[3]) return { label: '中高压', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', angle: 45 as number | null };
+    if (bar < PRESSURE_TIER_BOUNDS_BAR[4]) return { label: '高压', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', angle: 90 as number | null };
+    return { label: '超高压', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', angle: null as number | null };
   };
-  const getPressureStatusLabel = (atm: number): string => getPressureStatusMeta(atm).label;
+  const getPressureStatusLabel = (bar: number): string => getPressureStatusMeta(bar).label;
 
   const getWavelengthStatusMeta = (nm?: number | null) => {
     if (nm == null || !Number.isFinite(nm) || nm <= 0) {
@@ -673,8 +691,8 @@ export const InfiniteCanvas: React.FC = () => {
   };
   const getWavelengthStatusLabel = (nm?: number | null): string => getWavelengthStatusMeta(nm).label;
 
-  const renderPressureStatusIcon = (atm: number) => {
-    const meta = getPressureStatusMeta(atm);
+  const renderPressureStatusIcon = (bar: number) => {
+    const meta = getPressureStatusMeta(bar);
     if (meta.angle === null) {
       return (
         <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" aria-hidden="true">
@@ -6278,13 +6296,14 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { k: 77.15, name: '深冷', range: `< ${formatTempBound(120)} ${tempUnitSuffix}`, ex: '液氮 (-196 °C)', dot: 'cb-text-kinetics' },
-                      { k: 195.15, name: '极低温', range: `${formatTempBound(120)}–${formatTempBound(220)} ${tempUnitSuffix}`, ex: '干冰浴 (-78 °C)', dot: 'cb-text-kinetics' },
-                      { k: 273.15, name: '低温', range: `${formatTempBound(220)}–${formatTempBound(280)} ${tempUnitSuffix}`, ex: '冰水浴 (0 °C)', dot: 'cb-text-accent' },
-                      { k: 298.15, name: '常温', range: `${formatTempBound(280)}–${formatTempBound(320)} ${tempUnitSuffix}`, ex: '室温 (25 °C)', dot: 'cb-text-success' },
-                      { k: 353.15, name: '加热', range: `${formatTempBound(320)}–${formatTempBound(480)} ${tempUnitSuffix}`, ex: '回流 (80 °C)', dot: 'cb-text-warn' },
-                      { k: 800.15, name: '高温', range: `${formatTempBound(480)}–${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '管式炉 (527 °C)', dot: 'cb-text-warn' },
-                      { k: 1500.15, name: '超高温', range: `≥ ${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '烧结 (1227 °C)', dot: 'cb-text-danger' },
+                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(136.2)} ${tempUnitSuffix}`, ex: '-196 °C · 液氮', dot: 'cb-text-kinetics' },
+                      { k: 195.15, name: '低温', range: `${formatTempBound(136.2)}–${formatTempBound(234.2)} ${tempUnitSuffix}`, ex: '-78 °C · 干冰浴', dot: 'cb-text-kinetics' },
+                      { k: 273.15, name: '中低温', range: `${formatTempBound(234.2)}–${formatTempBound(285.7)} ${tempUnitSuffix}`, ex: '0 °C · 冰水浴', dot: 'cb-text-accent' },
+                      { k: 298.15, name: '常温', range: `${formatTempBound(285.7)}–${formatTempBound(335.7)} ${tempUnitSuffix}`, ex: '25 °C · 室温', dot: 'cb-text-success' },
+                      { k: 373.15, name: '加热', range: `${formatTempBound(335.7)}–${formatTempBound(439.2)} ${tempUnitSuffix}`, ex: '100 °C · 沸水浴', dot: 'cb-text-warn' },
+                      { k: 505.15, name: '中高温', range: `${formatTempBound(439.2)}–${formatTempBound(719.2)} ${tempUnitSuffix}`, ex: '232 °C · Sn 熔点', dot: 'cb-text-warn' },
+                      { k: 933.15, name: '高温', range: `${formatTempBound(719.2)}–${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: '660 °C · Al 熔点', dot: 'cb-text-warn' },
+                      { k: 1358.15, name: '超高温', range: `≥ ${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: '1085 °C · Cu 熔点', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -6374,11 +6393,12 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { bar: 0.001, name: '真空', range: `< 0.01 ${pressureUnit}`, ex: '抽真空', dot: 'cb-text-kinetics' },
-                      { bar: 1, name: '常压', range: `0.8–1.5 ${pressureUnit}`, ex: '1 bar 标准', dot: 'cb-text-success' },
-                      { bar: 10, name: '高压', range: `1.5–50 ${pressureUnit}`, ex: '10 bar', dot: 'cb-text-warn' },
-                      { bar: 100, name: '超高压', range: `50–500 ${pressureUnit}`, ex: '100 bar', dot: 'cb-text-warn' },
-                      { bar: 1000, name: '超超高压', range: `> 500 ${pressureUnit}`, ex: '1000 bar', dot: 'cb-text-danger' },
+                      { bar: 0.01, name: '超低压', range: `< ${formatPressureBound(0.0316)} ${pressureUnit}`, ex: '0.01 bar', dot: 'cb-text-kinetics' },
+                      { bar: 0.1, name: '低压', range: `${formatPressureBound(0.0316)}–${formatPressureBound(0.316)} ${pressureUnit}`, ex: '0.1 bar', dot: 'cb-text-accent' },
+                      { bar: 1, name: '常压', range: `${formatPressureBound(0.316)}–${formatPressureBound(3.162)} ${pressureUnit}`, ex: '1 bar', dot: 'cb-text-success' },
+                      { bar: 10, name: '中高压', range: `${formatPressureBound(3.162)}–${formatPressureBound(31.62)} ${pressureUnit}`, ex: '10 bar', dot: 'cb-text-warn' },
+                      { bar: 100, name: '高压', range: `${formatPressureBound(31.62)}–${formatPressureBound(316.2)} ${pressureUnit}`, ex: '100 bar', dot: 'cb-text-warn' },
+                      { bar: 1000, name: '超高压', range: `≥ ${formatPressureBound(316.2)} ${pressureUnit}`, ex: '1000 bar', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
                     <button
