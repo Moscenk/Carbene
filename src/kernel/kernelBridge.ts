@@ -85,7 +85,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.1',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -1878,7 +1878,33 @@ export async function solveInorganicEquilibrium(
   try {
     const pool = await ensureWebGemSpeciesPool();
     if (pool.length > 0 && (await ensureChemCoreWasm())) {
-      const mergedPool = extraSpecies && extraSpecies.length > 0 ? [...pool, ...extraSpecies] : pool;
+      const autoOnnxSpecies: WasmGemThermoSpecies[] = [];
+      const onnxNotes: string[] = [];
+      const knownSet = new Set(pool.map((s) => s.formulaAscii.toLowerCase()));
+      for (const r of req.reactants) {
+        const f = (r.formula || '').trim();
+        if (!f || knownSet.has(f.toLowerCase())) continue;
+        // 表外物种自动触发端侧 thermo_dgf_gnn.onnx 补偿估算
+        const pred = await predictThermoDeltaGfOnnx({ id: f, revision: 0, atoms: [], bonds: [], overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] } }, f, 'condensed');
+        if (pred) {
+          autoOnnxSpecies.push({
+            formulaAscii: pred.formulaAscii,
+            phase: pred.phase,
+            hf298Kj: pred.hf298Kj,
+            s298J: pred.s298J,
+            cp298J: pred.cp298J,
+            tMinK: 200,
+            tMaxK: 3000,
+          });
+          knownSet.add(f.toLowerCase());
+          onnxNotes.push(`表外物种 ${f} 已由 ${pred.modelName} 补算 (ΔfH°=${pred.hf298Kj} kJ/mol, S°=${pred.s298J} J/mol·K)`);
+        }
+      }
+      const mergedPool = [
+        ...pool,
+        ...(extraSpecies ?? []),
+        ...autoOnnxSpecies,
+      ];
       const wasmRes = await solveInorganicGemWasm({
         reactants: req.reactants.map((r) => ({
           formula: r.formula,
@@ -1910,7 +1936,7 @@ export async function solveInorganicEquilibrium(
             deltaGfKj: p.deltaGfKj,
           })),
           spectatorFormulas: wasmRes.spectatorFormulas,
-          diagnostics: wasmRes.diagnostics,
+          diagnostics: [...wasmRes.diagnostics, ...onnxNotes],
         };
       }
     }
@@ -2377,7 +2403,7 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
     return invoke<AppUpdateInfo>('check_app_update');
   }
   const currentVersion =
-    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.0';
+    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.1';
   const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   });

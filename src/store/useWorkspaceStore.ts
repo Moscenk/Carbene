@@ -639,6 +639,8 @@ function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: 
         tabDoc = buildCarbeneTeachingRouteDoc();
         tabActiveNodeId = tabDoc.nodes[0]?.id ?? '';
       }
+      const rawFilePath = typeof t.filePath === 'string' && t.filePath.trim() ? t.filePath.trim() : null;
+      const isBlankCanvas = tabDoc.nodes.length === 0 && tabDoc.edges.length === 0;
       validTabs.push({
         id: t.id,
         title: typeof t.title === 'string' && t.title.trim() ? t.title : tabDoc.title || '工作区',
@@ -647,9 +649,8 @@ function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: 
         editingNodeId: null,
         undoStack: [],
         redoStack: [],
-        filePath:
-          (typeof t.filePath === 'string' && t.filePath.trim() ? t.filePath.trim() : null) ??
-          lookupPersistedFilePath(t.id, tabDoc.id),
+        // 空白画布绝不沿用历史路径，确保首次点保存一定弹出「另存为」
+        filePath: isBlankCanvas ? null : rawFilePath,
         viewport:
           t.viewport &&
           typeof t.viewport.panX === 'number' &&
@@ -722,14 +723,6 @@ function forgetPersistedFilePath(tabId: string | null | undefined, docId?: strin
   } catch {
     // ignore
   }
-}
-
-function lookupPersistedFilePath(tabId: string | null | undefined, docId: string | null | undefined): string | null {
-  const map = readPersistedFilePathMap();
-  // 禁止用默认固定 ID 'tab-1' 盲查历史路径，防止新建/首次打开的空白画布误覆写旧工程文件
-  if (tabId && tabId !== 'tab-1' && map.byTabId[tabId]) return map.byTabId[tabId];
-  if (docId && docId !== 'carbene-workspace' && map.byDocId[docId]) return map.byDocId[docId];
-  return null;
 }
 
 function savePersistedWorkspaceTabs(
@@ -2148,7 +2141,7 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
         slots.right1 = { ...slots.right1, tabOrder: ['3d', 'reaction', ...r1Order.slice(2)] };
       }
     }
-    if ((parsed.sizeMigration ?? 0) < 8) {
+    if ((parsed.sizeMigration ?? 0) < 9) {
       if (slots.right1.dockedSize === 351) {
         slots.right1 = { ...slots.right1, dockedSize: def.slots.right1.dockedSize };
       }
@@ -2159,6 +2152,7 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       ) {
         slots.right2 = { ...slots.right2, dockedSize: def.slots.right2.dockedSize };
       }
+      slots.right2 = { ...slots.right2, tabOrder: [...SLOT_WIDGET_IDS.right2] };
       if (SLOT_WIDGET_IDS.bottom1.length === 0) {
         slots.bottom1 = { ...slots.bottom1, open: false, activeWidget: null, tabOrder: [] };
       }
@@ -2183,7 +2177,7 @@ function loadInitialWorkspaceLayout(remember: boolean): WorkspaceLayoutSnapshot 
       startupLayoutPref: pref,
       canvasMinWidthPx: migratedMinW,
       autoComputeDeltaG: autoDg,
-      sizeMigration: 8,
+      sizeMigration: 9,
       singleRightSplitRatio,
       singleBottomSplitRatio,
       slots,
@@ -2958,7 +2952,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeTrajectory: null,
       ...(inter ? deriveLegacyFlagsFromLayout(nextLayout) : {}),
       highlightedAtomIds: [],
-      statusMessage: inter ? `已在多功能查看器中载入反应中间体「${inter.title}」` : '已退出中间体检查',
+      statusMessage: inter ? `已在扩展信息中载入反应中间体「${inter.title}」` : '已退出中间体检查',
     });
     void get().refreshActive3D();
   },
@@ -2974,7 +2968,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       ...(photon ? deriveLegacyFlagsFromLayout(nextLayout) : {}),
       highlightedAtomIds: [],
       statusMessage: photon
-        ? `已在多功能查看器中打开光波/光谱视图${photon.nm ? `（${photon.nm} nm）` : ''}`
+        ? `已在扩展信息中打开光波/光谱视图${photon.nm ? `（${photon.nm} nm）` : ''}`
         : '已退出光波/光谱视图',
     });
   },
@@ -6085,10 +6079,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   clearCanvas: () => {
     const emptyDoc = buildEmptyCanvasDoc();
+    const cur = get();
+    forgetPersistedFilePath(cur.activeTabId, cur.doc.id);
+    const nextTabs = cur.tabs.map((t) =>
+      t.id === cur.activeTabId
+        ? { ...t, title: emptyDoc.title, doc: emptyDoc, activeNodeId: '', filePath: null }
+        : t
+    );
+    savePersistedWorkspaceTabs(nextTabs, cur.activeTabId, emptyDoc, '');
     set((s) => ({
       undoStack: s.doc.nodes.length > 0 ? [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc] : s.undoStack,
       redoStack: [],
       doc: emptyDoc,
+      tabs: nextTabs,
       activeNodeId: '',
       selectedNodeIds: [],
       lastSandboxReport: null,
@@ -11438,7 +11441,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const liveTab = latestState.tabs.find((t) => t.id === tab.id);
       const targetDoc = tab.id === activeTabId ? doc : liveTab?.doc ?? tab.doc;
       if (!targetDoc) continue;
-      const existingPath = liveTab?.filePath?.trim() || lookupPersistedFilePath(tab.id, targetDoc.id);
+      const existingPath = liveTab?.filePath?.trim() || null;
       if (existingPath && isTauriRuntime()) {
         try {
           const writtenPath = await writeTextFileToPath(existingPath, serializeR2cProject(targetDoc));
@@ -11639,8 +11642,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         .map((t) => ({
           ...t,
           filePath:
-            (typeof t.filePath === 'string' && t.filePath.trim() ? t.filePath.trim() : null) ??
-            lookupPersistedFilePath(t.id, t.doc.id),
+            t.doc.nodes.length === 0 && t.doc.edges.length === 0
+              ? null
+              : typeof t.filePath === 'string' && t.filePath.trim()
+                ? t.filePath.trim()
+                : null,
         }));
       if (validTabs.length === 0) return false;
       const target =

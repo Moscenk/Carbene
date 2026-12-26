@@ -76,7 +76,7 @@ export const SLOT_LABEL_ZH: Record<DockSlotId, string> = {
 
 export const SLOT_WIDGET_IDS: Record<DockSlotId, WorkspaceWidgetId[]> = {
   right1: ['3d', 'reaction', 'tools', 'quantum', 'spec'],
-  right2: ['copilot', 'scratchpad', 'stoich', 'compute_card'],
+  right2: ['copilot', 'compute_card', 'stoich', 'scratchpad'],
   bottom1: [], // 底栏基础设施完整保留，当前所有辅助/分析组件均归入右侧两栏
 };
 
@@ -102,8 +102,8 @@ export const WIDGET_LABEL_ZH: Record<WorkspaceWidgetId, string> = {
   copilot: 'AI',
   scratchpad: '草稿',
   geom_data: '几何数据',
-  stoich: '实验计算',
-  compute_card: '任务管理',
+  stoich: '实验',
+  compute_card: '任务',
 };
 
 export const SLOT_DEFAULT_FLOAT_RECT: Record<DockSlotId, WidgetFloatRect> = {
@@ -230,7 +230,7 @@ export function createDefaultWorkspaceLayout(pref: StartupLayoutPref = 'remember
     startupLayoutPref: pref,
     canvasMinWidthPx: 300,
     autoComputeDeltaG: true,
-    sizeMigration: 8,
+    sizeMigration: 9,
     singleRightSplitRatio: 0.58,
     singleBottomSplitRatio: 0.65,
     slots,

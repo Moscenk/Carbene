@@ -4940,8 +4940,8 @@ export const InfiniteCanvas: React.FC = () => {
                     }}
                     title={
                       nmVal
-                        ? `光化学 / 光催化能量输入：${nmVal} nm · ${band}\n单光子能量 ≈ ${eV} eV（${kJ} kJ/mol）\n点击在多功能查看器中打开光谱与波长面板`
-                        : '光化学 / 光催化能量输入（hν）· 点击在多功能查看器中设置波长'
+                        ? `光化学 / 光催化能量输入：${nmVal} nm · ${band}\n单光子能量 ≈ ${eV} eV（${kJ} kJ/mol）\n点击在扩展信息中打开光谱与波长面板`
+                        : '光化学 / 光催化能量输入（hν）· 点击在扩展信息中设置波长'
                     }
                     style={{ borderColor: 'var(--cb-node-border-photon)' }}
                     className="mt-1 w-full flex items-center justify-between gap-1.5 px-1.5 py-0.5 rounded-md bg-slate-950/90 border-2 text-[calc(0.6rem*var(--cb-text-scale))] hover:brightness-110 transition-all"
@@ -5090,7 +5090,7 @@ export const InfiniteCanvas: React.FC = () => {
                               graph: card.graph,
                             });
                           }}
-                          title="点击在右侧多功能查看器中查看该中间体的 3D / 波谱 / 量子轨道 / 物化性质"
+                          title="点击在右侧扩展信息中查看该中间体的 3D / 波谱 / 量子轨道 / 物化性质"
                           className={`rounded-xl bg-slate-900/95 border-2 border-dashed shadow-xl flex flex-col overflow-hidden cursor-pointer transition-all ${
                             inspectedIntermediate?.id === `int-${edge.id}-${card.key}`
                               ? ''

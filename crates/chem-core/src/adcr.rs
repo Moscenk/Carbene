@@ -312,15 +312,42 @@ fn compute_cd_energy_profile(
             })
             .sum()
     };
+    // 三元/四元小环张力估算（环氧乙烷 ~115 kJ/mol，环丁烷 ~105 kJ/mol），开环时释放环张力
+    let small_ring_strain_kj = |g: &ChemGraph| -> f64 {
+        let mut adj: HashMap<u32, HashSet<u32>> = HashMap::new();
+        for b in &g.bonds {
+            adj.entry(b.from).or_default().insert(b.to);
+            adj.entry(b.to).or_default().insert(b.from);
+        }
+        let mut tri = 0usize;
+        let ids: Vec<u32> = adj.keys().copied().collect();
+        for &u in &ids {
+            if let Some(nu) = adj.get(&u) {
+                for &v in nu {
+                    if v <= u { continue; }
+                    if let Some(nv) = adj.get(&v) {
+                        for &w in nu {
+                            if w > v && nv.contains(&w) {
+                                tri += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (tri as f64) * 112.0
+    };
+
     let e_bonds_r = bond_energy_sum(r_graph);
     let e_bonds_p = bond_energy_sum(p_graph);
-    // 电荷分离惩罚（每对新增正负电荷 +22 kJ/mol，反映非极性气相/弱极性溶剂惩罚）
+    let strain_relief = small_ring_strain_kj(r_graph) - small_ring_strain_kj(p_graph);
+    // 电荷分离惩罚（每对新增正负电荷 +18 kJ/mol）
     let chg_r: i32 = r_graph.atoms.iter().map(|a| a.formal_charge.abs() as i32).sum();
     let chg_p: i32 = p_graph.atoms.iter().map(|a| a.formal_charge.abs() as i32).sum();
     let chg_pen = ((chg_p - chg_r) as f64) * 18.0;
 
-    // ΔE_rxn ≈ Σ BDE(broken) - Σ BDE(formed) + 电荷分离修正
-    let delta_e = ((e_bonds_r - e_bonds_p + chg_pen) * 10.0).round() / 10.0;
+    // ΔE_rxn ≈ Σ BDE(broken) - Σ BDE(formed) + 电荷分离修正 - 环张力释放
+    let delta_e = ((e_bonds_r - e_bonds_p + chg_pen - strain_relief) * 10.0).round() / 10.0;
 
     // 统计发生变化的键数量以估算坐标驱动本征能垒 E0
     let bond_key = |u: u32, v: u32| if u < v { (u, v) } else { (v, u) };
@@ -392,24 +419,48 @@ fn try_cd_bond_formation(
     };
     let sum_a = topo.bond_order_sum[idx_a];
     let sum_b = topo.bond_order_sum[idx_b];
-    if sum_a >= max_val(za) && !topo.neighbors(idx_a).iter().any(|e| e.order >= 2) {
+    // 检测原子是否位于高张力三元环内且连有可断裂的极性键（如环氧乙烷 C–O、氮丙啶 C–N）
+    let find_strained_3ring_bond = |aid: u32| -> Option<u32> {
+        let mut adj: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
+        for b in &graph.bonds {
+            adj.entry(b.from).or_default().push((b.to, b.id));
+            adj.entry(b.to).or_default().push((b.from, b.id));
+        }
+        let nbs = adj.get(&aid)?;
+        for &(n1, bid1) in nbs {
+            let z1 = graph.atoms.iter().find(|a| a.id == n1).map(|a| a.atomic_num).unwrap_or(6);
+            if !matches!(z1, 7 | 8 | 16) { continue; }
+            for &(n2, _) in nbs {
+                if n2 == n1 { continue; }
+                if adj.get(&n1).is_some_and(|v| v.iter().any(|&(x, _)| x == n2)) {
+                    return Some(bid1);
+                }
+            }
+        }
+        None
+    };
+    let ring_break_a = if sum_a >= max_val(za) { find_strained_3ring_bond(id_a) } else { None };
+    let ring_break_b = if sum_b >= max_val(zb) { find_strained_3ring_bond(id_b) } else { None };
+    if sum_a >= max_val(za) && !topo.neighbors(idx_a).iter().any(|e| e.order >= 2) && ring_break_a.is_none() {
         return None;
     }
-    if sum_b >= max_val(zb) && !topo.neighbors(idx_b).iter().any(|e| e.order >= 2) {
+    if sum_b >= max_val(zb) && !topo.neighbors(idx_b).iter().any(|e| e.order >= 2) && ring_break_b.is_none() {
         return None;
     }
 
     let mut prod = graph.clone();
-    // 若任一端已满价但有重键，先降一级 π 键以接纳新 σ 键
-    let mut relax_pi = |aid: u32, cur_sum: u8, z: u8| {
+    // 若任一端已满价：优先降一级 π 键，否则断开三元环高张力极性键（环张力开环）
+    let mut relax_pi_or_ring = |aid: u32, cur_sum: u8, z: u8, ring_bid: Option<u32>| {
         if cur_sum >= max_val(z) {
             if let Some(b) = prod.bonds.iter_mut().find(|b| (b.from == aid || b.to == aid) && b.order >= 2) {
                 b.order -= 1;
+            } else if let Some(rbid) = ring_bid {
+                prod.bonds.retain(|b| b.id != rbid);
             }
         }
     };
-    relax_pi(id_a, sum_a, za);
-    relax_pi(id_b, sum_b, zb);
+    relax_pi_or_ring(id_a, sum_a, za, ring_break_a);
+    relax_pi_or_ring(id_b, sum_b, zb, ring_break_b);
 
     let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
     prod.bonds.push(BondEdge {
@@ -661,17 +712,10 @@ pub fn run_adcr_explore(req: &AdcrExploreRequest) -> AdcrExploreResult {
 
     // 刷新起点 MD 扰动计数与摘要
     let _ = &mut root;
-    let summary_zh = if edges.is_empty() {
-        format!(
-            "ADCR (MD/CD) 已在 {} 个活性原子间完成坐标驱动扫描（截断 {:.0} kJ/mol），未发现低于阈值的低能垒反应通道。",
-            active_atoms.len(),
-            energy_cutoff
-        )
-    } else {
-        let best = edges
-            .iter()
-            .min_by(|a, b| a.barrier_kj.partial_cmp(&b.barrier_kj).unwrap_or(std::cmp::Ordering::Equal))
-            .unwrap();
+    let summary_zh = if let Some(best) = edges
+        .iter()
+        .min_by(|a, b| a.barrier_kj.partial_cmp(&b.barrier_kj).unwrap_or(std::cmp::Ordering::Equal))
+    {
         format!(
             "ADCR (MD/CD) 探索完成：基于 {} 个活性原子发现 {} 个物种节点、{} 条反应通道（最低近似能垒 {:.1} kJ/mol：{}）。",
             active_atoms.len(),
@@ -679,6 +723,12 @@ pub fn run_adcr_explore(req: &AdcrExploreRequest) -> AdcrExploreResult {
             edges.len(),
             best.barrier_kj,
             best.label
+        )
+    } else {
+        format!(
+            "ADCR (MD/CD) 已在 {} 个活性原子间完成坐标驱动扫描（截断 {:.0} kJ/mol），未发现低于阈值的低能垒反应通道。",
+            active_atoms.len(),
+            energy_cutoff
         )
     };
 

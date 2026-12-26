@@ -104,6 +104,11 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
   const [cipListExpanded, setCipListExpanded] = useState(false);
   const [expandedAtomIds, setExpandedAtomIds] = useState<Record<number, boolean>>({});
   const [copiedXyz, setCopiedXyz] = useState(false);
+
+  useEffect(() => {
+    setExpandedAtomIds({});
+    setCipListExpanded(false);
+  }, [activeNode?.id]);
   const [solvent, setSolvent] = useState<NmrSolvent>('CDCl3');
   const [specSubTab, setSpecSubTab] = useState<'all' | 'hnmr' | 'cnmr' | 'ir' | 'hrms'>('hnmr');
   const [expSpec, setExpSpec] = useState<ExperimentalSpectrum | null>(null);

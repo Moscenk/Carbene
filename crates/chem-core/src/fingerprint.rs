@@ -179,19 +179,27 @@ impl FingerprintIndex {
         if data.len() < 12 || &data[0..4] != b"CBFP" {
             return Err("非法 CBFP 指纹索引文件头".to_string());
         }
-        let version = u32::from_le_bytes(data[4..8].try_into().unwrap());
+        let version = u32::from_le_bytes(
+            data[4..8].try_into().map_err(|_| "CBFP 版本字段损坏".to_string())?,
+        );
         if version != 1 {
             return Err(format!("不支持的 CBFP 版本: {version}"));
         }
-        let count = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
+        let count = u32::from_le_bytes(
+            data[8..12].try_into().map_err(|_| "CBFP 计数字段损坏".to_string())?,
+        ) as usize;
         let mut idx = Self::new();
         let mut pos = 12usize;
         for _ in 0..count {
             if pos + 4 > data.len() {
                 return Err("CBFP 文件截断".to_string());
             }
-            let pop = u16::from_le_bytes(data[pos..pos + 2].try_into().unwrap()) as usize;
-            let id_len = u16::from_le_bytes(data[pos + 2..pos + 4].try_into().unwrap()) as usize;
+            let pop = u16::from_le_bytes(
+                data[pos..pos + 2].try_into().map_err(|_| "CBFP pop 字段损坏".to_string())?,
+            ) as usize;
+            let id_len = u16::from_le_bytes(
+                data[pos + 2..pos + 4].try_into().map_err(|_| "CBFP id_len 字段损坏".to_string())?,
+            ) as usize;
             pos += 4;
             if pos + id_len + 256 > data.len() {
                 return Err("CBFP 记录体截断".to_string());
@@ -200,7 +208,10 @@ impl FingerprintIndex {
             pos += id_len;
             let mut bits = [0u64; 32];
             for w in 0..32 {
-                bits[w] = u64::from_le_bytes(data[pos + w * 8..pos + (w + 1) * 8].try_into().unwrap());
+                let slice = &data[pos + w * 8..pos + (w + 1) * 8];
+                bits[w] = u64::from_le_bytes(
+                    slice.try_into().map_err(|_| "CBFP 指纹位段损坏".to_string())?,
+                );
             }
             pos += 256;
             idx.buckets[pop.min(2048)].push((id, bits, pop as u32));
@@ -359,7 +370,9 @@ pub fn find_substruct_matches(
                 best = Some(qi);
             }
         }
-        let next = best.unwrap();
+        let Some(next) = best else {
+            break;
+        };
         in_order[next] = true;
         order.push(next);
     }

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   FileSpreadsheet,
+  FlaskConical,
   GripVertical,
   Scale,
   X,
@@ -40,6 +41,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
   const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
+  const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const unitAmount = useWorkspaceStore((s) => s.unitAmount);
   const unitMass = useWorkspaceStore((s) => s.unitMass);
   const formatAmount = (mmol: number) =>
@@ -56,6 +58,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
   const [showElnMenu, setShowElnMenu] = useState(false);
   const [elnFeedback, setElnFeedback] = useState<string | null>(null);
   const [panelHeight, setPanelHeight] = useState(180);
+  const [panelWidth, setPanelWidth] = useState(320);
   const rootRef = useRef<HTMLElement>(null);
   const stepsScrollRef = useRef<HTMLDivElement>(null);
   const elnMenuRef = useRef<HTMLDivElement>(null);
@@ -64,8 +67,11 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
     if (!embedded || !rootRef.current || typeof ResizeObserver === 'undefined') return;
     const el = rootRef.current;
     const update = () => {
-      const h = Math.round(el.getBoundingClientRect().height);
+      const rect = el.getBoundingClientRect();
+      const h = Math.round(rect.height);
+      const w = Math.round(rect.width);
       if (h > 0) setPanelHeight(h);
+      if (w > 0) setPanelWidth(w);
     };
     update();
     const ro = new ResizeObserver(update);
@@ -101,12 +107,20 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
 
   if (embedded && doc.edges.length === 0) {
     return (
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 text-center text-xs text-[var(--cb-ink-muted)] gap-1.5 bg-[var(--cb-surface)]">
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 text-center text-xs text-[var(--cb-ink-muted)] gap-2.5 bg-[var(--cb-surface)]">
         <Calculator className="w-6 h-6 opacity-60 cb-text-accent" />
         <div className="font-medium text-[var(--cb-ink)]">暂无反应步骤可计算</div>
-        <div className="text-[calc(0.6875rem*var(--cb-text-scale))]">
+        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed">
           在画布中框选反应物推演或连接反应箭头后，这里将自动展开投料计量、当量比、绿色指标与 ELN 导出。
         </div>
+        <button
+          type="button"
+          onClick={() => setShowMacroLabModal(true, null)}
+          className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold"
+        >
+          <FlaskConical className="w-3.5 h-3.5" />
+          进入宏观实验模拟器
+        </button>
       </div>
     );
   }
@@ -129,8 +143,9 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
   });
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
-  const wrapSteps = embedded && panelHeight >= 175;
-  const showCompactFooter = embedded && expanded && !showSopCard && Boolean(sopCard) && panelHeight >= 180;
+  const isNarrow = embedded && panelWidth < 420;
+  const wrapSteps = embedded && (isNarrow || panelHeight >= 175);
+  const showCompactFooter = embedded && expanded && !showSopCard && Boolean(sopCard) && panelHeight >= 180 && !isNarrow;
 
   return (
     <section
@@ -228,6 +243,15 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             )}
             <button
               type="button"
+              onClick={() => setShowMacroLabModal(true, null)}
+              className="cb-btn-crisp inline-flex items-center gap-1 px-2 py-0.5 font-sans font-medium"
+              title="打开宏观实验过程模拟器（7 种装置 · 动力学/产气/温升/后处理）"
+            >
+              <FlaskConical className="w-3 h-3 text-amber-400" />
+              宏观实验
+            </button>
+            <button
+              type="button"
               onClick={() => openWorkbenchModal('stoich')}
               className="cb-btn-crisp inline-flex items-center gap-1 px-2 py-0.5 font-sans font-medium"
               title="打开全路线实战称量配料与投料克重/体积计算表"
@@ -248,7 +272,9 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
               </button>
               {showElnMenu && (
                 <div
-                  className="cb-bauhaus-card absolute right-0 bottom-full mb-1 z-50 w-52 py-1 text-xs text-[var(--cb-ink)] bg-[var(--cb-surface)]"
+                  className={`cb-bauhaus-card absolute ${
+                    embedded ? (isNarrow ? 'left-0 top-full mt-1' : 'right-0 top-full mt-1') : 'right-0 bottom-full mb-1'
+                  } z-50 w-52 py-1 text-xs text-[var(--cb-ink)] bg-[var(--cb-surface)]`}
                 >
                   <button
                     type="button"
@@ -330,7 +356,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
               </span>
             )}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[var(--cb-ink-muted)] leading-relaxed">
+          <div className={`grid ${isNarrow ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-3'} gap-2 text-[var(--cb-ink-muted)] leading-relaxed`}>
             <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5">
               <div className="font-semibold text-[var(--cb-ink)] mb-0.5">1. 投料顺序与滴加控制</div>
               <div>{sopCard.chargingOrder}</div>
@@ -351,9 +377,11 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
       <div
         ref={stepsScrollRef}
         className={
-          wrapSteps
-            ? 'flex-1 min-h-0 overflow-y-auto flex flex-wrap content-start items-stretch gap-2 pr-1 pb-1'
-            : 'flex-1 min-h-0 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1'
+          isNarrow
+            ? 'flex-1 min-h-0 overflow-y-auto flex flex-col items-stretch gap-2 pr-0.5 pb-1'
+            : wrapSteps
+              ? 'flex-1 min-h-0 overflow-y-auto flex flex-wrap content-start items-stretch gap-2 pr-1 pb-1'
+              : 'flex-1 min-h-0 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1'
         }
       >
         {doc.edges.map((edge, idx) => {
@@ -382,12 +410,20 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                 setDragEdgeIdx(null);
               }}
               onDragEnd={() => setDragEdgeIdx(null)}
-              className={`cb-stoich-step shrink-0 px-3 py-2 flex items-center gap-2.5 transition-colors ${
+              className={`cb-stoich-step shrink-0 ${
+                isNarrow ? 'px-2 py-2 flex flex-col items-stretch gap-1.5 overflow-x-auto' : 'px-3 py-2 flex items-center gap-2.5'
+              } transition-colors ${
                 dragEdgeIdx === idx ? 'cb-stoich-step-drag' : ''
               }`}
             >
               {/* 步骤标签与配平按钮 */}
-              <div className="flex flex-col items-center gap-1 self-stretch justify-between pr-1 border-r border-[color:var(--cb-border)]">
+              <div
+                className={
+                  isNarrow
+                    ? 'flex items-center justify-between gap-1.5 pb-1 border-b border-[color:var(--cb-border)]'
+                    : 'flex flex-col items-center gap-1 self-stretch justify-between pr-1 border-r border-[color:var(--cb-border)]'
+                }
+              >
                 <div
                   className="cb-stoich-chip inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 cursor-grab active:cursor-grabbing"
                   title="拖动调整步骤顺序"

@@ -11438,9 +11438,9 @@ async function runAsyncArchitectureTests() {
       throw new Error('Molecular 14C -> 14N beta-minus transmutation failed');
     }
 
-    // 7. 工具箱声明式注册（4 组 11 项无重复）与画布桥接构造器
+    // 7. 工具箱声明式注册（4 组 12 项无重复）与画布桥接构造器
     const ids = ALL_TOOLBOX_TOOLS.map((t) => t.id);
-    if (TOOLBOX_GROUPS.length !== 4 || ALL_TOOLBOX_TOOLS.length !== 11 || new Set(ids).size !== 11) {
+    if (TOOLBOX_GROUPS.length !== 4 || ALL_TOOLBOX_TOOLS.length !== 12 || new Set(ids).size !== 12) {
       throw new Error(`Toolbox registry check failed: groups=${TOOLBOX_GROUPS.length}, total=${ALL_TOOLBOX_TOOLS.length}`);
     }
     const elNode = buildElementCanvasNode(26);
@@ -11538,7 +11538,7 @@ async function runAsyncArchitectureTests() {
 
     // 6. 工具箱重组命名与自定义主题色相拉开 + 反应箭头解耦
     const toolLabels = ALL_TOOLBOX_TOOLS.map((t) => t.label);
-    for (const expected of ['晶体与结构', '量子计算器', '热力学与相图']) {
+    for (const expected of ['晶体学与 XRD', '量子计算器', '热力学与相图']) {
       if (!toolLabels.includes(expected)) {
         throw new Error(`Toolbox missing renamed tool: ${expected}`);
       }
@@ -11717,28 +11717,28 @@ async function runAsyncArchitectureTests() {
     if (SLOT_WIDGET_IDS.right1[0] !== '3d' || SLOT_WIDGET_IDS.right1[1] !== 'reaction') {
       throw new Error(`Expected right1 tabs to start with ['3d','reaction'], got ${SLOT_WIDGET_IDS.right1.slice(0, 2).join(',')}`);
     }
-    if (SLOT_LABEL_ZH.right2 !== '演算与草稿') {
-      throw new Error(`Expected right2 label '演算与草稿', got '${SLOT_LABEL_ZH.right2}'`);
+    if (SLOT_LABEL_ZH.right1 !== '扩展信息' || SLOT_LABEL_ZH.right2 !== '辅助工具') {
+      throw new Error(`Expected right1/right2 labels '扩展信息'/'辅助工具', got '${SLOT_LABEL_ZH.right1}'/'${SLOT_LABEL_ZH.right2}'`);
     }
     const r2Ids = SLOT_WIDGET_IDS.right2.join(',');
-    if (r2Ids !== 'copilot,scratchpad,compute_card,health_check') {
+    if (r2Ids !== 'copilot,compute_card,stoich,scratchpad') {
       throw new Error(`Unexpected right2 widget ids: ${r2Ids}`);
     }
-    if (SLOT_WIDGET_IDS.bottom1[0] !== 'geom_data' || WIDGET_LABEL_ZH.geom_data !== '几何数据') {
-      throw new Error(`bottom1[0] must be 'geom_data' ('几何数据'), got '${SLOT_WIDGET_IDS.bottom1[0]}'`);
+    if (SLOT_WIDGET_IDS.bottom1.length !== 0) {
+      throw new Error(`bottom1 should stay reserved empty by default, got ${SLOT_WIDGET_IDS.bottom1.join(',')}`);
     }
     if (
       WIDGET_LABEL_ZH.copilot !== 'AI' ||
-      WIDGET_LABEL_ZH.scratchpad !== '草稿' ||
       WIDGET_LABEL_ZH.compute_card !== '任务' ||
-      WIDGET_LABEL_ZH.health_check !== '健康'
+      WIDGET_LABEL_ZH.stoich !== '实验' ||
+      WIDGET_LABEL_ZH.scratchpad !== '草稿'
     ) {
-      throw new Error(`right2 short labels mismatch: ${WIDGET_LABEL_ZH.copilot}/${WIDGET_LABEL_ZH.scratchpad}/${WIDGET_LABEL_ZH.compute_card}/${WIDGET_LABEL_ZH.health_check}`);
+      throw new Error(`right2 short labels mismatch: ${WIDGET_LABEL_ZH.copilot}/${WIDGET_LABEL_ZH.compute_card}/${WIDGET_LABEL_ZH.stoich}/${WIDGET_LABEL_ZH.scratchpad}`);
     }
     if (
-      DEFAULT_SLOT_DOCKED_SIZE.right1 !== 351 ||
+      DEFAULT_SLOT_DOCKED_SIZE.right1 !== 301 ||
       DEFAULT_SLOT_DOCKED_SIZE.right2 !== 251 ||
-      SLOT_SIZE_LIMITS.right1.min !== 351 ||
+      SLOT_SIZE_LIMITS.right1.min !== 301 ||
       SLOT_SIZE_LIMITS.right2.min !== 251 ||
       SLOT_SIZE_LIMITS.bottom1.min !== 102 ||
       SLOT_SIZE_LIMITS.bottom1.max !== 302 ||
@@ -11777,8 +11777,8 @@ async function runAsyncArchitectureTests() {
       throw new Error('applySetSlotMode should float the entire right2 slot');
     }
     const single = applySetLayoutMode(base, 'single');
-    if (!single.slots.right1.open || !single.slots.right2.open || !single.slots.bottom1.open) {
-      throw new Error('Single mode must keep right1 stacked over right2 and bottom1 open');
+    if (!single.slots.right1.open || !single.slots.right2.open || single.slots.bottom1.open) {
+      throw new Error('Single mode must keep right1 stacked over right2 and hide reserved empty bottom1');
     }
     const stillStacked = applySetSlotOpen(single, 'right2', true);
     if (!stillStacked.slots.right1.open || !stillStacked.slots.right2.open) {

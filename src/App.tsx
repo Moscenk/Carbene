@@ -1139,7 +1139,7 @@ export const App: React.FC = () => {
                       window.addEventListener('pointermove', onMove);
                       window.addEventListener('pointerup', onUp);
                     }}
-                    title="上下拖动调整多功能查看器与演算草稿比例"
+                    title="上下拖动调整扩展信息与辅助工具比例"
                     style={{ backgroundColor: 'var(--cb-border)' }}
                     className="h-1.5 shrink-0 cursor-row-resize hover:cb-bg-accent-solid transition-colors"
                   />

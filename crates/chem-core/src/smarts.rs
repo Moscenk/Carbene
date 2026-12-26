@@ -506,7 +506,7 @@ fn parse_and_primitives(s: &str) -> Result<AtomExpr, String> {
     }
 
     if parts.len() == 1 {
-        Ok(parts.pop().unwrap())
+        parts.pop().ok_or_else(|| "SMARTS 原子表达式为空".to_string())
     } else {
         Ok(AtomExpr::And(parts))
     }

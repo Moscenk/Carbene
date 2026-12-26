@@ -246,7 +246,9 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
                 if path.len() >= 8 {
                     continue;
                 }
-                let last = *path.last().unwrap();
+                let Some(&last) = path.last() else {
+                    continue;
+                };
                 if let Some(nbrs) = adj.get(&last) {
                     for &nbr in nbrs {
                         if path.len() == 1 && nbr == b.to {
@@ -620,13 +622,19 @@ pub fn embed_smart_png_metadata(png_bytes: &[u8], graph_json: &str) -> Result<Ve
     let mut offset = 8usize;
     let mut iend_pos = None;
     while offset + 12 <= png_bytes.len() {
-        let len = u32::from_be_bytes(png_bytes[offset..offset + 4].try_into().unwrap()) as usize;
+        let Ok(len_bytes) = <[u8; 4]>::try_from(&png_bytes[offset..offset + 4]) else {
+            break;
+        };
+        let len = u32::from_be_bytes(len_bytes) as usize;
         let chunk_type = &png_bytes[offset + 4..offset + 8];
         if chunk_type == b"IEND" {
             iend_pos = Some(offset);
             break;
         }
-        offset += 12 + len;
+        let Some(next_off) = offset.checked_add(12).and_then(|v| v.checked_add(len)) else {
+            break;
+        };
+        offset = next_off;
     }
 
     let insert_at = iend_pos.ok_or_else(|| "PNG 缺少 IEND 块".to_string())?;

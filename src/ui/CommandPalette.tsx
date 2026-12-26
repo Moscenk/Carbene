@@ -136,14 +136,14 @@ export const CommandPalette: React.FC = () => {
       },
       {
         id: 'inspector-spec',
-        category: '多功能查看器',
+        category: '扩展信息',
         label: '打开波谱分析（HOSE NMR / IR + 2D 原子高亮联动）',
         keywords: 'nmr ir spectroscopy hose spectrum 波谱 核磁 红外',
         run: () => setInspectorTab('spec'),
       },
       {
         id: 'inspector-quantum',
-        category: '多功能查看器',
+        category: '扩展信息',
         label: '打开立体分析（异构/共振 · CIP (R)/(S) · 杂化 VSEPR）',
         keywords: 'cip r s e z stereo isomer tautomer resonance vsepr 手性 立体 异构 共振',
         run: () => setInspectorTab('quantum'),
@@ -157,7 +157,7 @@ export const CommandPalette: React.FC = () => {
       },
       {
         id: 'inspector-tools',
-        category: '多功能查看器',
+        category: '扩展信息',
         label: '打开物化分析（命名/描述符/pKa · HMO 分子轨道 · 配位分析）',
         keywords: 'pka clogp tpsa hmo homo lumo coord cft 物化 量化 轨道 配位',
         run: () => setInspectorTab('tools'),

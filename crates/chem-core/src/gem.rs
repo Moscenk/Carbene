@@ -137,8 +137,12 @@ pub fn parse_formula_elements(formula: &str) -> Option<BTreeMap<String, f64>> {
             if stack.len() < 2 {
                 return None;
             }
-            let top = stack.pop().unwrap();
-            let parent = stack.last_mut().unwrap();
+            let Some(top) = stack.pop() else {
+                return None;
+            };
+            let Some(parent) = stack.last_mut() else {
+                return None;
+            };
             for (el, cnt) in top {
                 *parent.entry(el).or_insert(0.0) += cnt * mult;
             }
@@ -158,7 +162,10 @@ pub fn parse_formula_elements(formula: &str) -> Option<BTreeMap<String, f64>> {
             } else {
                 1.0
             };
-            *stack.last_mut().unwrap().entry(el).or_insert(0.0) += cnt;
+            let Some(cur) = stack.last_mut() else {
+                return None;
+            };
+            *cur.entry(el).or_insert(0.0) += cnt;
         } else {
             return None;
         }
@@ -166,7 +173,7 @@ pub fn parse_formula_elements(formula: &str) -> Option<BTreeMap<String, f64>> {
     if stack.len() != 1 || stack[0].is_empty() {
         return None;
     }
-    Some(stack.pop().unwrap())
+    stack.pop()
 }
 
 pub fn hill_formula_from_elements(elems: &BTreeMap<String, f64>) -> String {
