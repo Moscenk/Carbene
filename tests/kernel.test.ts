@@ -13109,6 +13109,27 @@ async function runAsyncArchitectureTests() {
     results.push({ name: '回归测试 #175：通用金属氧化物酸溶（HCl/H2SO4/HNO3，按 MxOy 计量/价态）', ok: true, detail: JSON.stringify(checks) });
   } catch (err) { results.push({ name: '回归测试 #175：通用金属氧化物酸溶（HCl/H2SO4/HNO3，按 MxOy 计量/价态）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
 
+  // 回归测试 #176：通用金属氯化物+强碱、CO2+强碱、SOx/PxOy 水合的图识别迁移
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal, computeSummary } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { deduceUniverseSandboxReaction } = await import('../src/kernel/universalReactionSandbox');
+    const mk = (id: string, title: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return { id, title, x: 0, y: 0, notes: '', graph: analyzeGraphLocal(raw as any, true).graph }; };
+    const cases = [
+      { name: 'MgCl2+NaOH', r: [mk('mgcl2', 'MgCl2', 'Cl[Mg]Cl'), mk('naoh', 'NaOH', '[Na+].[OH-]')], expect: 'H2MgO2' },
+      { name: 'CO2+Ca(OH)2', r: [mk('co2', 'CO2', 'O=C=O'), mk('caoh2', 'Ca(OH)2', '[Ca+2].[OH-].[OH-]')], expect: 'CaCO3' },
+      { name: 'SO3+H2O', r: [mk('so3', 'SO3', 'O=S(=O)=O'), mk('h2o', 'H2O', 'O')], expect: 'H2SO4' },
+      { name: 'P4O10+H2O', r: [mk('p4o10', 'P4O10', 'O=P1(O)OP=(O)(O)OP(=O)(O)OP1(=O)O'), mk('h2o', 'H2O', 'O')], expect: 'H3PO4' },
+    ];
+    for (const c of cases) {
+      const r = deduceUniverseSandboxReaction(c.r as any, { solvent: 'water', tempK: 298.15 });
+      const fs = r.newNodes.map((n: any) => computeSummary(n.graph).formula);
+      if (!r.matched || !fs.includes(c.expect)) throw new Error(`${c.name}: expected ${c.expect}, got [${fs.join(',')}]`);
+    }
+    results.push({ name: '回归测试 #176：通用氯化物/CO2/硫氧化物/磷氧化物水合与强碱规则迁移', ok: true, detail: JSON.stringify(cases.map((c) => c.name)) });
+  } catch (err) { results.push({ name: '回归测试 #176：通用氯化物/CO2/硫氧化物/磷氧化物水合与强碱规则迁移', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {
