@@ -13129,6 +13129,21 @@ async function runAsyncArchitectureTests() {
     results.push({ name: '回归测试 #176：通用氯化物/CO2/硫氧化物/磷氧化物水合与强碱规则迁移', ok: true, detail: JSON.stringify(cases.map((c) => c.name)) });
   } catch (err) { results.push({ name: '回归测试 #176：通用氯化物/CO2/硫氧化物/磷氧化物水合与强碱规则迁移', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
 
+  // 回归测试 #177：真正基于图变换的通用候选生成器（HCl + NH3 质子转移，非公式规则）
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal, computeSummary } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { generateGenericGraphCandidates } = await import('../src/kernel/graphReactionGenerator');
+    const mk = (id: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return analyzeGraphLocal(raw as any, true).graph; };
+    const cands = generateGenericGraphCandidates([mk('hcl', 'Cl'), mk('nh3', 'N')], 298.15);
+    if (!cands.length) throw new Error('no generic graph candidate for HCl + NH3');
+    const c = cands[0];
+    const formula = computeSummary(c.productGraph).formula;
+    if (c.kind !== 'proton_transfer' || formula !== 'ClH4N') throw new Error(`unexpected generic candidate: ${c.kind} ${formula}`);
+    results.push({ name: '回归测试 #177：通用图反应生成器（HCl+NH3 质子转移，图变换+守恒+热力学评分）', ok: true, detail: JSON.stringify({ formula, dG: c.deltaGKjMol, dGd: c.deltaGDaggerKjMol, candidates: cands.length }) });
+  } catch (err) { results.push({ name: '回归测试 #177：通用图反应生成器（HCl+NH3 质子转移，图变换+守恒+热力学评分）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {
