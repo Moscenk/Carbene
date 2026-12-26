@@ -544,7 +544,6 @@ export function deduceGeneralInorganicAndOrganicRules(
   const koh = get('HKO');
   const caoh2 = get('CaH2O2');
   const baoh2 = get('BaH2O2');
-  const baseNode = naoh ?? koh ?? caoh2 ?? baoh2;
 
   // === 1. 三组分：Al + NaOH/KOH + H2O；Cl2 + SO2 + H2O -> H2SO4 + 2 HCl；KMnO4 + H2O2 + H2SO4 ===
   if (get('Al') && (naoh || koh) && h2o && selectedNodes.length === 3) {
