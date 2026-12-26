@@ -639,18 +639,32 @@ function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: 
         tabDoc = buildCarbeneTeachingRouteDoc();
         tabActiveNodeId = tabDoc.nodes[0]?.id ?? '';
       }
+function isStaleUntitledFileBinding(title: string | null | undefined, filePath: string | null | undefined): boolean {
+  const fp = typeof filePath === 'string' ? filePath.trim() : '';
+  if (!fp) return true;
+  const t = (title || '').trim();
+  const base = fp.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc|json)$/i, '').trim() || '';
+  if (!t || /^(?:未命名化学画布|未命名|工作区(?:\s*\d+)?|Workspace(?:\s*\d+)?)$/i.test(t)) {
+    return base.length === 0 || t !== base;
+  }
+  return false;
+}
+
       const rawFilePath = typeof t.filePath === 'string' && t.filePath.trim() ? t.filePath.trim() : null;
       const isBlankCanvas = tabDoc.nodes.length === 0 && tabDoc.edges.length === 0;
+      const resolvedTitle = typeof t.title === 'string' && t.title.trim() ? t.title : tabDoc.title || '工作区';
+      const safeFilePath =
+        isBlankCanvas || isStaleUntitledFileBinding(resolvedTitle, rawFilePath) ? null : rawFilePath;
       validTabs.push({
         id: t.id,
-        title: typeof t.title === 'string' && t.title.trim() ? t.title : tabDoc.title || '工作区',
+        title: resolvedTitle,
         doc: tabDoc,
         activeNodeId: tabActiveNodeId,
         editingNodeId: null,
         undoStack: [],
         redoStack: [],
-        // 空白画布绝不沿用历史路径，确保首次点保存一定弹出「另存为」
-        filePath: isBlankCanvas ? null : rawFilePath,
+        // 空白画布或默认未命名标题绝不沿用历史路径，确保首次点保存一定弹出「另存为」
+        filePath: safeFilePath,
         viewport:
           t.viewport &&
           typeof t.viewport.panX === 'number' &&
@@ -9168,21 +9182,85 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const targetNode = doc.nodes.find((n) => n.id === targetNodeId);
     if (!targetNode) return;
     const now = Date.now();
-    const createdNodes: CanvasNode[] = route.precursors.map((bp, idx) => {
-      const nid = `retro-${now}-${idx}`;
-      const g = cloneGraph(bp.graph);
+    const resolvePrecursorNode = async (
+      nid: string,
+      rawGraph: ChemGraph,
+      roleHint: string,
+      x: number,
+      y: number,
+      stepNote: string
+    ): Promise<CanvasNode> => {
+      const analyzed = await analyzeGraph(cloneGraph(rawGraph), true);
+      const g = cloneGraph(analyzed.graph);
       g.id = nid;
-      const offsetX = direction === 'retro' ? 420 : -420;
-      const offsetY = (idx - (route.precursors.length - 1) / 2) * 280;
+      applyCageLayoutToGraph(g);
+      const formulaPlain = computeSummary(g).formula;
+      const sys = generateSystematicNameOffline(g);
+      let resolvedTitle =
+        (sys.nameZh && sys.nameEn !== 'inorganic species' && sys.nameEn !== 'Empty' ? sys.nameZh : '') ||
+        formulaPlain;
+      let resolvedIupacEn =
+        sys.nameEn && sys.nameEn !== 'Empty' && sys.nameEn !== 'inorganic species' && sys.nameEn !== formulaPlain
+          ? sys.nameEn
+          : undefined;
+      let resolvedCommon: string | undefined;
+      let resolvedInchiKey: string | undefined;
+      try {
+        const hit = await resolveStructureName(g, { allowOnline: false });
+        if (
+          hit.nameZh &&
+          hit.nameEn !== 'inorganic species' &&
+          hit.nameEn !== 'Empty' &&
+          !isDatabaseRegistryId(hit.nameZh)
+        ) {
+          resolvedTitle = hit.nameZh;
+        }
+        if (
+          hit.nameEn &&
+          hit.nameEn !== 'Empty' &&
+          hit.nameEn !== 'inorganic species' &&
+          hit.nameEn !== formulaPlain
+        ) {
+          resolvedIupacEn = hit.nameEn;
+        }
+        resolvedCommon = formatDistinctCommonName(
+          hit.commonNameZh || hit.commonNameEn,
+          resolvedTitle,
+          resolvedIupacEn
+        );
+        resolvedInchiKey = hit.inchikey;
+      } catch {
+        // 回退离线规则名
+      }
       return {
         id: nid,
-        title: bp.title,
-        x: Math.round(targetNode.x + offsetX),
-        y: Math.round(targetNode.y + offsetY),
-        notes: `${route.nameZh} (${route.reagents})`,
+        title: resolvedTitle,
+        x: Math.round(x),
+        y: Math.round(y),
+        notes: `${stepNote}${roleHint ? ` · ${roleHint}` : ''}`,
+        iupac_en: resolvedIupacEn,
+        common_name: resolvedCommon,
+        inchikey: resolvedInchiKey,
+        medium_state: resolveMediumState({ title: resolvedTitle, graph: g }),
         graph: g,
       };
-    });
+    };
+
+    const createdNodes: CanvasNode[] = await Promise.all(
+      route.precursors.map((bp, idx) => {
+        const nid = `retro-${now}-${idx}`;
+        const offsetX = direction === 'retro' ? 420 : -420;
+        const offsetY = (idx - (route.precursors.length - 1) / 2) * 280;
+        return resolvePrecursorNode(
+          nid,
+          bp.graph,
+          bp.title,
+          targetNode.x + offsetX,
+          targetNode.y + offsetY,
+          `${route.nameZh} (${route.reagents})`
+        );
+      })
+    );
     const newEdge: ReactionEdge =
       direction === 'retro'
         ? {
@@ -9250,7 +9328,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const targetNode = doc.nodes.find((n) => n.id === targetNodeId);
     if (!targetNode) return;
     const now = Date.now();
-    const createdNodes: CanvasNode[] = [];
+    const pendingNodes: Array<{
+      nid: string;
+      graph: ChemGraph;
+      roleHint: string;
+      x: number;
+      y: number;
+      stepNote: string;
+    }> = [];
     const createdEdges: ReactionEdge[] = [];
     let seq = 0;
 
@@ -9261,16 +9346,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const childCanvasIds: string[] = [];
       treeNode.children.forEach((ch, idx) => {
         const nid = `mretro-${now}-${seq++}`;
-        const g = cloneGraph(ch.graph);
-        g.id = nid;
         const dirSign = direction === 'retro' ? 1 : -1;
-        createdNodes.push({
-          id: nid,
-          title: ch.title,
+        pendingNodes.push({
+          nid,
+          graph: ch.graph,
+          roleHint: ch.title,
           x: Math.round(targetNode.x + dirSign * (depth + 1) * 420),
           y: Math.round(targetNode.y + (idx - (treeNode.children.length - 1) / 2) * 280),
-          notes: `${step.nameZh} (${step.reagents})`,
-          graph: g,
+          stepNote: `${step.nameZh} (${step.reagents})`,
         });
         childCanvasIds.push(nid);
       });
@@ -9321,6 +9404,65 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     traverse(multiRoute.root, targetNode.id, 0);
     if (createdEdges.length === 0) return;
+
+    const createdNodes: CanvasNode[] = await Promise.all(
+      pendingNodes.map(async (item) => {
+        const analyzed = await analyzeGraph(cloneGraph(item.graph), true);
+        const g = cloneGraph(analyzed.graph);
+        g.id = item.nid;
+        applyCageLayoutToGraph(g);
+        const formulaPlain = computeSummary(g).formula;
+        const sys = generateSystematicNameOffline(g);
+        let resolvedTitle =
+          (sys.nameZh && sys.nameEn !== 'inorganic species' && sys.nameEn !== 'Empty' ? sys.nameZh : '') ||
+          formulaPlain;
+        let resolvedIupacEn =
+          sys.nameEn && sys.nameEn !== 'Empty' && sys.nameEn !== 'inorganic species' && sys.nameEn !== formulaPlain
+            ? sys.nameEn
+            : undefined;
+        let resolvedCommon: string | undefined;
+        let resolvedInchiKey: string | undefined;
+        try {
+          const hit = await resolveStructureName(g, { allowOnline: false });
+          if (
+            hit.nameZh &&
+            hit.nameEn !== 'inorganic species' &&
+            hit.nameEn !== 'Empty' &&
+            !isDatabaseRegistryId(hit.nameZh)
+          ) {
+            resolvedTitle = hit.nameZh;
+          }
+          if (
+            hit.nameEn &&
+            hit.nameEn !== 'Empty' &&
+            hit.nameEn !== 'inorganic species' &&
+            hit.nameEn !== formulaPlain
+          ) {
+            resolvedIupacEn = hit.nameEn;
+          }
+          resolvedCommon = formatDistinctCommonName(
+            hit.commonNameZh || hit.commonNameEn,
+            resolvedTitle,
+            resolvedIupacEn
+          );
+          resolvedInchiKey = hit.inchikey;
+        } catch {
+          // 回退离线规则名
+        }
+        return {
+          id: item.nid,
+          title: resolvedTitle,
+          x: item.x,
+          y: item.y,
+          notes: `${item.stepNote}${item.roleHint ? ` · ${item.roleHint}` : ''}`,
+          iupac_en: resolvedIupacEn,
+          common_name: resolvedCommon,
+          inchikey: resolvedInchiKey,
+          medium_state: resolveMediumState({ title: resolvedTitle, graph: g }),
+          graph: g,
+        };
+      })
+    );
 
     const nextRaw: CanvasDocument = {
       ...doc,
@@ -11311,11 +11453,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   saveCurrentProject: async () => {
     const { doc, tabs, activeTabId } = get();
     const activeTab = tabs.find((t) => t.id === activeTabId);
-    // 严格以当前标签页已绑定的 filePath 为准；未绑定文件的新建/空白画布必须弹出「另存为」
-    const existingPath = activeTab?.filePath?.trim() || null;
+    // 严格以当前标签页已绑定的合法 filePath 为准；空白或默认未命名画布绝不静默覆写旧文件，必须弹出「另存为」
+    const rawPath = activeTab?.filePath?.trim() || null;
+    const baseName = rawPath ? (rawPath.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc|json)$/i, '').trim() || '') : '';
+    const tabTitle = (activeTab?.title || doc.title || '').trim();
+    const isUntitledMismatch =
+      !tabTitle ||
+      (/^(?:未命名化学画布|未命名|工作区(?:\s*\d+)?|Workspace(?:\s*\d+)?)$/i.test(tabTitle) && tabTitle !== baseName);
+    const existingPath = rawPath && !isUntitledMismatch ? rawPath : null;
     if (existingPath && isTauriRuntime()) {
       try {
         const writtenPath = await writeTextFileToPath(existingPath, serializeR2cProject(doc));
+        const savedFileName = writtenPath.split(/[\\/]/).pop() || writtenPath;
         rememberPersistedFilePath(activeTabId, doc.id, writtenPath);
         void dbSaveProject(doc).catch(() => {});
         set((st) => {
@@ -11328,7 +11477,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             statusMessage: `已保存至 ${writtenPath}`,
           };
         });
-        get().flashStatusLight('success', '已保存');
+        get().flashStatusLight('success', `已保存 ${savedFileName}`);
         return;
       } catch (err) {
         console.error('[saveCurrentProject] writeTextFileToPath failed:', err);
@@ -12162,6 +12311,15 @@ async function runNodesOptimizationQueue(
     return true;
   });
   if (validTargets.length === 0) return;
+
+  // 按总原子数升序排入队列（小分子优先秒出，避免被超大分子堵住队列进度）
+  validTargets.sort((aId, bId) => {
+    const na = initState.doc.nodes.find((n) => n.id === aId);
+    const nb = initState.doc.nodes.find((n) => n.id === bId);
+    const ca = na ? estimateTotalAtomCount(na.graph) : 9999;
+    const cb = nb ? estimateTotalAtomCount(nb.graph) : 9999;
+    return ca - cb;
+  });
 
   if (sharedOptWorkersRunning === 0 && sharedOptQueue.length === 0 && sharedOptActive.size === 0) {
     sharedOptCompleted = 0;

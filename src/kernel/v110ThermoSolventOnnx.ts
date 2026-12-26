@@ -212,7 +212,8 @@ async function getOrt(): Promise<OrtModule | null> {
   if (!ortPromise) {
     ortPromise = (async () => {
       try {
-        const ort = (await import('onnxruntime-web')) as unknown as OrtModule;
+        // 仅使用 CPU WASM 后端：选 onnxruntime-web/wasm 子入口，避免把 28 MiB 的 JSEP 版 WASM 打进前端包（Cloudflare Pages 单文件上限 25 MiB）
+        const ort = (await import('onnxruntime-web/wasm')) as unknown as OrtModule;
         if (typeof window !== 'undefined') {
           const base = (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL || './';
           const normBase = base.endsWith('/') ? base : `${base}/`;

@@ -14,6 +14,7 @@ use tokio::process::Command;
 use tokio::sync::oneshot;
 
 const XTB_CACHE_MAX_ENTRIES: usize = 256;
+const XTB_CACHE_SCHEMA: &str = "xtb-cache-v2";
 const XTB_PATH_CACHE_MAX_ENTRIES: usize = 128;
 const XTB_PATH_TIMEOUT_SECS: u64 = 60;
 
@@ -202,13 +203,129 @@ fn build_xtb_cache_key(
 ) -> String {
     let can_smi = to_canonical_smiles(graph);
     let sol = solvent.unwrap_or("gas");
-    format!("{can_smi}|{sol}|chrg={net_charge}|uhf={unpaired}|m={method}")
+    format!("{XTB_CACHE_SCHEMA}|{can_smi}|{sol}|chrg={net_charge}|uhf={unpaired}|m={method}")
 }
 
 fn hash_str_u64(s: &str) -> u64 {
     let mut h = DefaultHasher::new();
     s.hash(&mut h);
     h.finish()
+}
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// 将任意 XYZ 种子规范化为稳定几何摘要：按原子顺序 + 元素 + 0.02 Å 量化坐标。
+/// 忽略标题/注释行与坐标文本精度差异（SDF 往返、xTB 输出保留位数不同），
+/// 但不同构象（超过 0.02 Å）会得到不同摘要，避免拓扑缓存跨构象误用。
+fn xyz_geometry_digest(xyz: &str) -> String {
+    let mut canonical = String::new();
+    for line in xyz.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 4 {
+            continue;
+        }
+        let (Ok(x), Ok(y), Ok(z)) = (
+            parts[1].parse::<f64>(),
+            parts[2].parse::<f64>(),
+            parts[3].parse::<f64>(),
+        ) else {
+            continue;
+        };
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            continue;
+        }
+        let q = |v: f64| (v * 50.0).round() as i64;
+        canonical.push_str(parts[0].trim());
+        canonical.push('|');
+        canonical.push_str(&q(x).to_string());
+        canonical.push('|');
+        canonical.push_str(&q(y).to_string());
+        canonical.push('|');
+        canonical.push_str(&q(z).to_string());
+        canonical.push(';');
+    }
+    if canonical.is_empty() {
+        canonical = xyz.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    format!("{:016x}", fnv1a64(canonical.as_bytes()))
+}
+
+fn parse_xyz_atoms(xyz: &str) -> Vec<(String, [f64; 3])> {
+    let mut atoms = Vec::new();
+    for line in xyz.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 4 {
+            continue;
+        }
+        let (Ok(x), Ok(y), Ok(z)) = (
+            parts[1].parse::<f64>(),
+            parts[2].parse::<f64>(),
+            parts[3].parse::<f64>(),
+        ) else {
+            continue;
+        };
+        if x.is_finite() && y.is_finite() && z.is_finite() {
+            atoms.push((parts[0].trim().to_ascii_lowercase(), [x, y, z]));
+        }
+    }
+    atoms
+}
+
+/// 容差比较（默认 0.02 Å），避免浮点量化网格在 0.02 Å 边界附近把同一种子误判为不同构象。
+fn xyz_geometries_match(a: &str, b: &str, tol: f64) -> bool {
+    let aa = parse_xyz_atoms(a);
+    let bb = parse_xyz_atoms(b);
+    if aa.is_empty() || aa.len() != bb.len() {
+        return false;
+    }
+    aa.iter().zip(bb.iter()).all(|((sa, ca), (sb, cb))| {
+        sa == sb
+            && (0..3).all(|i| (ca[i] - cb[i]).abs() <= tol)
+    })
+}
+
+fn cached_xtb_result_matches_seed(cached: &XtbResult, seed_xyz: &str) -> bool {
+    cached
+        .optimized_xyz
+        .as_deref()
+        .map(|result_xyz| xyz_geometries_match(result_xyz, seed_xyz, 0.02))
+        .unwrap_or(false)
+}
+
+fn get_xtb_cache(app: &AppHandle, key: &str) -> Option<XtbResult> {
+    if let Ok(guard) = xtb_calc_cache().lock() {
+        if let Some(hit) = guard.get(key) {
+            return Some(hit.clone());
+        }
+    }
+    let disk_hit = read_xtb_opt_disk_cache(app, key)?;
+    if let Ok(mut guard) = xtb_calc_cache().lock() {
+        if guard.len() < XTB_CACHE_MAX_ENTRIES {
+            guard.insert(key.to_string(), disk_hit.clone());
+        }
+    }
+    Some(disk_hit)
+}
+
+fn put_xtb_cache(app: &AppHandle, key: &str, result: &XtbResult) {
+    write_xtb_opt_disk_cache(app, key, result);
+    if let Ok(mut guard) = xtb_calc_cache().lock() {
+        if guard.len() >= XTB_CACHE_MAX_ENTRIES && !guard.contains_key(key) {
+            // 轻量淘汰最旧的一批键而非整表清空，避免高频分子（H2O/THF 等）抖动重算
+            let evict_keys: Vec<String> = guard.keys().take(XTB_CACHE_MAX_ENTRIES / 4).cloned().collect();
+            for k in evict_keys {
+                guard.remove(&k);
+            }
+        }
+        guard.insert(key.to_string(), result.clone());
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -691,30 +808,36 @@ pub async fn run_xtb_calculation(
         _ => "gfn2",
     };
     let threads = resolve_xtb_threads(n_xyz_atoms, options);
-    let timeout_secs = options
+    let mut timeout_secs = options
         .and_then(|o| o.timeout_secs)
         .unwrap_or(30)
         .clamp(5, 300);
+    // 小分子（<= 12 原子）强制收紧总预算，绝不允许因重试叠加卡住 2 分钟
+    if n_xyz_atoms <= 12 {
+        timeout_secs = timeout_secs.min(25);
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs);
+    let per_attempt_cap = if n_xyz_atoms <= 12 { 12 } else { timeout_secs };
 
-    // 缓存键严格包含 canonical_smiles + solvent + charge + uhf + method（仅在未使用自定义 xyz_override 时命中）
-    let cache_key = if xyz_override.map(|s| !s.trim().is_empty()).unwrap_or(false) {
-        None
-    } else {
-        Some(build_xtb_cache_key(graph, safe_solvent, net_charge, unpaired, method))
-    };
-    if let Some(ref key) = cache_key {
-        if let Ok(guard) = xtb_calc_cache().lock() {
-            if let Some(hit) = guard.get(key) {
-                return Ok(hit.clone());
-            }
-        }
-        if let Some(disk_hit) = read_xtb_opt_disk_cache(app, key) {
-            if let Ok(mut guard) = xtb_calc_cache().lock() {
-                if guard.len() < XTB_CACHE_MAX_ENTRIES {
-                    guard.insert(key.clone(), disk_hit.clone());
-                }
-            }
-            return Ok(disk_hit);
+    // 双层缓存：
+    // L1 几何键 = topology + 种子几何摘要（相同初始构型必中，绝无跨构象串结果）；
+    // L2 拓扑键 = topology（仅当无自定义种子，或传入种子等于缓存结果几何——即对上次优化结果再次优化——才允许复用）。
+    let override_present = xyz_override
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    let seed_digest = xyz_geometry_digest(&xyz_text);
+    let topology_key = build_xtb_cache_key(graph, safe_solvent, net_charge, unpaired, method);
+    let geometry_key = format!("{topology_key}|geom={seed_digest}");
+    if let Some(hit) = get_xtb_cache(app, &geometry_key) {
+        return Ok(hit);
+    }
+    if let Some(hit) = get_xtb_cache(app, &topology_key) {
+        let can_reuse_topology =
+            !override_present || cached_xtb_result_matches_seed(&hit, &xyz_text);
+        if can_reuse_topology {
+            // 把已验证可复用的结果提升到当前几何键，后续同种子直接走 L1
+            put_xtb_cache(app, &geometry_key, &hit);
+            return Ok(hit);
         }
     }
 
@@ -785,16 +908,19 @@ pub async fn run_xtb_calculation(
         buf
     });
 
+    let first_wait = deadline
+        .saturating_duration_since(tokio::time::Instant::now())
+        .min(Duration::from_secs(per_attempt_cap));
     let mut status = tokio::select! {
         _ = &mut cancel_rx => {
             let _ = child.kill().await;
             let _ = child.wait().await;
             return Err("计算已取消".to_string());
         }
-        _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
+        _ = tokio::time::sleep(first_wait) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
-            return Err(format!("xTB 计算超过 {timeout_secs} 秒已自动中止"));
+            return Err(format!("xTB 计算超过 {} 秒已自动中止", first_wait.as_secs()));
         }
         res = child.wait() => {
             res.map_err(|e| format!("等待 xTB 子进程异常: {e}"))?
@@ -804,8 +930,10 @@ pub async fn run_xtb_calculation(
     let mut stdout_bytes = stdout_task.await.unwrap_or_default();
     let mut stderr_bytes = stderr_task.await.unwrap_or_default();
 
-    // 对含金属/离子碎片体系，若默认气相 --opt normal 不收敛，自动以 --opt loose --etemp 1000 (+ --alpb water) 重试一次
-    if !status.success() && needs_high_etemp {
+    // 对含金属/离子碎片体系，若默认气相 --opt normal 不收敛，自动以 --opt loose --etemp 1000 (+ --alpb water) 重试一次（共享总超时预算）
+    let rem_retry = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if !status.success() && needs_high_etemp && rem_retry >= Duration::from_secs(3) {
+        let retry_wait = rem_retry.min(Duration::from_secs(per_attempt_cap));
         let retry_solvent = safe_solvent.or(Some("water"));
         let mut retry_cmd = run_once("loose", Some("1000"), retry_solvent);
         if let Ok(mut retry_child) = retry_cmd.spawn() {
@@ -831,7 +959,7 @@ pub async fn run_xtb_calculation(
                     let _ = retry_child.wait().await;
                     return Err("计算已取消".to_string());
                 }
-                _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
+                _ = tokio::time::sleep(retry_wait) => {
                     let _ = retry_child.kill().await;
                     let _ = retry_child.wait().await;
                     None
@@ -850,8 +978,10 @@ pub async fn run_xtb_calculation(
         }
     }
 
-    // 若 GFN2-xTB 对强离子/多碎片盐（如 Al(OH)3 离子对）仍不收敛，自动降级至 GFN-FF --opt loose 兜底优化
-    if !status.success() && method != "gfnff" {
+    // 若 GFN2-xTB 对强离子/多碎片盐（如 Al(OH)3 离子对）仍不收敛，自动降级至 GFN-FF --opt loose 兜底优化（共享总超时预算）
+    let rem_ff = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if !status.success() && method != "gfnff" && rem_ff >= Duration::from_secs(3) {
+        let ff_wait = rem_ff.min(Duration::from_secs(per_attempt_cap));
         let mut ff_cmd = Command::new(&bin);
         configure_xtb_env_with_threads(&mut ff_cmd, &bin, Some(threads));
         ff_cmd
@@ -896,7 +1026,7 @@ pub async fn run_xtb_calculation(
                     let _ = ff_child.wait().await;
                     return Err("计算已取消".to_string());
                 }
-                _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
+                _ = tokio::time::sleep(ff_wait) => {
                     let _ = ff_child.kill().await;
                     let _ = ff_child.wait().await;
                     None
@@ -1029,19 +1159,8 @@ pub async fn run_xtb_calculation(
         optimized_xyz,
     };
 
-    if let Some(key) = cache_key {
-        write_xtb_opt_disk_cache(app, &key, &result);
-        if let Ok(mut guard) = xtb_calc_cache().lock() {
-            if guard.len() >= XTB_CACHE_MAX_ENTRIES {
-                // 轻量淘汰最旧的一批键而非整表清空，避免高频分子（H2O/THF 等）抖动重算
-                let evict_keys: Vec<String> = guard.keys().take(XTB_CACHE_MAX_ENTRIES / 4).cloned().collect();
-                for k in evict_keys {
-                    guard.remove(&k);
-                }
-            }
-            guard.insert(key, result.clone());
-        }
-    }
+    put_xtb_cache(app, &geometry_key, &result);
+    put_xtb_cache(app, &topology_key, &result);
 
     Ok(result)
 }
@@ -1923,4 +2042,70 @@ pub async fn run_xtb_path(
     emit_xtb_path_progress(app, "done", 25, 25, 100, "GFN2-xTB --path 计算完成，已写入本地缓存");
 
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn xyz(lines: &[&str]) -> String {
+        let mut out = String::new();
+        out.push_str(&lines.len().to_string());
+        out.push_str("\ntitle\n");
+        for l in lines {
+            out.push_str(l);
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn xyz_digest_ignores_precision_within_same_quantization_cell() {
+        let a = xyz(&["H 0.0000 0.0000 0.0000", "O 0.0000 0.0000 0.9710"]);
+        let b = xyz(&["H -0.00000 0.00000 0.00001", "O 0.00000 0.00000 0.9713"]);
+        let c = xyz(&["H 0.0000 0.0000 0.0000", "O 0.0000 0.0000 1.0200"]);
+        assert_eq!(xyz_geometry_digest(&a), xyz_geometry_digest(&b));
+        assert_ne!(xyz_geometry_digest(&a), xyz_geometry_digest(&c));
+    }
+
+    #[test]
+    fn xyz_digest_atom_order_is_part_of_identity() {
+        let a = xyz(&["H 0.0000 0.0000 0.0000", "O 0.0000 0.0000 0.9700"]);
+        let b = xyz(&["O 0.0000 0.0000 0.9700", "H 0.0000 0.0000 0.0000"]);
+        assert_ne!(xyz_geometry_digest(&a), xyz_geometry_digest(&b));
+    }
+
+    #[test]
+    fn geometry_match_tolerates_formatting_but_not_conformer_change() {
+        let optimized = xyz(&["H 0.0000 0.0000 0.0000", "O 0.0000 0.0000 0.9700"]);
+        let same = xyz(&["H 0.00000 0.00000 0.00001", "O 0.00000 0.00000 0.96999"]);
+        let shifted = xyz(&["H 0.0000 0.0000 0.0000", "O 0.0000 0.0000 1.0200"]);
+        let reordered = xyz(&["O 0.0000 0.0000 0.9700", "H 0.0000 0.0000 0.0000"]);
+        assert!(xyz_geometries_match(&optimized, &same, 0.02));
+        assert!(!xyz_geometries_match(&optimized, &shifted, 0.02));
+        assert!(!xyz_geometries_match(&optimized, &reordered, 0.02));
+    }
+
+    #[test]
+    fn topology_cache_reuse_requires_seed_to_match_cached_result() {
+        let optimized = xyz(&["H 0.0000 0.0000 0.0000", "O 0.0000 0.0000 0.9700"]);
+        let result = XtbResult {
+            optimized_coords_3d: vec![],
+            partial_charges: vec![],
+            fukui_nucleophilic: vec![],
+            fukui_electrophilic: vec![],
+            total_energy_hartree: None,
+            charge_source: ComputeSource::XtbL3,
+            optimized_xyz: Some(optimized.clone()),
+        };
+        let same = xyz(&["H 0.00000 0.00000 0.00001", "O 0.00000 0.00000 0.96999"]);
+        let shifted = xyz(&["H 0.0000 0.0000 0.0000", "O 0.0000 0.0000 1.0200"]);
+        assert!(cached_xtb_result_matches_seed(&result, &same));
+        assert!(!cached_xtb_result_matches_seed(&result, &shifted));
+        let without_xyz = XtbResult {
+            optimized_xyz: None,
+            ..result
+        };
+        assert!(!cached_xtb_result_matches_seed(&without_xyz, &optimized));
+    }
 }

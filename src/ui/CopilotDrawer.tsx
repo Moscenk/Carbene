@@ -2143,31 +2143,31 @@ export const CopilotDrawer: React.FC<{ embedded?: boolean }> = ({ embedded = fal
 
       {/* 底部画布上下文条 + 快捷指令 + 多行自适应输入区 */}
       <div className="border-t border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] p-2 space-y-1.5 shrink-0">
-        <div className="flex items-center justify-between gap-1.5 flex-wrap text-[calc(0.625rem*var(--cb-text-scale))]">
-          <span className="text-[var(--cb-ink-muted)] font-mono truncate">
+        <div className="flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] min-w-0">
+          <span className="text-[var(--cb-ink-muted)] font-mono truncate shrink-0">
             画布: {doc.nodes.length} 分子 · {doc.edges.length} 反应
           </span>
-          <div className="flex items-center gap-1 flex-wrap">
-            {[
-              { label: '分析当前反应', text: '请读取当前画布反应报告与条件，分析热力学驱动力、选择性及主要副反应。' },
-              { label: '检查同锅安全', text: '请读取当前画布物质并核查同锅试剂相容性与高危安全风险。' },
-              { label: '绘制机理路线', text: '请检索机理知识库和可视机理图谱，为当前反应绘制分步机理路线。' },
-            ].map((chip) => (
-              <button
-                key={chip.label}
-                type="button"
-                onClick={() => handleQuickPrompt(chip.text)}
-                className="px-1.5 py-0.5 rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface)] hover:border-[color:var(--cb-accent)] text-[var(--cb-ink)] transition-colors"
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
+        </div>
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+          {[
+            { label: '分析当前反应', text: '请读取当前画布反应报告与条件，分析热力学驱动力、选择性及主要副反应。' },
+            { label: '检查同锅安全', text: '请读取当前画布物质并核查同锅试剂相容性与高危安全风险。' },
+            { label: '绘制机理路线', text: '请检索机理知识库和可视机理图谱，为当前反应绘制分步机理路线。' },
+          ].map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              onClick={() => handleQuickPrompt(chip.text)}
+              className="shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface)] hover:border-[color:var(--cb-accent)] text-[var(--cb-ink)] transition-colors"
+            >
+              {chip.label}
+            </button>
+          ))}
         </div>
 
-        <form onSubmit={(e) => void handleSend(e)} className="flex items-end gap-1.5">
+        <form onSubmit={(e) => void handleSend(e)} className="flex items-end gap-1.5 min-w-0">
           <textarea
-            rows={Math.min(4, Math.max(1, prompt.split('\n').length))}
+            rows={Math.min(5, Math.max(2, prompt.split('\n').length))}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -2178,13 +2178,14 @@ export const CopilotDrawer: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                 }
               }
             }}
-            placeholder="输入化学问题…（Enter 发送，Shift+Enter 换行）"
-            className="flex-1 px-2.5 py-1.5 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)] placeholder:text-[var(--cb-ink-muted)] focus:outline-none focus:border-[color:var(--cb-accent)] resize-none leading-snug"
+            placeholder="输入化学问题…（Enter 发送）"
+            title="Enter 发送，Shift+Enter 换行"
+            className="flex-1 min-w-0 min-h-[46px] px-2 py-1.5 rounded bg-[var(--cb-surface)] border border-[color:var(--cb-border)] text-[var(--cb-ink)] placeholder:text-[var(--cb-ink-muted)] focus:outline-none focus:border-[color:var(--cb-accent)] resize-none leading-snug"
           />
           <button
             type="submit"
             disabled={streaming || !prompt.trim()}
-            className="cb-btn-primary px-2.5 py-1.5 rounded disabled:opacity-40 shrink-0 h-8 inline-flex items-center justify-center"
+            className="cb-btn-primary px-2.5 py-1.5 rounded disabled:opacity-40 shrink-0 h-9 inline-flex items-center justify-center"
             title={streaming ? '生成中…' : '发送 (Enter)'}
           >
             {streaming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}

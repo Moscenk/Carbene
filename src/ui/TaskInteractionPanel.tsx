@@ -431,7 +431,7 @@ export const TaskInteractionPanel: React.FC = () => {
               borderColor: 'var(--cb-border)',
               color: 'var(--cb-ink)',
             }}
-            className="flex-1 min-h-[128px] w-full border p-2 font-mono text-[10.5px] leading-relaxed resize-none outline-none"
+            className="flex-1 min-h-[96px] w-full border p-2 font-mono text-[10.5px] leading-relaxed resize-none outline-none shrink-0"
             aria-label="量化输入脚本预览"
           />
 

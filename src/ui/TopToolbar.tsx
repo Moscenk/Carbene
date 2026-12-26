@@ -1610,7 +1610,7 @@ export const TopToolbar: React.FC = () => {
                     </div>
 
                     {statusPopoverTab === 'health' ? (
-                      <div className="h-[420px] max-h-[68vh] overflow-y-auto">
+                      <div className="flex flex-col max-h-[min(420px,68vh)] overflow-hidden">
                         <HealthCheckPanel />
                       </div>
                     ) : (<>
