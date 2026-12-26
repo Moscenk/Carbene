@@ -127,7 +127,7 @@ function countGraphSignature(graph: ChemGraph): {
   return { counts, netCharge, signature: `${parts.join('|')}@q=${netCharge}` };
 }
 
-function matchHalfSpecies(node: CanvasNode): {
+export function matchHalfSpecies(node: CanvasNode): {
   spec: HalfReactionSpec;
   role: 'ox' | 'red';
 } | null {

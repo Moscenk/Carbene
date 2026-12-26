@@ -461,7 +461,7 @@ export const ThemeModal: React.FC = () => {
             <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">设置</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
-              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0'}
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.1'}
             </span>
           </div>
           <button
@@ -942,7 +942,7 @@ export const ThemeModal: React.FC = () => {
                     {Math.abs(bondStrokeWidth - 1.0) < 0.001 && <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] text-slate-400 font-sans">默认</span>}
                   </span>
                 </div>
-                <div className="relative pb-4">
+                <div className="relative pb-2.5">
                   <input
                     type="range"
                     min={0.5}
@@ -953,10 +953,11 @@ export const ThemeModal: React.FC = () => {
                     className="w-full accent-[var(--cb-accent)] cursor-pointer"
                     aria-label="粗细倍率（0.5×–2.0×，1.0× = 1.0 px 标准键宽，同时缩放图面键距、字体粗细与字号）"
                   />
-                  <div className="pointer-events-none absolute left-[33.333%] bottom-0 -translate-x-1/2 flex flex-col items-center gap-0.5">
-                    <span className="w-0 h-0 border-l-[4px] border-r-[4px] border-b-[6px] border-l-transparent border-r-transparent border-b-[var(--cb-accent)]" aria-hidden="true" />
-                    <span className="text-[9px] leading-none text-[var(--cb-accent)] whitespace-nowrap">1.0 默认</span>
-                  </div>
+                  <span
+                    className="pointer-events-none absolute bottom-0 w-0 h-0 -translate-x-1/2 border-l-[4px] border-r-[4px] border-b-[6px] border-l-transparent border-r-transparent border-b-[var(--cb-accent)]"
+                    style={{ left: 'calc((100% - 14px) / 3 + 7px)' }}
+                    aria-hidden="true"
+                  />
                 </div>
               </div>
 
@@ -2116,7 +2117,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0')}
+                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.1')}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">

@@ -1,4 +1,4 @@
-import { clampReactionHalfLifeThresholdSec, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC, decideReactionAutoMaterialization } from '../kernel/reactionTimePolicy';
+import { clampReactionHalfLifeThresholdSec, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC, decideReactionAutoMaterialization, eyringHalfLifeSecondsFromBarrier } from '../kernel/reactionTimePolicy';
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import { resolveMediumState } from '../kernel/mediumState';
 import {
@@ -4684,11 +4684,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       };
     }
 
-    // 半衰期观察窗策略：半衰期超过用户阈值时不自动把产物写入画布/生成反应卡片，
-    // 只在「扩展信息 → 反应」报告中展示路径与动力学信息，由用户手动确认写入。
-    if (res.halfLifeSeconds !== undefined && res.halfLifeSeconds !== null && Number.isFinite(res.halfLifeSeconds)) {
+    // 半衰期观察窗策略（覆盖所有规则结果）：优先用数值半衰期；只有 ΔG‡ 时按当前温度用 Eyring 反算；
+    // 连能垒也没有的旧规则走“缺动力学证据 → 不自动写入、仅在扩展信息展示、手动确认”的保守路径。
+    const derivedHalfLifeSeconds =
+      res.halfLifeSeconds !== undefined && res.halfLifeSeconds !== null
+        ? res.halfLifeSeconds
+        : typeof res.deltaGDaggerKjMol === 'number' && Number.isFinite(res.deltaGDaggerKjMol)
+          ? eyringHalfLifeSecondsFromBarrier(res.deltaGDaggerKjMol, mergedCond.tempK)
+          : null;
+    {
       const decision = decideReactionAutoMaterialization(
-        res.halfLifeSeconds,
+        derivedHalfLifeSeconds,
         get().reactionHalfLifeThresholdSec ?? DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC
       );
       if (!decision.autoMaterialize) {
@@ -4707,7 +4713,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             kineticsSummary: res.kineticsSummary,
             deltaGDaggerKjMol: res.deltaGDaggerKjMol,
             halfLifeLabel: res.halfLifeLabel,
-            halfLifeSeconds: res.halfLifeSeconds,
+            halfLifeSeconds: derivedHalfLifeSeconds,
             barrierSource: res.barrierSource,
             autoMaterializeDeferredReason: decision.reason,
             curvedArrowSuggestions: res.curvedArrowSuggestions,

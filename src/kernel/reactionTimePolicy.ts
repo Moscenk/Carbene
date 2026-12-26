@@ -62,6 +62,16 @@ export function eyringBarrierForHalfLifeKcal(halfLifeSeconds: number, tempK = 29
   return kJ === null ? null : Math.round((kJ / 4.184) * 10) / 10;
 }
 
+/** 由 给定温度下的能垒反算 Eyring 半衰期（秒）；用于把只带 ΔG‡ 的结果接入统一观察窗策略 */
+export function eyringHalfLifeSecondsFromBarrier(barrierKjMol: number, tempK = 298.15): number | null {
+  if (!Number.isFinite(barrierKjMol) || barrierKjMol < 0 || !Number.isFinite(tempK) || tempK <= 0) return null;
+  const kbOverH = 2.083661912e10;
+  const k = kbOverH * tempK * Math.exp(-(barrierKjMol * 1000) / (8.314462618 * tempK));
+  if (!Number.isFinite(k) || k <= 0) return Infinity;
+  const t = Math.LN2 / k;
+  return Number.isFinite(t) ? t : Infinity;
+}
+
 export type ReactionTimescaleZone = 'reactive' | 'slow_gray' | 'kinetically_inert' | 'unknown';
 
 export interface ReactionTimescaleClassification {

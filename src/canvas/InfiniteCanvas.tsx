@@ -654,9 +654,9 @@ export const InfiniteCanvas: React.FC = () => {
     if (k < TEMP_TIER_BOUNDS_K[1]) return { label: '低温', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', icon: 'snowflake' as const };
     if (k < TEMP_TIER_BOUNDS_K[2]) return { label: '中低温', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', icon: 'snowflake' as const };
     if (k < TEMP_TIER_BOUNDS_K[3]) return { label: '常温', tone: 'cb-bg-success-soft cb-border-success-soft cb-text-success', icon: 'thermometer' as const };
-    if (k < TEMP_TIER_BOUNDS_K[4]) return { label: '加热', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
-    if (k < TEMP_TIER_BOUNDS_K[5]) return { label: '中高温', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
-    if (k < TEMP_TIER_BOUNDS_K[6]) return { label: '高温', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'flame' as const };
+    if (k < TEMP_TIER_BOUNDS_K[4]) return { label: '加热', tone: 'cb-bg-heat-yellow-soft cb-border-heat-yellow-soft cb-text-heat-yellow', icon: 'flame' as const };
+    if (k < TEMP_TIER_BOUNDS_K[5]) return { label: '中高温', tone: 'cb-bg-heat-orange-soft cb-border-heat-orange-soft cb-text-heat-orange', icon: 'flame' as const };
+    if (k < TEMP_TIER_BOUNDS_K[6]) return { label: '高温', tone: 'cb-bg-heat-vermilion-soft cb-border-heat-vermilion-soft cb-text-heat-vermilion', icon: 'flame' as const };
     return { label: '超高温', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', icon: 'flame' as const };
   };
   const getTempStatusLabel = (k: number): string => getTempStatusMeta(k).label;
@@ -673,8 +673,8 @@ export const InfiniteCanvas: React.FC = () => {
     if (bar < PRESSURE_TIER_BOUNDS_BAR[0]) return { label: '超低压', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', angle: -90 as number | null };
     if (bar < PRESSURE_TIER_BOUNDS_BAR[1]) return { label: '低压', tone: 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent', angle: -45 as number | null };
     if (bar < PRESSURE_TIER_BOUNDS_BAR[2]) return { label: '常压', tone: 'cb-bg-success-soft cb-border-success-soft cb-text-success', angle: 0 as number | null };
-    if (bar < PRESSURE_TIER_BOUNDS_BAR[3]) return { label: '中高压', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', angle: 45 as number | null };
-    if (bar < PRESSURE_TIER_BOUNDS_BAR[4]) return { label: '高压', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', angle: 90 as number | null };
+    if (bar < PRESSURE_TIER_BOUNDS_BAR[3]) return { label: '中高压', tone: 'cb-bg-heat-yellow-soft cb-border-heat-yellow-soft cb-text-heat-yellow', angle: 45 as number | null };
+    if (bar < PRESSURE_TIER_BOUNDS_BAR[4]) return { label: '高压', tone: 'cb-bg-heat-orange-soft cb-border-heat-orange-soft cb-text-heat-orange', angle: 90 as number | null };
     return { label: '超高压', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', angle: null as number | null };
   };
   const getPressureStatusLabel = (bar: number): string => getPressureStatusMeta(bar).label;
@@ -686,7 +686,10 @@ export const InfiniteCanvas: React.FC = () => {
     if (nm < 280) return { label: 'UVC', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'zap' as const };
     if (nm < 315) return { label: 'UVB', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'zap' as const };
     if (nm < 400) return { label: 'UVA', tone: 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics', icon: 'sparkles' as const };
-    if (nm <= 700) return { label: '可见光', tone: 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn', icon: 'sun' as const };
+    if (nm < 495) return { label: '可见光·蓝', tone: 'cb-bg-light-blue-soft cb-border-light-blue-soft cb-text-light-blue', icon: 'sun' as const };
+    if (nm < 570) return { label: '可见光·绿', tone: 'cb-bg-light-green-soft cb-border-light-green-soft cb-text-light-green', icon: 'sun' as const };
+    if (nm < 620) return { label: '可见光·黄橙', tone: 'cb-bg-heat-yellow-soft cb-border-heat-yellow-soft cb-text-heat-yellow', icon: 'sun' as const };
+    if (nm <= 700) return { label: '可见光·红', tone: 'cb-bg-heat-vermilion-soft cb-border-heat-vermilion-soft cb-text-heat-vermilion', icon: 'sun' as const };
     return { label: '红外线', tone: 'cb-bg-danger-soft cb-border-danger-soft cb-text-danger', icon: 'waves' as const };
   };
   const getWavelengthStatusLabel = (nm?: number | null): string => getWavelengthStatusMeta(nm).label;
@@ -6290,19 +6293,19 @@ export const InfiniteCanvas: React.FC = () => {
                 {renderTempStatusIcon(sandboxConditions.tempK)}
               </button>
               {openConditionPreset === 'temp' && (
-                <div className="absolute top-full left-0 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
+                <div className="absolute top-full left-0 mt-1.5 z-50 w-72 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
                   <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
                     温区
                   </div>
                   {(
                     [
-                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(136.2)} ${tempUnitSuffix}`, ex: '-196 °C · 液氮', dot: 'cb-text-kinetics' },
-                      { k: 195.15, name: '低温', range: `${formatTempBound(136.2)}–${formatTempBound(234.2)} ${tempUnitSuffix}`, ex: '-78 °C · 干冰浴', dot: 'cb-text-kinetics' },
-                      { k: 273.15, name: '中低温', range: `${formatTempBound(234.2)}–${formatTempBound(285.7)} ${tempUnitSuffix}`, ex: '0 °C · 冰水浴', dot: 'cb-text-accent' },
+                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(136.2)} ${tempUnitSuffix}`, ex: '-196 °C · 液氮', dot: 'cb-text-light-blue' },
+                      { k: 195.15, name: '低温', range: `${formatTempBound(136.2)}–${formatTempBound(234.2)} ${tempUnitSuffix}`, ex: '-78 °C · 干冰浴', dot: 'cb-text-light-blue' },
+                      { k: 273.15, name: '中低温', range: `${formatTempBound(234.2)}–${formatTempBound(285.7)} ${tempUnitSuffix}`, ex: '0 °C · 冰水浴', dot: 'cb-text-light-blue' },
                       { k: 298.15, name: '常温', range: `${formatTempBound(285.7)}–${formatTempBound(335.7)} ${tempUnitSuffix}`, ex: '25 °C · 室温', dot: 'cb-text-success' },
-                      { k: 373.15, name: '加热', range: `${formatTempBound(335.7)}–${formatTempBound(439.2)} ${tempUnitSuffix}`, ex: '100 °C · 沸水浴', dot: 'cb-text-warn' },
-                      { k: 505.15, name: '中高温', range: `${formatTempBound(439.2)}–${formatTempBound(719.2)} ${tempUnitSuffix}`, ex: '232 °C · Sn 熔点', dot: 'cb-text-warn' },
-                      { k: 933.15, name: '高温', range: `${formatTempBound(719.2)}–${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: '660 °C · Al 熔点', dot: 'cb-text-warn' },
+                      { k: 373.15, name: '加热', range: `${formatTempBound(335.7)}–${formatTempBound(439.2)} ${tempUnitSuffix}`, ex: '100 °C · 沸水浴', dot: 'cb-text-heat-yellow' },
+                      { k: 505.15, name: '中高温', range: `${formatTempBound(439.2)}–${formatTempBound(719.2)} ${tempUnitSuffix}`, ex: '232 °C · Sn 熔点', dot: 'cb-text-heat-orange' },
+                      { k: 933.15, name: '高温', range: `${formatTempBound(719.2)}–${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: '660 °C · Al 熔点', dot: 'cb-text-heat-vermilion' },
                       { k: 1358.15, name: '超高温', range: `≥ ${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: '1085 °C · Cu 熔点', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
@@ -6316,8 +6319,8 @@ export const InfiniteCanvas: React.FC = () => {
                       }}
                       className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
                     >
-                      <span className={`font-semibold ${item.dot}`}>{item.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400">
+                      <span className={`font-semibold whitespace-nowrap shrink-0 ${item.dot}`}>{item.name}</span>
+                      <span className="text-[10px] font-mono text-slate-400 text-right">
                         {item.range} · {item.ex}
                       </span>
                     </button>
@@ -6396,8 +6399,8 @@ export const InfiniteCanvas: React.FC = () => {
                       { bar: 0.01, name: '超低压', range: `< ${formatPressureBound(0.0316)} ${pressureUnit}`, ex: '0.01 bar', dot: 'cb-text-kinetics' },
                       { bar: 0.1, name: '低压', range: `${formatPressureBound(0.0316)}–${formatPressureBound(0.316)} ${pressureUnit}`, ex: '0.1 bar', dot: 'cb-text-accent' },
                       { bar: 1, name: '常压', range: `${formatPressureBound(0.316)}–${formatPressureBound(3.162)} ${pressureUnit}`, ex: '1 bar', dot: 'cb-text-success' },
-                      { bar: 10, name: '中高压', range: `${formatPressureBound(3.162)}–${formatPressureBound(31.62)} ${pressureUnit}`, ex: '10 bar', dot: 'cb-text-warn' },
-                      { bar: 100, name: '高压', range: `${formatPressureBound(31.62)}–${formatPressureBound(316.2)} ${pressureUnit}`, ex: '100 bar', dot: 'cb-text-warn' },
+                      { bar: 10, name: '中高压', range: `${formatPressureBound(3.162)}–${formatPressureBound(31.62)} ${pressureUnit}`, ex: '10 bar', dot: 'cb-text-heat-yellow' },
+                      { bar: 100, name: '高压', range: `${formatPressureBound(31.62)}–${formatPressureBound(316.2)} ${pressureUnit}`, ex: '100 bar', dot: 'cb-text-heat-orange' },
                       { bar: 1000, name: '超高压', range: `≥ ${formatPressureBound(316.2)} ${pressureUnit}`, ex: '1000 bar', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
@@ -6510,8 +6513,8 @@ export const InfiniteCanvas: React.FC = () => {
                       { nm: 254, name: 'UVC', range: formatLightRange(null, 280), ex: '汞灯', dot: 'cb-text-kinetics' },
                       { nm: 302, name: 'UVB', range: formatLightRange(280, 315), ex: '', dot: 'cb-text-kinetics' },
                       { nm: 365, name: 'UVA', range: formatLightRange(315, 400), ex: 'LED', dot: 'cb-text-kinetics' },
-                      { nm: 450, name: '可见光 蓝', range: formatLightRange(400, 500), ex: '光催化', dot: 'cb-text-warn' },
-                      { nm: 532, name: '可见光 绿', range: formatLightRange(500, 700), ex: '', dot: 'cb-text-warn' },
+                      { nm: 450, name: '可见光 蓝', range: formatLightRange(400, 500), ex: '光催化', dot: 'cb-text-light-blue' },
+                      { nm: 532, name: '可见光 绿', range: formatLightRange(500, 700), ex: '', dot: 'cb-text-light-green' },
                       { nm: 808, name: '红外线', range: formatLightRange(700, null), ex: 'NIR', dot: 'cb-text-danger' },
                     ] as const
                   ).map((item) => (
@@ -7095,7 +7098,7 @@ export const InfiniteCanvas: React.FC = () => {
                     {Math.abs(bondStrokeWidth - 1.0) < 0.001 && <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] font-sans font-normal">默认</span>}
                   </span>
                 </div>
-                <div className="relative pb-4">
+                <div className="relative pb-2.5">
                   <input
                     type="range"
                     min={0.5}
@@ -7106,10 +7109,11 @@ export const InfiniteCanvas: React.FC = () => {
                     className="w-full accent-[var(--cb-accent)] cursor-pointer"
                     aria-label="粗细倍率（0.5×–2.0×；1.0× 为标准 1.0 px 键宽，同时缩放图面键距、字体/标注与键宽）"
                   />
-                  <div className="pointer-events-none absolute left-[33.333%] bottom-0 -translate-x-1/2 flex flex-col items-center gap-0.5">
-                    <span className="w-0 h-0 border-l-[4px] border-r-[4px] border-b-[6px] border-l-transparent border-r-transparent border-b-[var(--cb-accent)]" aria-hidden="true" />
-                    <span className="text-[9px] leading-none text-[var(--cb-accent)] whitespace-nowrap">1.0 默认</span>
-                  </div>
+                  <span
+                    className="pointer-events-none absolute bottom-0 w-0 h-0 -translate-x-1/2 border-l-[4px] border-r-[4px] border-b-[6px] border-l-transparent border-r-transparent border-b-[var(--cb-accent)]"
+                    style={{ left: 'calc((100% - 14px) / 3 + 7px)' }}
+                    aria-hidden="true"
+                  />
                 </div>
               </div>
             </div>,

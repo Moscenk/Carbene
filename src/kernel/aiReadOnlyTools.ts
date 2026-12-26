@@ -30,6 +30,7 @@ import {
 } from './substanceEncyclopedia';
 import type { ChemGraph } from './types';
 import { findSpeciesByQuery, searchSpeciesRegistry } from './speciesRegistry';
+import { evaluateRedoxEvidence } from './redoxEvidence';
 
 export type ReadOnlyChemToolName =
   | 'get_canvas_state'
@@ -284,6 +285,16 @@ export async function executeReadOnlyChemTool(
       report?.stage1Products && report.stage1Products.length > 0
         ? `产物列表: ${report.stage1Products.map((p) => `${p.title}(${p.formula})`).join('、')}`
         : '',
+      ...(() => {
+        const doc = st.doc;
+        const reactantIds = report?.stage1ReactantIds ?? targetEdge?.reactants.map((r) => r.node_id) ?? [];
+        const reactantGraphs = reactantIds
+          .map((id: string) => doc.nodes.find((n) => n.id === id)?.graph)
+          .filter((g: any): g is any => Boolean(g));
+        const productGraphs = (report?.stage1Products ?? []).map((p: any) => p.graph).filter(Boolean);
+        const redox = evaluateRedoxEvidence(reactantGraphs as any, productGraphs as any);
+        return [`电极电势证据: ${redox.note}`];
+      })(),
     ].filter(Boolean);
     const resultText = lines.join('\n');
     return {

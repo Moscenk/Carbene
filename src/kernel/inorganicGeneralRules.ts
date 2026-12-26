@@ -1421,29 +1421,43 @@ export function deduceGeneralInorganicAndOrganicRules(
 
   if (selectedNodes.length !== 2) return null;
 
-  // === 4. 碱性金属氧化物 + H2O -> 金属氢氧化物 ===
-  const basicOxides: Record<string, { z: number; val: number; name: string }> = {
-    Na2O: { z: 11, val: 1, name: '氢氧化钠 (NaOH)' },
-    K2O: { z: 19, val: 1, name: '氢氧化钾 (KOH)' },
-    Li2O: { z: 3, val: 1, name: '氢氧化锂 (LiOH)' },
-    CaO: { z: 20, val: 2, name: '氢氧化钙 (Ca(OH)₂)' },
-    BaO: { z: 56, val: 2, name: '氢氧化钡 (Ba(OH)₂)' },
-  };
+  // === 4. 通用碱性氧化物水合：由金属价态/氧计量自动识别 s-block 碱性氧化物并生成对应氢氧化物（不再维护具体氧化物白名单） ===
+  const BASIC_METAL_ZS = new Set([3, 11, 19, 37, 55, 12, 20, 38, 56]);
   if (h2o) {
-    for (const [oxF, info] of Object.entries(basicOxides)) {
-      const oxNode = get(oxF);
-      if (oxNode) {
-        return buildBalancedResult({
-          reactantNodes: [oxNode, h2o],
-          products: [{ title: info.name, graph: gMetalHydroxide(info.z, info.val) }],
-          title: `碱性氧化物水合（${oxNode.title} + H₂O → ${info.name}）`,
-          summary: `强碱性氧化物与水发生强烈放热水合反应，定量生成对应金属氢氧化物。`,
-          stepLabel: '水合反应',
-          reagentsText: '放热水合',
-          reactionClass: 'acid_base',
-          deltaGKjMol: -110,
-          cond,
-        });
+    const oxideNode = selectedNodes.find((n) => {
+      if (n.id === h2o.id) return false;
+      const atoms = n.graph.atoms;
+      if (atoms.length === 0) return false;
+      const metal = atoms.filter((a) => BASIC_METAL_ZS.has(a.atomic_num));
+      const oxy = atoms.filter((a) => a.atomic_num === 8);
+      if (metal.length === 0 || oxy.length === 0 || metal.length + oxy.length !== atoms.length) return false;
+      if (!atoms.every((a) => a.atomic_num === 8 || BASIC_METAL_ZS.has(a.atomic_num))) return false;
+      // 排除过氧化物/超氧化物：存在 O–O 键时不是普通碱性氧化物 M2O/MO 水合路径
+      const oxyIds = new Set(oxy.map((a) => a.id));
+      if (n.graph.bonds.some((b) => oxyIds.has(b.from) && oxyIds.has(b.to))) return false;
+      return true;
+    });
+    if (oxideNode) {
+      const metalAtom = oxideNode.graph.atoms.find((a) => BASIC_METAL_ZS.has(a.atomic_num));
+      const metalCount = oxideNode.graph.atoms.filter((a) => BASIC_METAL_ZS.has(a.atomic_num)).length;
+      const oxyCount = oxideNode.graph.atoms.filter((a) => a.atomic_num === 8).length;
+      if (metalAtom && metalCount > 0 && oxyCount > 0) {
+        const valence = Math.round((2 * oxyCount) / metalCount);
+        if (valence >= 1 && valence <= 2 && Math.abs((2 * oxyCount) / metalCount - valence) < 1e-6) {
+          const productGraph = gMetalHydroxide(metalAtom.atomic_num, valence);
+          const productFormula = computeSummary(productGraph).formula;
+          return buildBalancedResult({
+            reactantNodes: [oxideNode, h2o],
+            products: [{ title: `金属氢氧化物 (${productFormula})`, graph: productGraph }],
+            title: `碱性氧化物水合（${oxideNode.title} + H₂O → ${productFormula}）`,
+            summary: '由金属价态与氧化物氧计量自动识别强碱性氧化物；与水发生放热水合，按元素与电荷守恒生成对应金属氢氧化物。',
+            stepLabel: '水合反应',
+            reagentsText: '放热水合',
+            reactionClass: 'acid_base',
+            deltaGKjMol: -110,
+            cond,
+          });
+        }
       }
     }
   }

@@ -1643,6 +1643,22 @@ html {
 .cb-text-warn     { color: var(--cb-sem-macro); }
 .cb-text-danger   { color: var(--cb-sem-danger); }
 .cb-text-kinetics { color: var(--cb-sem-kinetics); }
+/* 分级热量/可见光色：黄 → 橙 → 朱红 → 深红(danger)；冷蓝/绿用于可见光档位，避免全部共用 macro 橙 */
+.cb-text-heat-yellow { color: #ca8a04; }
+.cb-text-heat-orange { color: #ea580c; }
+.cb-text-heat-vermilion { color: #e34234; }
+.cb-text-light-blue { color: #2563eb; }
+.cb-text-light-green { color: #16a34a; }
+.cb-bg-heat-yellow-soft { background-color: color-mix(in srgb, #eab308 14%, var(--cb-surface)); }
+.cb-bg-heat-orange-soft { background-color: color-mix(in srgb, #f97316 14%, var(--cb-surface)); }
+.cb-bg-heat-vermilion-soft { background-color: color-mix(in srgb, #e34234 14%, var(--cb-surface)); }
+.cb-border-heat-yellow-soft { border-color: color-mix(in srgb, #eab308 48%, var(--cb-border)); }
+.cb-border-heat-orange-soft { border-color: color-mix(in srgb, #f97316 48%, var(--cb-border)); }
+.cb-border-heat-vermilion-soft { border-color: color-mix(in srgb, #e34234 48%, var(--cb-border)); }
+.cb-bg-light-blue-soft { background-color: color-mix(in srgb, #2563eb 14%, var(--cb-surface)); }
+.cb-border-light-blue-soft { border-color: color-mix(in srgb, #2563eb 48%, var(--cb-border)); }
+.cb-bg-light-green-soft { background-color: color-mix(in srgb, #16a34a 14%, var(--cb-surface)); }
+.cb-border-light-green-soft { border-color: color-mix(in srgb, #16a34a 48%, var(--cb-border)); }
 .cb-text-ink      { color: var(--cb-ink); }
 .cb-text-muted    { color: var(--cb-ink-muted); }
 
@@ -2002,6 +2018,18 @@ svg.lucide.cb-text-danger,
 svg.lucide.cb-text-kinetics,
 .cb-btn-kinetics-soft svg.lucide {
   stroke: url(#cb-ig-kinetics);
+}
+.cb-text-heat-yellow svg.lucide,
+svg.lucide.cb-text-heat-yellow,
+.cb-text-heat-orange svg.lucide,
+svg.lucide.cb-text-heat-orange,
+.cb-text-heat-vermilion svg.lucide,
+svg.lucide.cb-text-heat-vermilion,
+.cb-text-light-blue svg.lucide,
+svg.lucide.cb-text-light-blue,
+.cb-text-light-green svg.lucide,
+svg.lucide.cb-text-light-green {
+  stroke: currentColor;
 }
 .cb-btn-primary svg.lucide,
 .cb-btn-ink svg.lucide,

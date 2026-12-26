@@ -13069,6 +13069,26 @@ async function runAsyncArchitectureTests() {
     results.push({ name: '回归测试 #173：底层单位 K/bar、默认 25 °C + 1 bar、Eyring 阈值映射与三区分类', ok: false, detail: err instanceof Error ? err.message : String(err) });
   }
 
+  // 回归测试 #174：由 ΔG‡ 反算半衰期、通用电极电势证据特征
+  try {
+    const pol = await import('../src/kernel/reactionTimePolicy');
+    const half24 = pol.eyringHalfLifeSecondsFromBarrier(102.1, 298.15);
+    if (half24 === null || Math.abs(half24 - 86400) / 86400 > 0.08) throw new Error(`102.1 kJ/mol at 298.15K should give ~24h half-life, got ${half24}`);
+    const redoxMod = await import('../src/kernel/redoxEvidence');
+    const redoxEng = await import('../src/kernel/inorganicRedoxEngine');
+    const znSpec = redoxEng.STANDARD_HALF_REACTIONS.find((x: any) => x.id === 'zn2_zn');
+    const cuSpec = redoxEng.STANDARD_HALF_REACTIONS.find((x: any) => x.id === 'cu2_cu');
+    if (!znSpec || !cuSpec) throw new Error('missing basic half reactions');
+    const evidence = redoxMod.evaluateRedoxEvidence([znSpec.buildRedGraph(), cuSpec.buildOxGraph()]);
+    if (!evidence.available) throw new Error('Zn + Cu2+ should match electrode potential evidence');
+    const best = evidence.pairs[0];
+    if (Math.abs(best.deltaE0Volt - 1.1) > 0.05) throw new Error(`Zn/Cu ΔE° expected ~1.1 V, got ${best.deltaE0Volt}`);
+    if (best.deltaG0KjMol >= 0) throw new Error('Zn/Cu ΔG° should be negative');
+    results.push({ name: '回归测试 #174：Eyring ΔG‡→半衰期反算与通用电极电势证据特征', ok: true, detail: JSON.stringify({ halfLifeSec: half24, deltaE0: best.deltaE0Volt, deltaG0: best.deltaG0KjMol }) });
+  } catch (err) {
+    results.push({ name: '回归测试 #174：Eyring ΔG‡→半衰期反算与通用电极电势证据特征', ok: false, detail: err instanceof Error ? err.message : String(err) });
+  }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {
