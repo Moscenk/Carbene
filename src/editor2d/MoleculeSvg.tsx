@@ -1705,36 +1705,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond) {
-            const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap);
-            // 粗细倍率 > 1 时，环内双键改用对称居中双线：两线中点始终落在原子字母中心的键轴上，
-            // 不再因线宽增大而只把内侧 π 线越推越靠内导致多键视觉中心向内偏移。
-            if (layout.mode === 'inner' && targetStrokePx <= 1.0) {
-              const { ix1, iy1, ix2, iy2 } = computeInnerDoubleEndpoints(layout);
-              return (
-                <g>
-                  {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke, 'dbl-main')}
-                  {renderLocalCrossingHalos(ix1, iy1, ix2, iy2, baseStroke, 'dbl-in')}
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={strokeColor}
-                    strokeWidth={baseStroke}
-                    strokeLinecap="round"
-                  />
-                  <line
-                    x1={ix1}
-                    y1={iy1}
-                    x2={ix2}
-                    y2={iy2}
-                    stroke={strokeColor}
-                    strokeWidth={baseStroke}
-                    strokeLinecap="round"
-                  />
-                </g>
-              );
-            }
+            // 所有粗细倍率统一采用对称居中双线：两线中点始终落在原子字母中心的键轴上，
+            // 1.0× 与 1.1× 之间不再发生内/居中模式跳变（环内双键亦居中）。
             const { line1, line2 } = computeCenteredDoubleBondLines(
               graph,
               bond,
