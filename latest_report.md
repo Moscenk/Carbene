@@ -1,6 +1,6 @@
-# Carbene 自动化题海巡检报告 (`run_20261226_132136`)
+# Carbene 自动化题海巡检报告 (`run_20261226_181429`)
 
-- **模式**：`full-stack` | **Seed**：`246264` | **Rust GEM CLI**：`已连接`
+- **模式**：`full-stack` | **Seed**：`850923` | **Rust GEM CLI**：`已连接`
 - **总题数**：`200` | **已裁决**：`164` | **待定期精审 (UNCOVERED)**：`36`
 
 ## 1. 核心记分卡（对比上轮）
@@ -20,8 +20,8 @@
 | `catalytic` | 40 | 40 | 0 | 0 | 100.0% |
 | `explicit_negative` | 40 | 40 | 0 | 0 | 100.0% |
 | `positive_perturb` | 40 | 40 | 0 | 0 | 100.0% |
-| `rare_polyfunc` | 30 | 0 | 0 | 30 | - |
-| `inorganic_redox` | 20 | 14 | 0 | 6 | 100.0% |
+| `rare_polyfunc` | 30 | 3 | 0 | 27 | 100.0% |
+| `inorganic_redox` | 20 | 11 | 0 | 9 | 100.0% |
 | `metamorphic` | 30 | 30 | 0 | 0 | 100.0% |
 
 ## 3. 模块故障归因排行（Pareto Top-5）
