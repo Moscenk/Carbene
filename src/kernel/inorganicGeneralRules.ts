@@ -1604,6 +1604,39 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
+  // === 8a. 通用金属氧化物酸溶（HCl）：由金属/O 计量自动识别 MxOy，按价态生成金属氯化物 ===
+  if (hcl) {
+    const ACID_SOLUBLE_METAL_ZS = new Set([...BASIC_METAL_ZS, 13, 26, 29, 30]);
+    const metalOxideNode = selectedNodes.find((n) => {
+      if (n.id === hcl.id) return false;
+      const atoms = n.graph.atoms;
+      const metal = atoms.filter((a) => ACID_SOLUBLE_METAL_ZS.has(a.atomic_num));
+      const oxy = atoms.filter((a) => a.atomic_num === 8);
+      if (metal.length === 0 || oxy.length === 0 || metal.length + oxy.length !== atoms.length) return false;
+      const oxyIds = new Set(oxy.map((a) => a.id));
+      return !n.graph.bonds.some((b) => oxyIds.has(b.from) && oxyIds.has(b.to));
+    });
+    if (metalOxideNode) {
+      const metalAtom = metalOxideNode.graph.atoms.find((a) => ACID_SOLUBLE_METAL_ZS.has(a.atomic_num));
+      const mCount = metalOxideNode.graph.atoms.filter((a) => ACID_SOLUBLE_METAL_ZS.has(a.atomic_num)).length;
+      const oCount = metalOxideNode.graph.atoms.filter((a) => a.atomic_num === 8).length;
+      const valence = mCount > 0 ? Math.round((2 * oCount) / mCount) : 0;
+      if (metalAtom && valence >= 1 && valence <= 4 && Math.abs((2 * oCount) / mCount - valence) < 1e-6) {
+        const halide = gMetalHalide(metalAtom.atomic_num, valence, 17);
+        return buildBalancedResult({
+          reactantNodes: [metalOxideNode, hcl],
+          products: [
+            { title: `金属氯化物 (${computeSummary(halide).formula})`, graph: halide },
+            { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+          ],
+          title: `金属氧化物酸溶（${metalOxideNode.title} + HCl → 金属氯化物 + H₂O）`,
+          summary: '由金属/O 计量自动识别金属氧化物并按金属价态生成对应金属氯化物；O²⁻ 结合质子生成 H₂O。',
+          stepLabel: '酸碱中和', reagentsText: '酸碱中和', reactionClass: 'acid_base', deltaGKjMol: -70, cond,
+        });
+      }
+    }
+  }
+
   // === 8. 金属氧化物 + 强酸 -> 金属盐 + H2O ===
   const metalOxAcidMap: Record<string, { z: number; val: number; sym: string }> = {
     Al2O3: { z: 13, val: 3, sym: 'Al' },
