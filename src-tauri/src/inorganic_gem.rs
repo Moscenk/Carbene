@@ -2267,6 +2267,30 @@ pub fn solve_equilibrium_with_conn(
         }
     }
 
+    // 前置元素列覆盖校验：缺失某元素的标准物种数据时优雅早退，绝不误报“原子守恒残差超限熔断”
+    let missing_elements: Vec<String> = elem_keys
+        .iter()
+        .filter(|el| !candidates.iter().any(|sp| sp.elements.get(*el).copied().unwrap_or(0.0) > 1e-9))
+        .cloned()
+        .collect();
+    if !missing_elements.is_empty() {
+        return Ok(InorganicEquilibriumResult {
+            mode: "nasa9_gem".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: format!(
+                "热力学库暂缺元素 {} 的标准物种数据，已跳过无机 GEM 求解",
+                missing_elements.join(" / ")
+            ),
+            equation_text: String::new(),
+            products: Vec::new(),
+            diagnostics: vec![format!("缺失元素覆盖: {}", missing_elements.join(", "))],
+            ..Default::default()
+        });
+    }
+
     let m = elem_keys.len();
     let n = candidates.len();
     let mut a_mat = vec![vec![0.0; n]; m];

@@ -6,9 +6,9 @@ import {
   Calculator,
   Cpu,
   Dna,
-  FileSpreadsheet,
   FileText,
   FlaskConical,
+  GitBranch,
   GitFork,
   PictureInPicture2,
   Plus,
@@ -59,8 +59,8 @@ export function getWidgetIcon(id: WorkspaceWidgetId, className = 'w-3.5 h-3.5'):
       return <Table2 className={className} />;
     case 'stoich':
       return <Calculator className={className} />;
-    case 'batch':
-      return <FileSpreadsheet className={className} />;
+    case 'retro':
+      return <GitBranch className={className} />;
   }
 }
 

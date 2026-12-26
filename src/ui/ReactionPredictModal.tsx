@@ -14,7 +14,11 @@ import {
   checkReagentCompatibility,
   parseReagentsInput,
 } from '../kernel/reagentSafety';
-import { isReactionModelReady } from '../kernel/kernelBridge';
+import {
+  isReactionModelReady,
+  runAdcrExploreWasm,
+  type WasmAdcrExploreResult,
+} from '../kernel/kernelBridge';
 import { graphToSmilesWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -34,6 +38,15 @@ export const ReactionPredictModal: React.FC = () => {
   const isPredictingReaction = useWorkspaceStore((s) => s.isPredictingReaction);
   const lastPrediction = useWorkspaceStore((s) => s.lastReactionPrediction);
   const predictModalSeed = useWorkspaceStore((s) => s.predictModalSeed);
+  const importGraphAsNewNode = useWorkspaceStore((s) => s.importGraphAsNewNode);
+
+  const [modalTab, setModalTab] = useState<'onnx' | 'adcr'>('onnx');
+  const [adcrMaxSteps, setAdcrMaxSteps] = useState(2);
+  const [adcrCutoffKj, setAdcrCutoffKj] = useState(180);
+  const [adcrTempK, setAdcrTempK] = useState(298);
+  const [adcrBusy, setAdcrBusy] = useState(false);
+  const [adcrResult, setAdcrResult] = useState<WasmAdcrExploreResult | null>(null);
+  const [adcrError, setAdcrError] = useState<string | null>(null);
 
   const [reactantSmiles, setReactantSmiles] = useState('');
   const [reagentInput, setReagentInput] = useState('');
@@ -78,6 +91,30 @@ export const ReactionPredictModal: React.FC = () => {
 
 
 
+  const handleRunAdcr = async () => {
+    setAdcrError(null);
+    const seedNodes = doc.nodes.filter((n) => n.graph && n.graph.atoms.length > 0).slice(0, 3);
+    if (seedNodes.length === 0) {
+      setAdcrError('画布暂无反应物分子，请先添加 1–2 个分子后再启动 ADCR 探索。');
+      return;
+    }
+    setAdcrBusy(true);
+    try {
+      const res = await runAdcrExploreWasm({
+        reactants: seedNodes.map((n) => n.graph),
+        maxSteps: adcrMaxSteps,
+        energyCutoffKj: adcrCutoffKj,
+        tempK: adcrTempK,
+        maxPaths: 12,
+      });
+      setAdcrResult(res);
+    } catch (e) {
+      setAdcrError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAdcrBusy(false);
+    }
+  };
+
   return (
     <div
       data-modal-overlay="true"
@@ -99,19 +136,148 @@ export const ReactionPredictModal: React.FC = () => {
               反应预测
             </h2>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-              MIT · 默认关闭
+              MIT · 端侧推理 / ADCR
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setModalTab('onnx')}
+                className={`px-2.5 py-1 rounded-md font-medium ${modalTab === 'onnx' ? 'cb-pill-accent' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                ONNX 预测
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('adcr')}
+                className={`px-2.5 py-1 rounded-md font-medium ${modalTab === 'adcr' ? 'cb-pill-accent' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                ADCR (MD/CD) 反应网络
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto">
+          {modalTab === 'adcr' && (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="font-semibold text-slate-100">简化版 ADCR（MD/CD 坐标驱动反应网络探索）</div>
+                    <div className="text-slate-400 mt-0.5">
+                      纯 Rust/WASM 离线运行：自动筛选极性/不饱和活性原子 → 坐标驱动成键/协同重组 → 轻量 MD 热扰动展开反应网络
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={adcrBusy}
+                    onClick={() => void handleRunAdcr()}
+                    className="cb-btn-primary px-3 py-1.5 rounded-md font-semibold inline-flex items-center gap-1.5"
+                  >
+                    {adcrBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    {adcrBusy ? '坐标驱动探索中…' : '对当前画布启动 ADCR'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <label className="space-y-1">
+                    <span className="text-slate-400">最大探索步数</span>
+                    <select value={adcrMaxSteps} onChange={(e) => setAdcrMaxSteps(Number(e.target.value))} className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700">
+                      <option value={1}>1 步基元反应</option>
+                      <option value={2}>2 步反应网络 (含中间体)</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-400">能垒截断 (kJ/mol)</span>
+                    <input type="number" min={60} max={350} value={adcrCutoffKj} onChange={(e) => setAdcrCutoffKj(Number(e.target.value))} className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 font-mono" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-400">MD 温度 (K)</span>
+                    <input type="number" min={150} max={1200} value={adcrTempK} onChange={(e) => setAdcrTempK(Number(e.target.value))} className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 font-mono" />
+                  </label>
+                </div>
+              </div>
+
+              {adcrError && (
+                <div className="p-2.5 rounded-lg cb-bg-danger-soft border cb-border-danger-soft cb-text-danger">{adcrError}</div>
+              )}
+
+              {adcrResult && (
+                <div className="space-y-3">
+                  <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1.5">
+                    <div className="text-slate-200 font-medium">{adcrResult.summaryZh}</div>
+                    {adcrResult.parametricFamilyNote && (
+                      <div className="p-2 rounded cb-bg-warn-soft border cb-border-warn-soft cb-text-warn">
+                        {adcrResult.parametricFamilyNote}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                      <span className="text-slate-400">活性原子：</span>
+                      {adcrResult.activeAtoms.map((a) => (
+                        <span key={a.atomId} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-slate-200" title={a.reason}>
+                          {a.element}#{a.atomId} ({a.score})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {adcrResult.edges.length > 0 && (
+                    <div className="space-y-2">
+                      {adcrResult.edges.map((edge) => {
+                        const targetNode = adcrResult.nodes.find((n) => n.id === edge.toNodeId);
+                        const prof = edge.energyProfileKj;
+                        const minE = Math.min(0, ...prof);
+                        const maxE = Math.max(20, ...prof);
+                        const span = Math.max(10, maxE - minE);
+                        const pts = prof
+                          .map((v, idx) => `${(idx / Math.max(1, prof.length - 1)) * 120},${36 - ((v - minE) / span) * 30}`)
+                          .join(' ');
+                        return (
+                          <div key={edge.id} className="rounded-lg bg-slate-950 border border-slate-800 p-3 flex items-center justify-between gap-3 flex-wrap">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="px-1.5 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono">{edge.channelKind}</span>
+                                <span className="font-semibold text-slate-100">{edge.label}</span>
+                              </div>
+                              <div className="font-mono text-slate-400">
+                                ΔE‡ ≈ {edge.barrierKj} kJ/mol · ΔE ≈ {edge.deltaEKj > 0 ? '+' : ''}{edge.deltaEKj} kJ/mol
+                                {targetNode ? ` · 产物 SMILES: ${targetNode.smiles}` : ''}
+                              </div>
+                            </div>
+                            <svg width="124" height="40" className="shrink-0 bg-slate-900/70 rounded border border-slate-800">
+                              <polyline fill="none" stroke="var(--cb-accent)" strokeWidth="2" points={pts} />
+                            </svg>
+                            {targetNode && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  importGraphAsNewNode(targetNode.label, targetNode.graph);
+                                  setOpen(false);
+                                }}
+                                className="shrink-0 px-2.5 py-1.5 rounded cb-bg-success-soft hover:cb-bg-success-soft-hover border cb-border-success-soft cb-text-success font-medium"
+                              >
+                                写入画布
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {modalTab === 'onnx' && (<>
           {/* 1. 功能总开关 + 模型状态（默认关闭，按需下载） */}
           <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -328,6 +494,7 @@ export const ReactionPredictModal: React.FC = () => {
               </div>
             </div>
           )}
+          </>)}
         </div>
       </div>
     </div>

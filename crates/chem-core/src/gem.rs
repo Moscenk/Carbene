@@ -1,0 +1,1008 @@
+//! Pure-Rust Gibbs Energy Minimization (GEM) engine shared by Desktop (native) & Web (WASM).
+//!
+//! Solves `min sum_j n_j * G_j(T, P)` subject to elemental conservation `A * n = b, n >= 0`
+//! using two-phase Simplex LP with Bland's anti-cycling rule.
+//! Supports third-law thermodynamic parameters `(hf_298_kj, s_298_j, cp_298_j)` and optional
+//! out-of-table ML/ONNX candidate species injection.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+
+const R_KJ_MOL_K: f64 = 8.314462618e-3;
+const T_REF_K: f64 = 298.15;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GemThermoSpecies {
+    pub formula_ascii: String,
+    /// "gas" / "g" or "condensed" / "c"
+    pub phase: String,
+    pub hf_298_kj: f64,
+    pub s_298_j: f64,
+    #[serde(default = "default_cp")]
+    pub cp_298_j: f64,
+    #[serde(default = "default_tmin")]
+    pub t_min_k: f64,
+    #[serde(default = "default_tmax")]
+    pub t_max_k: f64,
+}
+
+fn default_cp() -> f64 {
+    50.0
+}
+fn default_tmin() -> f64 {
+    200.0
+}
+fn default_tmax() -> f64 {
+    3000.0
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GemReactantInput {
+    pub formula: String,
+    #[serde(default = "default_one")]
+    pub moles: f64,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub is_excess: bool,
+}
+
+fn default_one() -> f64 {
+    1.0
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GemSolveRequest {
+    pub reactants: Vec<GemReactantInput>,
+    #[serde(default = "default_temp")]
+    pub temp_k: f64,
+    #[serde(default = "default_pressure")]
+    pub pressure_atm: f64,
+    #[serde(default)]
+    pub solvent: String,
+    /// Candidate thermodynamic species pool (from thermo_gem.json + optional ONNX out-of-table predictions)
+    pub species_pool: Vec<GemThermoSpecies>,
+}
+
+fn default_temp() -> f64 {
+    298.15
+}
+fn default_pressure() -> f64 {
+    1.0
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GemProductEntry {
+    pub formula: String,
+    pub phase: String,
+    pub moles: f64,
+    pub delta_gf_kj: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GemSolveResult {
+    pub mode: String,
+    pub reacted: bool,
+    pub delta_g_kj: f64,
+    pub delta_h_kj: f64,
+    pub temp_k: f64,
+    pub summary_zh: String,
+    pub equation_text: String,
+    pub products: Vec<GemProductEntry>,
+    pub spectator_formulas: Vec<String>,
+    pub missing_elements: Vec<String>,
+    pub diagnostics: Vec<String>,
+}
+
+/// Parse an ASCII or subscripted chemical formula (supporting parentheses) into element counts.
+pub fn parse_formula_elements(formula: &str) -> Option<BTreeMap<String, f64>> {
+    let cleaned: String = formula
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '₀' => '0', '₁' => '1', '₂' => '2', '₃' => '3', '₄' => '4',
+            '₅' => '5', '₆' => '6', '₇' => '7', '₈' => '8', '₉' => '9',
+            _ => c,
+        })
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if cleaned.is_empty() || cleaned.contains('+') || cleaned.contains('-') {
+        return None;
+    }
+
+    let bytes = cleaned.as_bytes();
+    let mut stack: Vec<BTreeMap<String, f64>> = vec![BTreeMap::new()];
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        if ch == '(' {
+            stack.push(BTreeMap::new());
+            i += 1;
+        } else if ch == ')' {
+            i += 1;
+            let start = i;
+            while i < bytes.len() && (bytes[i] as char).is_ascii_digit() {
+                i += 1;
+            }
+            let mult: f64 = if i > start {
+                cleaned[start..i].parse().ok()?
+            } else {
+                1.0
+            };
+            if stack.len() < 2 {
+                return None;
+            }
+            let top = stack.pop().unwrap();
+            let parent = stack.last_mut().unwrap();
+            for (el, cnt) in top {
+                *parent.entry(el).or_insert(0.0) += cnt * mult;
+            }
+        } else if ch.is_ascii_uppercase() {
+            let el_start = i;
+            i += 1;
+            if i < bytes.len() && (bytes[i] as char).is_ascii_lowercase() {
+                i += 1;
+            }
+            let el = cleaned[el_start..i].to_string();
+            let num_start = i;
+            while i < bytes.len() && (bytes[i] as char).is_ascii_digit() {
+                i += 1;
+            }
+            let cnt: f64 = if i > num_start {
+                cleaned[num_start..i].parse().ok()?
+            } else {
+                1.0
+            };
+            *stack.last_mut().unwrap().entry(el).or_insert(0.0) += cnt;
+        } else {
+            return None;
+        }
+    }
+    if stack.len() != 1 || stack[0].is_empty() {
+        return None;
+    }
+    Some(stack.pop().unwrap())
+}
+
+pub fn hill_formula_from_elements(elems: &BTreeMap<String, f64>) -> String {
+    let mut keys: Vec<&String> = Vec::with_capacity(elems.len());
+    if let Some(c) = elems.keys().find(|k| k.as_str() == "C") {
+        keys.push(c);
+        if let Some(h) = elems.keys().find(|k| k.as_str() == "H") {
+            keys.push(h);
+        }
+    }
+    for k in elems.keys() {
+        if !keys.contains(&k) {
+            keys.push(k);
+        }
+    }
+    let mut out = String::new();
+    for k in keys {
+        out.push_str(k);
+        let cnt = elems[k].round() as i64;
+        if cnt > 1 {
+            out.push_str(&cnt.to_string());
+        }
+    }
+    out
+}
+
+/// Kirchhoff third-law evaluation of H(T) and G(T) = H(T) - T * S(T) in kJ/mol.
+pub fn eval_third_law_kj(hf_298_kj: f64, s_298_j: f64, cp_298_j: f64, temp_k: f64) -> (f64, f64) {
+    let t = temp_k.clamp(100.0, 6000.0);
+    let dt = t - T_REF_K;
+    let h_t = hf_298_kj + (cp_298_j * dt) / 1000.0;
+    let s_t = s_298_j + cp_298_j * (t / T_REF_K).ln();
+    let g_t = h_t - t * (s_t / 1000.0);
+    (h_t, g_t)
+}
+
+fn reduce_linear_rows(a_in: &[Vec<f64>], b_in: &[f64]) -> (Vec<Vec<f64>>, Vec<f64>) {
+    let m = a_in.len();
+    if m == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let k = a_in[0].len();
+    let mut mat: Vec<Vec<f64>> = a_in
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let mut r = row.clone();
+            r.push(b_in[i]);
+            r
+        })
+        .collect();
+
+    let mut pivot_rows = 0usize;
+    for col in 0..k {
+        if pivot_rows >= m {
+            break;
+        }
+        let mut best_r = None;
+        let mut best_v = 1e-9;
+        for (r, row) in mat.iter().enumerate().skip(pivot_rows) {
+            let v = row[col].abs();
+            if v > best_v {
+                best_v = v;
+                best_r = Some(r);
+            }
+        }
+        let Some(br) = best_r else {
+            continue;
+        };
+        mat.swap(pivot_rows, br);
+        let piv = mat[pivot_rows][col];
+        for j in col..=k {
+            mat[pivot_rows][j] /= piv;
+        }
+        let piv_row = mat[pivot_rows].clone();
+        for (r, row) in mat.iter_mut().enumerate() {
+            if r != pivot_rows {
+                let factor = row[col];
+                if factor.abs() > 1e-12 {
+                    for j in col..=k {
+                        row[j] -= factor * piv_row[j];
+                    }
+                }
+            }
+        }
+        pivot_rows += 1;
+    }
+
+    let mut a_out = Vec::with_capacity(pivot_rows);
+    let mut b_out = Vec::with_capacity(pivot_rows);
+    for row in mat.into_iter().take(pivot_rows) {
+        let rhs = row[k];
+        if rhs < -1e-12 {
+            a_out.push(row[..k].iter().map(|v| -v).collect());
+            b_out.push(-rhs);
+        } else {
+            a_out.push(row[..k].to_vec());
+            b_out.push(rhs.max(0.0));
+        }
+    }
+    (a_out, b_out)
+}
+
+fn pivot_tableau(tab: &mut [Vec<f64>], pr: usize, pc: usize) {
+    let cols = tab[0].len();
+    let piv = tab[pr][pc];
+    for j in 0..cols {
+        tab[pr][j] /= piv;
+    }
+    let piv_row = tab[pr].clone();
+    for (r, row) in tab.iter_mut().enumerate() {
+        if r != pr {
+            let f = row[pc];
+            if f.abs() > 1e-13 {
+                for j in 0..cols {
+                    row[j] -= f * piv_row[j];
+                }
+            }
+        }
+    }
+}
+
+fn run_simplex_loop(tab: &mut [Vec<f64>], basis: &mut [usize], active_cols: usize) -> Option<()> {
+    let m = basis.len();
+    let rhs = tab[0].len() - 1;
+    for _iter in 0..600 {
+        let mut enter = None;
+        for j in 0..active_cols {
+            if tab[m][j] < -1e-8 {
+                enter = Some(j);
+                break;
+            }
+        }
+        let Some(pc) = enter else {
+            return Some(());
+        };
+        let mut leave = None;
+        let mut best_ratio = f64::INFINITY;
+        for r in 0..m {
+            let a_rc = tab[r][pc];
+            if a_rc > 1e-9 {
+                let ratio = tab[r][rhs].max(0.0) / a_rc;
+                if ratio < best_ratio - 1e-11
+                    || ((ratio - best_ratio).abs() <= 1e-11
+                        && basis[r] < basis[leave.unwrap_or(r)])
+                {
+                    best_ratio = ratio;
+                    leave = Some(r);
+                }
+            }
+        }
+        let pr = leave?;
+        pivot_tableau(tab, pr, pc);
+        basis[pr] = pc;
+    }
+    None
+}
+
+/// Two-phase Simplex LP: minimize `c^T x` subject to `A x = b, x >= 0`.
+pub fn solve_gem_lp_simplex(a_raw: &[Vec<f64>], b_raw: &[f64], c: &[f64]) -> Option<Vec<f64>> {
+    let n = c.len();
+    if n == 0 || a_raw.is_empty() {
+        return None;
+    }
+    let (a, b) = reduce_linear_rows(a_raw, b_raw);
+    let m = a.len();
+    if m == 0 {
+        return None;
+    }
+
+    let total_vars = n + m;
+    let mut tab = vec![vec![0.0; total_vars + 1]; m + 1];
+    for r in 0..m {
+        for j in 0..n {
+            tab[r][j] = a[r][j];
+        }
+        tab[r][n + r] = 1.0;
+        tab[r][total_vars] = b[r];
+    }
+    let mut basis: Vec<usize> = (n..total_vars).collect();
+
+    for j in 0..total_vars {
+        let mut sum = if j >= n { 1.0 } else { 0.0 };
+        for r in 0..m {
+            sum -= tab[r][j];
+        }
+        tab[m][j] = sum;
+    }
+    tab[m][total_vars] = -b.iter().sum::<f64>();
+
+    run_simplex_loop(&mut tab, &mut basis, total_vars)?;
+    if tab[m][total_vars].abs() > 1e-6 && -tab[m][total_vars] > 1e-6 {
+        return None;
+    }
+
+    for r in 0..m {
+        if basis[r] >= n {
+            if let Some(col) = (0..n).find(|&j| tab[r][j].abs() > 1e-8) {
+                pivot_tableau(&mut tab, r, col);
+                basis[r] = col;
+            }
+        }
+    }
+
+    let mut tab2 = vec![vec![0.0; total_vars + 1]; m + 1];
+    for r in 0..m {
+        tab2[r] = tab[r].clone();
+    }
+    let mut full_c = vec![1.0e8; total_vars];
+    for j in 0..n {
+        full_c[j] = c[j];
+    }
+    for j in 0..total_vars {
+        let mut rc = full_c[j];
+        for r in 0..m {
+            rc -= full_c[basis[r]] * tab2[r][j];
+        }
+        tab2[m][j] = rc;
+    }
+    let mut obj_val = 0.0;
+    for r in 0..m {
+        obj_val += full_c[basis[r]] * tab2[r][total_vars];
+    }
+    tab2[m][total_vars] = -obj_val;
+
+    run_simplex_loop(&mut tab2, &mut basis, n)?;
+
+    let mut x = vec![0.0; n];
+    for r in 0..m {
+        let bcol = basis[r];
+        if bcol < n {
+            let val = tab2[r][total_vars];
+            x[bcol] = if val.abs() < 1e-9 { 0.0 } else { val.max(0.0) };
+        }
+    }
+    Some(x)
+}
+
+#[derive(Debug, Clone)]
+struct CandidateSp {
+    formula_ascii: String,
+    phase: String,
+    elements: BTreeMap<String, f64>,
+    h_kj: f64,
+    g_kj: f64,
+}
+
+fn fmt_coeff(m: f64) -> String {
+    let r = (m * 100.0).round() / 100.0;
+    if (r - 1.0).abs() < 1e-3 {
+        String::new()
+    } else if (r - r.round()).abs() < 1e-3 {
+        format!("{} ", r.round() as i64)
+    } else {
+        format!("{r:.2} ")
+    }
+}
+
+/// Solve an inorganic thermodynamic equilibrium problem using pure third-law GEM.
+pub fn solve_inorganic_gem(req: &GemSolveRequest) -> GemSolveResult {
+    let temp_k = req.temp_k.clamp(100.0, 6000.0);
+    let pressure_atm = req.pressure_atm.clamp(1e-4, 1e4);
+    let gas_p_corr = if (pressure_atm - 1.0).abs() > 1e-6 {
+        R_KJ_MOL_K * temp_k * pressure_atm.ln()
+    } else {
+        0.0
+    };
+
+    let mut reactant_elems: Vec<(String, BTreeMap<String, f64>, f64)> = Vec::new();
+    let mut total_elements: BTreeMap<String, f64> = BTreeMap::new();
+    for r in &req.reactants {
+        let Some(elems) = parse_formula_elements(&r.formula) else {
+            continue;
+        };
+        let hill = hill_formula_from_elements(&elems);
+        let moles = if r.moles > 1e-6 { r.moles } else { 1.0 };
+        for (el, cnt) in &elems {
+            *total_elements.entry(el.clone()).or_insert(0.0) += cnt * moles;
+        }
+        reactant_elems.push((hill, elems, moles));
+    }
+
+    if reactant_elems.is_empty() || total_elements.is_empty() {
+        return GemSolveResult {
+            mode: "wasm_gem".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: "未解析到有效无机反应物分子式".to_string(),
+            equation_text: String::new(),
+            products: Vec::new(),
+            spectator_formulas: Vec::new(),
+            missing_elements: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+    }
+
+    let elem_keys: Vec<String> = total_elements.keys().cloned().collect();
+    let elem_set: HashSet<String> = elem_keys.iter().cloned().collect();
+
+    let mut best_by_key: HashMap<(String, String), CandidateSp> = HashMap::new();
+    for sp in &req.species_pool {
+        if temp_k < sp.t_min_k - 100.0 || temp_k > sp.t_max_k + 200.0 {
+            continue;
+        }
+        let Some(elems) = parse_formula_elements(&sp.formula_ascii) else {
+            continue;
+        };
+        if !elems.keys().all(|k| elem_set.contains(k)) {
+            continue;
+        }
+        let hill = hill_formula_from_elements(&elems);
+        let (h_kj, raw_g_kj) = eval_third_law_kj(sp.hf_298_kj, sp.s_298_j, sp.cp_298_j, temp_k);
+        let is_gas = sp.phase.eq_ignore_ascii_case("gas") || sp.phase.eq_ignore_ascii_case("g");
+        let phase_norm = if is_gas { "gas" } else { "condensed" }.to_string();
+        let g_kj = if is_gas { raw_g_kj + gas_p_corr } else { raw_g_kj };
+        let key = (hill.clone(), phase_norm.clone());
+        let cand = CandidateSp {
+            formula_ascii: hill,
+            phase: phase_norm,
+            elements: elems,
+            h_kj,
+            g_kj,
+        };
+        match best_by_key.get(&key) {
+            None => {
+                best_by_key.insert(key, cand);
+            }
+            Some(prev) => {
+                if cand.g_kj < prev.g_kj {
+                    best_by_key.insert(key, cand);
+                }
+            }
+        }
+    }
+
+    let mut candidates: Vec<CandidateSp> = best_by_key.into_values().collect();
+    candidates.sort_by(|a, b| {
+        a.formula_ascii
+            .cmp(&b.formula_ascii)
+            .then(a.phase.cmp(&b.phase))
+    });
+
+    // 前置元素列覆盖校验：缺失元素时优雅早退，绝不误报“原子守恒残差超限熔断”
+    let missing_elements: Vec<String> = elem_keys
+        .iter()
+        .filter(|el| !candidates.iter().any(|sp| sp.elements.get(*el).copied().unwrap_or(0.0) > 1e-9))
+        .cloned()
+        .collect();
+    if !missing_elements.is_empty() {
+        return GemSolveResult {
+            mode: "wasm_gem".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: format!(
+                "热力学库暂缺元素 {} 的标准物种数据，已跳过无机 GEM 求解",
+                missing_elements.join(" / ")
+            ),
+            equation_text: String::new(),
+            products: Vec::new(),
+            spectator_formulas: Vec::new(),
+            missing_elements,
+            diagnostics: vec!["请补充对应元素热力学基线或启用端侧自由能预测模型".to_string()],
+        };
+    }
+
+    let m = elem_keys.len();
+    let n = candidates.len();
+    let mut a_mat = vec![vec![0.0; n]; m];
+    for (j, sp) in candidates.iter().enumerate() {
+        for (i, el) in elem_keys.iter().enumerate() {
+            a_mat[i][j] = sp.elements.get(el).copied().unwrap_or(0.0);
+        }
+    }
+    let b_vec: Vec<f64> = elem_keys.iter().map(|el| total_elements[el]).collect();
+    let c_vec: Vec<f64> = candidates.iter().map(|s| s.g_kj).collect();
+
+    let Some(opt_n) = solve_gem_lp_simplex(&a_mat, &b_vec, &c_vec) else {
+        return GemSolveResult {
+            mode: "wasm_gem".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: "元素约束无可行的热力学相组合".to_string(),
+            equation_text: String::new(),
+            products: Vec::new(),
+            spectator_formulas: Vec::new(),
+            missing_elements: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+    };
+
+    for (i, &b_i) in b_vec.iter().enumerate() {
+        let lhs: f64 = (0..n).map(|j| a_mat[i][j] * opt_n[j]).sum();
+        if (lhs - b_i).abs() > 1e-4 {
+            return GemSolveResult {
+                mode: "wasm_gem".to_string(),
+                reacted: false,
+                delta_g_kj: 0.0,
+                delta_h_kj: 0.0,
+                temp_k,
+                summary_zh: "GEM 求解原子守恒残差超限，已熔断".to_string(),
+                equation_text: String::new(),
+                products: Vec::new(),
+                spectator_formulas: Vec::new(),
+                missing_elements: Vec::new(),
+                diagnostics: vec![format!("{} 残差 {:.4}", elem_keys[i], (lhs - b_i).abs())],
+            };
+        }
+    }
+
+    // 计算初始反应物基线自由能与焓
+    let mut r_total_g = 0.0;
+    let mut r_total_h = 0.0;
+    let mut all_r_found = true;
+    for (r_hill, _, moles) in &reactant_elems {
+        if let Some(sp) = candidates
+            .iter()
+            .filter(|c| &c.formula_ascii == r_hill)
+            .min_by(|a, b| a.g_kj.partial_cmp(&b.g_kj).unwrap_or(std::cmp::Ordering::Equal))
+        {
+            r_total_g += sp.g_kj * moles;
+            r_total_h += sp.h_kj * moles;
+        } else {
+            all_r_found = false;
+        }
+    }
+
+    let p_total_g: f64 = opt_n
+        .iter()
+        .enumerate()
+        .map(|(j, &m_j)| m_j * candidates[j].g_kj)
+        .sum();
+    let p_total_h: f64 = opt_n
+        .iter()
+        .enumerate()
+        .map(|(j, &m_j)| m_j * candidates[j].h_kj)
+        .sum();
+
+    let delta_g_kj = if all_r_found {
+        ((p_total_g - r_total_g) * 10.0).round() / 10.0
+    } else {
+        0.0
+    };
+    let delta_h_kj = if all_r_found {
+        ((p_total_h - r_total_h) * 10.0).round() / 10.0
+    } else {
+        0.0
+    };
+
+    let mut r_map: BTreeMap<String, f64> = BTreeMap::new();
+    for (h, _, m_r) in &reactant_elems {
+        *r_map.entry(h.clone()).or_insert(0.0) += m_r;
+    }
+
+    let mut net_r_map = r_map.clone();
+    let mut net_products: Vec<GemProductEntry> = Vec::new();
+    let mut spectators: Vec<String> = Vec::new();
+
+    for (j, &m_j) in opt_n.iter().enumerate() {
+        if m_j <= 1e-4 {
+            continue;
+        }
+        let sp = &candidates[j];
+        let mut net_m = m_j;
+        if let Some(r_m) = net_r_map.get_mut(&sp.formula_ascii) {
+            let cancel = (*r_m).min(net_m);
+            *r_m -= cancel;
+            net_m -= cancel;
+            if cancel > 1e-4 && net_m <= 1e-4 && *r_m <= 1e-4 {
+                spectators.push(sp.formula_ascii.clone());
+            }
+        }
+        if net_m > 1e-4 {
+            net_products.push(GemProductEntry {
+                formula: sp.formula_ascii.clone(),
+                phase: sp.phase.clone(),
+                moles: (net_m * 1000.0).round() / 1000.0,
+                delta_gf_kj: (sp.g_kj * 10.0).round() / 10.0,
+            });
+        }
+    }
+
+    let reacted = !net_products.is_empty() && (!all_r_found || delta_g_kj < -0.5);
+    if !reacted {
+        return GemSolveResult {
+            mode: "wasm_gem".to_string(),
+            reacted: false,
+            delta_g_kj,
+            delta_h_kj,
+            temp_k,
+            summary_zh: format!("在 {:.0} K 下初始反应物已是热力学最稳相（ΔrG ≈ {delta_g_kj:+.1} kJ/mol）", temp_k),
+            equation_text: String::new(),
+            products: Vec::new(),
+            spectator_formulas: spectators,
+            missing_elements: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+    }
+
+    let lhs_str = net_r_map
+        .iter()
+        .filter(|(_, v)| **v > 1e-4)
+        .map(|(f, &v)| format!("{}{}", fmt_coeff(v), f))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let rhs_str = net_products
+        .iter()
+        .map(|p| format!("{}{}", fmt_coeff(p.moles), p.formula))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let eq = format!("{lhs_str} -> {rhs_str}");
+
+    GemSolveResult {
+        mode: "wasm_gem".to_string(),
+        reacted: true,
+        delta_g_kj,
+        delta_h_kj,
+        temp_k,
+        summary_zh: format!(
+            "离线 GEM 自由能最小化（{:.0} K）：ΔrG ≈ {delta_g_kj:+.1} kJ/mol，ΔrH ≈ {delta_h_kj:+.1} kJ/mol",
+            temp_k
+        ),
+        equation_text: eq,
+        products: net_products,
+        spectator_formulas: spectators,
+        missing_elements: Vec::new(),
+        diagnostics: vec![format!("WASM/Rust GEM 同源线性规划求解（候选 {} 种）", n)],
+    }
+}
+
+/// Jenkins–Glasser Volume-Based Thermodynamics (VBT) 离子描述：
+/// 只需给定化学式、电荷 z、计量数 nu（以及可选实验体积 nm³ 与气相生成焓 kJ/mol），
+/// 即可对库外任意新型多聚阳离子盐 / 弱配位阴离子盐（如 S₁₉(AsF₆)₂、[S₂₀][B₁₂Cl₁₂]）
+/// 实时估算晶格势能 U_POT、固态标准熵 S°(298 K) 与固态生成自由能，并输出为 GEM 候选物种。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VbtIonSpec {
+    pub formula: String,
+    pub charge: i32,
+    pub count: u32,
+    /// 可选实测/DFT 分子体积 (nm³)；为空时按 Bondi 范德华原子体积自动估算
+    #[serde(default)]
+    pub volume_nm3: Option<f64>,
+    /// 可选气相离子标准生成焓 ΔfH°(g, 298 K) (kJ/mol)
+    #[serde(default)]
+    pub gas_hf_kj: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VbtSaltRequest {
+    pub salt_formula: String,
+    pub ions: Vec<VbtIonSpec>,
+    /// 可选温度 (K)，默认 298.15
+    #[serde(default = "default_temp")]
+    pub temp_k: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VbtSaltEstimate {
+    pub formula_ascii: String,
+    pub formula_unit_volume_nm3: f64,
+    pub ionic_strength_factor: f64,
+    pub u_pot_kj: f64,
+    pub lattice_enthalpy_kj: f64,
+    pub s_298_j: f64,
+    pub cp_298_j: f64,
+    pub hf_298_kj: Option<f64>,
+    pub gf_298_kj: Option<f64>,
+    pub gem_species: Option<GemThermoSpecies>,
+}
+
+fn bondi_vdw_volume_nm3(el: &str) -> f64 {
+    // 经验固态有效原子体积增量 (nm³ / atom，参考 Hofmann 2002 / Jenkins & Glasser VBT)
+    match el {
+        "H" => 0.0051,
+        "B" => 0.0132,
+        "C" => 0.0139,
+        "N" => 0.0118,
+        "O" => 0.0114,
+        "F" => 0.0112,
+        "Na" => 0.0120,
+        "K" => 0.0220,
+        "Al" => 0.0200,
+        "Si" => 0.0245,
+        "P" => 0.0235,
+        "S" => 0.0252,
+        "Cl" => 0.0258,
+        "As" => 0.0290,
+        "Se" => 0.0303,
+        "Br" => 0.0327,
+        "Sb" => 0.0365,
+        "Te" => 0.0385,
+        "I" => 0.0423,
+        "Xe" => 0.0440,
+        "Au" | "Pt" | "Pd" | "Ir" | "Os" => 0.0240,
+        _ => 0.0220,
+    }
+}
+
+/// 根据元素组成估算单个离子的固态有效体积 (nm³)
+pub fn estimate_ion_volume_nm3(formula: &str) -> f64 {
+    let cleaned = formula
+        .trim()
+        .trim_end_matches(|c: char| c == '+' || c == '-' || c.is_ascii_digit() && formula.ends_with(['+', '-']));
+    // 去掉尾部电荷标记如 2+, 2-, +, -
+    let stripped = cleaned
+        .trim_end_matches(['+', '-'])
+        .trim_end_matches(|c: char| c.is_ascii_digit() && (formula.ends_with('+') || formula.ends_with('-')));
+    let Some(elems) = parse_formula_elements(stripped) else {
+        return 0.05;
+    };
+    let v: f64 = elems
+        .iter()
+        .map(|(el, &cnt)| bondi_vdw_volume_nm3(el) * cnt)
+        .sum();
+    v.max(0.01)
+}
+
+/// Jenkins–Glasser 通用体积热力学（VBT）求解：
+/// - 晶格势能 U_POT (kJ/mol):
+///   * 1:1 盐: U_POT = 2 * (117.3 / V_m^(1/3) + 51.9)
+///   * 1:2 / 2:1 盐: U_POT = 6 * (133.5 / V_m^(1/3) + 60.9) / 3  => |z+ z-| * nu * (alpha/V^(1/3) + beta)
+///   * 通用多离子盐 (Jenkins-Glasser 2000, Inorg. Chem. 39, 3689):
+///     U_POT = 2 * I * (alpha_g / V_m^(1/3) + beta_g), 其中 I = 0.5 * Σ nu_i * z_i^2
+/// - 固态标准熵 S°_298 (J·mol⁻¹·K⁻¹): S°_298 = 1360 * V_m + 15
+/// - 固态热容估算 Cp_298 (J·mol⁻¹·K⁻¹): 约 25 * 总原子数（Dulong–Petit / Neumann–Kopp 近似）
+pub fn estimate_vbt_salt_thermo(req: &VbtSaltRequest) -> VbtSaltEstimate {
+    let mut v_m = 0.0;
+    let mut ionic_strength = 0.0;
+    let mut sum_gas_hf = 0.0;
+    let mut all_gas_hf = !req.ions.is_empty();
+    let mut total_ions = 0u32;
+
+    for ion in &req.ions {
+        let vol = ion
+            .volume_nm3
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or_else(|| estimate_ion_volume_nm3(&ion.formula));
+        v_m += vol * (ion.count as f64);
+        ionic_strength += 0.5 * (ion.count as f64) * ((ion.charge * ion.charge) as f64);
+        total_ions += ion.count;
+        if let Some(hf) = ion.gas_hf_kj {
+            sum_gas_hf += hf * (ion.count as f64);
+        } else {
+            all_gas_hf = false;
+        }
+    }
+    v_m = v_m.max(0.02);
+    let v_cbrt = v_m.cbrt();
+
+    // 针对常见 MX / MX2 / M2X / MX(2:2) 采用 Jenkins (1999) 精确回归系数；更复杂多盐回退通用系数
+    let u_pot_kj = if req.ions.len() == 2 {
+        let z1 = req.ions[0].charge.abs();
+        let z2 = req.ions[1].charge.abs();
+        let nu = (req.ions[0].count + req.ions[1].count) as f64;
+        let (alpha, beta) = match (z1.min(z2), z1.max(z2)) {
+            (1, 1) => (117.3, 51.9),
+            (1, 2) => (133.5, 60.9),
+            (2, 2) => (101.6, 91.5),
+            _ => (117.3, 51.9),
+        };
+        ((z1 * z2) as f64) * nu * (alpha / v_cbrt + beta)
+    } else {
+        // Glasser–Jenkins 通用多离子盐公式 (alpha' = 138.7, beta' = 27.6)
+        2.0 * ionic_strength.max(1.0) * (138.7 / v_cbrt + 27.6)
+    };
+
+    // 晶格焓 ΔH_L = U_POT + [Σ n_i (s_i/2 - 2)] * RT (非单原子多原子离子通常取 ~ +2*RT 每离子)
+    let rt = R_KJ_MOL_K * req.temp_k.clamp(100.0, 2000.0);
+    let lattice_enthalpy_kj = u_pot_kj + (total_ions as f64) * 2.0 * rt;
+
+    // Jenkins–Glasser 固态标准熵 S°_298 = 1360 * V_m + 15 (J/(mol·K))
+    let s_298_j = (1360.0 * v_m + 15.0).max(30.0);
+
+    let elems_opt = parse_formula_elements(&req.salt_formula);
+    let formula_ascii = elems_opt
+        .as_ref()
+        .map(hill_formula_from_elements)
+        .unwrap_or_else(|| req.salt_formula.clone());
+    let total_atoms: f64 = elems_opt
+        .as_ref()
+        .map(|m| m.values().sum())
+        .unwrap_or(total_ions as f64 * 4.0);
+    let cp_298_j = (total_atoms * 22.0).max(40.0);
+
+    let (hf_298_kj, gf_298_kj, gem_species) = if all_gas_hf {
+        let hf = sum_gas_hf - lattice_enthalpy_kj;
+        let (_, gf) = eval_third_law_kj(hf, s_298_j, cp_298_j, req.temp_k);
+        let sp = GemThermoSpecies {
+            formula_ascii: formula_ascii.clone(),
+            phase: "condensed".to_string(),
+            hf_298_kj: (hf * 10.0).round() / 10.0,
+            s_298_j: (s_298_j * 10.0).round() / 10.0,
+            cp_298_j: (cp_298_j * 10.0).round() / 10.0,
+            t_min_k: 150.0,
+            t_max_k: 1000.0,
+        };
+        (
+            Some((hf * 10.0).round() / 10.0),
+            Some((gf * 10.0).round() / 10.0),
+            Some(sp),
+        )
+    } else {
+        (None, None, None)
+    };
+
+    VbtSaltEstimate {
+        formula_ascii,
+        formula_unit_volume_nm3: (v_m * 10000.0).round() / 10000.0,
+        ionic_strength_factor: ionic_strength,
+        u_pot_kj: (u_pot_kj * 10.0).round() / 10.0,
+        lattice_enthalpy_kj: (lattice_enthalpy_kj * 10.0).round() / 10.0,
+        s_298_j: (s_298_j * 10.0).round() / 10.0,
+        cp_298_j: (cp_298_j * 10.0).round() / 10.0,
+        hf_298_kj,
+        gf_298_kj,
+        gem_species,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_pool() -> Vec<GemThermoSpecies> {
+        vec![
+            GemThermoSpecies { formula_ascii: "S".into(), phase: "c".into(), hf_298_kj: 0.0, s_298_j: 32.05, cp_298_j: 22.6, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "AsF5".into(), phase: "g".into(), hf_298_kj: -1236.8, s_298_j: 317.4, cp_298_j: 97.5, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "AsF3".into(), phase: "c".into(), hf_298_kj: -821.3, s_298_j: 181.2, cp_298_j: 126.6, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "SF4".into(), phase: "g".into(), hf_298_kj: -763.2, s_298_j: 299.6, cp_298_j: 77.6, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "SF6".into(), phase: "g".into(), hf_298_kj: -1220.5, s_298_j: 291.5, cp_298_j: 97.0, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "As2F12S19".into(), phase: "c".into(), hf_298_kj: -3191.0, s_298_j: 820.0, cp_298_j: 520.0, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "As2F12S8".into(), phase: "c".into(), hf_298_kj: -3158.0, s_298_j: 510.0, cp_298_j: 320.0, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "As2F12S4".into(), phase: "c".into(), hf_298_kj: -3114.0, s_298_j: 395.0, cp_298_j: 250.0, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "Au".into(), phase: "c".into(), hf_298_kj: 0.0, s_298_j: 47.4, cp_298_j: 25.4, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "Cl2".into(), phase: "g".into(), hf_298_kj: 0.0, s_298_j: 223.1, cp_298_j: 33.9, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "AuCl3".into(), phase: "c".into(), hf_298_kj: -117.6, s_298_j: 148.1, cp_298_j: 94.8, t_min_k: 200.0, t_max_k: 1500.0 },
+        ]
+    }
+
+    #[test]
+    fn test_s_plus_asf5_stoichiometry_branching_via_gem() {
+        // 19 S + 3 AsF5 -> S19(AsF6)2 + AsF3
+        let r19 = solve_inorganic_gem(&GemSolveRequest {
+            reactants: vec![
+                GemReactantInput { formula: "S".into(), moles: 19.0, title: "硫".into(), is_excess: false },
+                GemReactantInput { formula: "AsF5".into(), moles: 3.0, title: "五氟化砷".into(), is_excess: false },
+            ],
+            temp_k: 298.15,
+            pressure_atm: 1.0,
+            solvent: "neat".into(),
+            species_pool: sample_pool(),
+        });
+        assert!(r19.reacted, "19 S + 3 AsF5 should react: {:?}", r19);
+        assert!(r19.products.iter().any(|p| p.formula == "As2F12S19" && (p.moles - 1.0).abs() < 1e-2));
+        assert!(r19.products.iter().any(|p| p.formula == "AsF3" && (p.moles - 1.0).abs() < 1e-2));
+
+        // 8 S + 3 AsF5 -> S8(AsF6)2 + AsF3
+        let r8 = solve_inorganic_gem(&GemSolveRequest {
+            reactants: vec![
+                GemReactantInput { formula: "S".into(), moles: 8.0, title: "硫".into(), is_excess: false },
+                GemReactantInput { formula: "AsF5".into(), moles: 3.0, title: "五氟化砷".into(), is_excess: false },
+            ],
+            temp_k: 298.15,
+            pressure_atm: 1.0,
+            solvent: "neat".into(),
+            species_pool: sample_pool(),
+        });
+        assert!(r8.reacted);
+        assert!(r8.products.iter().any(|p| p.formula == "As2F12S8" && (p.moles - 1.0).abs() < 1e-2));
+
+        // 4 S + 3 AsF5 -> S4(AsF6)2 + AsF3
+        let r4 = solve_inorganic_gem(&GemSolveRequest {
+            reactants: vec![
+                GemReactantInput { formula: "S".into(), moles: 4.0, title: "硫".into(), is_excess: false },
+                GemReactantInput { formula: "AsF5".into(), moles: 3.0, title: "五氟化砷".into(), is_excess: false },
+            ],
+            temp_k: 298.15,
+            pressure_atm: 1.0,
+            solvent: "neat".into(),
+            species_pool: sample_pool(),
+        });
+        assert!(r4.reacted);
+        assert!(r4.products.iter().any(|p| p.formula == "As2F12S4" && (p.moles - 1.0).abs() < 1e-2));
+    }
+
+    #[test]
+    fn test_missing_element_graceful_exit() {
+        let res = solve_inorganic_gem(&GemSolveRequest {
+            reactants: vec![
+                GemReactantInput { formula: "XeF4".into(), moles: 1.0, title: "XeF4".into(), is_excess: false },
+            ],
+            temp_k: 298.15,
+            pressure_atm: 1.0,
+            solvent: "neat".into(),
+            species_pool: sample_pool(),
+        });
+        assert!(!res.reacted);
+        assert!(res.missing_elements.contains(&"Xe".to_string()));
+        assert!(res.summary_zh.contains("暂缺元素"));
+    }
+
+    #[test]
+    fn test_vbt_jenkins_glasser_polyatomic_sulfur_salts() {
+        // S19(AsF6)2: 1 个 S19^2+ + 2 个 AsF6^-
+        let s19 = estimate_vbt_salt_thermo(&VbtSaltRequest {
+            salt_formula: "S19(AsF6)2".into(),
+            ions: vec![
+                VbtIonSpec { formula: "S19".into(), charge: 2, count: 1, volume_nm3: None, gas_hf_kj: Some(1520.0) },
+                VbtIonSpec { formula: "AsF6".into(), charge: -1, count: 2, volume_nm3: Some(0.110), gas_hf_kj: Some(-1750.0) },
+            ],
+            temp_k: 298.15,
+        });
+        assert_eq!(s19.formula_ascii, "As2F12S19");
+        assert!(s19.u_pot_kj > 1000.0 && s19.u_pot_kj < 1800.0, "U_POT out of physical range: {}", s19.u_pot_kj);
+        assert!(s19.s_298_j > 700.0 && s19.s_298_j < 1200.0, "S298 out of physical range: {}", s19.s_298_j);
+        assert!(s19.gem_species.is_some());
+
+        // 2025 年新发现的大阴离子稳定化盐 [S20][B12Cl12]: 阴离子体积更大 -> U_POT 低于较小反离子，但 S20^2+ 与大阴离子晶格匹配
+        let s20 = estimate_vbt_salt_thermo(&VbtSaltRequest {
+            salt_formula: "S20B12Cl12".into(),
+            ions: vec![
+                VbtIonSpec { formula: "S20".into(), charge: 2, count: 1, volume_nm3: None, gas_hf_kj: None },
+                VbtIonSpec { formula: "B12Cl12".into(), charge: -2, count: 1, volume_nm3: None, gas_hf_kj: None },
+            ],
+            temp_k: 298.15,
+        });
+        assert_eq!(s20.formula_ascii, "B12Cl12S20");
+        assert!(s20.formula_unit_volume_nm3 > s19.formula_unit_volume_nm3);
+        assert!(s20.u_pot_kj > 1200.0 && s20.u_pot_kj < 2000.0);
+    }
+}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, FileSpreadsheet, Plus, Sparkles } from 'lucide-react';
+import { Download, FileSpreadsheet, Plus, Sparkles, X } from 'lucide-react';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
 import { batchSubstructureFilterWorker } from '../services/oclWorkerClient';
 import { saveTextFile } from '../kernel/kernelBridge';
@@ -233,5 +233,45 @@ export const BatchSdfDrawer: React.FC = () => {
     >
       <BatchSdfContent />
     </DockablePanelShell>
+  );
+};
+
+export const BatchSdfModal: React.FC = () => {
+  const open = useWorkspaceStore((s) => s.showBatchDrawer);
+  const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
+  if (!open) return null;
+  return (
+    <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-[2px] p-4"
+      onMouseDown={toggleBatchDrawer}
+    >
+      <div
+        className="w-full max-w-5xl rounded-xl bg-slate-900 border border-slate-700 shadow-2xl text-slate-100 overflow-hidden flex flex-col h-[78vh] select-text"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
+          <div className="flex items-center gap-2">
+            <FileSpreadsheet className="w-4 h-4 cb-text-success" />
+            <h2 className="text-sm font-semibold text-slate-100">批量筛选表（多分子 SDF 高通量筛选）</h2>
+          </div>
+          <button
+            type="button"
+            onClick={toggleBatchDrawer}
+            className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+            aria-label="关闭批量筛选表"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <BatchSdfContent />
+        </div>
+      </div>
+    </div>
   );
 };

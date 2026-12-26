@@ -5244,10 +5244,105 @@ const SOLVENT_DISPLAY_ZH: Record<SandboxSolvent, string> = {
   liquid_nh3: '液氨 NH₃(l)',
 };
 
+/** 常见溶剂物理化学描述符表（Gutmann 给体数 DN / 受体数 AN / 质子性），用于无硬编码冲突计算 */
+const SOLVENT_PHYS_PARAMS: Record<string, { dn: number; an: number; protic: boolean; nucleophilicDonor: boolean }> = {
+  dmso: { dn: 29.8, an: 19.3, protic: false, nucleophilicDonor: true },
+  dmf: { dn: 26.6, an: 16.0, protic: false, nucleophilicDonor: true },
+  water: { dn: 18.0, an: 54.8, protic: true, nucleophilicDonor: true },
+  protic_alcohol: { dn: 19.0, an: 37.9, protic: true, nucleophilicDonor: true },
+  thf: { dn: 20.0, an: 8.0, protic: false, nucleophilicDonor: false },
+  meCN: { dn: 14.1, an: 18.9, protic: false, nucleophilicDonor: false },
+  dcm: { dn: 1.0, an: 20.4, protic: false, nucleophilicDonor: false },
+  toluene: { dn: 0.1, an: 3.3, protic: false, nucleophilicDonor: false },
+  hexane: { dn: 0.0, an: 0.0, protic: false, nucleophilicDonor: false },
+};
+
 /**
- * 第一遍快速溶剂-试剂相容性预检（< 1 ms，确定性规则）
- * - 在多选界面即可实时预警，并可在主推演未命中有效底物路径时直接升级为主结论，
- *   同时精确返回发生副反应的反应物节点 ID（便于画布仅将红框溶剂卡片连线到冲突试剂）。
+ * 基于分子图电子结构与拓扑计算强路易斯酸 / 亲氧亲电指数（零分子式死查表）：
+ * - 识别酰卤/酸酐/磺酸酐（isAcylHalide / isAnhydride）
+ * - 识别中心原子（B/Al/Si/P/S/Ge/As/Sn/Sb/Ti/Fe/Zn 等）连接 ≥2 个强吸电子卤素/氧配体且处于高氧化态或缺电子状态
+ *   （如 AsF₅、SbF₅、PF₅、BF₃、AlCl₃、TiCl₄、SnCl₄、GeCl₄、PCl₅、PCl₃、POCl₃、SOCl₂、Tf₂O 等）
+ */
+function computeLewisElectrophileConflictScore(node: CanvasNode, p: SpeciesReactivityProfileLocal): {
+  score: number;
+  reason: string;
+} {
+  if (p.isAcylHalide || p.isAnhydride) {
+    return { score: 0.92, reason: '强亲电酰卤/酸酐中心' };
+  }
+  if (p.waterSensitiveHalide) {
+    return { score: 0.90, reason: '强亲氧可水解卤化物' };
+  }
+  const g = node.graph;
+  if (!g || g.atoms.length < 3) return { score: 0, reason: '' };
+  const adj = new Map<number, Array<{ to: number; order: number }>>();
+  for (const a of g.atoms) adj.set(a.id, []);
+  for (const b of g.bonds) {
+    adj.get(b.from)?.push({ to: b.to, order: b.order });
+    adj.get(b.to)?.push({ to: b.from, order: b.order });
+  }
+  const atomById = new Map(g.atoms.map((a) => [a.id, a]));
+  const HALO_Z = new Set([9, 17, 35, 53]);
+  // 缺电子/高价亲氧中心元素集合：B(5), Al(13), Si(14), P(15), S(16), Ti(22), Fe(26), Ga(31), Ge(32), As(33), Sn(50), Sb(51), Bi(83)
+  const LEWIS_CENTER_Z = new Set([5, 13, 14, 15, 16, 22, 26, 31, 32, 33, 50, 51, 83]);
+  let maxScore = 0;
+  let bestReason = '';
+  for (let i = 0; i < g.atoms.length; i++) {
+    const a = g.atoms[i];
+    if (!LEWIS_CENTER_Z.has(a.atomic_num)) continue;
+    const nbs = adj.get(a.id) ?? [];
+    let haloCount = 0;
+    let oxoDoubleCount = 0;
+    let bondOrderSum = 0;
+    let hasCarbon = false;
+    for (const e of nbs) {
+      bondOrderSum += e.order;
+      const nb = atomById.get(e.to);
+      if (!nb) continue;
+      if (HALO_Z.has(nb.atomic_num)) haloCount++;
+      else if (nb.atomic_num === 8 && e.order >= 2) oxoDoubleCount++;
+      else if (nb.atomic_num === 6) hasCarbon = true;
+    }
+    // 排除八面体惰性六氟化硫 SF₆（动力学屏蔽，不与 DMSO/DMF 反应）
+    if (a.atomic_num === 16 && haloCount === 6 && oxoDoubleCount === 0) continue;
+    // 排除纯四氟化碳/惰性全氟烷烃
+    if (a.atomic_num === 6) continue;
+
+    // 1) 主族/过渡金属强路易斯酸卤化物：如 AsF₅(5F)、SbF₅(5F)、PF₅(5F)、BF₃(3F)、AlCl₃(3Cl)、TiCl₄(4Cl)、SnCl₄(4Cl)、GeCl₄(4Cl)、PCl₅/PCl₃
+    if (haloCount >= 3 && !hasCarbon) {
+      const s = Math.min(1.0, 0.72 + haloCount * 0.05 + (bondOrderSum >= 5 ? 0.08 : 0));
+      if (s > maxScore) {
+        maxScore = s;
+        bestReason = `高价/缺电子路易斯酸中心（配位 ${haloCount} 个强吸电子卤素）`;
+      }
+    }
+    // 2) 氧卤化物（POCl₃ / SOCl₂ / SO₂Cl₂）：中心连 ≥2 卤素 + 双键氧
+    if (haloCount >= 2 && oxoDoubleCount >= 1) {
+      const s = 0.92;
+      if (s > maxScore) {
+        maxScore = s;
+        bestReason = '强亲电氧卤化物中心';
+      }
+    }
+    // 3) 强吸电子磺酸酐（如 Tf₂O，S(=O)₂–O–S(=O)₂ 带多氟取代）
+    if (a.atomic_num === 16 && oxoDoubleCount >= 2 && bondOrderSum >= 6) {
+      const pq = g.overlays?.partial_charges?.[i] ?? 0;
+      if (pq > 0.35 || g.atoms.some((x) => x.atomic_num === 9)) {
+        const s = 0.95;
+        if (s > maxScore) {
+          maxScore = s;
+          bestReason = '强吸电子磺酰/磺酸酐亲电中心';
+        }
+      }
+    }
+  }
+  return { score: maxScore, reason: bestReason };
+}
+
+/**
+ * 第一遍快速溶剂-试剂相容性预检（< 1 ms，基于物理描述符计算而非分子式白名单）
+ * - 使用溶剂 Gutmann 给体数 DN / 质子性 × 分子图路易斯酸性/亲电指数动态判定冲突，
+ *   并精确返回发生副反应的反应物节点 ID（便于画布仅将红框溶剂卡片连线到冲突试剂）。
  */
 export function inspectSolventReagentConflicts(
   nodes: CanvasNode[],
@@ -5258,39 +5353,30 @@ export function inspectSolventReagentConflicts(
   const profiles = nodes.map(profileSpeciesLocal);
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const solventLabel = SOLVENT_DISPLAY_ZH[solvent] ?? solvent;
+  const solvPhys = SOLVENT_PHYS_PARAMS[solvent] ?? { dn: 5.0, an: 10.0, protic: false, nucleophilicDonor: false };
 
-  // 识别强亲电酸酐 / 酰卤 / 磺酰卤 / 磷卤化物（Tf₂O, POCl₃, SOCl₂, (COCl)₂, PCl₅, PCl₃, Ac₂O, RCOCl）
-  const isStrongElectrophileForAmideSolvent = (p: SpeciesReactivityProfileLocal): boolean => {
-    const f = p.formula;
-    const t = p.title.toLowerCase();
-    if (
-      f === 'C2F6O5S2' ||
-      f === 'Cl3OP' ||
-      f === 'Cl2OS' ||
-      f === 'C2Cl2O2' ||
-      f === 'Cl5P' ||
-      f === 'Cl3P' ||
-      f === 'C4H6O3'
-    ) {
-      return true;
+  // 基于分子图电子结构计算亲电/路易斯酸冲突指数（彻底取代硬编码分子式名单）
+  const electrophileScoreById = new Map<string, { score: number; reason: string }>();
+  for (const p of profiles) {
+    const node = nodeById.get(p.id);
+    if (node) {
+      electrophileScoreById.set(p.id, computeLewisElectrophileConflictScore(node, p));
     }
-    if (/三氟甲磺酸酐|tf2o|triflic\s*anhydride|三氯氧磷|pocl3|氯化亚砜|二氯亚砜|socl2|草酰氯|oxalyl\s*chloride|五氯化磷|pcl5|三氯化磷|pcl3|乙酸酐|醋酸酐/.test(t)) {
-      return true;
-    }
-    return p.isAcylHalide || p.isAnhydride;
-  };
+  }
+  const isStrongElectrophileForDonorSolvent = (p: SpeciesReactivityProfileLocal): boolean =>
+    (electrophileScoreById.get(p.id)?.score ?? 0) >= 0.78;
 
-  // 1) 强亲电酸酐 / 酰卤 / 磷卤 × 亲核酰胺 / 亚砜溶剂（DMF / DMSO）
-  if (solvent === 'dmf' || solvent === 'dmso') {
-    const offenders = profiles.filter(isStrongElectrophileForAmideSolvent);
+  // 1) 强路易斯酸 / 强亲电卤化物 / 酸酐 / 酰卤 × 高给体数亲核溶剂（DN >= 25：DMSO 29.8 / DMF 26.6）
+  if (solvPhys.nucleophilicDonor && solvPhys.dn >= 25.0) {
+    const offenders = profiles.filter(isStrongElectrophileForDonorSolvent);
     if (offenders.length > 0) {
       const hasActivatedArene = profiles.some(
         (p) =>
           p.hasAromaticRing &&
           !/硝基|蒽醌|苯甲酸|苯甲醛|nitro|anthraquinone/i.test(p.title) &&
-          !isStrongElectrophileForAmideSolvent(p)
+          !isStrongElectrophileForDonorSolvent(p)
       );
-      const hasAlcohol = profiles.some((p) => p.hasAlcoholOh && !isStrongElectrophileForAmideSolvent(p));
+      const hasAlcohol = profiles.some((p) => p.hasAlcoholOh && !isStrongElectrophileForDonorSolvent(p));
       const hasPOCl3OrOxalyl = offenders.some(
         (p) => p.formula === 'Cl3OP' || p.formula === 'C2Cl2O2' || /三氯氧磷|草酰氯|pocl3|oxalyl/i.test(p.title)
       );
@@ -5312,6 +5398,7 @@ export function inspectSolventReagentConflicts(
           );
         });
         const offenderNames = offenders.map((p) => p.title);
+        const topReason = electrophileScoreById.get(offenders[0].id)?.reason || '强路易斯酸/亲电中心';
         const safetyNotes: string[] = [];
         if (hasTf2O && solvent === 'dmf') {
           safetyNotes.push(
@@ -5325,18 +5412,18 @@ export function inspectSolventReagentConflicts(
         }
         const mechanism =
           hasTf2O && solvent === 'dmf'
-            ? `强亲电试剂 Tf₂O 与亲核酰胺溶剂 DMF 在 ${Math.round(tempK)} K 下会迅速放热反应，生成高活性 Vilsmeier 型亚胺鎓盐 [Me₂N=CH–OTf]⁺ TfO⁻，直接消耗试剂，不能将 DMF 当作惰性介质。`
+            ? `强亲电试剂 Tf₂O 与亲核酰胺溶剂 DMF（Gutmann DN = ${solvPhys.dn}）在 ${Math.round(tempK)} K 下会迅速放热反应，生成高活性 Vilsmeier 型亚胺鎓盐 [Me₂N=CH–OTf]⁺ TfO⁻，直接消耗试剂，不能将 DMF 当作惰性介质。`
             : solvent === 'dmf'
-              ? `强亲电试剂（${offenderNames.join(' / ')}）与亲核酰胺溶剂 DMF 在 ${Math.round(tempK)} K 下易放热生成 Vilsmeier 型亚胺鎓盐，消耗亲电试剂并干扰主反应。`
-              : `强亲电试剂（${offenderNames.join(' / ')}）与亲核亚砜溶剂 DMSO 在 ${Math.round(tempK)} K 下极易发生剧烈放热的 Swern/Pummerer 型活化副反应，常温存在失控风险。`;
+              ? `${offenderNames.join(' / ')}（${topReason}）与高给体数亲核酰胺溶剂 DMF（Gutmann DN = ${solvPhys.dn}）在 ${Math.round(tempK)} K 下易放热配位或生成 Vilsmeier 型亚胺鎓盐，消耗亲电试剂并干扰主反应。`
+              : `${offenderNames.join(' / ')}（${topReason}）与高给体数强氧供体溶剂 DMSO（Gutmann DN = ${solvPhys.dn}）在 ${Math.round(tempK)} K 下极易发生强烈放热的路易斯酸碱配位淬灭或 Swern/Pummerer 型分解副反应，常温存在失控风险。`;
 
         return {
           severity: 'fatal',
           kind: 'electrophile_amide_sulfoxide',
           solvent,
           solventLabel,
-          title: `试剂与溶剂不相容（${offenderNames[0]} + ${solventLabel} 放热成盐）`,
-          shortReason: `${offenderNames.join(' / ')} 与 ${solventLabel} 发生放热成盐副反应，建议改用非亲核溶剂 DCM`,
+          title: `试剂与溶剂不相容（${offenderNames[0]} + ${solventLabel} 放热配位/副反应）`,
+          shortReason: `${offenderNames.join(' / ')} 与高给体数溶剂 ${solventLabel}（DN=${solvPhys.dn}）不相容，建议改用非亲核介质（如无溶剂 / DCM）`,
           mechanism,
           safetyNotes,
           offendingNodeIds: offenders.map((p) => p.id),

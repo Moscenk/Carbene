@@ -2269,13 +2269,17 @@ const SEARCH_HAYSTACK_CACHE = new WeakMap<SubstanceEntry, string>();
 function getSubstanceSearchHaystack(s: SubstanceEntry): string {
   let cached = SEARCH_HAYSTACK_CACHE.get(s);
   if (cached !== undefined) return cached;
+  const fPlain = formulaToAsciiPlain(s.formula);
+  const aliasesPlain = s.aliases.length > 0 ? s.aliases.map((a) => formulaToAsciiPlain(a)).join('\0') : '';
   cached = [
     s.nameZh,
     s.nameEn,
     s.cas,
     s.formula,
+    fPlain,
     s.smiles,
     s.aliases.length > 0 ? s.aliases.join('\0') : '',
+    aliasesPlain,
     s.typicalUses,
   ]
     .join('\0')
@@ -2289,7 +2293,8 @@ export function searchSubstances(
   category?: SubstanceCategory | 'all',
   limit?: number
 ): SubstanceEntry[] {
-  const q = query.trim().toLowerCase();
+  const qRaw = query.trim().toLowerCase();
+  const q = formulaToAsciiPlain(qRaw).toLowerCase();
   const all = getAllSubstances();
   const hasCat = Boolean(category && category !== 'all');
   if (!q && !hasCat) {
@@ -2315,7 +2320,8 @@ export function searchSubstances(
   for (let i = 0; i < all.length; i++) {
     const s = all[i];
     if (hasCat && s.category !== category) continue;
-    if (!getSubstanceSearchHaystack(s).includes(q)) continue;
+    const hay = getSubstanceSearchHaystack(s);
+    if (!hay.includes(q) && (qRaw === q || !hay.includes(qRaw))) continue;
     const zh = s.nameZh.toLowerCase();
     const en = s.nameEn.toLowerCase();
     const cas = (s.cas || '').toLowerCase();
@@ -2325,14 +2331,14 @@ export function searchSubstances(
       en === q ||
       cas === q ||
       fPlain === q ||
-      s.aliases.some((a) => a.toLowerCase() === q)
+      s.aliases.some((a) => formulaToAsciiPlain(a).toLowerCase() === q)
     ) {
       b0.push(s);
     } else if (
       zh.startsWith(q) ||
       en.startsWith(q) ||
       fPlain.startsWith(q) ||
-      s.aliases.some((a) => a.toLowerCase().startsWith(q))
+      s.aliases.some((a) => formulaToAsciiPlain(a).toLowerCase().startsWith(q))
     ) {
       b1.push(s);
     } else if (
@@ -2340,7 +2346,7 @@ export function searchSubstances(
       en.includes(q) ||
       cas.includes(q) ||
       fPlain.includes(q) ||
-      s.aliases.some((a) => a.toLowerCase().includes(q))
+      s.aliases.some((a) => formulaToAsciiPlain(a).toLowerCase().includes(q))
     ) {
       b2.push(s);
     } else {
@@ -2520,10 +2526,13 @@ function cleanSubstanceDisplayNameZh(raw: string): string {
 const SUBSCRIPT_TO_ASCII: Record<string, string> = {
   '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
   '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+  '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+  '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+  '⁺': '+', '⁻': '-', '−': '-',
 };
 
-function formulaToAsciiPlain(formula: string): string {
-  return (formula || '').replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (c) => SUBSCRIPT_TO_ASCII[c] ?? c).trim();
+export function formulaToAsciiPlain(formula: string): string {
+  return (formula || '').replace(/[₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻−]/g, (c) => SUBSCRIPT_TO_ASCII[c] ?? c).trim();
 }
 
 /** 常见 Hill 排序分子式 → 面向用户的常规化学式映射（原 Hill 式保留在 aliases 供检索） */

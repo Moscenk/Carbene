@@ -19,8 +19,17 @@ import {
   parseSdfBatchWasm,
   recomputeStoichDagWasm,
   runCurvedArrowsWasm,
+  solveInorganicGemWasm,
+  estimateVbtSaltThermoWasm,
+  runAdcrExploreWasm,
+  type WasmGemThermoSpecies,
+  type WasmVbtSaltRequest,
+  type WasmVbtSaltEstimate,
+  type WasmAdcrExploreRequest,
+  type WasmAdcrExploreResult,
 } from './chemCoreWasm';
 import { analyzeGraphLocal, applyCurvedArrowsLocal, runValenceDiagnostics } from './localKernel';
+import { runSolventBindOnnx, runThermoDgfOnnx } from './v110ThermoSolventOnnx';
 import { getWebGraphEditModelStatus, predictGraphEditWebOnnx } from './webGraphEditOnnx';
 import {
   downloadWebOnnxSuiteModel,
@@ -76,7 +85,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.1',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.0',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -1725,17 +1734,190 @@ function solveInorganicEquilibriumBrowserFallback(
   };
 }
 
+/** 缓存从 public/data/kb/thermo_gem.json 加载的 71 元素 / 1,556 物种紧凑热力学池 */
+let webGemPoolCache: WasmGemThermoSpecies[] | null = null;
+let webGemPoolPromise: Promise<WasmGemThermoSpecies[]> | null = null;
+
+async function ensureWebGemSpeciesPool(): Promise<WasmGemThermoSpecies[]> {
+  if (webGemPoolCache) return webGemPoolCache;
+  if (webGemPoolPromise) return webGemPoolPromise;
+  webGemPoolPromise = (async () => {
+    try {
+      let rawText: string | null = null;
+      const proc = (globalThis as { process?: { versions?: { node?: string }; cwd?: () => string } }).process;
+      const isNode = Boolean(proc?.versions?.node) && typeof window === 'undefined';
+      if (isNode && proc?.cwd) {
+        const fsSpec = 'node:' + 'fs';
+        const pathSpec = 'node:' + 'path';
+        const fsMod = (await import(/* @vite-ignore */ fsSpec)) as {
+          readFileSync: (p: string, enc: string) => string;
+          existsSync: (p: string) => boolean;
+        };
+        const pathMod = (await import(/* @vite-ignore */ pathSpec)) as {
+          resolve: (...segs: string[]) => string;
+        };
+        const p = pathMod.resolve(proc.cwd(), 'public', 'data', 'kb', 'thermo_gem.json');
+        if (fsMod.existsSync(p)) rawText = fsMod.readFileSync(p, 'utf8');
+      } else if (typeof fetch === 'function') {
+        const res = await fetch('./data/kb/thermo_gem.json');
+        if (res.ok) rawText = await res.text();
+      }
+      if (!rawText) return [];
+      const parsed = JSON.parse(rawText) as {
+        species?: Array<[string, string, number, number, number, number, number]>;
+      };
+      const pool: WasmGemThermoSpecies[] = (parsed.species ?? []).map((row) => ({
+        formulaAscii: row[0],
+        phase: row[1] === 'g' ? 'gas' : 'condensed',
+        hf298Kj: row[2],
+        s298J: row[3],
+        cp298J: row[4],
+        tMinK: row[5],
+        tMaxK: row[6],
+      }));
+      webGemPoolCache = pool;
+      return pool;
+    } catch {
+      return [];
+    }
+  })();
+  return webGemPoolPromise;
+}
+
+/** 预留端侧 ONNX 补偿接口 1：表外物种标准生成自由能 ΔfG°(298K) / ΔfH° / S° 预测，供 WASM GEM 动态注入 */
+export interface OnnxThermoPrediction {
+  formulaAscii: string;
+  phase: 'gas' | 'condensed';
+  hf298Kj: number;
+  s298J: number;
+  cp298J: number;
+  confidence: number;
+  modelName: string;
+}
+
+export async function predictThermoDeltaGfOnnx(
+  _graph: ChemGraph,
+  formulaAscii: string,
+  phase: 'gas' | 'condensed' = 'condensed'
+): Promise<OnnxThermoPrediction | null> {
+  const res = await runThermoDgfOnnx(formulaAscii, phase);
+  if (!res) return null;
+  return {
+    formulaAscii,
+    phase,
+    hf298Kj: res.hf298Kj,
+    s298J: res.s298J,
+    cp298J: res.cp298J,
+    confidence: res.confidence,
+    modelName: res.modelName,
+  };
+}
+
+/** 端侧 ONNX 补偿接口 2：溶质–溶剂路易斯酸碱结合能 ΔE_bind 预测（校准溶剂冲突强弱分级） */
+export interface OnnxSolventBindingPrediction {
+  solvent: string;
+  bindingEnergyKjMol: number;
+  conflictSeverity: 'none' | 'mild_coordination' | 'fatal_decomposition';
+  confidence: number;
+  modelName: string;
+}
+
+export async function predictSolventBindingEnergyOnnx(
+  graph: ChemGraph,
+  solvent: string,
+  tempK = 298.15
+): Promise<OnnxSolventBindingPrediction | null> {
+  const res = await runSolventBindOnnx(graph, solvent, tempK);
+  if (!res) return null;
+  return {
+    solvent,
+    bindingEnergyKjMol: res.bindingEnergyKjMol,
+    conflictSeverity: res.conflictSeverity,
+    confidence: res.confidence,
+    modelName: res.modelName,
+  };
+}
+
+/** 预留端侧 ONNX 补偿接口 3：Web 端活化能垒 ΔG‡ 与动力学排序（桥接现有 predictWebBarrier） */
+export async function predictBarrierOnnx(
+  smiles: string
+): Promise<BarrierPredictionResult | null> {
+  try {
+    return await predictWebBarrier(smiles);
+  } catch {
+    return null;
+  }
+}
+
+export {
+  estimateVbtSaltThermoWasm,
+  runAdcrExploreWasm,
+  type WasmVbtSaltRequest,
+  type WasmVbtSaltEstimate,
+  type WasmAdcrExploreRequest,
+  type WasmAdcrExploreResult,
+};
+
 export async function solveInorganicEquilibrium(
-  req: InorganicEquilibriumRequest
+  req: InorganicEquilibriumRequest,
+  extraSpecies?: WasmGemThermoSpecies[]
 ): Promise<InorganicEquilibriumResult> {
   if (isTauriRuntime()) {
     try {
       return await invoke<InorganicEquilibriumResult>('solve_inorganic_equilibrium', { req });
     } catch {
-      // 回退到轻量 JS 近似
+      // 回退到同源 WASM GEM
     }
   }
-  return solveInorganicEquilibriumBrowserFallback(req);
+  // 与桌面端 inorganic_gem.rs 严格同序：先走 Mode B / B2（水相离子平衡、强酸-硫氰酸盐、卤素-叠氮盐）
+  const modeB = solveInorganicEquilibriumBrowserFallback(req);
+  if (modeB.mode !== 'none' && modeB.mode !== 'nasa9_gem') {
+    return modeB;
+  }
+  // Mode A：Web / Node 端运行与桌面端同源的 Rust WASM GEM（71 元素 / 1,556 物种 thermo_gem.json + 可选 VBT/ONNX 表外物种）
+  try {
+    const pool = await ensureWebGemSpeciesPool();
+    if (pool.length > 0 && (await ensureChemCoreWasm())) {
+      const mergedPool = extraSpecies && extraSpecies.length > 0 ? [...pool, ...extraSpecies] : pool;
+      const wasmRes = await solveInorganicGemWasm({
+        reactants: req.reactants.map((r) => ({
+          formula: r.formula,
+          moles: r.moles ?? 1,
+          title: r.title ?? '',
+          isExcess: Boolean(r.isExcess),
+        })),
+        tempK: req.tempK ?? 298.15,
+        pressureAtm: req.pressureAtm ?? 1.0,
+        solvent: req.solvent ?? 'neat',
+        speciesPool: mergedPool,
+      });
+      if (wasmRes.reacted || wasmRes.missingElements.length > 0) {
+        return {
+          mode: 'nasa9_gem',
+          reacted: wasmRes.reacted,
+          deltaGKj: wasmRes.deltaGKj,
+          deltaHKj: wasmRes.deltaHKj,
+          tempK: wasmRes.tempK,
+          summaryZh: wasmRes.summaryZh,
+          equationText: wasmRes.equationText,
+          products: wasmRes.products.map((p) => ({
+            formula: p.formula,
+            displayFormula: p.formula,
+            smiles: '',
+            nameZh: p.formula,
+            phase: p.phase,
+            moles: p.moles,
+            deltaGfKj: p.deltaGfKj,
+          })),
+          spectatorFormulas: wasmRes.spectatorFormulas,
+          diagnostics: wasmRes.diagnostics,
+        };
+      }
+    }
+  } catch {
+    // WASM 不可用时回退轻量 JS
+  }
+  return modeB;
 }
 
 export interface InorganicSweepRequest {
@@ -1776,9 +1958,88 @@ export interface InorganicSweepResult {
 export async function sweepInorganicEquilibrium(
   request: InorganicSweepRequest
 ): Promise<InorganicSweepResult | null> {
-  if (!isTauriRuntime()) return null;
+  if (isTauriRuntime()) {
+    try {
+      return await invoke<InorganicSweepResult>('sweep_inorganic_equilibrium', { request });
+    } catch {
+      // 回退到 Web WASM 71 元素 GEM 扫描
+    }
+  }
   try {
-    return await invoke<InorganicSweepResult>('sweep_inorganic_equilibrium', { request });
+    const pool = await ensureWebGemSpeciesPool();
+    if (pool.length === 0 || !(await ensureChemCoreWasm())) return null;
+    const tMin = Math.max(150, request.tMinK);
+    const tMax = Math.max(tMin + 20, request.tMaxK);
+    const steps = Math.max(5, Math.min(45, request.steps ?? 25));
+    const pressureAtm = request.pressureAtm ?? 1.0;
+    const points: InorganicSweepPoint[] = [];
+    const keySet = new Set<string>();
+    let transitionTempK: number | null = null;
+    let prevReacted: boolean | null = null;
+
+    for (let i = 0; i < steps; i++) {
+      const tempK = Math.round((tMin + ((tMax - tMin) * i) / (steps - 1)) * 10) / 10;
+      const res = await solveInorganicGemWasm({
+        reactants: request.reactants.map((r) => ({
+          formula: r.formula,
+          moles: r.moles ?? 1,
+          title: r.title ?? '',
+          isExcess: Boolean(r.isExcess),
+        })),
+        tempK,
+        pressureAtm,
+        solvent: request.solvent ?? 'neat',
+        speciesPool: pool,
+      });
+      if (res.missingElements.length > 0) {
+        return null;
+      }
+      if (prevReacted !== null && prevReacted !== res.reacted && transitionTempK === null) {
+        transitionTempK = tempK;
+      }
+      prevReacted = res.reacted;
+      const species: InorganicSweepSpeciesPoint[] = res.reacted
+        ? res.products.map((p) => {
+            keySet.add(p.formula);
+            return {
+              formula: p.formula,
+              displayFormula: p.formula,
+              nameZh: p.formula,
+              phase: p.phase,
+              moles: p.moles,
+            };
+          })
+        : request.reactants.map((r) => {
+            keySet.add(r.formula);
+            return {
+              formula: r.formula,
+              displayFormula: r.formula,
+              nameZh: r.title || r.formula,
+              phase: 'condensed',
+              moles: r.moles ?? 1,
+            };
+          });
+      const gasMoles = species
+        .filter((s) => s.phase === 'gas')
+        .reduce((acc, s) => acc + s.moles, 0);
+      points.push({
+        tempK,
+        deltaGKj: res.deltaGKj,
+        deltaHKj: res.deltaHKj,
+        gasMoles: Math.round(gasMoles * 1000) / 1000,
+        reacted: res.reacted,
+        species,
+      });
+    }
+
+    return {
+      mode: 'wasm_gem_sweep',
+      pressureAtm,
+      transitionTempK,
+      speciesKeys: Array.from(keySet),
+      points,
+      summaryZh: `WASM 71 元素 GEM 连续温度扫描（${tMin.toFixed(0)}–${tMax.toFixed(0)} K，P = ${pressureAtm} atm，共 ${steps} 点）${transitionTempK ? `，热力学转折点 ≈ ${transitionTempK.toFixed(0)} K` : ''}`,
+    };
   } catch {
     return null;
   }
@@ -2116,7 +2377,7 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
     return invoke<AppUpdateInfo>('check_app_update');
   }
   const currentVersion =
-    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.1';
+    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.1.0';
   const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   });

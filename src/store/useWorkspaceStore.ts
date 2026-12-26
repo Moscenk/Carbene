@@ -2188,7 +2188,7 @@ function deriveLegacyFlagsFromLayout(layout: WorkspaceLayoutSnapshot) {
     showCopilotDrawer: isWidgetVisible(layout, 'copilot'),
     showScratchpad: isWidgetVisible(layout, 'scratchpad'),
     showStoichBar: isWidgetVisible(layout, 'stoich'),
-    showBatchDrawer: isWidgetVisible(layout, 'batch'),
+    showRetroModal: isWidgetVisible(layout, 'retro'),
     inspectorTab,
     workspaceLayout: layout,
     layoutMode: layout.layoutMode,
@@ -2666,7 +2666,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   xtbPathProgress: null,
   expandedIntermediateShifts: {},
   showCopilotDrawer: isWidgetVisible(initialWorkspaceLayout, 'copilot'),
-  showBatchDrawer: isWidgetVisible(initialWorkspaceLayout, 'batch'),
+  showBatchDrawer: false,
   workspaceLayout: initialWorkspaceLayout,
   layoutMode: initialWorkspaceLayout.layoutMode,
   startupLayoutPref: initialWorkspaceLayout.startupLayoutPref,
@@ -2691,7 +2691,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showSandboxModal: false,
   showQuantumModal: false,
   showPeriodicModal: false,
-  showRetroModal: false,
+  showRetroModal: isWidgetVisible(initialWorkspaceLayout, 'retro'),
   showPhaseModal: false,
   showMacroLabModal: false,
   showCrystalModal: false,
@@ -3710,11 +3710,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       spin_label: opts.spinLabel,
       iupac_en: sysPreset.nameEn && sysPreset.nameEn !== 'Empty' ? sysPreset.nameEn : undefined,
     };
+    const needFocusPreset = (() => {
+      if (!activeViewport) return true;
+      const vw = activeViewport.viewW || (typeof window !== 'undefined' ? Math.max(480, window.innerWidth - 360) : 960);
+      const vh = activeViewport.viewH || (typeof window !== 'undefined' ? Math.max(360, window.innerHeight - 130) : 640);
+      const sx = freePos.x * activeViewport.zoom + activeViewport.panX;
+      const sy = freePos.y * activeViewport.zoom + activeViewport.panY;
+      return sx < 16 || sy < 16 || sx + 280 * activeViewport.zoom > vw - 16 || sy + 244 * activeViewport.zoom > vh - 16;
+    })();
     set((s) => ({
       undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
       activeNodeId: id,
+      ...(needFocusPreset ? { canvasFocusRequest: { nodeId: id, seq: Date.now() } } : {}),
       statusMessage: `已添加物质「${opts.title}」（${computeSummary(newNode.graph).formula}）`,
     }));
     void get().refreshActive3D();
@@ -8323,7 +8332,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     get().toggleWidget('copilot');
   },
   toggleBatchDrawer: () => {
-    get().toggleWidget('batch');
+    set((s) => ({ showBatchDrawer: !s.showBatchDrawer }));
   },
   setSlotOpen: (slot, open) => {
     const st = get();
@@ -8992,7 +9001,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       quantumLabInitialTab: tab ?? 'mo',
     }),
   setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
-  setShowRetroModal: (open) => set({ showRetroModal: open }),
+  setShowRetroModal: (open) => {
+    const st = get();
+    if (open) {
+      st.openWidget('retro');
+    } else if (isWidgetVisible(st.workspaceLayout, 'retro')) {
+      st.closeWidget('retro');
+    }
+  },
   setShowPhaseModal: (open) => set({ showPhaseModal: open }),
   setShowMacroLabModal: (open, nodeIds) =>
     set((st) => ({
@@ -10892,11 +10908,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       inchikey: resolvedInchiKey,
       medium_state: resolveMediumState({ title: resolvedTitle, graph: importedGraph }),
     };
+    const needFocusImported = (() => {
+      if (!activeViewport) return true;
+      const vw = activeViewport.viewW || (typeof window !== 'undefined' ? Math.max(480, window.innerWidth - 360) : 960);
+      const vh = activeViewport.viewH || (typeof window !== 'undefined' ? Math.max(360, window.innerHeight - 130) : 640);
+      const sx = freePos.x * activeViewport.zoom + activeViewport.panX;
+      const sy = freePos.y * activeViewport.zoom + activeViewport.panY;
+      return sx < 16 || sy < 16 || sx + 280 * activeViewport.zoom > vw - 16 || sy + 244 * activeViewport.zoom > vh - 16;
+    })();
     set((s) => ({
       undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
       activeNodeId: id,
+      ...(needFocusImported ? { canvasFocusRequest: { nodeId: id, seq: Date.now() } } : {}),
       statusMessage: `已导入「${resolvedTitle}」（${computeSummary(analyzed.graph).formula}${sourceLabel ? ` · ${sourceLabel}` : ''}）`,
     }));
     void get().refreshActive3D();
@@ -11548,9 +11573,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   setLocale: (locale) => {
+    const normalized: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_name_display_locale', normalized);
+      }
+    } catch {
+      // ignore storage failure
+    }
     set({
-      locale,
-      statusMessage: locale === 'en' ? 'Switched interface language to English' : '已切换界面语言为中文',
+      locale: normalized,
+      nameDisplayLocale: normalized,
+      statusMessage: normalized === 'en' ? 'Switched interface language to English' : '已切换界面语言为中文',
     });
   },
 

@@ -456,13 +456,53 @@ export async function resolveStructureName(
     (s) => s.smiles && normalizeFormula(s.formula) === normFormula
   );
   let l1StereoRelaxedMatch: ResolvedStructureName | null = null;
+  const extractEntryAliases = (
+    s: { aliases?: string[]; nameZh?: string; nameEn?: string; formula?: string },
+    baseZh: string,
+    baseEn: string
+  ): { commonNameZh?: string; commonNameEn?: string } => {
+    const rawAliases = Array.isArray(s.aliases) ? s.aliases : [];
+    const formulaNorm = normalizeFormula(s.formula || '').toLowerCase();
+    const valid = rawAliases
+      .map((a) => (a || '').trim())
+      .filter(
+        (a) =>
+          a.length > 0 &&
+          !isDatabaseRegistryId(a) &&
+          !/^cid\s*\d+$/i.test(a) &&
+          normalizeFormula(a).toLowerCase() !== formulaNorm
+      );
+    const zhAlias = valid.find(
+      (a) => hasChineseChars(a) && a.toLowerCase() !== baseZh.toLowerCase()
+    );
+    const enAlias = valid.find(
+      (a) =>
+        !hasChineseChars(a) &&
+        /[a-zA-Z]{2,}/.test(a) &&
+        a.toLowerCase() !== baseEn.toLowerCase() &&
+        a.toLowerCase() !== baseZh.toLowerCase()
+    );
+    return {
+      commonNameZh: formatDistinctCommonName(zhAlias, baseZh, baseEn),
+      commonNameEn: formatDistinctCommonName(enAlias, baseZh, baseEn),
+    };
+  };
   for (const s of l1Candidates) {
     const code = getSmilesIdCode(Molecule, s.smiles);
     if (!code) continue;
+    const resolvedZh = hasChineseChars(s.nameZh)
+      ? s.nameZh
+      : fallbackSys.nameZh && hasChineseChars(fallbackSys.nameZh) && fallbackSys.nameZh !== '无机物种'
+        ? fallbackSys.nameZh
+        : translateIupacEnToZh(s.nameEn || s.nameZh);
+    const resolvedEn = s.nameEn || fallbackSys.nameEn;
+    const aliasInfo = extractEntryAliases(s, resolvedZh, resolvedEn);
     if (code === ident.idCode) {
       const res: ResolvedStructureName = {
-        nameZh: hasChineseChars(s.nameZh) ? s.nameZh : translateIupacEnToZh(s.nameEn || s.nameZh),
-        nameEn: s.nameEn || fallbackSys.nameEn,
+        nameZh: resolvedZh,
+        nameEn: resolvedEn,
+        commonNameZh: aliasInfo.commonNameZh,
+        commonNameEn: aliasInfo.commonNameEn,
         cas: s.cas || undefined,
         source: 'kb-tier0',
       };
@@ -471,8 +511,10 @@ export async function resolveStructureName(
     }
     if (!l1StereoRelaxedMatch && code === ident.noStereoIdCode) {
       l1StereoRelaxedMatch = {
-        nameZh: hasChineseChars(s.nameZh) ? s.nameZh : translateIupacEnToZh(s.nameEn || s.nameZh),
-        nameEn: s.nameEn || fallbackSys.nameEn,
+        nameZh: resolvedZh,
+        nameEn: resolvedEn,
+        commonNameZh: aliasInfo.commonNameZh,
+        commonNameEn: aliasInfo.commonNameEn,
         cas: s.cas || undefined,
         source: 'kb-tier0',
       };

@@ -12,8 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  estimateVbtSaltThermoWasm,
   sweepInorganicEquilibrium,
   type InorganicSweepResult,
+  type WasmVbtSaltEstimate,
 } from '../kernel/kernelBridge';
 import {
   POURBAIX_ELEMENTS,
@@ -42,7 +44,47 @@ export const PhaseDiagramModal: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
 
-  const [tab, setTab] = useState<'thermo' | 'pourbaix' | 'kinetics'>('thermo');
+  const [tab, setTab] = useState<'thermo' | 'pourbaix' | 'kinetics' | 'vbt'>('thermo');
+  // Jenkins–Glasser VBT state
+  const [vbtSaltFormula, setVbtSaltFormula] = useState('S19(AsF6)2');
+  const [vbtCatFormula, setVbtCatFormula] = useState('S19');
+  const [vbtCatCharge, setVbtCatCharge] = useState(2);
+  const [vbtCatCount, setVbtCatCount] = useState(1);
+  const [vbtCatGasHf, setVbtCatGasHf] = useState('1520');
+  const [vbtAnFormula, setVbtAnFormula] = useState('AsF6');
+  const [vbtAnCharge, setVbtAnCharge] = useState(-1);
+  const [vbtAnCount, setVbtAnCount] = useState(2);
+  const [vbtAnGasHf, setVbtAnGasHf] = useState('-1750');
+  const [vbtResult, setVbtResult] = useState<WasmVbtSaltEstimate | null>(null);
+  const [vbtBusy, setVbtBusy] = useState(false);
+
+  const runVbtEstimate = async (override?: {
+    salt: string;
+    cf: string; cc: number; cn: number; chf: string;
+    af: string; ac: number; an: number; ahf: string;
+  }) => {
+    const p = override ?? {
+      salt: vbtSaltFormula,
+      cf: vbtCatFormula, cc: vbtCatCharge, cn: vbtCatCount, chf: vbtCatGasHf,
+      af: vbtAnFormula, ac: vbtAnCharge, an: vbtAnCount, ahf: vbtAnGasHf,
+    };
+    setVbtBusy(true);
+    try {
+      const catHf = Number(p.chf);
+      const anHf = Number(p.ahf);
+      const est = await estimateVbtSaltThermoWasm({
+        saltFormula: p.salt,
+        ions: [
+          { formula: p.cf, charge: p.cc, count: p.cn, gasHfKj: p.chf.trim() && Number.isFinite(catHf) ? catHf : undefined },
+          { formula: p.af, charge: p.ac, count: p.an, gasHfKj: p.ahf.trim() && Number.isFinite(anHf) ? anHf : undefined },
+        ],
+        tempK: 298.15,
+      });
+      setVbtResult(est);
+    } finally {
+      setVbtBusy(false);
+    }
+  };
   const [deltaHKj, setDeltaHKj] = useState(-45);
   const [deltaSJ, setDeltaSJ] = useState(-110);
   const [eaKj, setEaKj] = useState(75);
@@ -257,6 +299,18 @@ export const PhaseDiagramModal: React.FC = () => {
               >
                 热力学与动力学
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('vbt');
+                  if (!vbtResult) void runVbtEstimate();
+                }}
+                className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                  tab === 'vbt' ? 'cb-pill-accent' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                VBT 晶格热力学
+              </button>
             </div>
             <button
               type="button"
@@ -270,7 +324,117 @@ export const PhaseDiagramModal: React.FC = () => {
         </div>
 
         <div className="p-5 space-y-4">
-          {tab === 'kinetics' ? (
+          {tab === 'vbt' ? (
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="text-sm font-semibold text-slate-100">
+                    Jenkins–Glasser 体积热力学（VBT）晶格势能与固态熵计算器
+                  </div>
+                  <div className="text-slate-400 mt-0.5">
+                    无需查表，由离子分子体积 Vm 与电荷实时估算库外新型多聚阳离子盐 / 弱配位阴离子盐的 U_POT、ΔH_L 与 S°(298 K)
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {[
+                    { label: 'S₁₉(AsF₆)₂', salt: 'S19(AsF6)2', cf: 'S19', cc: 2, cn: 1, chf: '1520', af: 'AsF6', ac: -1, an: 2, ahf: '-1750' },
+                    { label: '[S₂₀][B₁₂Cl₁₂] (2025)', salt: 'S20B12Cl12', cf: 'S20', cc: 2, cn: 1, chf: '', af: 'B12Cl12', ac: -2, an: 1, ahf: '' },
+                    { label: 'S₈(AsF₆)₂', salt: 'S8(AsF6)2', cf: 'S8', cc: 2, cn: 1, chf: '1690', af: 'AsF6', ac: -1, an: 2, ahf: '-1750' },
+                    { label: 'S₄(AsF₆)₂', salt: 'S4(AsF6)2', cf: 'S4', cc: 2, cn: 1, chf: '1850', af: 'AsF6', ac: -1, an: 2, ahf: '-1750' },
+                  ].map((pre) => (
+                    <button
+                      key={pre.label}
+                      type="button"
+                      onClick={() => {
+                        setVbtSaltFormula(pre.salt);
+                        setVbtCatFormula(pre.cf);
+                        setVbtCatCharge(pre.cc);
+                        setVbtCatCount(pre.cn);
+                        setVbtCatGasHf(pre.chf);
+                        setVbtAnFormula(pre.af);
+                        setVbtAnCharge(pre.ac);
+                        setVbtAnCount(pre.an);
+                        setVbtAnGasHf(pre.ahf);
+                        void runVbtEstimate(pre);
+                      }}
+                      className="px-2 py-1 rounded bg-slate-900 border border-slate-700 hover:cb-border-accent-soft text-slate-200 font-mono"
+                    >
+                      {pre.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="space-y-1">
+                  <span className="text-slate-400">盐分子式</span>
+                  <input value={vbtSaltFormula} onChange={(e) => setVbtSaltFormula(e.target.value)} className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono text-slate-100" />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-400">阳离子（式 / 电荷 / 计量 / 气相ΔfH°）</span>
+                  <div className="grid grid-cols-4 gap-1">
+                    <input value={vbtCatFormula} onChange={(e) => setVbtCatFormula(e.target.value)} className="px-2 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono" />
+                    <input type="number" value={vbtCatCharge} onChange={(e) => setVbtCatCharge(Number(e.target.value))} className="px-2 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono" />
+                    <input type="number" min={1} value={vbtCatCount} onChange={(e) => setVbtCatCount(Number(e.target.value))} className="px-2 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono" />
+                    <input placeholder="可选" value={vbtCatGasHf} onChange={(e) => setVbtCatGasHf(e.target.value)} className="px-2 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono" />
+                  </div>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-400">阴离子（式 / 电荷 / 计量 / 气相ΔfH°）</span>
+                  <div className="grid grid-cols-4 gap-1">
+                    <input value={vbtAnFormula} onChange={(e) => setVbtAnFormula(e.target.value)} className="px-2 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono" />
+                    <input type="number" value={vbtAnCharge} onChange={(e) => setVbtAnCharge(Number(e.target.value))} className="px-2 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono" />
+                    <input type="number" min={1} value={vbtAnCount} onChange={(e) => setVbtAnCount(Number(e.target.value))} className="px-2 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono" />
+                    <input placeholder="可选" value={vbtAnGasHf} onChange={(e) => setVbtAnGasHf(e.target.value)} className="px-2 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono" />
+                  </div>
+                </label>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={vbtBusy}
+                  onClick={() => void runVbtEstimate()}
+                  className="cb-btn-primary px-3 py-1.5 rounded-md font-semibold"
+                >
+                  {vbtBusy ? 'WASM 计算中…' : '计算 VBT 晶格热力学'}
+                </button>
+              </div>
+
+              {vbtResult && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
+                  <div className="rounded-lg bg-slate-900 border border-slate-800 p-3">
+                    <div className="text-slate-400">公式单元体积 Vm</div>
+                    <div className="text-base font-mono font-bold cb-text-accent mt-1">{vbtResult.formulaUnitVolumeNm3} nm³</div>
+                  </div>
+                  <div className="rounded-lg bg-slate-900 border border-slate-800 p-3">
+                    <div className="text-slate-400">晶格势能 U_POT</div>
+                    <div className="text-base font-mono font-bold cb-text-warn mt-1">{vbtResult.uPotKj} kJ/mol</div>
+                  </div>
+                  <div className="rounded-lg bg-slate-900 border border-slate-800 p-3">
+                    <div className="text-slate-400">晶格焓 ΔH_L</div>
+                    <div className="text-base font-mono font-bold text-slate-100 mt-1">{vbtResult.latticeEnthalpyKj} kJ/mol</div>
+                  </div>
+                  <div className="rounded-lg bg-slate-900 border border-slate-800 p-3">
+                    <div className="text-slate-400">固态标准熵 S°(298 K)</div>
+                    <div className="text-base font-mono font-bold cb-text-success mt-1">{vbtResult.s298J} J/mol·K</div>
+                  </div>
+                  {vbtResult.hf298Kj !== null && (
+                    <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 col-span-2">
+                      <div className="text-slate-400">Born–Haber 固态生成焓 ΔfH°(s, 298 K)</div>
+                      <div className="text-base font-mono font-bold text-slate-100 mt-1">{vbtResult.hf298Kj} kJ/mol</div>
+                    </div>
+                  )}
+                  {vbtResult.gf298Kj !== null && (
+                    <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 col-span-2">
+                      <div className="text-slate-400">第三定律绝对自由能 G(298 K)（可直接注入 GEM）</div>
+                      <div className="text-base font-mono font-bold cb-text-accent mt-1">{vbtResult.gf298Kj} kJ/mol</div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : tab === 'kinetics' ? (
             <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-4 text-xs">
               <div className="text-sm font-semibold text-slate-100">
                 热力学平衡 ΔG°(T) 与 Arrhenius / Eyring 动力学计算器

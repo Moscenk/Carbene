@@ -3,6 +3,7 @@ import { Atom, Check, Copy, Database, FlaskConical, Globe, Loader2, Plus, Search
 import type { KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
+  formulaToAsciiPlain,
   getSqliteKbStats,
   isAutoImportedSubstanceStub,
   lookupPubChem,
@@ -110,7 +111,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const totalLocalCount = useMemo(() => searchLocalSubstances('', 'all').length, [subRev]);
   const baseLocalList = useMemo<SubstanceEntryWithSource[]>(() => {
     if (favoritesOnly) {
-      const q = query.trim().toLowerCase();
+      const q = formulaToAsciiPlain(query.trim()).toLowerCase();
       return favoriteSubstances
         .filter((f) => {
           if (!q) return true;
@@ -119,6 +120,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             (f.nameEn || '').toLowerCase().includes(q) ||
             (f.cas || '').toLowerCase().includes(q) ||
             (f.formula || '').toLowerCase().includes(q) ||
+            formulaToAsciiPlain(f.formula || '').toLowerCase().includes(q) ||
             f.smiles.toLowerCase().includes(q)
           );
         })

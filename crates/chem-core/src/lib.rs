@@ -5,6 +5,7 @@
 //! 3D->2D wedge projection, Chair/Haworth/Fischer/Newman/Sawhorse projections,
 //! LaTeX chemnum, organic superatoms, clipboard SVG roundtrip, NMR/IR, CDXML, and Workstation.
 
+pub mod adcr;
 pub mod be_matrix;
 pub mod cdxml;
 pub mod cip;
@@ -16,6 +17,7 @@ pub mod export;
 pub mod fingerprint;
 pub mod formats;
 pub mod fukui_enum;
+pub mod gem;
 pub mod graph;
 pub mod layout_2d;
 pub mod projections;
@@ -32,6 +34,10 @@ pub mod topology;
 pub mod reactivity;
 pub mod workstation;
 
+pub use adcr::{
+    run_adcr_explore, select_adcr_active_atoms, AdcrActiveAtom, AdcrExploreRequest,
+    AdcrExploreResult, AdcrNetworkEdge, AdcrNetworkNode,
+};
 pub use be_matrix::{
     apply_curved_arrows, CurvedArrowOp, ElectronSource, ElectronTarget, MechanismError,
     MechanismResult,
@@ -62,6 +68,12 @@ pub use formats::{export_xyz, parse_multi_sdf, parse_v2000_molfile, SdfBatchRow}
 pub use fukui_enum::{
     build_aligned_reaction_complex_xyz, enumerate_fukui_candidates, expand_explicit_hydrogens,
     split_connected_components, AlignedComplexXyz, FukuiReactionCandidate,
+};
+pub use gem::{
+    estimate_ion_volume_nm3, estimate_vbt_salt_thermo, eval_third_law_kj,
+    hill_formula_from_elements, parse_formula_elements, solve_gem_lp_simplex, solve_inorganic_gem,
+    GemProductEntry, GemReactantInput, GemSolveRequest, GemSolveResult, GemThermoSpecies,
+    VbtIonSpec, VbtSaltEstimate, VbtSaltRequest,
 };
 pub use graph::{
     AtomNode, AtomOverlayCache, BondEdge, BondStereo, ChemGraph, ComputeSource, DiagSeverity,

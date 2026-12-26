@@ -20,7 +20,7 @@ export type WorkspaceWidgetId =
   | 'health_check'
   | 'geom_data'
   | 'stoich'
-  | 'batch';
+  | 'retro';
 
 export type InspectorWidgetId = 'reaction' | '3d' | 'tools' | 'quantum' | 'spec' | 'build';
 
@@ -74,13 +74,13 @@ export interface WorkspaceLayoutSnapshot {
 export const SLOT_LABEL_ZH: Record<DockSlotId, string> = {
   right1: '多功能查看器',
   right2: '演算与草稿',
-  bottom1: '实验与筛选',
+  bottom1: '实验与逆合成',
 };
 
 export const SLOT_WIDGET_IDS: Record<DockSlotId, WorkspaceWidgetId[]> = {
   right1: ['3d', 'reaction', 'tools', 'quantum', 'spec', 'build'],
   right2: ['copilot', 'scratchpad', 'compute_card', 'health_check'],
-  bottom1: ['geom_data', 'stoich', 'batch'],
+  bottom1: ['geom_data', 'stoich', 'retro'],
 };
 
 export const WIDGET_HOME_SLOT: Record<WorkspaceWidgetId, DockSlotId> = {
@@ -96,7 +96,7 @@ export const WIDGET_HOME_SLOT: Record<WorkspaceWidgetId, DockSlotId> = {
   health_check: 'right2',
   geom_data: 'bottom1',
   stoich: 'bottom1',
-  batch: 'bottom1',
+  retro: 'bottom1',
 };
 
 export const WIDGET_LABEL_ZH: Record<WorkspaceWidgetId, string> = {
@@ -112,7 +112,7 @@ export const WIDGET_LABEL_ZH: Record<WorkspaceWidgetId, string> = {
   health_check: '健康',
   geom_data: '几何数据',
   stoich: '实验计算',
-  batch: '批量筛选表',
+  retro: '逆合成',
 };
 
 export const SLOT_DEFAULT_FLOAT_RECT: Record<DockSlotId, WidgetFloatRect> = {
@@ -134,7 +134,7 @@ export const WIDGET_DEFAULT_FLOAT_RECT: Record<WorkspaceWidgetId, WidgetFloatRec
   health_check: { x: 740, y: 140, w: 420, h: 500 },
   geom_data: { x: 120, y: 360, w: 920, h: 320 },
   stoich: { x: 160, y: 420, w: 780, h: 260 },
-  batch: { x: 200, y: 380, w: 820, h: 360 },
+  retro: { x: 200, y: 360, w: 860, h: 420 },
 };
 
 export const DEFAULT_SLOT_DOCKED_SIZE: Record<DockSlotId, number | null> = {
@@ -174,7 +174,7 @@ export const ALL_WIDGET_IDS: WorkspaceWidgetId[] = [
   'health_check',
   'geom_data',
   'stoich',
-  'batch',
+  'retro',
 ];
 
 export const ALL_SLOT_IDS: DockSlotId[] = ['right1', 'right2', 'bottom1'];

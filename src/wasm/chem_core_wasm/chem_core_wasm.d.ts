@@ -16,6 +16,18 @@ export function apply_smirks_json(reactants_json: string, smirks: string, max_pr
  * 批量 SMARTS 匹配（单次编译 + 位掩码预筛选）
  */
 export function batch_smarts_match_json(graphs_json: string, smarts: string): string;
+/**
+ * 纯 Rust 无机吉布斯自由能最小化（GEM）WASM 导出，与桌面端同源两阶段单纯形求解。
+ */
+export function solve_inorganic_gem_json(req_json: string): string;
+/**
+ * Jenkins–Glasser 体积热力学（VBT）晶格势能与固态标准熵 WASM 导出，用于库外新型离子盐自由能动态估算。
+ */
+export function estimate_vbt_salt_thermo_json(req_json: string): string;
+/**
+ * 简化版 ADCR (MD/CD 反应路径与网络自动探索) WASM 导出，与桌面端同源。
+ */
+export function run_adcr_explore_json(req_json: string): string;
 export function expand_superatom_json(abbr: string): string;
 export function detect_contractible_groups_json(graph_json: string): string;
 export function export_latex_chemnum_json(figure_pdf_path: string, compound_keys_json: string, caption: string, label: string): string;
@@ -85,6 +97,7 @@ export interface InitOutput {
   readonly convert_projection_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
   readonly detect_contractible_groups_json: (a: number, b: number) => [number, number, number, number];
   readonly detect_functional_groups_json: (a: number, b: number) => [number, number, number, number];
+  readonly estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];
   readonly evaluate_18e_rule_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly evaluate_mixture_reactivity_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly expand_superatom_json: (a: number, b: number) => [number, number, number, number];
@@ -105,8 +118,10 @@ export interface InitOutput {
   readonly project_3d_to_2d_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly propose_curved_arrows_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly recompute_stoich_dag_json: (a: number, b: number) => [number, number, number, number];
+  readonly run_adcr_explore_json: (a: number, b: number) => [number, number, number, number];
   readonly run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+  readonly solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
   readonly to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
   readonly wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly wasmmolcontext_atom_count: (a: number) => number;

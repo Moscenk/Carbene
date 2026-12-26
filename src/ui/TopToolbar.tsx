@@ -9,10 +9,10 @@ import {
   Check,
   Copy,
   Download,
+  FileSpreadsheet,
   FlaskConical,
   FolderOpen,
   FolderPlus,
-  GitBranch,
   GitFork,
   Globe,
   Grid3X3,
@@ -121,7 +121,7 @@ export const TopToolbar: React.FC = () => {
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
   const openEncyclopediaAtlasModal = useWorkspaceStore((s) => s.openEncyclopediaAtlasModal);
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
-  const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
+  const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
   const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
   const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
@@ -1249,11 +1249,6 @@ export const TopToolbar: React.FC = () => {
                         >
                           <span className="truncate">{WIDGET_LABEL_ZH[wid]}</span>
                           <span className="inline-flex items-center gap-1.5 shrink-0">
-                            {wid === 'batch' && batchCount > 0 && (
-                              <span className="px-1 py-0 bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[10px] font-mono">
-                                {batchCount}
-                              </span>
-                            )}
                             {st === 'floating' && (
                               <span className="px-1 py-0 cb-bg-accent-soft cb-text-accent text-[10px] font-medium">
                                 浮窗
@@ -1318,7 +1313,7 @@ export const TopToolbar: React.FC = () => {
             className={`inline-flex items-center gap-1 h-8 px-1.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'tools' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="化学工具箱（周期表 · 百科 · 逆合成 · 实验模拟 · 量子计算 · 识图）"
+            title="化学工具箱（周期表 · 百科 · 批量筛选 · 实验模拟 · 量子计算 · 识图）"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">工具箱</span>
@@ -1334,7 +1329,7 @@ export const TopToolbar: React.FC = () => {
               >
                 {(() => {
                   const iconMap: Record<ToolboxIconName, React.ComponentType<{ className?: string }>> = {
-                    Grid3X3, BookOpen, Camera, GitBranch, FlaskConical, Scale, Radiation, TrendingUp, Box, GitFork, Atom,
+                    Grid3X3, BookOpen, Camera, FileSpreadsheet, FlaskConical, Scale, Radiation, TrendingUp, Box, GitFork, Atom,
                   };
                   const launchTool = (id: ToolboxToolId) => {
                     setOpenMenu(null);
@@ -1342,7 +1337,7 @@ export const TopToolbar: React.FC = () => {
                       case 'periodic': setShowPeriodicModal(true); break;
                       case 'encyclopedia': openEncyclopediaAtlasModal({ tab: 'encyclopedia' }); break;
                       case 'ocsr': setShowOcsrModal(true); break;
-                      case 'retro': setShowRetroModal(true); break;
+                      case 'batch': toggleBatchDrawer(); break;
                       case 'macro_lab': setShowMacroLabModal(true, null); break;
                       case 'workbench': openWorkbenchModal('stoich'); break;
                       case 'nuclear': openNuclearModal(activeNodeId ? { nodeId: activeNodeId } : null); break;
@@ -1372,9 +1367,9 @@ export const TopToolbar: React.FC = () => {
                               <Icon className={`w-3.5 h-3.5 shrink-0 ${tool.accentClass}`} />
                               <span className="truncate">{tool.label}</span>
                             </span>
-                            {tool.canvasLinked && activeNodeId && tool.linkBadge && (
+                            {tool.id === 'batch' && batchCount > 0 && (
                               <span className="text-[10px] font-mono px-1 py-0.25 border border-slate-700 text-slate-400 shrink-0">
-                                {tool.linkBadge}
+                                {batchCount}
                               </span>
                             )}
                           </button>

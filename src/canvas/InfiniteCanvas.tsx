@@ -866,16 +866,24 @@ export const InfiniteCanvas: React.FC = () => {
   }, [activeTabId, tabs]);
 
   useEffect(() => {
+    const syncViewport = () => {
+      const el = canvasHostRef.current;
+      setTabViewport(activeTabId, {
+        panX: pan.x,
+        panY: pan.y,
+        zoom,
+        viewW: el?.clientWidth || undefined,
+        viewH: el?.clientHeight || undefined,
+      });
+    };
+    syncViewport();
     const el = canvasHostRef.current;
-    setTabViewport(activeTabId, {
-      panX: pan.x,
-      panY: pan.y,
-      zoom,
-      viewW: el?.clientWidth || undefined,
-      viewH: el?.clientHeight || undefined,
-    });
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncViewport);
+    ro.observe(el);
+    return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pan.x, pan.y, zoom]);
+  }, [activeTabId, pan.x, pan.y, zoom]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

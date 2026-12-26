@@ -14,6 +14,9 @@ import initWasm, {
   parse_sdf_batch_json,
   recompute_stoich_dag_json,
   run_curved_arrows_json,
+  solve_inorganic_gem_json,
+  estimate_vbt_salt_thermo_json,
+  run_adcr_explore_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -161,4 +164,141 @@ export async function evaluate18eRuleWasm(
   if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
   const out = evaluate_18e_rule_json(JSON.stringify(graph), metalAtomId);
   return JSON.parse(out) as ElectronCountReport | null;
+}
+
+export interface WasmGemThermoSpecies {
+  formulaAscii: string;
+  phase: string;
+  hf298Kj: number;
+  s298J: number;
+  cp298J?: number;
+  tMinK?: number;
+  tMaxK?: number;
+}
+
+export interface WasmGemSolveRequest {
+  reactants: Array<{ formula: string; moles?: number; title?: string; isExcess?: boolean }>;
+  tempK?: number;
+  pressureAtm?: number;
+  solvent?: string;
+  speciesPool: WasmGemThermoSpecies[];
+}
+
+export interface WasmGemSolveResult {
+  mode: string;
+  reacted: boolean;
+  deltaGKj: number;
+  deltaHKj: number;
+  tempK: number;
+  summaryZh: string;
+  equationText: string;
+  products: Array<{ formula: string; phase: string; moles: number; deltaGfKj: number }>;
+  spectatorFormulas: string[];
+  missingElements: string[];
+  diagnostics: string[];
+}
+
+/** 纯 Rust WASM 无机吉布斯自由能最小化（GEM）求解，与桌面端同源两阶段单纯形算法 */
+export async function solveInorganicGemWasm(
+  req: WasmGemSolveRequest
+): Promise<WasmGemSolveResult> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = solve_inorganic_gem_json(JSON.stringify(req));
+  return JSON.parse(out) as WasmGemSolveResult;
+}
+
+export interface WasmVbtIonSpec {
+  formula: string;
+  charge: number;
+  count: number;
+  volumeNm3?: number;
+  gasHfKj?: number;
+}
+
+export interface WasmVbtSaltRequest {
+  saltFormula: string;
+  ions: WasmVbtIonSpec[];
+  tempK?: number;
+}
+
+export interface WasmVbtSaltEstimate {
+  formulaAscii: string;
+  formulaUnitVolumeNm3: number;
+  ionicStrengthFactor: number;
+  uPotKj: number;
+  latticeEnthalpyKj: number;
+  s298J: number;
+  cp298J: number;
+  hf298Kj: number | null;
+  gf298Kj: number | null;
+  gemSpecies: WasmGemThermoSpecies | null;
+}
+
+/** Jenkins–Glasser 体积热力学（VBT）晶格势能与固态标准熵 WASM 估算，可直接输出 GEM 候选物种 */
+export async function estimateVbtSaltThermoWasm(
+  req: WasmVbtSaltRequest
+): Promise<WasmVbtSaltEstimate> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = estimate_vbt_salt_thermo_json(JSON.stringify(req));
+  return JSON.parse(out) as WasmVbtSaltEstimate;
+}
+
+export interface WasmAdcrExploreRequest {
+  reactants: ChemGraph[];
+  activeAtomIds?: number[];
+  maxSteps?: number;
+  energyCutoffKj?: number;
+  tempK?: number;
+  maxPaths?: number;
+}
+
+export interface WasmAdcrActiveAtom {
+  atomId: number;
+  element: string;
+  score: number;
+  reason: string;
+}
+
+export interface WasmAdcrNetworkNode {
+  id: string;
+  label: string;
+  smiles: string;
+  depth: number;
+  relEnergyKj: number;
+  kind: 'reactant' | 'intermediate' | 'product';
+  graph: ChemGraph;
+}
+
+export interface WasmAdcrNetworkEdge {
+  id: string;
+  fromNodeId: string;
+  toNodeId: string;
+  channelKind: string;
+  label: string;
+  barrierKj: number;
+  deltaEKj: number;
+  drivenAtomPairs: Array<[number, number]>;
+  energyProfileKj: number[];
+}
+
+export interface WasmAdcrExploreResult {
+  activeAtoms: WasmAdcrActiveAtom[];
+  nodes: WasmAdcrNetworkNode[];
+  edges: WasmAdcrNetworkEdge[];
+  tempK: number;
+  mdPerturbationsApplied: number;
+  summaryZh: string;
+  parametricFamilyNote: string | null;
+}
+
+/** 简化版 ADCR (MD/CD 反应路径与网络自动探索) WASM 入口 */
+export async function runAdcrExploreWasm(
+  req: WasmAdcrExploreRequest
+): Promise<WasmAdcrExploreResult> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = run_adcr_explore_json(JSON.stringify(req));
+  return JSON.parse(out) as WasmAdcrExploreResult;
 }

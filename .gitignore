@@ -44,6 +44,8 @@ desktop.ini
 tmp/
 _scratch/
 .tmp-fuzz-gate/
+.tmp-obigt/
+.tmp-test/
 __pycache__/
 *.pyc
 benchmarks/fuzzer/.oracle_cache.json

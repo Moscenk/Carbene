@@ -35,8 +35,8 @@ const Editor3DBuilder = lazy(() =>
 const MolecularInspectorDrawer = lazy(() =>
   import('./ui/MolecularInspectorDrawer').then((m) => ({ default: m.MolecularInspectorDrawer }))
 );
-const BatchSdfContent = lazy(() =>
-  import('./ui/BatchSdfDrawer').then((m) => ({ default: m.BatchSdfContent }))
+const BatchSdfModal = lazy(() =>
+  import('./ui/BatchSdfDrawer').then((m) => ({ default: m.BatchSdfModal }))
 );
 const CopilotDrawer = lazy(() =>
   import('./ui/CopilotDrawer').then((m) => ({ default: m.CopilotDrawer }))
@@ -74,8 +74,8 @@ const EncyclopediaModal = lazy(() =>
 const OcsrModal = lazy(() =>
   import('./ui/OcsrModal').then((m) => ({ default: m.OcsrModal }))
 );
-const RetrosynthesisModal = lazy(() =>
-  import('./ui/RetrosynthesisModal').then((m) => ({ default: m.RetrosynthesisModal }))
+const RetrosynthesisContent = lazy(() =>
+  import('./ui/RetrosynthesisModal').then((m) => ({ default: m.RetrosynthesisContent }))
 );
 const ThemeModal = lazy(() =>
   import('./ui/ThemeModal').then((m) => ({ default: m.ThemeModal }))
@@ -115,7 +115,7 @@ export const App: React.FC = () => {
   const showThemeModal = useWorkspaceStore((s) => s.showThemeModal);
   const showEncyclopediaModal = useWorkspaceStore((s) => s.showEncyclopediaModal);
   const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
-  const showRetroModal = useWorkspaceStore((s) => s.showRetroModal);
+  const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
   const showPhaseModal = useWorkspaceStore((s) => s.showPhaseModal);
   const showMacroLabModal = useWorkspaceStore((s) => s.showMacroLabModal);
   const showCrystalModal = useWorkspaceStore((s) => s.showCrystalModal);
@@ -248,10 +248,10 @@ export const App: React.FC = () => {
           );
         case 'stoich':
           return <StoichBar embedded />;
-        case 'batch':
+        case 'retro':
           return (
             <Suspense fallback={null}>
-              <BatchSdfContent />
+              <RetrosynthesisContent />
             </Suspense>
           );
       }
@@ -1377,7 +1377,7 @@ export const App: React.FC = () => {
         {showThemeModal && <ThemeModal />}
         {showEncyclopediaModal && <EncyclopediaModal />}
         {showOcsrModal && <OcsrModal />}
-        {showRetroModal && <RetrosynthesisModal />}
+        {showBatchDrawer && <BatchSdfModal />}
         {showPhaseModal && <PhaseDiagramModal />}
         {showMacroLabModal && <MacroLabModal />}
         {showCrystalModal && <CrystalLabModal />}

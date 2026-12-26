@@ -797,6 +797,95 @@ export function planRetrosynthesis(rawTargetGraph: ChemGraph): RetrosynthesisDis
     }
   }
 
+  // 8.5 还原胺化 C–N 战略断键（仲/叔胺非环 sp³ C–N 键 -> 醛/酮 + 胺）
+  for (const bond of targetGraph.bonds) {
+    if (bond.order !== 1 || isBondInRing(targetGraph, bond)) continue;
+    const u = atomMap.get(bond.from);
+    const v = atomMap.get(bond.to);
+    if (!u || !v) continue;
+    const isCN = (u.atomic_num === 6 && v.atomic_num === 7) || (u.atomic_num === 7 && v.atomic_num === 6);
+    if (!isCN) continue;
+    const cAtom = u.atomic_num === 6 ? u : v;
+    const nAtom = u.atomic_num === 7 ? u : v;
+    // 排除酰胺（C=O）与芳基 C–N（保留给 Buchwald-Hartwig）
+    if (hasCarbonylOxygen(cAtom, adj, atomMap) || ringAtoms.has(cAtom.id)) continue;
+    const cHasMultiple = (adj.get(cAtom.id) ?? []).some((e) => e.bond.order >= 2);
+    if (cHasMultiple) continue;
+    const nIsAmide = (adj.get(nAtom.id) ?? []).some((e) => {
+      const nb = atomMap.get(e.to);
+      return nb && nb.atomic_num === 6 && hasCarbonylOxygen(nb, adj, atomMap);
+    });
+    if (nIsAmide) continue;
+    const split = splitGraphByRemovingBond(targetGraph, bond.id);
+    if (!split) continue;
+    const [gA, gB, idA] = split;
+    const cFrag = idA === cAtom.id ? gA : gB;
+    const nFrag = idA === cAtom.id ? gB : gA;
+    if (cFrag.atoms.length < 1 || nFrag.atoms.length < 1) continue;
+    const carbonylPre = appendAtomToGraph(cFrag, cAtom.id, 8, 2, 0, -42);
+    const key = `reductive-amination-${bond.id}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      results.push({
+        id: key,
+        nameZh: '还原胺化 C–N 战略断键',
+        nameEn: 'Reductive Amination Disconnection',
+        category: 'C-N',
+        disconnectionBondIds: [bond.id],
+        reagents: 'NaBH(OAc)₃ 或 NaBH₃CN, AcOH, DCE',
+        conditions: 'r.t., 4–12 h',
+        estimatedYield: 87,
+        atomEconomyPct: computeAtomEconomy(targetGraph, [carbonylPre, nFrag]),
+        strategicScore: 86,
+        rationale: '切断 sp³ C–N 单键并回溯为醛/酮与胺的还原胺化缩合，条件温和且避免卤代烃过烷基化副反应。',
+        precursors: [
+          { title: `醛/酮前体 (${computeSummary(carbonylPre).formula})`, role: 'starting_material', graph: carbonylPre },
+          { title: `胺前体 (${computeSummary(nFrag).formula})`, role: 'reagent', graph: nFrag },
+        ],
+      });
+    }
+    break;
+  }
+
+  // 8.6 硅醚保护基（R–O–SiR₃）脱保护断键
+  for (const bond of targetGraph.bonds) {
+    if (bond.order !== 1 || isBondInRing(targetGraph, bond)) continue;
+    const u = atomMap.get(bond.from);
+    const v = atomMap.get(bond.to);
+    if (!u || !v) continue;
+    const isOSi = (u.atomic_num === 8 && v.atomic_num === 14) || (u.atomic_num === 14 && v.atomic_num === 8);
+    if (!isOSi) continue;
+    const siAtom = u.atomic_num === 14 ? u : v;
+    const split = splitGraphByRemovingBond(targetGraph, bond.id);
+    if (!split) continue;
+    const [gA, gB, idA] = split;
+    const siFrag = idA === siAtom.id ? gA : gB;
+    const alcoholFrag = idA === siAtom.id ? gB : gA;
+    const silylChloride = appendAtomToGraph(siFrag, siAtom.id, 17, 1, 44, 0);
+    const key = `pg-silyl-${bond.id}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      results.push({
+        id: key,
+        nameZh: '硅醚保护基安装/脱除断键',
+        nameEn: 'Silyl Ether Protection Disconnection',
+        category: 'C-O',
+        disconnectionBondIds: [bond.id],
+        reagents: 'R₃SiCl, Imidazole, DMF（脱保护：TBAF, THF）',
+        conditions: '0 °C → r.t., 2 h',
+        estimatedYield: 94,
+        atomEconomyPct: computeAtomEconomy(targetGraph, [alcoholFrag, silylChloride]),
+        strategicScore: 84,
+        rationale: '识别到 O–Si 硅醚保护基团，可高收率逆推为游离羟基前体与氯硅烷保护试剂。',
+        precursors: [
+          { title: `游离醇前体 (${computeSummary(alcoholFrag).formula})`, role: 'starting_material', graph: alcoholFrag },
+          { title: `氯硅烷试剂 (${computeSummary(silylChloride).formula})`, role: 'reagent', graph: silylChloride },
+        ],
+      });
+    }
+    break;
+  }
+
   // 9. FGI 官能团互变兜底（醇 <-> 酮/醛还原）
   if (results.length < 2) {
     for (const bond of targetGraph.bonds) {

@@ -8,8 +8,10 @@ use chem_core::{
     generate_2d_coords, generate_3d_conformer, generate_3d_conformers, parse_cdxml,
     parse_multi_sdf, parse_smarts, parse_smiles, parse_v2000_molfile, parse_v3000_molfile,
     perceive_rings_and_aromaticity, predict_spectroscopy, recompute_stoich_dag,
-    refresh_l1_overlays, smarts_match, to_canonical_smiles, CanvasDocument, ChemGraph,
-    Conformer3DReport, CurvedArrowOp, GraphSummary, MolScreeningProfile, MolTopology, RingInfo,
+    refresh_l1_overlays, run_adcr_explore, smarts_match, solve_inorganic_gem, to_canonical_smiles,
+    AdcrExploreRequest, CanvasDocument, ChemGraph, Conformer3DReport, CurvedArrowOp,
+    GemSolveRequest, GraphSummary, MolScreeningProfile, MolTopology, RingInfo, VbtSaltRequest,
+    estimate_vbt_salt_thermo,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -417,4 +419,28 @@ impl WasmMolContext {
         let res = apply_smirks_str(&[&self.graph], smirks, max_products).map_err(to_js_err)?;
         serde_json::to_string(&res).map_err(to_js_err)
     }
+}
+
+/// 纯 Rust 无机吉布斯自由能最小化（GEM）WASM 导出，与桌面端同源两阶段单纯形求解。
+#[wasm_bindgen]
+pub fn solve_inorganic_gem_json(req_json: &str) -> Result<String, JsValue> {
+    let req: GemSolveRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let res = solve_inorganic_gem(&req);
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// Jenkins–Glasser 体积热力学（VBT）晶格势能与固态标准熵 WASM 导出，用于库外新型离子盐自由能动态估算。
+#[wasm_bindgen]
+pub fn estimate_vbt_salt_thermo_json(req_json: &str) -> Result<String, JsValue> {
+    let req: VbtSaltRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let res = estimate_vbt_salt_thermo(&req);
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// 简化版 ADCR (MD/CD 反应路径与网络自动探索) WASM 导出，与桌面端同源。
+#[wasm_bindgen]
+pub fn run_adcr_explore_json(req_json: &str) -> Result<String, JsValue> {
+    let req: AdcrExploreRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let res = run_adcr_explore(&req);
+    serde_json::to_string(&res).map_err(to_js_err)
 }

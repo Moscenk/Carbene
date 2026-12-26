@@ -4535,6 +4535,16 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 预注册 OpenChemLib 静态资源（确保无论单个测试成败，#61/#63/#64 等涉及 3D 构象的测试始终可用）
+  try {
+    const oclResInit = path.join(process.cwd(), 'public', 'ocl_resources.json');
+    if (fs.existsSync(oclResInit)) {
+      Resources.register(JSON.parse(fs.readFileSync(oclResInit, 'utf8')));
+    }
+  } catch {
+    // ignore if already registered
+  }
+
   // 回归测试 #61：无机物系统命名清零 inorganicspecies + 浓硫酸介质 xTB 耦合 ΔG + T5 交叉验证 + SEAr 弯箭头与 Kabsch/MCS 3D 轨迹保环对齐
   try {
     const mkG61 = (smi: string, id = 'n61'): ChemGraph => {
@@ -4579,7 +4589,7 @@ async function runAsyncArchitectureTests() {
       ['O=P(O)(O)O', 'phosphoric acid', '磷酸'],
       ['O=S(Cl)Cl', 'thionyl chloride', '氯化亚砜'],
       ['Cl[Al](Cl)Cl', 'aluminum chloride', '三氯化铝'],
-      ['F[S](F)(F)(F)(F)F', 'F6S', 'F6S'],
+      ['F[S](F)(F)(F)(F)F', 'sulfur hexafluoride', '六氟化硫'],
     ];
     for (const [smi, expEn, expZh] of inorgChecks) {
       const en = generateOfflineIupacName(mkG61(smi));
@@ -12780,31 +12790,39 @@ async function runAsyncArchitectureTests() {
     if (amaZh.subtitle && amaZh.subtitle.includes('Amantadine')) {
       throw new Error('副标题不应再拼接英文常用名: ' + JSON.stringify(amaZh));
     }
-    // 防角色颠倒：主标题已回退到系统名时，副标题不得退到其它语言的常用名，只能留空或同用系统名
-    const inverted = selectCardNames(
-      { commonZh: [], commonEn: ['English common'], systematicZh: ['中文系统名'], systematicEn: [] },
+    // 双语互补规则：主标题回退到中文系统名时，副标题按 [英文常用 → 英文系统] 互补展示；单字中文名（如「硫」）不被误杀
+    const complementZhSys = selectCardNames(
+      { commonZh: [], commonEn: ['Arsenic pentafluoride'], systematicZh: ['五氟化砷'], systematicEn: ['Pentafluoro-lambda5-arsane'] },
       'zh',
-      'C2H6O'
+      'AsF5'
     );
-    if (inverted.title !== '中文系统名' || inverted.subtitle !== undefined) {
-      throw new Error('出现主系统/副常用颠倒: ' + JSON.stringify(inverted));
+    if (complementZhSys.title !== '五氟化砷' || complementZhSys.subtitle !== 'Arsenic pentafluoride') {
+      throw new Error('中文系统名互补副标题异常: ' + JSON.stringify(complementZhSys));
     }
-    // 回退去重：系统名缺失时，标题回退到中文常用名，副标题跳到英文系统名
+    const singleCharZh = selectCardNames(
+      { commonZh: ['硫'], commonEn: ['Sulfur'], systematicZh: [], systematicEn: ['Sulfur'] },
+      'zh',
+      'S'
+    );
+    if (singleCharZh.title !== '硫' || singleCharZh.subtitle !== 'Sulfur') {
+      throw new Error('单字中文名命名异常: ' + JSON.stringify(singleCharZh));
+    }
+    // 回退去重：中文常用名优先，缺中文系统名时副标题按 [英文常用 → 英文系统] 互补
     const fallback = selectCardNames(
       { commonZh: ['中文常用名'], commonEn: ['English common'], systematicZh: [], systematicEn: ['English systematic'] },
       'zh',
       'C2H6O'
     );
-    if (fallback.title !== '中文常用名' || fallback.subtitle !== 'English systematic') {
+    if (fallback.title !== '中文常用名' || fallback.subtitle !== 'English common') {
       throw new Error('去重回退异常: ' + JSON.stringify(fallback));
     }
-    // 英文默认语言：主常用(英)→副系统(英)；没有英文系统名时副标题不会重复主标题
+    // 英文默认语言：主常用(英)→缺英系统名时副标题按 [中文常用 → 中文系统] 互补
     const enOnly = selectCardNames(
       { commonZh: ['中文常用名'], commonEn: ['Ethanol'], systematicZh: ['中文系统名'], systematicEn: [] },
       'en',
       'C2H6O'
     );
-    if (enOnly.title !== 'Ethanol' || enOnly.subtitle !== '中文系统名') {
+    if (enOnly.title !== 'Ethanol' || enOnly.subtitle !== '中文常用名') {
       throw new Error('英文默认回退异常: ' + JSON.stringify(enOnly));
     }
     results.push({

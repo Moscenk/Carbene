@@ -1152,6 +1152,45 @@ export async function runStage2ReactionVerification(
                 Na2O: '[Na+].[Na+].[O-2]',
                 KH: '[K+].[H-]',
                 HK: '[K+].[H-]',
+                // 多聚硫属阳离子六氟砷酸盐真实连通图（[cyclo-S7-S5-cyclo-S7]2+ / [S8]2+ / [S4]2+ + 2 [AsF6]-）
+                As2F12S19: 'S1SSSSSS[S+]1SSSSS[S+]2SSSSSS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                'S19(AsF6)2': 'S1SSSSSS[S+]1SSSSS[S+]2SSSSSS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                As2F12S8: 'S1SS[S+]2SSS[S+]1SS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                'S8(AsF6)2': 'S1SS[S+]2SSS[S+]1SS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                As2F12S4: 'S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                'S4(AsF6)2': 'S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                As2F12Se4: '[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                'Se4(AsF6)2': '[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                As2F12Te4: '[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                'Te4(AsF6)2': '[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+                AsF3: 'F[As](F)F',
+                F3As: 'F[As](F)F',
+                AsF5: 'F[As](F)(F)(F)F',
+                F5As: 'F[As](F)(F)(F)F',
+                SF4: 'FS(F)(F)F',
+                F4S: 'FS(F)(F)F',
+                SF6: 'FS(F)(F)(F)(F)F',
+                F6S: 'FS(F)(F)(F)(F)F',
+                SbF5: 'F[Sb](F)(F)(F)F',
+                F5Sb: 'F[Sb](F)(F)(F)F',
+                SbF3: 'F[Sb](F)F',
+                F3Sb: 'F[Sb](F)F',
+                H2SbF7: '[FH2+].F[Sb-](F)(F)(F)(F)F',
+                F7H2Sb: '[FH2+].F[Sb-](F)(F)(F)(F)F',
+                AuCl3: 'Cl[Au](Cl)Cl',
+                Cl3Au: 'Cl[Au](Cl)Cl',
+                XeF4: 'F[Xe](F)(F)F',
+                F4Xe: 'F[Xe](F)(F)F',
+                XeF2: 'F[Xe]F',
+                F2Xe: 'F[Xe]F',
+                Bi: '[Bi]',
+                Sb: '[Sb]',
+                Au: '[Au]',
+                Pt: '[Pt]',
+                Pd: '[Pd]',
+                Se: '[Se]',
+                Te: '[Te]',
+                As: '[As]',
                 NaH: '[Na+].[H-]',
                 HNa: '[Na+].[H-]',
                 LiH: '[Li+].[H-]',
@@ -2815,6 +2854,7 @@ export async function runStage2ReactionVerification(
           `凝聚相/水相确定性热力学基准（${conditions.tempK} K）：ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol（优于有机共价键 BDE 气相估算）`
         );
       } else if (
+        balance.balanced &&
         isPureInorganicMixture &&
         inorganicGemResult?.reacted &&
         !inorgMissingThermoData &&
@@ -2855,8 +2895,9 @@ export async function runStage2ReactionVerification(
         }
       }
     }
-    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG；若无机 GEM 缺失标准热力学基线或为非有限值则置空
+    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG（未配平反应严格跳过，遵守未配平门禁）
     if (
+      balance.balanced &&
       deltaGKjMol === null &&
       inorganicGemResult?.reacted &&
       !inorgMissingThermoData &&

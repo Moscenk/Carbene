@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, GitBranch, Sparkles, X } from 'lucide-react';
+import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import {
@@ -8,11 +9,45 @@ import {
   type MultiStepRetroNode,
   type RetrosynthesisDisconnection,
 } from '../kernel/retrosynthesisEngine';
+import type { ChemGraph } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
-export const RetrosynthesisModal: React.FC = () => {
-  const open = useWorkspaceStore((s) => s.showRetroModal);
-  const setOpen = useWorkspaceStore((s) => s.setShowRetroModal);
+const MiniMolPreview: React.FC<{ graph: ChemGraph; label: string }> = ({ graph, label }) => {
+  const vb = useMemo(() => {
+    if (!graph.atoms || graph.atoms.length === 0) return '0 0 120 80';
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const a of graph.atoms) {
+      const [x, y] = a.pos_2d;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const pad = 28;
+    const w = Math.max(96, maxX - minX + pad * 2);
+    const h = Math.max(64, maxY - minY + pad * 2);
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    return `${(cx - w / 2).toFixed(1)} ${(cy - h / 2).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`;
+  }, [graph]);
+  return (
+    <div className="flex flex-col items-center rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1.5 w-32 shrink-0">
+      <svg viewBox={vb} preserveAspectRatio="xMidYMid meet" className="w-28 h-16" role="img" aria-label={label}>
+        <MoleculeSvg
+          graph={graph}
+          renderScale={computeViewBoxRenderScale(vb, 112, 64)}
+          showLonePairs={false}
+          interactive={false}
+        />
+      </svg>
+      <span className="text-[10px] text-slate-300 truncate max-w-full mt-0.5" title={label}>
+        {label}
+      </span>
+    </div>
+  );
+};
+
+export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ onApplied }) => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const applyRetrosynthesisToCanvas = useWorkspaceStore((s) => s.applyRetrosynthesisToCanvas);
@@ -23,14 +58,14 @@ export const RetrosynthesisModal: React.FC = () => {
   const [maxDepth, setMaxDepth] = useState(3);
 
   const routes = useMemo(() => {
-    if (!open || !activeNode) return [];
+    if (!activeNode) return [];
     return planRetrosynthesis(activeNode.graph);
-  }, [open, activeNode]);
+  }, [activeNode]);
 
   const multiRoutes = useMemo(() => {
-    if (!open || !activeNode || mode !== 'multistep') return [];
+    if (!activeNode || mode !== 'multistep') return [];
     return searchMultiStepRetrosynthesis(activeNode.graph, activeNode.title, { maxDepth, beamWidth: 3 });
-  }, [open, activeNode, mode, maxDepth]);
+  }, [activeNode, mode, maxDepth]);
 
   const renderTreeNode = (node: MultiStepRetroNode): React.ReactNode => (
     <div key={node.id} className="pl-3 border-l border-slate-800 space-y-1">
@@ -54,85 +89,57 @@ export const RetrosynthesisModal: React.FC = () => {
     </div>
   );
 
-  if (!open) return null;
-
   const summary = activeNode ? computeSummary(activeNode.graph) : null;
 
   const handleApply = async (route: RetrosynthesisDisconnection, direction: 'retro' | 'forward') => {
     if (!activeNode) return;
     await applyRetrosynthesisToCanvas(activeNode.id, route, direction);
-    setOpen(false);
+    onApplied?.();
   };
 
   return (
-    <div
-      data-modal-overlay="true"
-      data-layer="modal"
-      role="dialog"
-      aria-modal="true"
-      onWheel={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-[2px] p-4"
-      onMouseDown={() => setOpen(false)}
-    >
-      <div
-        className="w-full max-w-3xl rounded-xl bg-slate-900 border border-slate-700 shadow-2xl text-slate-100 overflow-hidden flex flex-col max-h-[86vh] select-text"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
-          <div className="flex items-center gap-2">
-            <GitBranch className="w-4 h-4 cb-text-accent" />
-            <h2 className="text-sm font-semibold text-slate-100">
-              逆合成规划
-            </h2>
-            {activeNode && summary && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-mono cb-bg-accent-soft cb-text-accent border cb-border-accent-soft">
-                目标：{activeNode.title} ({formatDisplayFormulaSubscript(activeNode.graph)})
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="px-4 py-2 border-b border-slate-800 bg-slate-950/50 flex items-center justify-between gap-2 text-xs">
+    <div className="flex flex-col h-full min-h-0 text-slate-100 select-text">
+      <div className="px-3 py-1.5 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2 flex-wrap text-xs shrink-0">
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setMode('single')}
-              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'single' ? 'cb-block-active' : 'cb-btn-secondary'}`}
+              className={`px-2 py-0.5 rounded font-medium ${mode === 'single' ? 'cb-block-active' : 'cb-btn-secondary'}`}
             >
               单步战略断键
             </button>
             <button
               type="button"
               onClick={() => setMode('multistep')}
-              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'multistep' ? 'cb-block-active' : 'cb-btn-secondary'}`}
+              className={`px-2 py-0.5 rounded font-medium ${mode === 'multistep' ? 'cb-block-active' : 'cb-btn-secondary'}`}
             >
-              多步树搜索 (Beam · 可购砌块截止)
+              多步树搜索
             </button>
           </div>
-          {mode === 'multistep' && (
-            <label className="inline-flex items-center gap-1.5 text-slate-300">
-              <span>最大深度</span>
-              <select
-                value={maxDepth}
-                onChange={(e) => setMaxDepth(Number(e.target.value))}
-                className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs cb-text-accent"
-              >
-                <option value={2}>2 步</option>
-                <option value={3}>3 步</option>
-                <option value={4}>4 步</option>
-              </select>
-            </label>
+          {activeNode && summary && (
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono cb-bg-accent-soft cb-text-accent border cb-border-accent-soft">
+              目标：{activeNode.title} ({formatDisplayFormulaSubscript(activeNode.graph)})
+            </span>
           )}
         </div>
+        {mode === 'multistep' && (
+          <label className="inline-flex items-center gap-1.5 text-slate-300">
+            <span>最大深度</span>
+            <select
+              value={maxDepth}
+              onChange={(e) => setMaxDepth(Number(e.target.value))}
+              className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs cb-text-accent"
+            >
+              <option value={2}>2 步</option>
+              <option value={3}>3 步</option>
+              <option value={4}>4 步</option>
+            </select>
+          </label>
+        )}
+      </div>
 
-        <div className="p-4 overflow-y-auto space-y-3 flex-1">
+      <div className="p-3 overflow-y-auto space-y-2.5 flex-1 min-h-0">
           {mode === 'multistep' && activeNode && (
             <div className="space-y-3">
               {multiRoutes.length === 0 ? (
@@ -224,6 +231,15 @@ export const RetrosynthesisModal: React.FC = () => {
                   </div>
                 </div>
 
+                <div className="flex items-center gap-2 overflow-x-auto py-1">
+                  {route.precursors.map((p, pIdx) => (
+                    <React.Fragment key={`${route.id}-pre-${pIdx}`}>
+                      {pIdx > 0 && <span className="text-slate-500 font-bold text-xs shrink-0">+</span>}
+                      <MiniMolPreview graph={p.graph} label={p.title} />
+                    </React.Fragment>
+                  ))}
+                </div>
+
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80 flex-wrap">
                   <div className="text-xs text-slate-400 space-y-0.5">
                     <div>
@@ -261,7 +277,43 @@ export const RetrosynthesisModal: React.FC = () => {
               </div>
             )))
           )}
+      </div>
+    </div>
+  );
+};
+
+export const RetrosynthesisModal: React.FC = () => {
+  const open = useWorkspaceStore((s) => s.showRetroModal);
+  const setOpen = useWorkspaceStore((s) => s.setShowRetroModal);
+  if (!open) return null;
+  return (
+    <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-[2px] p-4"
+      onMouseDown={() => setOpen(false)}
+    >
+      <div
+        className="w-full max-w-3xl rounded-xl bg-slate-900 border border-slate-700 shadow-2xl text-slate-100 overflow-hidden flex flex-col max-h-[86vh] select-text"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
+          <div className="flex items-center gap-2">
+            <GitBranch className="w-4 h-4 cb-text-accent" />
+            <h2 className="text-sm font-semibold text-slate-100">逆合成规划</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
+        <RetrosynthesisContent onApplied={() => setOpen(false)} />
       </div>
     </div>
   );

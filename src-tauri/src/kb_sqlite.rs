@@ -722,6 +722,37 @@ pub fn search_at_path_with_tier(
             run_exact_one("s.cas = ?1", &mut seen_ids, &mut seen_cas, &mut out);
             run_exact_one("s.name_zh = ?1", &mut seen_ids, &mut seen_cas, &mut out);
 
+            // 分子式下标归一化精确匹配（输入 AsF5 / H2SO4 精确命中存储的 AsF₅ / H₂SO₄）
+            if (out.len() as i64) < lim && q.chars().any(|c| c.is_ascii_digit()) {
+                let q_sub: String = q
+                    .chars()
+                    .map(|c| match c {
+                        '0' => '₀', '1' => '₁', '2' => '₂', '3' => '₃', '4' => '₄',
+                        '5' => '₅', '6' => '₆', '7' => '₇', '8' => '₈', '9' => '₉',
+                        _ => c,
+                    })
+                    .collect();
+                let remain = lim - (out.len() as i64);
+                let cat_and = cat_clause
+                    .as_ref()
+                    .map(|cc| format!("{cc} AND "))
+                    .unwrap_or_default();
+                let sql = format!(
+                    "SELECT {cols} FROM substances s
+                     WHERE {cat_and}(s.formula = ?1 OR s.formula LIKE ?2 ESCAPE '\\'){tier_clause}{order_tier}
+                     LIMIT ?3"
+                );
+                let sub_like = format!("%{}%", q_sub.replace('%', "\\%").replace('_', "\\_"));
+                append_unique_rows(
+                    conn,
+                    &sql,
+                    params![&q_sub, &sub_like, remain],
+                    &mut seen_ids,
+                    &mut seen_cas,
+                    &mut out,
+                );
+            }
+
             if (out.len() as i64) < lim && q.is_ascii() {
                 let remain = lim - (out.len() as i64);
                 let cat_and = cat_clause

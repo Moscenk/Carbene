@@ -34,7 +34,9 @@ const clean = (s?: string | null) => (s ?? '').trim().replace(/\s+/g, ' ');
 
 function isJunkName(s: string, formula: string): boolean {
   const t = clean(s);
-  if (!t || t.length < 2) return true;
+  if (!t) return true;
+  // 含汉字的化学名允许单字（如「硫」「水」「铁」「碳」「氧」「氨」「铵」），仅过滤长度 < 2 的纯非汉字（避免裸元素符号 S/C 当名称）
+  if (!ZH_RE.test(t) && t.length < 2) return true;
   if (/^(?:empty|inorganic\s*species)$/i.test(t)) return true;
   if (isDatabaseRegistryId(t)) return true;
   if (norm(t) === norm(formula)) return true; // 生成器有时只返回分子式，不能当名称
@@ -203,26 +205,17 @@ const TITLE_ORDER_EN: RoleLang[] = [
   { role: 'common', lang: 'zh' },
   { role: 'systematic', lang: 'zh' },
 ];
-const SUBTITLE_ORDER_ZH: RoleLang[] = [
-  { role: 'systematic', lang: 'zh' },
-  { role: 'common', lang: 'zh' },
-  { role: 'systematic', lang: 'en' },
-  { role: 'common', lang: 'en' },
-];
-const SUBTITLE_ORDER_EN: RoleLang[] = [
-  { role: 'systematic', lang: 'en' },
-  { role: 'common', lang: 'en' },
-  { role: 'systematic', lang: 'zh' },
-  { role: 'common', lang: 'zh' },
-];
 
 /**
- * 按默认语言选出卡片主标题/副标题。
- * 规则：
- *  - 中文默认：标题 中文常用→中文系统→英文常用→英文系统；副标题 中文系统→中文常用→英文系统→英文常用；
- *  - 英文默认：镜像（两边都先英文）；
- *  - 任一候选与标题规范化后相同则跳过并继续下行；
- *  - 若标题已经回退到“系统名”，副标题禁止使用“常用名”，防止主系统/副常用的语义颠倒；
+ * 按默认语言选出卡片主标题/副标题（双语严格镜像互补规则）：
+ *  - 中文默认：
+ *    1) 主标题按 [中文常用 → 中文系统 → 英文常用 → 英文系统] 选取；
+ *    2) 副标题按互补顺序选取（不与主标题重复）：
+ *       - 主标题为中文常用 → [中文系统 → 英文常用 → 英文系统]
+ *       - 主标题为中文系统 → [英文常用 → 英文系统]
+ *       - 主标题为英文常用 → [英文系统]
+ *       - 主标题为英文系统 → [英文常用]
+ *  - 英文默认：完全镜像（主语为 en、辅语为 zh）；
  *  - 没有可用副标题时留空（绝不填分子式）。
  */
 export function selectCardNames(
@@ -231,9 +224,11 @@ export function selectCardNames(
   fallbackTitle: string
 ): ResolvedCardNames {
   const titleOrder = locale === 'zh' ? TITLE_ORDER_ZH : TITLE_ORDER_EN;
-  const subtitleOrder = locale === 'zh' ? SUBTITLE_ORDER_ZH : SUBTITLE_ORDER_EN;
+  const primaryLang: 'zh' | 'en' = locale;
+  const secondaryLang: 'zh' | 'en' = locale === 'zh' ? 'en' : 'zh';
   let title = clean(fallbackTitle);
   let titleRole: CardNameRole | 'formula' = 'formula';
+  let titleLang: 'zh' | 'en' = primaryLang;
 
   outer: for (const { role, lang } of titleOrder) {
     const bucket = bucketOf(candidates, role, lang);
@@ -242,15 +237,31 @@ export function selectCardNames(
       if (!t) continue;
       title = t;
       titleRole = role;
+      titleLang = lang;
       break outer;
     }
   }
 
   if (titleRole === 'formula') return { title, titleRole };
 
+  const subtitleOrder: RoleLang[] =
+    titleLang === primaryLang
+      ? titleRole === 'common'
+        ? [
+            { role: 'systematic', lang: primaryLang },
+            { role: 'common', lang: secondaryLang },
+            { role: 'systematic', lang: secondaryLang },
+          ]
+        : [
+            { role: 'common', lang: secondaryLang },
+            { role: 'systematic', lang: secondaryLang },
+          ]
+      : titleRole === 'common'
+        ? [{ role: 'systematic', lang: secondaryLang }]
+        : [{ role: 'common', lang: secondaryLang }];
+
   let subtitle: string | undefined;
   outer: for (const { role, lang } of subtitleOrder) {
-    if (titleRole === 'systematic' && role === 'common') continue;
     const bucket = bucketOf(candidates, role, lang);
     for (const item of bucket) {
       const t = clean(item);
