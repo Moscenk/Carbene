@@ -1,26 +1,20 @@
 {
-  "run_id": "run_20261225_195600",
+  "run_id": "run_20261226_001414",
   "mode": "full-stack",
-  "seed": 526151,
+  "seed": 339793,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
-    "adjudicated": 162,
-    "passed": 161,
+    "adjudicated": 164,
+    "passed": 163,
     "failures": 1,
-    "l0_bugs": 1,
-    "uncovered": 38,
-    "pass_rate": 0.9938,
-    "l0_clean_rate": 0.995,
-    "symmetry_rate": 0.995
+    "l0_bugs": 0,
+    "uncovered": 36,
+    "pass_rate": 0.9939,
+    "l0_clean_rate": 1.0,
+    "symmetry_rate": 1.0
   },
   "buckets": {
-    "rare_polyfunc": {
-      "total": 30,
-      "pass": 0,
-      "fail": 1,
-      "uncovered": 29
-    },
     "catalytic": {
       "total": 40,
       "pass": 40,
@@ -39,11 +33,17 @@
       "fail": 0,
       "uncovered": 0
     },
+    "rare_polyfunc": {
+      "total": 30,
+      "pass": 0,
+      "fail": 0,
+      "uncovered": 30
+    },
     "inorganic_redox": {
       "total": 20,
-      "pass": 11,
-      "fail": 0,
-      "uncovered": 9
+      "pass": 13,
+      "fail": 1,
+      "uncovered": 6
     },
     "metamorphic": {
       "total": 30,
@@ -54,8 +54,8 @@
   },
   "top_root_causes": [
     {
-      "module": "Stage1_Gate",
-      "tag": "reactant_order_asymmetry",
+      "module": "Stage2_Rule",
+      "tag": "periodic_missed_inorganic_salt+strong_acid|solv:neat|T:a",
       "count": 1
     }
   ],
