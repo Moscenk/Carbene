@@ -662,14 +662,9 @@ export const InfiniteCanvas: React.FC = () => {
   const getTempStatusLabel = (k: number): string => getTempStatusMeta(k).label;
 
   // 压力档位：相邻预设（0.01/0.1/1/10/100/1000 bar）的几何中点作为分界；指针方向沿用现有 -90°→-45°→0°→45°→90°→星芒 插值。
-  const PRESSURE_TIER_BOUNDS_BAR = [
-    Math.sqrt(0.01 * 0.1),
-    Math.sqrt(0.1 * 1),
-    Math.sqrt(1 * 10),
-    Math.sqrt(10 * 100),
-    Math.sqrt(100 * 1000),
-    Math.sqrt(1000 * 10000),
-  ];
+  // 压区边界直接采用整数 decade 阈值（bar）：0.1 / 1 / 10 / 100 / 1000 / 10000；
+  // 不再使用 sqrt(100×1000)=316 这类几何中点，避免用户看到来源不明的 316 倍数。
+  const PRESSURE_TIER_BOUNDS_BAR = [0.1, 1, 10, 100, 1000, 10000];
   const getPressureStatusMeta = (bar: number) => {
     if (bar < PRESSURE_TIER_BOUNDS_BAR[0]) return { label: '超低压', tone: 'cb-tier-pressure0-soft cb-tier-pressure0-border cb-tier-pressure0', angle: -90 as number | null };
     if (bar < PRESSURE_TIER_BOUNDS_BAR[1]) return { label: '低压', tone: 'cb-tier-pressure1-soft cb-tier-pressure1-border cb-tier-pressure1', angle: -45 as number | null };
@@ -6404,13 +6399,13 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { bar: 0.01, name: '超低压', range: `< ${formatPressureBound(0.0316)} ${pressureUnit}`, ex: `${formatPressureBound(0.01)} ${pressureUnit}`, dot: 'cb-tier-pressure0' },
-                      { bar: 0.1, name: '低压', range: `${formatPressureBound(0.0316)}–${formatPressureBound(0.316)} ${pressureUnit}`, ex: `${formatPressureBound(0.1)} ${pressureUnit}`, dot: 'cb-tier-pressure1' },
-                      { bar: 1, name: '常压', range: `${formatPressureBound(0.316)}–${formatPressureBound(3.162)} ${pressureUnit}`, ex: `${formatPressureBound(1)} ${pressureUnit}`, dot: 'cb-tier-pressure2' },
-                      { bar: 10, name: '中高压', range: `${formatPressureBound(3.162)}–${formatPressureBound(31.62)} ${pressureUnit}`, ex: `${formatPressureBound(10)} ${pressureUnit}`, dot: 'cb-tier-pressure3' },
-                      { bar: 100, name: '高压', range: `${formatPressureBound(31.62)}–${formatPressureBound(316.2)} ${pressureUnit}`, ex: `${formatPressureBound(100)} ${pressureUnit}`, dot: 'cb-tier-pressure4' },
-                      { bar: 1000, name: '超高压', range: `${formatPressureBound(316.2)}–${formatPressureBound(3162.3)} ${pressureUnit}`, ex: `${formatPressureBound(1000)} ${pressureUnit}`, dot: 'cb-tier-pressure5' },
-                      { bar: 10000, name: '超超高压', range: `≥ ${formatPressureBound(3162.3)} ${pressureUnit}`, ex: `${formatPressureBound(10000)} ${pressureUnit}`, dot: 'cb-tier-pressure6' },
+                      { bar: 0.01, name: '超低压', range: `< ${formatPressureBound(0.1)} ${pressureUnit}`, ex: `${formatPressureBound(0.01)} ${pressureUnit}`, dot: 'cb-tier-pressure0' },
+                      { bar: 0.1, name: '低压', range: `${formatPressureBound(0.1)}–${formatPressureBound(1)} ${pressureUnit}`, ex: `${formatPressureBound(0.1)} ${pressureUnit}`, dot: 'cb-tier-pressure1' },
+                      { bar: 1, name: '常压', range: `${formatPressureBound(1)}–${formatPressureBound(10)} ${pressureUnit}`, ex: `${formatPressureBound(1)} ${pressureUnit}`, dot: 'cb-tier-pressure2' },
+                      { bar: 10, name: '中高压', range: `${formatPressureBound(10)}–${formatPressureBound(100)} ${pressureUnit}`, ex: `${formatPressureBound(10)} ${pressureUnit}`, dot: 'cb-tier-pressure3' },
+                      { bar: 100, name: '高压', range: `${formatPressureBound(100)}–${formatPressureBound(1000)} ${pressureUnit}`, ex: `${formatPressureBound(100)} ${pressureUnit}`, dot: 'cb-tier-pressure4' },
+                      { bar: 1000, name: '超高压', range: `${formatPressureBound(1000)}–${formatPressureBound(10000)} ${pressureUnit}`, ex: `${formatPressureBound(1000)} ${pressureUnit}`, dot: 'cb-tier-pressure5' },
+                      { bar: 10000, name: '超超高压', range: `≥ ${formatPressureBound(10000)} ${pressureUnit}`, ex: `${formatPressureBound(10000)} ${pressureUnit}`, dot: 'cb-tier-pressure6' },
                     ] as const
                   ).map((item) => (
                     <button
