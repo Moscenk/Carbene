@@ -135,10 +135,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   );
   const safeRenderScale = Math.max(0.05, Math.min(3.5, renderScale ?? 1));
   // 「粗细倍率」：标准 1.0× = 1.0 px 标准键宽，范围 0.5×–2.0×。
-  // 所有元素（骨架键长、原子字号 14/9、孤对电子、电荷徽章、CIP/HBA 角标）严格保持 1.0× 基准大小不变；
-  // 仅改变化学键线宽与文字标注描边粗细：全图统一更纱黑体 400 字重，0.5× 时描边为 0px，随倍率线性增至 2.0× 的 1.5px（小字按字号等比防糊）。
+  // 骨架键长恒定不变；文字采用更纱黑体 400 字重 + 线性描边（0.5×→0px, 1.0×→0.5px, 2.0×→1.5px）；
+  // 字号与形式电荷/角标按方案 B 温和联动：保持默认 1.0× = 14px，每提高 0.5× 增加 1px（0.5×→13px, 1.0×→14px, 1.5×→15px, 2.0×→16px），
+  // 其余下标、质量数、形式电荷图标、孤对电子与键端裁剪盒统一按 textScale = F / 14 同步微调，适配高倍率下更宽的多键间距。
   const typeScale = Math.max(0.5, Math.min(2.0, typographyScale ?? bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1));
-  const tm = getAtomTypographyMetrics(1);
+  const textScale = (14 + 2 * (typeScale - 1)) / 14;
+  const tm = getAtomTypographyMetrics(textScale);
   const ATOM_FONT_WEIGHT = 400;
   const rawTextStroke = Math.max(0, typeScale - 0.5); // 0.5x -> 0px, 1.0x -> 0.5px, 2.0x -> 1.5px
   const textThickStroke = (color: string, fontSize = tm.F) => {
@@ -411,7 +413,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       nb.coords,
       nb.orders,
       showSkeletonCarbon || forceShowThisCarbon,
-      1
+      textScale
     );
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
@@ -428,7 +430,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               : a;
         lonePairsByAtom.set(
           a.id,
-          computeLonePairDots(effectiveAtom, nb.coords, undefined, layout.hPlacement, 1, layout.symWidth)
+          computeLonePairDots(effectiveAtom, nb.coords, undefined, layout.hPlacement, textScale, layout.symWidth)
         );
       }
     }
@@ -517,7 +519,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     labelLayouts,
     lonePairsByAtom,
     badgeRequests,
-    1
+    textScale
   );
 
   // 检测三维笼状/桥环投影中的非邻接键交叉，记录每条前景键所跨越的背景键线段与线宽，
@@ -3008,7 +3010,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {atom.atomic_num <= 0 && (() => {
               const pInfo = resolveSubatomicParticleInfo(atom);
               const col = 'var(--cb-bond)';
-              const subF = 22;
+              const subF = Number((22 * textScale).toFixed(2));
               const subCap = subF * 0.36;
               if (pInfo.kind === 'electron' || pInfo.kind === 'positron') {
                 const sign = pInfo.kind === 'electron' ? '−' : '+';
