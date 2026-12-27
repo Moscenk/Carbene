@@ -1750,13 +1750,25 @@ export function deduceGeneralInorganicAndOrganicRules(
       if (valence >= 2 && valence <= 3) {
         const hydroxide = gMetalHydroxide(metalAtom.atomic_num, valence);
         const hf = computeSummary(hydroxide).formula;
+        const HYDROXIDE_NAME_ZH: Record<string, string> = {
+          '13:3': '氢氧化铝',
+          '26:3': '氢氧化铁',
+          '26:2': '氢氧化亚铁',
+          '29:2': '氢氧化铜',
+          '12:2': '氢氧化镁',
+          '30:2': '氢氧化锌',
+          '24:3': '氢氧化铬',
+          '25:2': '氢氧化锰',
+          '28:2': '氢氧化镍',
+        };
+        const hydroxideTitle = HYDROXIDE_NAME_ZH[`${metalAtom.atomic_num}:${valence}`] ?? hf;
         return buildBalancedResult({
           reactantNodes: [mhNode, alk],
           products: [
-            { title: `金属氢氧化物沉淀 (${hf})`, graph: hydroxide },
-            { title: alkZ === 11 ? '氯化钠 (NaCl)' : '氯化钾 (KCl)', graph: gMetalHalide(alkZ, 1, 17), spinLabel: '副产物' },
+            { title: hydroxideTitle, graph: hydroxide },
+            { title: alkZ === 11 ? '氯化钠' : '氯化钾', graph: gMetalHalide(alkZ, 1, 17), spinLabel: '副产物' },
           ],
-          title: `金属氯化物与强碱复分解沉淀（${mhNode.title} + ${alk.title} → ${hf}）`,
+          title: `金属氯化物与强碱复分解沉淀（${mhNode.title} + ${alk.title} → ${hydroxideTitle}）`,
           summary: '由金属/Cl 计量自动识别金属氯化物与价态；水相中金属阳离子与 OH⁻ 复分解生成难溶氢氧化物沉淀。',
           stepLabel: '复分解沉淀', reagentsText: '水相复分解', reactionClass: 'ionic_precipitation', deltaGKjMol: -90, cond,
         });

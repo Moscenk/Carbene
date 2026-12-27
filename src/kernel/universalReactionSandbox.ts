@@ -5,6 +5,7 @@ import {
   deduceSingleReactantThermalDecomposition,
 } from './inorganicGeneralRules';
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
+import { generateGenericGraphCandidates } from './graphReactionGenerator';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
 import { identifyCatalyst, partitionCatalystsContextual } from './catalystRegistry';
@@ -3668,6 +3669,61 @@ function deduceUniverseSandboxReactionInner(
           },
         ],
       };
+    }
+  }
+
+  // 兜底通用图变换引擎：仅在非极性溶剂弱碱门控之外、且高优先级规则/机理引擎均未命中时触发
+  const isNonpolarSolvent = cond.solvent === 'toluene' || cond.solvent === 'ccl4' || cond.solvent === 'dcm';
+  if (!hasTmComplex && selectedNodes.length >= 2 && layer0.warnings.length === 0) {
+    const graphCands = generateGenericGraphCandidates(
+      selectedNodes.map((n) => n.graph),
+      cond.tempK
+    );
+    const bestGraphCand = graphCands.find(
+      (c) =>
+        c.productGraphs.length > 0 &&
+        !(isNonpolarSolvent && c.kind === 'proton_transfer') &&
+        c.deltaGKjMol !== null &&
+        c.deltaGKjMol < -5 &&
+        c.kinetic !== 'kinetically_blocked'
+    );
+    if (bestGraphCand) {
+      const [ri, rj] = bestGraphCand.reactantIndices;
+      const rNodeA = selectedNodes[ri];
+      const rNodeB = selectedNodes[rj];
+      if (rNodeA && rNodeB) {
+        const newNodes = bestGraphCand.productGraphs.map((pg, idx) => ({
+          tempKey: `gg_prod_${idx}`,
+          title: computeSummary(pg).formula,
+          notes: `通用图变换推演（${bestGraphCand.kind === 'proton_transfer' ? '质子转移' : '路易斯酸碱配位'}）`,
+          graph: pg,
+        }));
+        const stepTitle = bestGraphCand.kind === 'proton_transfer' ? '酸碱质子转移' : '路易斯酸碱配位加合';
+        return {
+          matched: true,
+          title: stepTitle,
+          summary: `基于电子位点与图变换引擎推演：${rNodeA.title} 与 ${rNodeB.title} 在 ${cond.tempK} K 下发生${stepTitle}（估算 ΔG ≈ ${bestGraphCand.deltaGKjMol?.toFixed(1)} kJ/mol${bestGraphCand.deltaGDaggerKjMol !== null ? `，ΔG‡ ≈ ${bestGraphCand.deltaGDaggerKjMol.toFixed(1)} kJ/mol` : ''}，已通过逐元素与电荷守恒检验）。`,
+          confidenceTier: 'competing',
+          deltaGKjMol: bestGraphCand.deltaGKjMol ?? undefined,
+          deltaGDaggerKjMol: bestGraphCand.deltaGDaggerKjMol ?? undefined,
+          curvedArrowSuggestions: layer0.curvedArrowSuggestions,
+          recommendedSolvent: layer0.recommendedSolvent,
+          conditionsUsed: cond,
+          newNodes,
+          newEdges: [
+            {
+              reactantRefs: [`existing:${rNodeA.id}`, `existing:${rNodeB.id}`],
+              reactantCoeffs: [1, 1],
+              productRefs: newNodes.map((n) => `new:${n.tempKey}`),
+              productCoeffs: newNodes.map(() => 1),
+              stepLabel: formatShortReactionLabel(stepTitle, bestGraphCand.kind === 'proton_transfer' ? 'acid_base' : 'addition'),
+              reagentsText: `${cond.tempK} K · ${cond.solvent}`,
+              yieldPercent: 85,
+              arrowKind: 'forward',
+            },
+          ],
+        };
+      }
     }
   }
 

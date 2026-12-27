@@ -1705,8 +1705,37 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (effectiveOrder === 2 && !isAromaticPiBond && !isDelocCurvePiBond) {
-            // 所有粗细倍率统一采用对称居中双线：两线中点始终落在原子字母中心的键轴上，
-            // 1.0× 与 1.1× 之间不再发生内/居中模式跳变（环内双键亦居中）。
+            const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny, multiBondGap);
+            // 环内双键与隐藏碳内烯烃必须保留主骨架贴合的内侧双线模式，确保环顶点严格闭合零断口；
+            // 端基杂原子双键（C=O、O=C=O、C=NH 等）与孤立双键（layout.mode === 'centered'）统一采用对称居中双线，
+            // 使双线视觉中心在任意粗细倍率下严格对齐原子字母中心。
+            if (layout.mode === 'inner') {
+              const { ix1, iy1, ix2, iy2 } = computeInnerDoubleEndpoints(layout);
+              return (
+                <g>
+                  {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke, 'dbl-main')}
+                  {renderLocalCrossingHalos(ix1, iy1, ix2, iy2, baseStroke, 'dbl-in')}
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={strokeColor}
+                    strokeWidth={baseStroke}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={ix1}
+                    y1={iy1}
+                    x2={ix2}
+                    y2={iy2}
+                    stroke={strokeColor}
+                    strokeWidth={baseStroke}
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            }
             const { line1, line2 } = computeCenteredDoubleBondLines(
               graph,
               bond,
@@ -1902,28 +1931,110 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     }
                   }
                 }
-                if (!isConvex || pts.length > 7) {
+                if (!isConvex) {
                   const targetInset = Math.min(apothem * 0.45, unifiedMultiBondGap);
-                  const insetPts = pts
-                    .map(([x, y]) => {
-                      const vx = cx - x;
-                      const vy = cy - y;
-                      const len = Math.hypot(vx, vy) || 1;
-                      const shrink = Math.min(len * 0.35, targetInset);
-                      return `${(x + (vx / len) * shrink).toFixed(1)},${(y + (vy / len) * shrink).toFixed(1)}`;
-                    })
-                    .join(' ');
+                  // 对非凸多边形（如薁 10π 5-7 并环外周）采用内法向平行偏移 + 逐顶点相切正圆弧闭合路径：
+                  // 凸顶点严格退化为对应正多边形的内切正圆弧，凹桥头顶点以相切内凹圆弧平滑过渡，处处 C¹ 连续。
+                  let signedArea2 = 0;
+                  for (let i = 0; i < pts.length; i++) {
+                    const [x0, y0] = pts[i];
+                    const [x1, y1] = pts[(i + 1) % pts.length];
+                    signedArea2 += x0 * y1 - x1 * y0;
+                  }
+                  const inwardSign = signedArea2 >= 0 ? 1 : -1;
+                  const nPts = pts.length;
+                  const edgeDirs: Array<[number, number]> = [];
+                  const edgeNorms: Array<[number, number]> = [];
+                  for (let i = 0; i < nPts; i++) {
+                    const [x0, y0] = pts[i];
+                    const [x1, y1] = pts[(i + 1) % nPts];
+                    const dx = x1 - x0;
+                    const dy = y1 - y0;
+                    const len = Math.hypot(dx, dy) || 1;
+                    const ux = dx / len;
+                    const uy = dy / len;
+                    edgeDirs.push([ux, uy]);
+                    edgeNorms.push([-uy * inwardSign, ux * inwardSign]);
+                  }
+                  const miterLimit = targetInset * 2.2;
+                  const offsetPts: Array<[number, number]> = pts.map(([px, py], i) => {
+                    const prevIdx = (i - 1 + nPts) % nPts;
+                    const [u1x, u1y] = edgeDirs[prevIdx];
+                    const [n1x, n1y] = edgeNorms[prevIdx];
+                    const [u2x, u2y] = edgeDirs[i];
+                    const [n2x, n2y] = edgeNorms[i];
+                    const q1x = px + n1x * targetInset;
+                    const q1y = py + n1y * targetInset;
+                    const q2x = px + n2x * targetInset;
+                    const q2y = py + n2y * targetInset;
+                    const det = u1x * u2y - u1y * u2x;
+                    let ox = px + n2x * targetInset;
+                    let oy = py + n2y * targetInset;
+                    if (Math.abs(det) > 1e-3) {
+                      const t = ((q2x - q1x) * u2y - (q2y - q1y) * u2x) / det;
+                      ox = q1x + u1x * t;
+                      oy = q1y + u1y * t;
+                      const dist = Math.hypot(ox - px, oy - py);
+                      if (dist > miterLimit && dist > 1e-4) {
+                        const scale = miterLimit / dist;
+                        ox = px + (ox - px) * scale;
+                        oy = py + (oy - py) * scale;
+                      }
+                    }
+                    return [ox, oy];
+                  });
+                  const segParts: string[] = [];
+                  let firstIn: [number, number] | null = null;
+                  for (let i = 0; i < nPts; i++) {
+                    const pPrev = offsetPts[(i - 1 + nPts) % nPts];
+                    const pCur = offsetPts[i];
+                    const pNext = offsetPts[(i + 1) % nPts];
+                    const dx1 = pCur[0] - pPrev[0];
+                    const dy1 = pCur[1] - pPrev[1];
+                    const len1 = Math.hypot(dx1, dy1) || 1;
+                    const u1x = dx1 / len1;
+                    const u1y = dy1 / len1;
+                    const dx2 = pNext[0] - pCur[0];
+                    const dy2 = pNext[1] - pCur[1];
+                    const len2 = Math.hypot(dx2, dy2) || 1;
+                    const u2x = dx2 / len2;
+                    const u2y = dy2 / len2;
+                    const d = Math.min(len1, len2) * 0.5;
+                    const inX = pCur[0] - u1x * d;
+                    const inY = pCur[1] - u1y * d;
+                    const outX = pCur[0] + u2x * d;
+                    const outY = pCur[1] + u2y * d;
+                    if (!firstIn) {
+                      firstIn = [inX, inY];
+                      segParts.push(`M ${inX.toFixed(2)} ${inY.toFixed(2)}`);
+                    } else {
+                      segParts.push(`L ${inX.toFixed(2)} ${inY.toFixed(2)}`);
+                    }
+                    const cross = u1x * u2y - u1y * u2x;
+                    const dot = Math.max(-0.9999, Math.min(0.9999, u1x * u2x + u1y * u2y));
+                    if (Math.abs(cross) > 1e-3) {
+                      const rArc = Math.max(2, (d * (1 + dot)) / Math.abs(cross));
+                      const sweep = cross > 0 ? 1 : 0;
+                      segParts.push(
+                        `A ${rArc.toFixed(2)} ${rArc.toFixed(2)} 0 0 ${sweep} ${outX.toFixed(2)} ${outY.toFixed(2)}`
+                      );
+                    } else {
+                      segParts.push(`L ${outX.toFixed(2)} ${outY.toFixed(2)}`);
+                    }
+                  }
+                  const dPath = `${segParts.join(' ')} Z`;
                   return (
                     <g key={`aromatic-ring-${rIdx}`}>
                       <title>{ring.tooltip}</title>
-                      <polygon
-                        points={insetPts}
+                      <path
+                        d={dPath}
                         fill="none"
                         stroke="var(--cb-bond)"
                         strokeWidth={DELOC_STROKE}
+                        strokeLinecap="round"
                         strokeLinejoin="round"
                       />
-                      <polygon points={insetPts} fill="none" stroke="transparent" strokeWidth={9} />
+                      <path d={dPath} fill="none" stroke="transparent" strokeWidth={9} />
                     </g>
                   );
                 }
