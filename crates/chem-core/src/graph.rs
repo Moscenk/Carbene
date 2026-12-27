@@ -357,7 +357,12 @@ impl ChemGraph {
             if !is_n_o_f {
                 continue;
             }
-            if atom.lone_pairs > 0 && atom.formal_charge <= 0 {
+            // 中性自由基氮（如 NO₂ 的 N：显式单电子、无孤对电子、缺电子）不是氢键受体。
+            // 与 TS localKernel::detectHbdHba 保持同一判定口径。
+            let is_neutral_radical_n = atom.atomic_num == 7
+                && atom.formal_charge == 0
+                && atom.radical_electrons > 0;
+            if atom.lone_pairs > 0 && atom.formal_charge <= 0 && !is_neutral_radical_n {
                 hba.push(atom.id);
             }
             if matches!(atom.atomic_num, 7 | 8) {

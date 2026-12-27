@@ -13313,6 +13313,39 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #184：NO₂ 中性自由基氮不是 HBA（Rust WASM analyze_graph 与 TS localKernel 双端一致）
+  try {
+    const no2 = parseSmilesV08('O=[N]=O');
+    const no2N = no2.atoms.find((a) => a.atomic_num === 7)!;
+    no2N.radical_electrons = 1;
+    no2N.lone_pairs = 1;
+    const localHba = detectHbdHba(no2).hba;
+    if (localHba.includes(no2N.id)) {
+      throw new Error(`TS NO2 radical N must NOT be HBA, got hba=${JSON.stringify(localHba)}`);
+    }
+    const { analyzeGraphWasm } = await import('../src/kernel/chemCoreWasm');
+    const wasmRes = await analyzeGraphWasm(no2, false);
+    const wasmHba = wasmRes.graph.overlays.hba_atoms;
+    if (wasmHba.includes(no2N.id)) {
+      throw new Error(`Rust/WASM NO2 radical N must NOT be HBA, got hba=${JSON.stringify(wasmHba)}`);
+    }
+    const oxyIds = no2.atoms.filter((a) => a.atomic_num === 8).map((a) => a.id);
+    if (!oxyIds.every((id) => wasmHba.includes(id))) {
+      throw new Error(`NO2 oxygens should remain HBA, got hba=${JSON.stringify(wasmHba)}`);
+    }
+    results.push({
+      name: '回归测试 #184：NO₂ 中性自由基氮不标 HBA（Rust WASM + TS 双端一致）',
+      ok: true,
+      detail: `N#${no2N.id} excluded; oxygens HBA=${JSON.stringify(oxyIds)}; hba=${JSON.stringify(wasmHba)}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #184：NO₂ 中性自由基氮不标 HBA（Rust WASM + TS 双端一致）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

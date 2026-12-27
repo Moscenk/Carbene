@@ -600,6 +600,21 @@ mod tests {
     use crate::graph::AtomNode;
 
     #[test]
+    fn no2_radical_nitrogen_is_not_hba() {
+        let mut g = crate::smiles::parse_smiles("O=[N]=O", "no2").expect("valid NO2 smiles");
+        g.perceive_implicit_h_and_lone_pairs();
+        let n_idx = g.atoms.iter().position(|a| a.atomic_num == 7).expect("N atom");
+        // NO2 中性自由基：N 上 1 个未成对电子；即使旧图数据里残留 lone_pairs=1 也必须排除 HBA。
+        g.atoms[n_idx].radical_electrons = 1;
+        g.atoms[n_idx].lone_pairs = 1;
+        let (_, hba) = g.detect_hbd_hba();
+        let n_id = g.atoms[n_idx].id;
+        assert!(!hba.contains(&n_id), "NO2 radical N must not be HBA: {hba:?}");
+        let oxy_ids: Vec<u32> = g.atoms.iter().filter(|a| a.atomic_num == 8).map(|a| a.id).collect();
+        assert!(oxy_ids.iter().all(|id| hba.contains(id)), "NO2 oxygens should remain HBA: {hba:?}");
+    }
+
+    #[test]
     fn zero_atomic_num_subatomic_particle_is_isolated() {
         let cases = [
             ("e⁻", -1_i8, 0.0005),
