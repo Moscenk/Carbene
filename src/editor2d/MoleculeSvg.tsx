@@ -2959,14 +2959,14 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 const upperRightBlocked = Boolean(
                   showFormalCharges && chargeText && chargePos && chargePos.x > x && chargePos.y < y + tm.pad
                 );
-                const mx = upperRightBlocked ? x - symHalfW - tm.pad * 0.4 : x + symHalfW + tm.pad * 0.4;
-                const my = y - tm.H_cap * 0.25;
+                const mx = upperRightBlocked ? x - symHalfW - tm.pad * 0.2 : x + symHalfW + tm.pad * 0.2;
+                const my = y + tm.H_cap * 0.1;
                 return (
                   <g className="cursor-help">
                     <title>{tip}</title>
                     <circle
-                      cx={upperRightBlocked ? mx - tm.pad : mx + tm.pad}
-                      cy={my - tm.pad}
+                      cx={upperRightBlocked ? mx - tm.pad * 0.6 : mx + tm.pad * 0.6}
+                      cy={my - tm.pad * 0.8}
                       r={tm.F_sub * 0.55}
                       fill="transparent"
                     />
@@ -2975,6 +2975,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       y={my}
                       textAnchor={upperRightBlocked ? 'end' : 'start'}
                       fill="var(--cb-accent)"
+                      stroke="var(--cb-bg-card, #ffffff)"
+                      strokeWidth={1.6}
+                      paintOrder="stroke"
                       fontSize={tm.F_sub}
                       fontWeight={ATOM_FONT_WEIGHT}
                     >

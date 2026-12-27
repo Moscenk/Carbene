@@ -1,4 +1,5 @@
 import { enrichRuleProductBarrier } from '../kernel/barrierEnrichment';
+import { ensureChemCoreWasm } from '../kernel/chemCoreWasm';
 import { clampReactionHalfLifeThresholdSec, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC, decideReactionAutoMaterialization, eyringHalfLifeSecondsFromBarrier } from '../kernel/reactionTimePolicy';
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import { resolveMediumState } from '../kernel/mediumState';
@@ -4479,6 +4480,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
       }
     }
+    // 确保纯 Rust chem-core WASM（Web 与 Tauri 桌面端统一引擎）在推演前已完成初始化
+    await ensureChemCoreWasm();
     let res = deduceUniverseSandboxReaction(selectedNodes, engineConditions);
     if (res.matched && res.newNodes.length > 0 && (res.barrierSource == null || res.barrierSource === 'BEP-Eyring')) {
       try {

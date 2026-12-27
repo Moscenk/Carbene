@@ -324,7 +324,7 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
             contains_protic_or_water = true;
             tags.extend(["strong_acid", "strong_oxidant", "protic_aqueous"].iter().map(|s| s.to_string()));
         }
-        "H2SO4" => {
+        "H2SO4" | "H2O4S" => {
             oxidant_e0_v = Some(0.17);
             pka_acid = Some(-3.0);
             contains_protic_or_water = true;
@@ -457,6 +457,40 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
             oxidant_e0_v = Some(oxidant_e0_v.map_or(e0, |v| v.max(e0)));
             if !tags.contains(&"strong_oxidant".to_string()) {
                 tags.push("strong_oxidant".to_string());
+            }
+        }
+    }
+
+    // 2c) First-principles Pauling oxyacid pKa rule: XO_m(OH)_n => pKa1 ≈ 8 - 5*m
+    // Generalizes to arbitrary inorganic/organic oxyacids (H2SO4, HClO4, HClO3, HNO3, H3PO4, RSO3H, etc.)
+    // with either explicit or implicit hydrogens.
+    for a in &graph.atoms {
+        if matches!(a.atomic_num, 7 | 15 | 16 | 17 | 33 | 34 | 35 | 53) {
+            let nbs = &adj[&a.id];
+            let mut oh_cnt = 0usize;
+            let mut oxo_cnt = 0usize;
+            for &(nid, ord) in nbs {
+                if let Some(nb) = amap.get(&nid) {
+                    if nb.atomic_num == 8 {
+                        let nb_has_h = nb.implicit_h > 0
+                            || adj[&nb.id]
+                                .iter()
+                                .any(|(hid, _)| amap.get(hid).map(|x| x.atomic_num) == Some(1));
+                        if nb_has_h {
+                            oh_cnt += 1;
+                        } else if ord >= 2.0 || (nb.formal_charge == -1 && a.formal_charge > 0) {
+                            oxo_cnt += 1;
+                        }
+                    }
+                }
+            }
+            if oh_cnt >= 1 && oxo_cnt >= 1 {
+                let pauling_pka = 8.0 - 5.0 * (oxo_cnt as f64);
+                pka_acid = Some(pka_acid.map_or(pauling_pka, |v| v.min(pauling_pka)));
+                contains_protic_or_water = true;
+                if pauling_pka <= -1.0 && !tags.contains(&"strong_acid".to_string()) {
+                    tags.push("strong_acid".to_string());
+                }
             }
         }
     }

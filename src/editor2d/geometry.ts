@@ -2225,12 +2225,12 @@ export function computeLonePairDots(
   const m = getAtomTypographyMetrics(labelScale);
   const sym = elementByNum(atom.atomic_num).symbol;
   const symWidth = symWidthOverride ?? measureArialTextWidth(sym, m.F);
-  // 文字外接圆半径 + 呼吸间隙 p + 孤对点半径 r_dot；若外部显式传入 radius 则按兼容值乘 scale
+  // 文字外接圆半径 + 紧致呼吸间隙 0.5*p + 孤对点半径 r_dot（避免飘远撞上外围共轭弧/邻键）
   const circumRadius = Math.hypot(symWidth / 2, m.H_cap / 2);
   const effectiveRadius =
     radius !== undefined
       ? radius * m.scale
-      : circumRadius + m.pad + m.lpDotRadius;
+      : circumRadius + m.pad * 0.5 + m.lpDotRadius;
   // 同一孤对内的两颗电子中心距 = 3 * r_dot（两圆净缝 = r_dot），半距 = 1.5 * r_dot
   const pairHalfSep = m.lpPairHalfSep;
   const dotHalfAng = Math.atan2(pairHalfSep, Math.max(m.F * 0.5, effectiveRadius));
