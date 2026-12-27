@@ -507,6 +507,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         width: cipW,
         height: cipH,
         baseRadius: atomCircumR + tm.pad + Math.hypot(cipW / 2, cipH / 2),
+        // 手性 (R)/(S) 标注优先放原子正上方，与非环大 π 键 Πₘⁿ 正下方天然上下分流
+        preferAngle: -Math.PI / 2,
       });
     }
     if (showHbdHbaBadges && (hbdSet.has(a.id) || hbaSet.has(a.id))) {
@@ -713,8 +715,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const bH = tm.F_sub + tm.pad * 1.2;
       const baseOff = unifiedMultiBondGap * 0.5 + bH * 0.5 + tm.pad;
       const step = tm.pad * 1.5;
+      // 双键 (E)/(Z) 手性标注优先尝试屏幕正上方侧（ny * side < 0），遇碰撞再自动切到另一侧
+      const sideOrder: Array<1 | -1> = ny < -1e-4 ? [1, -1] : ny > 1e-4 ? [-1, 1] : [1, -1];
       let chosen: { x: number; y: number; box: { minX: number; minY: number; maxX: number; maxY: number } } | null = null;
-      for (const side of [1, -1]) {
+      for (const side of sideOrder) {
         for (const extra of [0, step, step * 2, step * 3, step * 5]) {
           const cx = mx + nx * side * (baseOff + extra);
           const cy = my + ny * side * (baseOff + extra);
@@ -727,8 +731,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         if (chosen) break;
       }
       if (!chosen) {
-        const cx = mx - nx * baseOff;
-        const cy = my - ny * baseOff;
+        const fallbackSide = sideOrder[0];
+        const cx = mx + nx * fallbackSide * baseOff;
+        const cy = my + ny * fallbackSide * baseOff;
         chosen = { x: cx, y: cy, box: { minX: cx - bW / 2, minY: cy - bH / 2, maxX: cx + bW / 2, maxY: cy + bH / 2 } };
       }
       obstacles.push(chosen.box);
@@ -2517,6 +2522,348 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })()}
 
+      {/* 3a-1a. 大 π 键标准上下标 Πₘⁿ 标注层（仅在开启大 π 键且关闭电子密度热图时显示；纯几何闭式字号无魔法数） */}
+      {showDelocalizedPi &&
+        activeHeatmapMode === 'none' &&
+        delocalizedPi &&
+        (() => {
+          // 统一子脚本比例 = tm.F_sub / tm.F（直接继承全局排版比例 9/14，零拍脑袋常数）
+          const idxRatio = tm.F_sub / tm.F;
+          const minLegibleF = tm.F_sub * 0.5;
+          const measureStackedPi = (centers: number, piElectrons: number, fontSize: number) => {
+            const mStr = String(centers);
+            const nStr = String(piElectrons);
+            const idxF = fontSize * idxRatio;
+            const piW = measureArialTextWidth('H', fontSize);
+            const idxW = Math.max(
+              measureArialTextWidth(mStr, idxF),
+              measureArialTextWidth(nStr, idxF)
+            );
+            const w = piW + idxW;
+            const h = fontSize;
+            const circumR = 0.5 * Math.hypot(w, h);
+            return { mStr, nStr, idxF, piW, idxW, w, h, circumR };
+          };
+          const fitRingPiFont = (centers: number, piElectrons: number, innerRadius: number): number | null => {
+            const availR = innerRadius - baseStroke * 0.5 - tm.pad;
+            if (availR <= 0) return null;
+            const baseM = measureStackedPi(centers, piElectrons, tm.F_sub);
+            if (baseM.circumR <= 1e-3) return null;
+            const fitF = Math.min(tm.F_sub, tm.F_sub * (availR / baseM.circumR));
+            return fitF >= minLegibleF ? fitF : null;
+          };
+
+          // 收集全图障碍矩形（原子标签、孤对电子、形式电荷/CIP/HBD/HBA 角标、双键 E/Z 角标）供非环 Πₘⁿ 避碰
+          const piObstacles: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+          for (const p of badgePlacements.values()) piObstacles.push(p.box);
+          for (const p of bondCipPlacements.values()) piObstacles.push(p.box);
+          for (const a of graph.atoms) {
+            const l = labelLayouts.get(a.id);
+            if (l?.visible) {
+              piObstacles.push({
+                minX: a.pos_2d[0] - l.boxHalfW,
+                minY: a.pos_2d[1] - l.boxHalfH,
+                maxX: a.pos_2d[0] + l.boxHalfW,
+                maxY: a.pos_2d[1] + l.boxHalfH,
+              });
+            }
+            for (const [lx, ly] of lonePairsByAtom.get(a.id) ?? []) {
+              const r = tm.lpDotRadius + tm.pad * 0.4;
+              piObstacles.push({ minX: lx - r, minY: ly - r, maxX: lx + r, maxY: ly + r });
+            }
+          }
+          const pointToSegDist = (px: number, py: number, x1: number, y1: number, x2: number, y2: number) => {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const len2 = dx * dx + dy * dy;
+            if (len2 < 1e-6) return Math.hypot(px - x1, py - y1);
+            const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+            return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+          };
+          const boxHitsAnyBond = (cx: number, cy: number, halfW: number, halfH: number) => {
+            const hitR = Math.min(halfW, halfH) + baseStroke * 0.5;
+            for (const b of graph.bonds) {
+              const a1 = atomMap.get(b.from);
+              const a2 = atomMap.get(b.to);
+              if (!a1 || !a2) continue;
+              if (pointToSegDist(cx, cy, a1.pos_2d[0], a1.pos_2d[1], a2.pos_2d[0], a2.pos_2d[1]) < hitR) {
+                return true;
+              }
+            }
+            return false;
+          };
+
+          interface PiLabelItem {
+            key: string;
+            x: number;
+            y: number;
+            centers: number;
+            piElectrons: number;
+            fontSize: number;
+            tooltip: string;
+          }
+          const items: PiLabelItem[] = [];
+
+          // 1) 闭合芳香环 / Clar 圆圈 / 跨环融合大圈（仅标有大 π 圈的环；Clar 剩余定域双键环不在 aromaticRings 中，天然留空）
+          for (let rIdx = 0; rIdx < delocalizedPi.aromaticRings.length; rIdx++) {
+            const ring = delocalizedPi.aromaticRings[rIdx];
+            const pts = ring.atomIds
+              .map((id) => atomMap.get(id)?.pos_2d)
+              .filter((p): p is [number, number] => Boolean(p));
+            if (pts.length < 3) continue;
+            const { cx, cy, apothem, radius } = computeRingMetrics(pts);
+
+            // 检查是否非凸外周（如薁 10π）
+            let isConvex = true;
+            let sign = 0;
+            for (let i = 0; i < pts.length; i++) {
+              const p0 = pts[i];
+              const p1 = pts[(i + 1) % pts.length];
+              const p2 = pts[(i + 2) % pts.length];
+              const cross = (p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]);
+              if (Math.abs(cross) > 1e-3) {
+                const s = cross > 0 ? 1 : -1;
+                if (sign === 0) sign = s;
+                else if (sign !== s) {
+                  isConvex = false;
+                  break;
+                }
+              }
+            }
+
+            let targetX = cx;
+            let targetY = cy;
+            let innerR = radius;
+
+            if (!isConvex) {
+              // 非凸融合大圈（如薁）：全圈只标 1 个整体 Π₁₀¹⁰；若总质心落在共享桥键上，自动移至最大凸瓣中心
+              let signedArea2 = 0;
+              for (let i = 0; i < pts.length; i++) {
+                const [x0, y0] = pts[i];
+                const [x1, y1] = pts[(i + 1) % pts.length];
+                signedArea2 += x0 * y1 - x1 * y0;
+              }
+              const inwardSign = signedArea2 >= 0 ? 1 : -1;
+              const nPts = pts.length;
+              const concaveIdx: number[] = [];
+              for (let i = 0; i < nPts; i++) {
+                const pPrev = pts[(i - 1 + nPts) % nPts];
+                const pCur = pts[i];
+                const pNext = pts[(i + 1) % nPts];
+                const cross =
+                  (pCur[0] - pPrev[0]) * (pNext[1] - pCur[1]) -
+                  (pCur[1] - pPrev[1]) * (pNext[0] - pCur[0]);
+                if (cross * inwardSign < -1e-3) concaveIdx.push(i);
+              }
+              if (concaveIdx.length >= 2) {
+                let bestLobe: { cx: number; cy: number; r: number } | null = null;
+                for (let c = 0; c < concaveIdx.length; c++) {
+                  const startIdx = concaveIdx[c];
+                  const endIdx = concaveIdx[(c + 1) % concaveIdx.length];
+                  const chainPts: Array<[number, number]> = [];
+                  let idx = startIdx;
+                  for (let step = 0; step <= nPts; step++) {
+                    chainPts.push(pts[idx]);
+                    if (idx === endIdx) break;
+                    idx = (idx + 1) % nPts;
+                  }
+                  if (chainPts.length < 3) continue;
+                  const lm = computeRingMetrics(chainPts);
+                  const lr = Math.max(4, lm.apothem - unifiedMultiBondGap);
+                  if (!bestLobe || lr > bestLobe.r) {
+                    bestLobe = { cx: lm.cx, cy: lm.cy, r: lr };
+                  }
+                }
+                if (bestLobe) {
+                  targetX = bestLobe.cx;
+                  targetY = bestLobe.cy;
+                  innerR = bestLobe.r;
+                }
+              }
+            } else {
+              // 凸椭圆情形按短半轴限制内接可用半径
+              let sxx = 0;
+              let syy = 0;
+              let sxy = 0;
+              for (const [px, py] of pts) {
+                const dx = px - cx;
+                const dy = py - cy;
+                sxx += dx * dx;
+                syy += dy * dy;
+                sxy += dx * dy;
+              }
+              sxx /= pts.length;
+              syy /= pts.length;
+              sxy /= pts.length;
+              const trace = sxx + syy;
+              const disc = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy));
+              const eig1 = Math.max(1e-4, (trace + disc) * 0.5);
+              const eig2 = Math.max(1e-4, (trace - disc) * 0.5);
+              if (Math.sqrt(eig1 / eig2) > 1.18) {
+                const ratio = apothem > 1e-3 ? Math.max(0.35, radius / apothem) : 0.72;
+                innerR = Math.min(radius, Math.sqrt(eig2) * ratio);
+              }
+            }
+
+            const fitF = fitRingPiFont(ring.size, ring.piElectrons, innerR);
+            if (fitF !== null) {
+              const m = measureStackedPi(ring.size, ring.piElectrons, fitF);
+              piObstacles.push({
+                minX: targetX - m.w / 2,
+                minY: targetY - m.h / 2,
+                maxX: targetX + m.w / 2,
+                maxY: targetY + m.h / 2,
+              });
+              items.push({
+                key: `pi-ring-${rIdx}`,
+                x: targetX,
+                y: targetY,
+                centers: ring.size,
+                piElectrons: ring.piElectrons,
+                fontSize: fitF,
+                tooltip: ring.tooltip,
+              });
+            }
+          }
+
+          // 2) 非环/部分环/星型离域组（闭合奇元环居中，开链/V 型/星型默认优先正下方、遇障碍自动翻转）
+          for (let gIdx = 0; gIdx < delocalizedPi.acyclicGroups.length; gIdx++) {
+            const grp = delocalizedPi.acyclicGroups[gIdx];
+            // 闭合奇元环（如 C5H5•）或环内部分离域（Wheland 离子）：环心优先
+            if (grp.ringAtomIds && grp.ringAtomIds.length >= 5) {
+              const ringPts = grp.ringAtomIds
+                .map((id) => atomMap.get(id)?.pos_2d)
+                .filter((p): p is [number, number] => Boolean(p));
+              if (ringPts.length >= 5) {
+                const { cx, cy, radius } = computeRingMetrics(ringPts);
+                const fitF = fitRingPiFont(grp.centers, grp.piElectrons, radius);
+                if (fitF !== null) {
+                  items.push({
+                    key: `pi-acyc-ring-${gIdx}`,
+                    x: cx,
+                    y: cy,
+                    centers: grp.centers,
+                    piElectrons: grp.piElectrons,
+                    fontSize: fitF,
+                    tooltip: grp.tooltip,
+                  });
+                  continue;
+                }
+              }
+            }
+
+            const refIds = grp.orderedAtomIds && grp.orderedAtomIds.length >= 3 ? grp.orderedAtomIds : grp.atomIds;
+            const refPts = refIds
+              .map((id) => atomMap.get(id)?.pos_2d)
+              .filter((p): p is [number, number] => Boolean(p));
+            if (refPts.length < 3) continue;
+
+            const anchorX = refPts.reduce((s, p) => s + p[0], 0) / refPts.length;
+            const anchorY = refPts.reduce((s, p) => s + p[1], 0) / refPts.length;
+            const minY = Math.min(...refPts.map((p) => p[1]));
+            const maxY = Math.max(...refPts.map((p) => p[1]));
+            const minX = Math.min(...refPts.map((p) => p[0]));
+            const maxX = Math.max(...refPts.map((p) => p[0]));
+
+            const fontSize = tm.F_sub;
+            const m = measureStackedPi(grp.centers, grp.piElectrons, fontSize);
+            const padStep = tm.pad * 1.4;
+            // 候选方位严格按：正下方(+y) → 正上方(-y) → 右侧(+x) → 左侧(-x)，遇障碍逐级外移或翻转
+            const candidates: Array<[number, number]> = [
+              [anchorX, maxY + tm.H_cap * 0.5 + tm.pad + m.h * 0.5],
+              [anchorX, maxY + tm.H_cap * 0.5 + tm.pad + m.h * 0.5 + padStep],
+              [anchorX, anchorY + unifiedMultiBondGap + tm.pad + m.h * 0.5],
+              [anchorX, minY - tm.H_cap * 0.5 - tm.pad - m.h * 0.5],
+              [anchorX, minY - tm.H_cap * 0.5 - tm.pad - m.h * 0.5 - padStep],
+              [maxX + tm.H_cap * 0.5 + tm.pad + m.w * 0.5, anchorY],
+              [minX - tm.H_cap * 0.5 - tm.pad - m.w * 0.5, anchorY],
+            ];
+            let chosen: [number, number] | null = null;
+            for (const [cx, cy] of candidates) {
+              const box = {
+                minX: cx - m.w / 2,
+                minY: cy - m.h / 2,
+                maxX: cx + m.w / 2,
+                maxY: cy + m.h / 2,
+              };
+              const hitsObs = piObstacles.some((o) => rectsOverlap(box, o, tm.pad * 0.4));
+              if (!hitsObs && !boxHitsAnyBond(cx, cy, m.w / 2, m.h / 2)) {
+                chosen = [cx, cy];
+                piObstacles.push(box);
+                break;
+              }
+            }
+            const [px, py] = chosen ?? candidates[0];
+            items.push({
+              key: `pi-acyc-${gIdx}`,
+              x: px,
+              y: py,
+              centers: grp.centers,
+              piElectrons: grp.piElectrons,
+              fontSize,
+              tooltip: grp.tooltip,
+            });
+          }
+
+          if (items.length === 0) return null;
+          const piColor = isDark ? '#94a3b8' : '#475569';
+          const haloColor = 'var(--cb-bg-card, #ffffff)';
+          return (
+            <g className="pointer-events-none select-none">
+              {items.map((it) => {
+                const m = measureStackedPi(it.centers, it.piElectrons, it.fontSize);
+                const leftX = it.x - m.w / 2;
+                const idxX = leftX + m.piW;
+                const baseY = it.y + it.fontSize * 0.35;
+                return (
+                  <g key={it.key}>
+                    <title>{it.tooltip}</title>
+                    <text
+                      x={leftX}
+                      y={baseY}
+                      textAnchor="start"
+                      fill={piColor}
+                      stroke={haloColor}
+                      strokeWidth={Math.max(1.8, baseStroke * 1.1)}
+                      paintOrder="stroke"
+                      fontSize={it.fontSize}
+                      fontWeight={ATOM_FONT_WEIGHT}
+                    >
+                      Π
+                    </text>
+                    <text
+                      x={idxX}
+                      y={it.y - m.idxF * 0.12}
+                      textAnchor="start"
+                      fill={piColor}
+                      stroke={haloColor}
+                      strokeWidth={Math.max(1.5, baseStroke * 0.9)}
+                      paintOrder="stroke"
+                      fontSize={m.idxF}
+                      fontWeight={ATOM_FONT_WEIGHT}
+                    >
+                      {m.nStr}
+                    </text>
+                    <text
+                      x={idxX}
+                      y={it.y + m.idxF * 0.72}
+                      textAnchor="start"
+                      fill={piColor}
+                      stroke={haloColor}
+                      strokeWidth={Math.max(1.5, baseStroke * 0.9)}
+                      paintOrder="stroke"
+                      fontSize={m.idxF}
+                      fontWeight={ATOM_FONT_WEIGHT}
+                    >
+                      {m.mStr}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })()}
+
       {/* 3a-1b. Clar 开壳自由基红点（按最大键角空档 + 相对分子质心朝外平分线对称避键定位，零硬编码方向） */}
       {showDelocalizedPi &&
         (delocalizedPi?.openShellClar?.radicalAtomIds ?? []).length > 0 &&
@@ -2738,14 +3085,33 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })}
 
-      {/* 3.5 螺旋手性 (P)/(M) 标注（合并至 CIP R/S 开关，置于螺旋内腔中央） */}
+      {/* 3.5 螺旋手性 (P)/(M) 与轴手性 (Ra)/(Sa) 标注（与 R/S、E/Z 统一纳入 CIP 开关，优先置正上方并避碰原子与键） */}
       {showCipLabels && helicalChirality && (() => {
         const hTxt = `(${helicalChirality.label})`;
         const hW = measureArialTextWidth(hTxt, tm.F_sub) + tm.pad * 2;
         const hH = tm.F_sub + tm.pad * 1.4;
+        const minMolY = graph.atoms.reduce((m, a) => Math.min(m, a.pos_2d[1]), Infinity);
+        const topAnchorY = Number.isFinite(minMolY)
+          ? minMolY - tm.H_cap * 0.5 - tm.pad - hH * 0.5
+          : helicalChirality.center[1];
+        const candidates: Array<[number, number]> = [
+          [helicalChirality.center[0], topAnchorY],
+          [helicalChirality.center[0], helicalChirality.center[1]],
+        ];
+        const hitsAny = (cx: number, cy: number) => {
+          const box = { minX: cx - hW / 2, minY: cy - hH / 2, maxX: cx + hW / 2, maxY: cy + hH / 2 };
+          for (const p of badgePlacements.values()) {
+            if (rectsOverlap(box, p.box, tm.pad * 0.4)) return true;
+          }
+          for (const p of bondCipPlacements.values()) {
+            if (rectsOverlap(box, p.box, tm.pad * 0.4)) return true;
+          }
+          return false;
+        };
+        const [hx, hy] = candidates.find(([cx, cy]) => !hitsAny(cx, cy)) ?? candidates[0];
         return (
           <g
-            transform={`translate(${helicalChirality.center[0].toFixed(2)}, ${helicalChirality.center[1].toFixed(2)})`}
+            transform={`translate(${hx.toFixed(2)}, ${hy.toFixed(2)})`}
             className="cursor-help"
           >
             <title>{helicalChirality.tooltip}</title>
@@ -2773,6 +3139,51 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           </g>
         );
       })()}
+      {showCipLabels &&
+        (graph.stereo?.axial_centers ?? [])
+          .filter((ax) => ax.config === 'Ra' || ax.config === 'Sa')
+          .map((ax, axIdx) => {
+            const [id1, id2] = ax.axis_atoms;
+            const a1 = atomMap.get(id1);
+            const a2 = atomMap.get(id2);
+            if (!a1 || !a2) return null;
+            const mx = (a1.pos_2d[0] + a2.pos_2d[0]) / 2;
+            const my = (a1.pos_2d[1] + a2.pos_2d[1]) / 2;
+            const aTxt = `(${ax.config})`;
+            const aW = measureArialTextWidth(aTxt, tm.F_sub) + tm.pad * 1.8;
+            const aH = tm.F_sub + tm.pad * 1.2;
+            const ay = my - tm.H_cap * 0.5 - tm.pad - aH * 0.5;
+            return (
+              <g
+                key={`axial-cip-${axIdx}`}
+                transform={`translate(${mx.toFixed(2)}, ${ay.toFixed(2)})`}
+                className="cursor-help"
+              >
+                <title>{`轴手性构型 (${ax.config})`}</title>
+                <rect
+                  x={-aW / 2}
+                  y={-aH / 2}
+                  width={aW}
+                  height={aH}
+                  rx={tm.pad}
+                  fill={isDark ? '#4c1d95' : '#f3e8ff'}
+                  stroke={isDark ? '#c084fc' : '#7e22ce'}
+                  strokeWidth={1.0}
+                />
+                <text
+                  y={tm.F_sub * 0.36}
+                  textAnchor="middle"
+                  fill={isDark ? '#f3e8ff' : '#6b21a8'}
+                  fontSize={tm.F_sub}
+                  fontWeight={ATOM_FONT_WEIGHT}
+                  fontStyle="italic"
+                  {...textThickStroke(isDark ? '#f3e8ff' : '#6b21a8', tm.F_sub)}
+                >
+                  {aTxt}
+                </text>
+              </g>
+            );
+          })}
 
       {/* 4. 原子节点（重原子精准居中锚定 + 碳链杂原子垂直堆叠 H + 化学下标 + 孤对电子/电荷） */}
       {graph.atoms.map((atom, idx) => {

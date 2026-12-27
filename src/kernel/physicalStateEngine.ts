@@ -5,7 +5,7 @@
  *    实时计算每个分子的物理形态 (s) / (l) / (g) / (aq)，并显式区分「实测值」与「估算值」。
  */
 
-import { computeSummary } from './localKernel';
+import { computeSummary, isCovalentStructuralBond } from './localKernel';
 import { PERIODIC_ELEMENTS, type PeriodicElementRecord } from './periodicTableData';
 import { getAllSubstances, type SubstanceEntry } from './substanceEncyclopedia';
 import { resolveSubatomicParticleInfo } from './nuclearChemEngine';
@@ -1031,15 +1031,26 @@ function analyzeHeavyTopology(graph: ChemGraph) {
   return { heavyAtoms, heavyCount, heavyBonds, atomById, incBonds, hAdj, components, ringCount, inRingAtoms, bridgeEdges, totalH };
 }
 
-/** 计算共价分子图拓扑旋转对称数 σ（基于 3 轮 Weisfeiler–Lehman 轨道等价划分） */
+/** 计算共价分子图拓扑旋转对称数 σ（基于 3 轮 Weisfeiler–Lehman 轨道等价划分，芳香/共轭环键规范化避免 Kekulé 假破缺，支持 C2v 轴上固定原子） */
 function estimateSymmetryNumber(topo: ReturnType<typeof analyzeHeavyTopology>): number {
-  const { heavyAtoms, incBonds, totalH, ringCount } = topo;
+  const { heavyAtoms, incBonds, inRingAtoms, totalH, ringCount } = topo;
   const n = heavyAtoms.length;
   if (n <= 1) return 1;
+
+  // 识别共轭/芳香环原子，避免 Kekulé 单双键交替破坏分子图的真实对称性（如萘 D2h、薁 C2v、菲 C2v）
+  const conjRingAtom = new Set<number>();
+  for (const a of heavyAtoms) {
+    if (!inRingAtoms.has(a.id)) continue;
+    const bs = incBonds.get(a.id) ?? [];
+    if (a.is_aromatic || bs.some((b) => b.is_aromatic || b.order >= 2)) {
+      conjRingAtom.add(a.id);
+    }
+  }
+
   let labels = new Map<number, string>();
   for (const a of heavyAtoms) {
     const bs = incBonds.get(a.id) ?? [];
-    labels.set(a.id, `${a.atomic_num}:${bs.length}:${totalH(a)}:${a.is_aromatic ? 1 : 0}`);
+    labels.set(a.id, `${a.atomic_num}:${bs.length}:${totalH(a)}:${conjRingAtom.has(a.id) ? 1 : 0}`);
   }
   for (let round = 0; round < 3; round++) {
     const next = new Map<number, string>();
@@ -1047,7 +1058,11 @@ function estimateSymmetryNumber(topo: ReturnType<typeof analyzeHeavyTopology>): 
       const nbs = (incBonds.get(a.id) ?? [])
         .map((b) => {
           const other = b.from === a.id ? b.to : b.from;
-          return `${b.order}@${labels.get(other)}`;
+          const bondTag =
+            b.is_aromatic || (conjRingAtom.has(a.id) && conjRingAtom.has(other))
+              ? 'a'
+              : String(b.order);
+          return `${bondTag}@${labels.get(other)}`;
         })
         .sort()
         .join(',');
@@ -1057,7 +1072,7 @@ function estimateSymmetryNumber(topo: ReturnType<typeof analyzeHeavyTopology>): 
   }
   const orbits = new Map<string, number>();
   for (const l of labels.values()) orbits.set(l, (orbits.get(l) ?? 0) + 1);
-  // 全等价芳环（如苯 C6H6）：σ = 2 * n = 12
+  // 全等价芳环（如苯 C6H6 / 环己烷 C6H12）：σ = 2 * n = 12
   if (orbits.size === 1 && ringCount === 1 && n >= 5) return 2 * n;
   // 高度对称中心球形/四面体分子（如 CCl4 / 新戊烷 / 季戊四醇：中心原子唯一，4 条完全等同取代臂）
   if (orbits.get([...orbits.entries()].sort((a, b) => a[1] - b[1])[0][0]) === 1) {
@@ -1065,11 +1080,21 @@ function estimateSymmetryNumber(topo: ReturnType<typeof analyzeHeavyTopology>): 
     const quadEquiv = [...orbits.values()].some((cnt) => cnt === 4);
     if (maxDeg === 4 && quadEquiv) return 12;
   }
-  // 分子存在偶数重对称轨道时给保守旋转对称数（避免对无对称大分子高估 σ）
-  if (n <= 24 && [...orbits.values()].every((cnt) => cnt % 2 === 0)) {
-    // 稠环双芳环（如萘/蒽：2 个等价桥头 + 8 个外周）-> σ = 4
-    if (ringCount >= 2 && orbits.size <= 3 && n >= 10) return 4;
-    return 2;
+  if (n <= 28) {
+    const counts = [...orbits.values()];
+    const oddCounts = counts.filter((c) => c % 2 === 1);
+    const evenCounts = counts.filter((c) => c % 2 === 0);
+    if (oddCounts.length === 0) {
+      // D2h / 四重等价稠环（如萘 {2,4,4}、蒽 {2,4,4,4}、芘 {2,4,4,4,2}）-> σ = 4；
+      // 其余纯偶数配对体系（如菲 {2×7}、联苯、六螺烯）-> σ = 2
+      const quadOrbitCount = evenCounts.filter((c) => c % 4 === 0).length;
+      if (ringCount >= 2 && quadOrbitCount >= 2 && n >= 10) return 4;
+      return 2;
+    }
+    // C2v / C2 轴上含 1–3 个固定原子（如薁 2 个轴碳 + 4 对对称碳、吡啶、咔唑、甲苯）-> σ = 2
+    if (oddCounts.length <= 3 && oddCounts.every((c) => c === 1) && evenCounts.length >= 2) {
+      return 2;
+    }
   }
   return 1;
 }
@@ -1265,6 +1290,16 @@ function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): 
   }
 
   // 2) 逐原子累加 Joback ΔTb 与 Yalkowsky/Chickos ΔHf
+  let fusedConjJunctions = 0;
+  const conjRingAtoms = new Set<number>();
+  for (const a of heavyAtoms) {
+    if (!inRingAtoms.has(a.id)) continue;
+    const bs = incBonds.get(a.id) ?? [];
+    if (a.is_aromatic || bs.some((b) => b.is_aromatic || b.order >= 2)) {
+      conjRingAtoms.add(a.id);
+    }
+  }
+
   for (const a of heavyAtoms) {
     if (used.has(a.id)) continue;
     const z = a.atomic_num;
@@ -1278,8 +1313,21 @@ function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): 
     if (z === 6) {
       if (isRing) {
         if (hasArom || dblCount >= 1) {
-          if (h >= 1) { sumTb += 26.73; sumHf += 1.65; }
-          else { sumTb += 31.01; sumHf += 1.8; }
+          if (h >= 1) {
+            sumTb += 26.73;
+            sumHf += 1.68;
+          } else {
+            // 区分稠环桥头共轭碳（三邻接重原子均在环内，平面 π–π 堆叠刚性更强，Jain–Yalkowsky/Chickos aC_fused）与非稠合取代芳碳
+            const ringNbCount = bs.filter((b) => inRingAtoms.has(b.from === a.id ? b.to : b.from)).length;
+            const isFusedJunction = bs.length >= 3 && ringNbCount >= 3;
+            sumTb += 31.01;
+            if (isFusedJunction) {
+              fusedConjJunctions += 1;
+              sumHf += 2.45;
+            } else {
+              sumHf += 1.8;
+            }
+          }
         } else {
           if (h >= 2) { sumTb += 27.15; sumHf += 1.6; }
           else if (h === 1) { sumTb += 21.78; sumHf += 0.6; }
@@ -1352,6 +1400,38 @@ function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): 
     groupCount += 1;
   }
 
+  // 第一性原理非交替共轭稠环偶极内聚修正（Coulson–Rushbrooke 二分图检验）：
+  // 当稠环共轭子图非二分（含奇元共轭环，如薁 5-7 并环、荧蒽等）时，环间 π 电荷转移产生本征永久偶极矩，
+  // 增强晶格偶极-偶极内聚焓（无任何分子式/名称硬编码）。
+  if (topo.ringCount >= 2 && fusedConjJunctions >= 2 && conjRingAtoms.size >= 8) {
+    const color = new Map<number, number>();
+    let isNonBipartite = false;
+    for (const startId of conjRingAtoms) {
+      if (color.has(startId)) continue;
+      color.set(startId, 0);
+      const q: number[] = [startId];
+      while (q.length > 0 && !isNonBipartite) {
+        const cur = q.shift()!;
+        const c0 = color.get(cur)!;
+        for (const b of incBonds.get(cur) ?? []) {
+          const nb = b.from === cur ? b.to : b.from;
+          if (!conjRingAtoms.has(nb)) continue;
+          if (!color.has(nb)) {
+            color.set(nb, 1 - c0);
+            q.push(nb);
+          } else if (color.get(nb) === c0) {
+            isNonBipartite = true;
+            break;
+          }
+        }
+      }
+      if (isNonBipartite) break;
+    }
+    if (isNonBipartite) {
+      sumHf += 1.8;
+    }
+  }
+
   // Exact Stein & Brown (1994) boiling point correction
   const tb0 = 198.2 + sumTb;
   const tbKRaw =
@@ -1361,9 +1441,12 @@ function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): 
   const tbK = Math.max(10, tbKRaw);
 
   // Exact Yalkowsky UPPER melting point equation: Tm = ΔHm / ΔSm
+  // 叠加 Chickos–Acree 多稠环晶格平动/天平动熔化熵增量（防止 3–6 环稠芳烃熔点虚高）
   const phi = estimateFlexibilityPhi(topo);
   const sigma = estimateSymmetryNumber(topo);
-  const dSm = Math.max(25.0, 56.5 - R_GAS_J * Math.log(Math.max(1, sigma)) + 9.2 * phi);
+  const fusedRingEntropyBoost =
+    topo.ringCount >= 2 && fusedConjJunctions >= 2 ? 3.8 * (topo.ringCount - 1) : 0;
+  const dSm = Math.max(25.0, 56.5 - R_GAS_J * Math.log(Math.max(1, sigma)) + 9.2 * phi + fusedRingEntropyBoost);
   const tmKRaw = sumHf > 0.2 ? (sumHf * 1000) / dSm : tbK * 0.58;
   const tmKBase = Math.max(10, tmKRaw);
 
@@ -1544,8 +1627,25 @@ export function resolvePhysicalState(
   const hasMetal = metalAtoms.length > 0;
   const hasAlkali = graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num));
   const hasFormalIon = graph.atoms.some((a) => a.formal_charge !== 0);
-  const hasOppositeIonPair =
-    graph.atoms.some((a) => a.formal_charge > 0) && graph.atoms.some((a) => a.formal_charge < 0);
+  const posChargeAtoms = graph.atoms.filter((a) => a.formal_charge > 0);
+  const negChargeAtoms = graph.atoms.filter((a) => a.formal_charge < 0);
+  const hasOppositeIonPair = posChargeAtoms.length > 0 && negChargeAtoms.length > 0;
+  // 第一性原理区分「相邻成键配位键/偶极形式电荷 (D⁺–A⁻)」与「分离离子对 / 远距两性离子盐」：
+  // 若单连通中性分子中每个带正电原子都直接键合至带负电原子（且反之亦然），如 R3P⁺–Al⁻HR2、R3N⁺–BH3⁻、
+  // R2O⁺–BF3⁻、R3N⁺–O⁻、R–NO2 等，化学本质是电中性共价分子/分子型路易斯配合物，绝非高熔点离子盐！
+  const bondedPairSet = new Set<string>();
+  for (const b of graph.bonds) {
+    if (!isCovalentStructuralBond(b)) continue;
+    bondedPairSet.add(`${b.from}:${b.to}`);
+    bondedPairSet.add(`${b.to}:${b.from}`);
+  }
+  const isPureAdjacentDativeDipole =
+    topo.components === 1 &&
+    summary.net_charge === 0 &&
+    hasOppositeIonPair &&
+    posChargeAtoms.every((p) => negChargeAtoms.some((n) => bondedPairSet.has(`${p.id}:${n.id}`))) &&
+    negChargeAtoms.every((n) => posChargeAtoms.some((p) => bondedPairSet.has(`${n.id}:${p.id}`)));
+  const hasSeparatedOppositeIonPair = hasOppositeIonPair && !isPureAdjacentDativeDipole;
   const netChargeNonZero = summary.net_charge !== 0;
   const isAlkaliOrEarth = hasAlkali || graph.atoms.some((a) => ALKALINE_EARTH_METALS.has(a.atomic_num));
 
@@ -1591,8 +1691,8 @@ export function resolvePhysicalState(
     );
   }
 
-  if ((netChargeNonZero || hasOppositeIonPair) && !isTrueIonicSalt) {
-    // 凝聚相离子对 / 两性离子：在 Yalkowsky UPPER 基础上叠加静电偶极稳定化项（随体积衰减）
+  if ((netChargeNonZero || hasSeparatedOppositeIonPair) && !isTrueIonicSalt) {
+    // 凝聚相离子对 / 远距两性离子：在 Yalkowsky UPPER 基础上叠加静电偶极稳定化项（随体积衰减）
     const covEst = estimateCovalentPoints(topo);
     const elecBoostK = 95 / (1 + 0.08 * topo.heavyCount);
     const mpEst = Math.round(covEst.tmC + elecBoostK);
@@ -1608,7 +1708,7 @@ export function resolvePhysicalState(
       mpEst,
       null,
       tempC,
-      `凝聚相离子对物种（${hasOppositeIonPair ? '紧离子对/两性离子盐' : `净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}`} · Yalkowsky UPPER+静电修正 mp ≈ ${mpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      `凝聚相离子对物种（${hasSeparatedOppositeIonPair ? '紧离子对/两性离子盐' : `净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}`} · Yalkowsky UPPER+静电修正 mp ≈ ${mpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
     );
   }
 

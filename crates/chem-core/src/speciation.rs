@@ -1,12 +1,24 @@
 //! L0 Speciation & Medium Solver (`speciation.rs`):
-//! Computes real in-vessel chemical speciation before L2/L3 reaction enumeration:
-//! - Solvent dielectric / proticity / water activity (a_w)
-//! - Effective acidity (estimated pH) and concentrated dehydrating acid medium detection
-//! - Per-species ionic dissociation, protonation microspecies, and catalyst pre-activation flags
+//! Cleanly split into:
+//! - **L0a (Thermodynamic Medium & Equilibrium Speciation)**: solvent dielectric ε, proticity,
+//!   water activity (a_w), ionic dissociation, effective pH, and dehydrating acid medium detection.
+//! - **L0b (Catalyst Pre-Activation & Promoter Recognition)**: transition-metal hydrogenation
+//!   catalysts (Pd/Pt/Ni/Rh/Ru), Lewis-acid SEAr/Friedel-Crafts catalysts (FeX3/AlX3), Brønsted
+//!   acid promoters, and Pd(II)+PR3 -> Pd(0)L2 precatalyst activation (distinct from equilibrium).
 
 use crate::graph::ChemGraph;
 use crate::reactivity::{compute_atom_oxidation_states, profile_species, SpeciesReactivityProfile};
 use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalystActivationEvent {
+    pub catalyst_indices: Vec<usize>,
+    pub active_species: String,
+    /// `"hydrogenation_metal"` | `"lewis_acid_sear"` | `"bronsted_acid_promoter"` | `"pd0_cross_coupling"` | `"oxide_decomp"`
+    pub mechanism_class: String,
+    pub note: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +41,8 @@ pub struct SpeciesState {
 pub struct SpeciationReport {
     pub solvent: String,
     pub temp_k: f64,
+    /// Static relative dielectric constant ε_r of the reaction medium (L0a)
+    pub dielectric_eps: f64,
     pub water_activity: f64,
     pub is_protic: bool,
     pub is_nonpolar_aprotic: bool,
@@ -36,6 +50,9 @@ pub struct SpeciationReport {
     pub is_dehydrating_medium: bool,
     pub estimated_ph: Option<f64>,
     pub species: Vec<SpeciesState>,
+    /// L0b recognized active catalysts & pre-activation events
+    #[serde(default)]
+    pub l0b_catalysts: Vec<CatalystActivationEvent>,
     pub notes: Vec<String>,
 }
 
@@ -113,7 +130,24 @@ pub fn solve_speciation(
         0.0
     };
 
+    let dielectric_eps = match solv.as_str() {
+        "water" | "aqueous" | "h2o" => 78.4,
+        "dmso" => 46.7,
+        "dmf" => 36.7,
+        "mecn" => 37.5,
+        "meoh" => 32.7,
+        "protic_alcohol" | "etoh" => 24.5,
+        "acetone" => 20.7,
+        "dcm" => 8.9,
+        "anhydrous_thf" | "thf" => 7.6,
+        "toluene" => 2.38,
+        "ccl4" => 2.24,
+        "hexane" => 1.89,
+        _ => if has_water_reactant { 40.0 } else { 4.0 },
+    };
+
     let mut species = Vec::with_capacity(reactants.len());
+    let mut l0b_catalysts: Vec<CatalystActivationEvent> = Vec::new();
     let mut notes = Vec::new();
     let mut min_pka_acid: Option<f64> = None;
     let mut max_pka_base: Option<f64> = None;
@@ -142,10 +176,34 @@ pub fn solve_speciation(
         let is_tm_catalyst_precursor = g.atoms.len() == 1
             && matches!(g.atoms[0].atomic_num, 28 | 46 | 78 | 45 | 44 | 77)
             && g.atoms[0].formal_charge == 0;
+        let is_lewis_halide_cat = g.atoms.len() == 4
+            && g.atoms.iter().any(|a| matches!(a.atomic_num, 13 | 26))
+            && g.atoms
+                .iter()
+                .filter(|a| matches!(a.atomic_num, 17 | 35))
+                .count()
+                == 3;
+        if is_tm_catalyst_precursor {
+            l0b_catalysts.push(CatalystActivationEvent {
+                catalyst_indices: vec![idx],
+                active_species: format!("{}(0) 表面催化位点", prof.formula),
+                mechanism_class: "hydrogenation_metal".to_string(),
+                note: "L0b 识别零价过渡金属加氢/偶联催化剂".to_string(),
+            });
+        } else if is_lewis_halide_cat {
+            l0b_catalysts.push(CatalystActivationEvent {
+                catalyst_indices: vec![idx],
+                active_species: prof.formula.clone(),
+                mechanism_class: "lewis_acid_sear".to_string(),
+                note: "L0b 识别三卤化路易斯酸催化剂（亲电芳环取代/Friedel-Crafts 活化）".to_string(),
+            });
+        }
         let is_ox_rad = prof.is_radical && prof.oxidant_e0_v.map(|e| e >= 0.9).unwrap_or(false);
 
         let role_summary = if is_tm_catalyst_precursor {
             "过渡金属催化剂".to_string()
+        } else if is_lewis_halide_cat {
+            "路易斯酸催化剂".to_string()
         } else if dehyd_acid && is_anhydrous_or_neat {
             "浓脱水强酸".to_string()
         } else if is_strong_acid {
@@ -176,11 +234,36 @@ pub fn solve_speciation(
             is_strong_acid,
             is_strong_base,
             is_dehydrating_acid: dehyd_acid,
-            is_catalyst_precursor: is_tm_catalyst_precursor,
+            is_catalyst_precursor: is_tm_catalyst_precursor || is_lewis_halide_cat,
             is_oxidizing_radical: is_ox_rad,
             max_oxidation_state: max_os,
             role_summary,
         });
+    }
+
+    // L0b precatalyst + phosphine ligand pre-activation: Pd(II) + PR3 -> Pd(0)L2
+    let pd_idx = reactants.iter().position(|g| g.atoms.iter().any(|a| a.atomic_num == 46) && g.atoms.len() > 1);
+    let pr3_idx = reactants.iter().position(|g| g.atoms.iter().any(|a| a.atomic_num == 15) && g.atoms.iter().any(|a| a.atomic_num == 6));
+    if let (Some(pi), Some(li)) = (pd_idx, pr3_idx) {
+        if pi != li {
+            l0b_catalysts.push(CatalystActivationEvent {
+                catalyst_indices: vec![pi, li],
+                active_species: "Pd(0)L₂".to_string(),
+                mechanism_class: "pd0_cross_coupling".to_string(),
+                note: "L0b 预催化剂原位还原活化：Pd(II) + PR₃ → Pd(0)L₂".to_string(),
+            });
+        }
+    }
+    // L0b Brønsted acid promoter for multi-reactant catalysis (e.g. nitration, esterification, hydration)
+    for sp in &species {
+        if sp.is_strong_acid && reactants.len() >= 3 {
+            l0b_catalysts.push(CatalystActivationEvent {
+                catalyst_indices: vec![sp.index],
+                active_species: format!("H⁺ ({})", sp.formula),
+                mechanism_class: "bronsted_acid_promoter".to_string(),
+                note: "L0b 识别强质子酸助剂/催化介质".to_string(),
+            });
+        }
     }
 
     let is_dehydrating_medium = any_dehydrating_acid && water_activity < 0.05;
@@ -206,6 +289,7 @@ pub fn solve_speciation(
     SpeciationReport {
         solvent: solv,
         temp_k,
+        dielectric_eps,
         water_activity,
         is_protic,
         is_nonpolar_aprotic,
@@ -213,6 +297,7 @@ pub fn solve_speciation(
         is_dehydrating_medium,
         estimated_ph,
         species,
+        l0b_catalysts,
         notes,
     }
 }

@@ -3158,7 +3158,11 @@ export const InfiniteCanvas: React.FC = () => {
                         ) : estBarrier !== null ? (
                           <>
                             <span className="px-2 py-0.5 rounded-full cb-tone-kinetics border font-mono">
-                              ΔG‡ ≈ {estBarrier} kJ/mol
+                              ΔG‡ ≈ {estBarrier}
+                              {typeof lastSandboxReport.sigmaKjMol === 'number' && lastSandboxReport.sigmaKjMol > 0
+                                ? ` ± ${lastSandboxReport.sigmaKjMol}`
+                                : ''}{' '}
+                              kJ/mol
                             </span>
                             {lastSandboxReport.halfLifeLabel
                               ? lastSandboxReport.halfLifeLabel
@@ -3177,6 +3181,24 @@ export const InfiniteCanvas: React.FC = () => {
                           </>
                         ) : null}
                       </div>
+
+                      {(lastSandboxReport.selectivityRangeLabel || lastSandboxReport.lowConfidenceAbstain) && (
+                        <div
+                          className={`rounded px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed border ${
+                            lastSandboxReport.lowConfidenceAbstain ? 'cb-tone-warn' : 'cb-tone-accent'
+                          }`}
+                        >
+                          {lastSandboxReport.selectivityRangeLabel && (
+                            <div className="font-mono">{lastSandboxReport.selectivityRangeLabel}</div>
+                          )}
+                          {lastSandboxReport.lowConfidenceAbstain && (
+                            <div>
+                              {lastSandboxReport.refinementReason ||
+                                '竞争路径能垒差落在 2σ 不确定区间内，不强行单点排序；建议显式触发外部 DFT（ORCA/PySCF）或实验复核。'}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {showEnergyProfile && canDrawProfile && (() => {
                         const dg = profileDg ?? 0;

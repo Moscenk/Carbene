@@ -1521,6 +1521,10 @@ export interface WorkspaceState {
     stage1DeltaGKjMol?: number;
     kineticsSummary?: string;
     deltaGDaggerKjMol?: number;
+    sigmaKjMol?: number;
+    selectivityRangeLabel?: string;
+    lowConfidenceAbstain?: boolean;
+    refinementReason?: string | null;
     halfLifeLabel?: string;
     halfLifeSeconds?: number | null;
     barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | 'BEP-Eyring' | null;
@@ -4483,6 +4487,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     // Tier 1 异步预热：桌面端走原生 Tauri Rust IPC 并写入共享 LRU 缓存，Web 端走同源 WASM
     const chemRt = getChemRuntime();
     await chemRt.warmUp();
+    let v2Report: Awaited<ReturnType<typeof chemRt.runReactionEngineV2Async>> | null = null;
     if (selectedNodes.length >= 2) {
       await chemRt
         .generateGraphReactionsAsync({
@@ -4492,14 +4497,39 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           maxCandidates: 8,
         })
         .catch(() => undefined);
+      v2Report = await chemRt
+        .runReactionEngineV2Async({
+          reactants: selectedNodes.map((n) => n.graph),
+          tempK: engineConditions.tempK,
+          solvent: engineConditions.solvent,
+          observationWindowS: get().reactionHalfLifeThresholdSec ?? DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC,
+          maxCandidates: 6,
+        })
+        .catch(() => null);
     }
     let res = deduceUniverseSandboxReaction(selectedNodes, engineConditions);
+    if (v2Report && v2Report.candidates.length > 0 && res.matched) {
+      const topV2 = v2Report.candidates[0];
+      res = {
+        ...res,
+        sigmaKjMol: res.sigmaKjMol ?? topV2.sigmaKjMol,
+        selectivityRangeLabel:
+          v2Report.candidates.length >= 2 &&
+          typeof topV2.selectivityLowPct === 'number' &&
+          typeof topV2.selectivityHighPct === 'number'
+            ? `主路径选择性 ${topV2.selectivityPct.toFixed(1)}%（±1σ 区间 ${topV2.selectivityLowPct.toFixed(1)}%–${topV2.selectivityHighPct.toFixed(1)}%）`
+            : undefined,
+        lowConfidenceAbstain: Boolean(v2Report.lowConfidenceAbstain),
+        refinementReason: v2Report.refinementReason ?? null,
+      };
+    }
     if (res.matched && res.newNodes.length > 0 && (res.barrierSource == null || res.barrierSource === 'BEP-Eyring')) {
       try {
         const enriched = await enrichRuleProductBarrier(
           res.newNodes.map((bp) => bp.graph),
           engineConditions.tempK,
-          res.deltaGKjMol ?? null
+          res.deltaGKjMol ?? null,
+          res.reactionClass
         );
         if (enriched) {
           res = {
@@ -4961,6 +4991,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           stage1DeltaGKjMol: res.deltaGKjMol,
           kineticsSummary: res.kineticsSummary,
           deltaGDaggerKjMol: res.deltaGDaggerKjMol,
+          sigmaKjMol: res.sigmaKjMol,
+          selectivityRangeLabel: res.selectivityRangeLabel,
+          lowConfidenceAbstain: res.lowConfidenceAbstain,
+          refinementReason: res.refinementReason,
           halfLifeLabel: res.halfLifeLabel,
           curvedArrowSuggestions: res.curvedArrowSuggestions,
           mechanismName: res.mechanismName ?? mechPlanExisting.mechanismName,
@@ -5558,6 +5592,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         stage1DeltaGKjMol: res.deltaGKjMol,
         kineticsSummary: res.kineticsSummary,
         deltaGDaggerKjMol: res.deltaGDaggerKjMol,
+        sigmaKjMol: res.sigmaKjMol,
+        selectivityRangeLabel: res.selectivityRangeLabel,
+        lowConfidenceAbstain: res.lowConfidenceAbstain,
+        refinementReason: res.refinementReason,
         halfLifeLabel: res.halfLifeLabel,
         curvedArrowSuggestions: res.curvedArrowSuggestions,
         mechanismName: res.mechanismName ?? mechPlan.mechanismName,
@@ -5601,6 +5639,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           stage1DeltaGKjMol: res.deltaGKjMol,
           kineticsSummary: res.kineticsSummary,
           deltaGDaggerKjMol: res.deltaGDaggerKjMol,
+          sigmaKjMol: res.sigmaKjMol,
+          selectivityRangeLabel: res.selectivityRangeLabel,
+          lowConfidenceAbstain: res.lowConfidenceAbstain,
+          refinementReason: res.refinementReason,
           halfLifeLabel: res.halfLifeLabel,
           curvedArrowSuggestions: res.curvedArrowSuggestions,
           mechanismName: res.mechanismName ?? mechPlan.mechanismName,

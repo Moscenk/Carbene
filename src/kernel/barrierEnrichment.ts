@@ -18,12 +18,19 @@ export interface RuleBarrierEnrichment {
   productSmiles: string;
 }
 
+const BARRIER_GNN_AD_ELEMENTS = new Set([1, 6, 7, 8, 9, 15, 16, 17, 35, 53]);
+
 export async function enrichRuleProductBarrier(
   productGraphs: ChemGraph[],
   tempK = 298.15,
-  deltaGKjMol: number | null = null
+  deltaGKjMol: number | null = null,
+  reactionClass?: string | null
 ): Promise<RuleBarrierEnrichment | null> {
   if (!productGraphs || productGraphs.length === 0) return null;
+  // 纯无断键路易斯配位与酸碱质子转移不在有机共价断键 Barrier-GNN 适用域内，保留物理扩散/BEP 能垒
+  if (reactionClass === 'lewis_adduct' || reactionClass === 'proton_transfer' || reactionClass === 'acid_base') {
+    return null;
+  }
   const sorted = [...productGraphs].sort((a, b) => {
     const aOrg = a.atoms.some((x) => x.atomic_num === 6) ? 1 : 0;
     const bOrg = b.atoms.some((x) => x.atomic_num === 6) ? 1 : 0;
@@ -31,6 +38,10 @@ export async function enrichRuleProductBarrier(
     return b.atoms.length - a.atoms.length;
   });
   const pick = sorted[0];
+  // 适用域（AD）门控：含金属/类金属元素（如 Al/B/Fe/Mn/Cu 等）的有机金属/无机产物直接跳过有机小分子 Barrier-GNN
+  if (!pick.atoms.some((x) => x.atomic_num === 6) || !pick.atoms.every((x) => BARRIER_GNN_AD_ELEMENTS.has(x.atomic_num))) {
+    return null;
+  }
   let smiles = '';
   try {
     smiles = (await graphToSmilesWorker(pick)).trim();

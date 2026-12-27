@@ -74,7 +74,53 @@ function stripUiPayload(g: ChemGraph): ChemGraph {
   };
 }
 
-/** 规范化反应物 + 条件指纹，用于 LRU 缓存键 */
+/** 计算确定性拓扑指纹（区分所有构造异构体与立体/电荷/自由基态，杜绝同分异构体缓存碰撞如乙醇 vs 甲醚） */
+function computeGraphTopologyFingerprint(g: ChemGraph): string {
+  const f = computeSummary(g).formula;
+  const deg = new Map<number, number>();
+  const boSum = new Map<number, number>();
+  const atomById = new Map(g.atoms.map((a) => [a.id, a]));
+  for (const a of g.atoms) {
+    deg.set(a.id, 0);
+    boSum.set(a.id, 0);
+  }
+  for (const b of g.bonds) {
+    deg.set(b.from, (deg.get(b.from) ?? 0) + 1);
+    deg.set(b.to, (deg.get(b.to) ?? 0) + 1);
+    boSum.set(b.from, (boSum.get(b.from) ?? 0) + b.order);
+    boSum.set(b.to, (boSum.get(b.to) ?? 0) + b.order);
+  }
+  const nodeTag = (id: number): string => {
+    const a = atomById.get(id);
+    if (!a) return '?';
+    return `${a.atomic_num}d${deg.get(id) ?? 0}b${boSum.get(id) ?? 0}h${a.implicit_h || 0}q${a.formal_charge || 0}r${a.radical_electrons || 0}`;
+  };
+  // 1-hop Weisfeiler-Lehman 邻域精炼签名，区分所有同分异构体（包括 1- vs 2- 取代与支链异构）
+  const nbrMap = new Map<number, string[]>();
+  for (const a of g.atoms) nbrMap.set(a.id, []);
+  for (const b of g.bonds) {
+    nbrMap.get(b.from)?.push(`${b.order}:${nodeTag(b.to)}`);
+    nbrMap.get(b.to)?.push(`${b.order}:${nodeTag(b.from)}`);
+  }
+  const atomSigs = g.atoms
+    .map((a) => {
+      const nbs = (nbrMap.get(a.id) ?? []).sort().join(',');
+      return `${nodeTag(a.id)}(${nbs})`;
+    })
+    .sort()
+    .join(';');
+  const bondSigs = g.bonds
+    .map((b) => {
+      const u = nodeTag(b.from);
+      const v = nodeTag(b.to);
+      return u <= v ? `${u}-${b.order}-${v}` : `${v}-${b.order}-${u}`;
+    })
+    .sort()
+    .join(',');
+  return `${f}|A:${atomSigs}|B:${bondSigs}`;
+}
+
+/** 规范化反应物 + 条件指纹，用于 LRU 缓存键（含严格拓扑指纹，零异构体碰撞） */
 function buildReactionCacheKey(
   prefix: string,
   reactants: ChemGraph[],
@@ -83,14 +129,9 @@ function buildReactionCacheKey(
   extra = ''
 ): string {
   const molSigs = reactants
-    .map((g) => {
-      const f = computeSummary(g).formula;
-      const q = g.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
-      const rad = g.atoms.reduce((s, a) => s + (a.radical_electrons || 0), 0);
-      return `${f}:${g.atoms.length}:${g.bonds.length}:q${q}:r${rad}`;
-    })
+    .map(computeGraphTopologyFingerprint)
     .sort()
-    .join('+');
+    .join(' + ');
   return `${prefix}|${molSigs}|${Math.round(tempK * 10)}|${solvent.trim().toLowerCase()}|${extra}`;
 }
 

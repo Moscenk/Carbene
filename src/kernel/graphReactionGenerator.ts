@@ -5,25 +5,14 @@
  * 按连通分量拆分为独立产物，再用逐元素+电荷守恒与精确配对热力学/BEP 动力学筛选排序。
  */
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+import type { WasmGraphRxnCandidate } from './chemCoreWasm';
 import { getChemRuntime } from './runtime/chemRuntime';
 import { estimateKineticBarrierBep, profileSpeciesLocal } from './propertyReactivityEngine';
 import { estimateReactionDeltaGLocal } from './thermoLite';
 import type { CanvasNode, ChemGraph } from './types';
 
 export interface GenericGraphCandidate {
-  kind:
-    | 'proton_transfer'
-    | 'lewis_adduct'
-    | 'nucleophilic_addition'
-    | 'sn2_substitution'
-    | 'e2_elimination'
-    | 'electrophilic_addition'
-    | 'diels_alder'
-    | 'condensation_elimination'
-    | 'redox_hydride_oxidant'
-    | 'thermal_oxidation'
-    | 'electron_transfer_redox'
-    | 'acid_dehydration_redox';
+  kind: WasmGraphRxnCandidate['kind'];
   label: string;
   /** 参与本次基元图变换的两个反应物在输入数组中的下标 */
   reactantIndices: [number, number];

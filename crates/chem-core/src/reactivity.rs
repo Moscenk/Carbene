@@ -6,6 +6,8 @@
 
 use crate::descriptors::compute_summary;
 use crate::graph::ChemGraph;
+use crate::rings::perceive_rings_and_aromaticity;
+use crate::topology::MolTopology;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -528,7 +530,15 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
         }
     }
 
-    // Detect carboxylic acid (-COOH), inorganic oxyacids X(=O)_m(OH)_n (Pauling's rule: pKa ≈ 8 - 5m), alcohol (-OH), amine (-NH2/-NR2)
+    // Detect carboxylic acid (-COOH), phenol (Ar-OH), inorganic oxyacids X(=O)_m(OH)_n (Pauling's rule: pKa ≈ 8 - 5m), alcohol (-OH), aliphatic amine (-NH2/-NR2), arylamine (Ar-NH2)
+    let topo = MolTopology::from_graph(graph);
+    let ring_info = perceive_rings_and_aromaticity(graph, &topo);
+    let idx_by_id: HashMap<u32, usize> = graph
+        .atoms
+        .iter()
+        .enumerate()
+        .map(|(idx, a)| (a.id, idx))
+        .collect();
     for a in &graph.atoms {
         let nbs = &adj[&a.id];
         let has_h = a.implicit_h > 0 || nbs.iter().any(|(nid, _)| amap.get(nid).map(|x| x.atomic_num) == Some(1));
@@ -537,8 +547,16 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
             let attached_c = nbs.iter().find(|(nid, _)| amap.get(nid).map(|x| x.atomic_num) == Some(6));
             if let Some((cid, _)) = attached_c {
                 let is_cooh = adj[cid].iter().any(|(nn, ord)| *ord >= 2.0 && *nn != a.id && amap.get(nn).map(|x| x.atomic_num) == Some(8));
+                let is_aryl_c = idx_by_id
+                    .get(cid)
+                    .and_then(|&ci| ring_info.atom_is_aromatic.get(ci))
+                    .copied()
+                    .unwrap_or(false);
                 if is_cooh {
                     pka_acid = Some(pka_acid.map_or(4.7, |v| v.min(4.7)));
+                } else if is_aryl_c {
+                    // Phenolic -OH (Ar-OH): resonance-stabilized phenoxide, pKa ≈ 10.0
+                    pka_acid = Some(pka_acid.map_or(10.0, |v| v.min(10.0)));
                 } else {
                     pka_acid = Some(pka_acid.map_or(15.5, |v| v.min(15.5)));
                 }
@@ -566,20 +584,47 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
             }
         }
         if a.atomic_num == 7 && a.formal_charge == 0 && !nbs.iter().any(|(_, ord)| *ord >= 2.0) {
-            // 排除与不饱和碳/芳环/羰基/磺酰基/吸电子杂原子共轭的非碱性氮（酰胺、吡啶酮、萘啶酸、苯胺、O-磺酰羟胺等）
-            let is_conjugated_or_deactivated = nbs.iter().any(|(nid, _)| {
+            let n_in_ring = idx_by_id
+                .get(&a.id)
+                .and_then(|&ni| ring_info.atom_in_ring.get(ni))
+                .copied()
+                .unwrap_or(false);
+            let bonded_to_ewg_het = nbs.iter().any(|(nid, _)| {
                 let nb_z = amap.get(nid).map(|x| x.atomic_num).unwrap_or(0);
-                if matches!(nb_z, 7 | 8 | 15 | 16) {
-                    return true;
-                }
-                if nb_z == 6 {
-                    // 若邻接碳原子带有双键/三键/芳香键（如 C=O 酰胺、C=C 烯胺/吡啶酮、芳环苯胺），则孤对电子离域，不再是 pKa~10.5 脂肪胺
-                    return adj[nid].iter().any(|(_, ord2)| *ord2 >= 1.5);
-                }
-                false
+                matches!(nb_z, 7 | 8 | 15 | 16)
             });
-            if !is_conjugated_or_deactivated {
-                pka_conj_acid = Some(pka_conj_acid.map_or(10.5, |v| v.max(10.5)));
+            let bonded_to_carbonyl_or_alkene = nbs.iter().any(|(nid, _)| {
+                let nb_z = amap.get(nid).map(|x| x.atomic_num).unwrap_or(0);
+                if nb_z != 6 {
+                    return false;
+                }
+                let c_is_arom = idx_by_id
+                    .get(nid)
+                    .and_then(|&ci| ring_info.atom_is_aromatic.get(ci))
+                    .copied()
+                    .unwrap_or(false);
+                if c_is_arom {
+                    // Reject heteroaromatic carbonyls like pyridones (C=O)
+                    return adj[nid].iter().any(|(nn, ord2)| {
+                        *ord2 >= 2.0 && amap.get(nn).map(|x| x.atomic_num) == Some(8)
+                    });
+                }
+                adj[nid].iter().any(|(_, ord2)| *ord2 >= 1.5)
+            });
+            let bonded_to_aryl_c = nbs.iter().any(|(nid, _)| {
+                idx_by_id
+                    .get(nid)
+                    .and_then(|&ci| ring_info.atom_is_aromatic.get(ci))
+                    .copied()
+                    .unwrap_or(false)
+            });
+            if !bonded_to_ewg_het && !bonded_to_carbonyl_or_alkene {
+                if !bonded_to_aryl_c {
+                    pka_conj_acid = Some(pka_conj_acid.map_or(10.5, |v| v.max(10.5)));
+                } else if !n_in_ring {
+                    // Exocyclic arylamine (e.g. aniline Ar-NH2): pKa(BH+) ≈ 4.6 (protonated by strong acids, NOT aliphatic-strength base)
+                    pka_conj_acid = Some(pka_conj_acid.map_or(4.6, |v| v.max(4.6)));
+                }
             }
         }
     }

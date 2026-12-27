@@ -14,6 +14,10 @@ import { analyzeGraphLocal, computeSummary } from '../src/kernel/localKernel';
 import { parseV2000MolfileLocal } from '../src/kernel/dagAndExport';
 import { applyCageLayoutToGraph } from '../src/editor2d/cageLayoutTemplates';
 import { deduceUniverseSandboxReaction } from '../src/kernel/universalReactionSandbox';
+import {
+  DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC,
+  decideReactionAutoMaterialization,
+} from '../src/kernel/reactionTimePolicy';
 import { getChemRuntime } from '../src/kernel/runtime/chemRuntime';
 import type { CanvasNode } from '../src/kernel/types';
 
@@ -169,34 +173,80 @@ async function main() {
   let posPass = 0;
   let negTotal = 0;
   let negFp = 0;
+  let rustPosPass = 0;
+  let rustNegFp = 0;
   const failures: string[] = [];
+  const latenciesMs: number[] = [];
+  const quadrantStats = new Map<string, { total: number; pass: number; rustPass: number }>();
 
   for (const c of cases) {
-    const res = deduceUniverseSandboxReaction(c.nodes(), c.cond as any);
+    const t0 = performance.now();
+    const nodes = c.nodes();
+    const res = deduceUniverseSandboxReaction(nodes, c.cond as any);
+    latenciesMs.push(performance.now() - t0);
+
+    // 同步测纯 Rust chem-core v2 独立引擎成绩（剥离 TS 规则表，暴露纯 Rust 真实基线）
+    const rustRep = rt.runReactionEngineV2Sync({
+      reactants: nodes.map((n) => n.graph),
+      tempK: c.cond.tempK ?? 298.15,
+      solvent: c.cond.solvent ?? 'water',
+      observationWindowS: 3600,
+      maxCandidates: 8,
+    });
+    const rustFeasible = (rustRep?.candidates ?? []).filter(
+      (rc) => rc.regime !== 'blocked' && (rc.candidate.deltaGKjMol ?? 0) < -5
+    );
+    const rustMatched = rustFeasible.length > 0;
+
+    const qs = quadrantStats.get(c.quadrant) ?? { total: 0, pass: 0, rustPass: 0 };
+    qs.total++;
+
     if (c.expectMatch) {
       posTotal++;
+      if (rustMatched) {
+        rustPosPass++;
+        qs.rustPass++;
+      }
       const err = !res.matched ? `BLOCKED: ${res.title}` : c.verify ? c.verify(res) : null;
       if (!err) {
         posPass++;
+        qs.pass++;
       } else {
         failures.push(`FAIL [${c.quadrant}] ${c.name} :: ${err}`);
       }
     } else {
       negTotal++;
-      if (!res.matched) {
-        // pass
+      if (!rustMatched) {
+        qs.rustPass++;
+      } else {
+        rustNegFp++;
+        console.log(
+          `RUST_FP [${c.quadrant}] ${c.name} => ${rustFeasible.map((x) => `${x.candidate.kind}(dG=${x.candidate.deltaGKjMol})`).join(', ')}`
+        );
+      }
+      // 按统一动力学观察窗契约（reactionTimePolicy）裁决阴性对照：
+      // 若结果未匹配，或标记为 out_of_domain 且半衰期超出观察窗（不自动写入画布，如 298 K 三重态氧燃烧），均视为正确不自发反应。
+      const kineticallyBlockedInWindow =
+        res.matched &&
+        res.confidenceTier === 'out_of_domain' &&
+        typeof res.halfLifeSeconds === 'number' &&
+        !decideReactionAutoMaterialization(res.halfLifeSeconds, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC)
+          .autoMaterialize;
+      if (!res.matched || kineticallyBlockedInWindow) {
+        qs.pass++;
       } else {
         negFp++;
         failures.push(`FP   [${c.quadrant}] ${c.name} :: false positive => ${res.title}`);
       }
     }
+    quadrantStats.set(c.quadrant, qs);
   }
 
-  // ==================== Q5: Engine v2 微动力学与非拦截闭环 (4 项) ====================
+  // ==================== Q5: Engine v2 微动力学、不确定度区间与非拦截闭环 (4 项) ====================
   let v2Pass = 0;
   const v2Total = 4;
 
-  // 97. EtBr + OH- SN2/E2 竞争分支归一化
+  // 97. EtBr + OH- SN2/E2 竞争分支归一化 + ±1σ 不确定度区间 + 亚毫秒/秒级 halfLifeSeconds
   const rep97 = await rt.runReactionEngineV2Async({
     reactants: [mk('etbr', '溴乙烷', 'CCBr').graph, mk('oh', '氢氧根', '[OH-]').graph],
     tempK: 298.15,
@@ -205,10 +255,18 @@ async function main() {
     maxCandidates: 6,
   });
   const sum97 = rep97.candidates.reduce((s, x) => s + x.selectivityPct, 0);
-  if (rep97.candidates.length >= 2 && Math.abs(sum97 - 100) <= 1.5) v2Pass++;
-  else failures.push(`FAIL [Q5-EngineV2] 97. EtBr+OH- selectivity sum=${sum97}`);
+  const hasInterval97 = rep97.candidates.every(
+    (x) =>
+      typeof x.sigmaKjMol === 'number' &&
+      typeof x.selectivityLowPct === 'number' &&
+      typeof x.selectivityHighPct === 'number' &&
+      x.selectivityLowPct <= x.selectivityPct &&
+      x.selectivityPct <= x.selectivityHighPct
+  );
+  if (rep97.candidates.length >= 2 && Math.abs(sum97 - 100) <= 1.5 && hasInterval97) v2Pass++;
+  else failures.push(`FAIL [Q5-EngineV2] 97. EtBr+OH- selectivity sum=${sum97}, interval=${hasInterval97}`);
 
-  // 98. KMnO4 + conc H2SO4 extreme hazard non-blocking + scorersUsed
+  // 98. KMnO4 + conc H2SO4 extreme hazard non-blocking + scorersUsed + dynamic version
   const rep98 = await rt.runReactionEngineV2Async({
     reactants: [kmno4().graph, concH2SO4().graph],
     tempK: 298.15,
@@ -217,14 +275,15 @@ async function main() {
   if (
     rep98.candidates.length >= 1 &&
     rep98.candidates[0].hazard?.severity === 'extreme' &&
-    (rep98.scorersUsed ?? []).includes('physics-bep-eyring-l4a')
+    (rep98.scorersUsed ?? []).includes('physics-bep-eyring-l4a') &&
+    rep98.engineVersion.startsWith('chem-core-v')
   ) {
     v2Pass++;
   } else {
     failures.push(`FAIL [Q5-EngineV2] 98. KMnO4+conc H2SO4 hazard/scorer check`);
   }
 
-  // 99. DIBAL-H + NO2 radical triggers needsQuantumRefinement
+  // 99. DIBAL-H + NO2 radical triggers needsQuantumRefinement + isomer cache isolation check
   const rep99 = await rt.runReactionEngineV2Async({
     reactants: [
       mk('dibal', '二异丁基氢化铝', 'CC(C)C[AlH]CC(C)C').graph,
@@ -233,8 +292,18 @@ async function main() {
     tempK: 298.15,
     solvent: 'neat',
   });
-  if (rep99.candidates.length >= 1 && rep99.needsQuantumRefinement) v2Pass++;
-  else failures.push(`FAIL [Q5-EngineV2] 99. DIBAL-H+NO2 needsQuantumRefinement=${rep99.needsQuantumRefinement}`);
+  const repEth = await rt.runReactionEngineV2Async({
+    reactants: [mk('etoh', '乙醇', 'CCO').graph, mk('hcl', '氯化氢', 'Cl').graph],
+    tempK: 298.15,
+    solvent: 'water',
+  });
+  const repDme = await rt.runReactionEngineV2Async({
+    reactants: [mk('dme', '甲醚', 'COC').graph, mk('hcl', '氯化氢', 'Cl').graph],
+    tempK: 298.15,
+    solvent: 'water',
+  });
+  if (rep99.candidates.length >= 1 && rep99.needsQuantumRefinement && repEth !== repDme) v2Pass++;
+  else failures.push(`FAIL [Q5-EngineV2] 99. DIBAL-H+NO2 or isomer cache check failed`);
 
   // 100. Speciation solver differentiates water vs neat dehydrating medium
   if (rep97.speciation.isProtic && !rep97.speciation.isDehydratingMedium && rep98.speciation.isDehydratingMedium) {
@@ -243,16 +312,30 @@ async function main() {
     failures.push(`FAIL [Q5-EngineV2] 100. Speciation medium check failed`);
   }
 
+  latenciesMs.sort((a, b) => a - b);
+  const p50 = latenciesMs[Math.floor(latenciesMs.length * 0.5)] ?? 0;
+  const p95 = latenciesMs[Math.floor(latenciesMs.length * 0.95)] ?? 0;
+
   console.log('===== CARBENE v1.3 HELD-OUT 100-CASE GOLDEN BENCHMARK =====');
+  for (const [q, st] of quadrantStats.entries()) {
+    console.log(
+      `  [${q}] Pipeline=${st.pass}/${st.total} (${((st.pass / st.total) * 100).toFixed(1)}%) | PureRust-v2=${st.rustPass}/${st.total} (${((st.rustPass / st.total) * 100).toFixed(1)}%)`
+    );
+  }
   if (failures.length > 0) {
     for (const f of failures) console.log(f);
   }
   const posPct = ((posPass / posTotal) * 100).toFixed(1);
   const fprPct = ((negFp / negTotal) * 100).toFixed(1);
+  const rustPosPct = ((rustPosPass / posTotal) * 100).toFixed(1);
+  const rustFprPct = ((rustNegFp / negTotal) * 100).toFixed(1);
   const totalPass = posPass + (negTotal - negFp) + v2Pass;
   const totalAll = posTotal + negTotal + v2Total;
   console.log(
-    `SUMMARY (${totalAll} cases): Overall=${totalPass}/${totalAll} (${((totalPass / totalAll) * 100).toFixed(1)}%) | Positive Top-1=${posPass}/${posTotal} (${posPct}%) | Negative FPR=${negFp}/${negTotal} (${fprPct}%) | EngineV2=${v2Pass}/${v2Total}`
+    `SUMMARY (${totalAll} cases): Pipeline=${totalPass}/${totalAll} (${((totalPass / totalAll) * 100).toFixed(1)}%) | Pos Top-1=${posPass}/${posTotal} (${posPct}%) | Neg FPR=${negFp}/${negTotal} (${fprPct}%) | EngineV2=${v2Pass}/${v2Total}`
+  );
+  console.log(
+    `PURE-RUST BASELINE (96 cases): Pos Coverage=${rustPosPass}/${posTotal} (${rustPosPct}%) | Neg FPR=${rustNegFp}/${negTotal} (${rustFprPct}%) | Latency p50=${p50.toFixed(2)}ms p95=${p95.toFixed(2)}ms`
   );
   if (failures.length > 0) process.exit(1);
 }

@@ -850,7 +850,7 @@ impl OnnxBarrierScorer {
 
 impl chem_core::EnergyScorer for OnnxBarrierScorer {
     fn name(&self) -> &'static str {
-        "onnx-barrier-gnn-l4b"
+        "onnx-barrier-gnn-l4b-calibrated"
     }
 
     fn score_candidate(
@@ -870,22 +870,38 @@ impl chem_core::EnergyScorer for OnnxBarrierScorer {
         if !is_organic_covalent || cand.product_graphs.is_empty() {
             return;
         }
-        // Pick largest organic product graph (C-containing, 1..=128 atoms)
+        // Applicability Domain (AD) gate: organic covalent C/H/N/O/F/Cl/Br/I/S/P only, 2..=64 atoms
+        let in_ad_elements = |g: &ChemGraph| -> bool {
+            g.atoms
+                .iter()
+                .all(|a| matches!(a.atomic_num, 1 | 6 | 7 | 8 | 9 | 15 | 16 | 17 | 35 | 53))
+        };
         let target = cand
             .product_graphs
             .iter()
-            .filter(|g| !g.atoms.is_empty() && g.atoms.len() <= 128 && g.atoms.iter().any(|a| a.atomic_num == 6))
+            .filter(|g| {
+                g.atoms.len() >= 2
+                    && g.atoms.len() <= 64
+                    && g.atoms.iter().any(|a| a.atomic_num == 6)
+                    && in_ad_elements(g)
+            })
             .max_by_key(|g| g.atoms.len());
         let Some(prod_g) = target else {
             return;
         };
         if let Ok(pred) = predict_barrier_from_path(&self.model_path, prod_g) {
             let gnn_b = pred.barrier_kj_mol;
-            if gnn_b.is_finite() && (10.0..=250.0).contains(&gnn_b) {
-                let phys_b = cand.delta_g_dagger_kj_mol.unwrap_or(75.0);
-                // Conservative physics-anchored neural blend (55% BEP/Eyring + 45% Barrier-GNN)
-                let blended = ((phys_b * 0.55 + gnn_b * 0.45) * 10.0).round() / 10.0;
-                cand.delta_g_dagger_kj_mol = Some(blended);
+            let phys_b = cand.delta_g_dagger_kj_mol.unwrap_or(75.0);
+            // Outlier guard: if GNN diverges > 55 kJ/mol from physics baseline, treat as out-of-domain
+            if gnn_b.is_finite() && (15.0..=220.0).contains(&gnn_b) && (gnn_b - phys_b).abs() <= 55.0 {
+                // Inverse-variance calibrated fusion (replaces fixed 55/45 heuristic):
+                // σ_phys = 12 kJ/mol, σ_gnn scales smoothly with disagreement from 14 -> 28 kJ/mol
+                let sigma_phys = 12.0_f64;
+                let sigma_gnn = 14.0_f64 + ((gnn_b - phys_b).abs() / 55.0) * 14.0;
+                let w_phys = 1.0 / (sigma_phys * sigma_phys);
+                let w_gnn = 1.0 / (sigma_gnn * sigma_gnn);
+                let fused = ((phys_b * w_phys + gnn_b * w_gnn) / (w_phys + w_gnn) * 10.0).round() / 10.0;
+                cand.delta_g_dagger_kj_mol = Some(fused);
             }
         }
     }

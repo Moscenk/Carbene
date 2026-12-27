@@ -1,7 +1,7 @@
 # Carbene v1.3+ 务实路线图（P0–P3）
 
 > 更新时间：2026-12-27  
-> 适用基线：`v1.2.4`（183 / 183 TS 回归通过，Rust `chem-core` 53 / 53 通过）  
+> 当前版本：**`v1.3.0`**（186 / 186 TS 回归通过，Rust `chem-core` 56 / 56 通过；100 例冻结 Held-out 基准见 `docs/BENCHMARK_v1.3.0.md`：总管线 100/100、纯 Rust 独立基线 76/76、阴性 FPR 0/20，p50=5.28ms / p95=17.72ms）  
 > 约束：遵循根目录 `AGENTS.md`；化学内核单一事实来源保持在纯 Rust `crates/chem-core`。
 
 ---
@@ -18,13 +18,14 @@
 
 ## 1. 当前基线与问题
 
-### 1.1 已有基础
+### 1.1 已有基础（截至 `v1.3.0` 已落地闭环）
 
-- `crates/chem-core/src/engine.rs`：Trait 驱动的六边形管线（`ReactionOperator` / `EnergyScorer` / `HazardEvaluator`）、L5 Eyring 微动力学选择性、`needs_quantum_refinement` 标记。
-- `crates/chem-core/src/speciation.rs`：L0 介质/水活度/浓酸/催化剂前体启发式画像。
-- `src/kernel/runtime/chemRuntime.ts`：`IChemRuntime` Tier 0 同步 WASM / Tier 1 异步 Tauri IPC 路由与 LRU 缓存。
-- `scripts/benchmark-heldout.ts`：已扩展为 100 例六象限基准（含 20 例阴性对照），但尚未作为冻结基线发布。
-- 当前未提交原型：`OnnxBarrierScorer` 以固定 `55% BEP + 45% Barrier-GNN` 混合有机共价路径能垒——只能作为原型，不能作为校准后的最终方案。
+- `crates/chem-core/src/speciation.rs`：已完成 **L0a（介电常数 $\varepsilon_r$/水活度/解离/pH/脱水酸）** 与 **L0b（过渡金属加氢/路易斯酸 SEAr/Pd(0)L₂ 预活化/质子酸助剂）** 显式拆分，并直接驱动 `graph_rxn.rs`。
+- `crates/chem-core/src/engine.rs`：Trait 驱动的六边形管线、L4a 标准态熵修正与 Born 隐式溶剂化修正、L5 Eyring 微动力学选择性与 `±1σ` 区间传播、可逆性物理判据、`2σ` `low_confidence_abstain` 拒答标记，以及 **P3 Sans-I/O `ReactionSession`** 确定性状态机。
+- `src-tauri/src/sidecar_onnx_suite.rs`：`OnnxBarrierScorer` 已由固定 `55/45` 升级为 **AD 适用域门控 + 逆方差校准融合**（`onnx-barrier-gnn-l4b-calibrated`）。
+- `src/kernel/runtime/chemRuntime.ts`：`IChemRuntime` Tier 0 同步 WASM / Tier 1 异步 Tauri IPC 路由 + **1-hop WL 拓扑指纹 LRU 缓存**（零异构体碰撞）；主界面的 `useWorkspaceStore.ts` 与 `InfiniteCanvas.tsx` 已接入 v2 不确定度与低置信拒答 UI；`localKernel.ts` L1 感知已同步委托纯 Rust `chem-core`。
+- `docs/BENCHMARK_v1.3.0.md`：100 例六象限双列基准（Pipeline + PureRust-v2）已正式冻结，二者均达到正例 `76/76 (100%)`、阴性 FPR `0/20 (0%)`、`p95 = 17.72 ms`。
+- 后续（`v1.4+`）演进重点：将冻结基准进一步扩充至 300–500 例陌生文献反应、持续下沉 `src/kernel/*.ts` 冗余化学规则进纯 Rust、按需接入 L4b-3D 反应型 MLIP 与用户显式触发的外部 DFT（ORCA/PySCF）Tier 3 精修。
 
 ### 1.2 必须修正的认知
 

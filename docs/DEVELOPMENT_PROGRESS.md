@@ -1,11 +1,11 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-27 | 当前版本：**`v1.2.5`** | 回归测试：**`185 / 185 PASS`** | Rust `chem-core` 单测：**`54 / 54 PASS`** | Held-out 基准：**`18/18 (100%)` · `FPR 0%`（旧版）**
-> 开发红线与规范约束见根目录 `AGENTS.md`。下一阶段务实路线见 `docs/ROADMAP_P0_P3.md`。
+> 更新时间：2026-12-27 | 当前版本：**`v1.3.0`** | 回归测试：**`186 / 186 PASS`** | Rust `chem-core` 单测：**`56 / 56 PASS`** | Held-out 100 例冻结基准：**Pipeline `100/100 (100%)` · PureRust-v2 `76/76 (100%)` · `FPR 0%`**
+> 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.2.4）
+## 一、当前已完成进度（v1.1.0 → v1.3.0）
 
 ### 1. 工作台 UI / 布局 / 双语国际化
 - **右侧双栏定稿**：
@@ -42,7 +42,23 @@
 - **复合运行时门面 `IChemRuntime`（`src/kernel/runtime/chemRuntime.ts`）**：
   - 严格分层路由：**Tier 0 同步快路径**（主线程同源 `chem-core-wasm`）、**Tier 1 异步算力路径**（桌面端优先走原生 Tauri Rust IPC，Web 端回退 WASM）与 `(CanonicalReactionHash, ConditionFingerprint)` LRU 结果缓存，业务层与平台实现彻底解耦。
   - 同步收紧 2D 过渡金属 `*`（外推 `0.2×pad`、基线 `+0.1×H_cap`）与孤对电子（`0.5×pad`）间距。
-- **Held-out 黄金反应基准测试（`scripts/benchmark-heldout.ts`）与回归 `#182`**：覆盖有机、无机、多组分/配位、高危非拦截、微动力学与阴性对照 6 大象限，实测 **Top-1 `18/18 (100%)`、阴性假阳性率 `0/4 (0%)`**，`182 / 182 PASS`、`53 / 53` Rust 单测全绿。
+- **Held-out 黄金反应基准测试（`scripts/benchmark-heldout.ts`）与回归 `#182`**：覆盖有机、无机、多组分/配位、高危非拦截、微动力学与阴性对照 6 大象限。
+
+### 5. `v1.3.0` P0–P3 核心架构闭环、纯 Rust 通用引擎跃升与 2D/相态第一性原理精修
+- **纯 Rust `chem-core` 六边形多保真度引擎全面升级（`speciation.rs` / `engine.rs` / `graph_rxn.rs` / `reactivity.rs`）**：
+  - **L0a / L0b 显式拆分**：L0a 求解介质介电常数 $\varepsilon_r$、水活度 $a_w$、解离态与 `pH`；L0b 独立识别零价过渡金属加氢催化剂、路易斯酸催化剂（`FeX3/AlX3`）、`Pd(II)+PR3 -> Pd(0)L2` 预活化与多组分质子酸助剂，彻底消除 `speciation` 死代码。
+  - **L4a/L4b 物理与神经融合**：`PhysicsBepScorer` 接入溶液标准态熵修正（`1 atm -> 1 M`）与基于 $\varepsilon_r$ 的 Born 隐式溶剂化修正；`src-tauri` 中 `OnnxBarrierScorer` 升级为 **适用域（AD）门控 + 逆方差校准融合**（替代固定 `55/45`）；前端 `barrierEnrichment.ts` 同步增加金属元素与无断键配位反应类 AD 门控。
+  - **L5 不确定度传播、可逆性判据与 P3 Sans-I/O `ReactionSession`**：按逆反应能垒 $k_{\text{rev}} \cdot t_{\text{obs}}$ 判定动力学/热力学控制；输出 `half_life_seconds`、`sigma_kj_mol`、`[selectivity_low_pct, selectivity_high_pct]` 与 `2σ` `low_confidence_abstain` 低置信拒答标记并正式接入主界面反应面板；落地纯同步 `ReactionSession` 渐进精修状态机与 `EvidencePatch` 逆方差更新。
+  - **纯 Rust 通用算子大幅扩充 & 零分子式硬编码**：清零 `graph_rxn.rs` 中所有分子式字符串比对与 Channel J 写死标题，改用纯图拓扑谓词；新增游离碱金属旁观离子放行、FLP 大位阻惩罚（清零阴性 FP）、非配位溶剂氢化铝二聚体解离代价、强氢负离子对弱杂原子单键（`P–S`/`P–P`/`S–S`，如 $\text{P}_4\text{S}_3 + \text{DIBAL-H}$）还原开笼通道、芳香酚/苯胺精准 `pKa` 识别，以及催化加氢、SEAr、水相沉淀/产气、$E^\circ$ 驱动金属/卤素氧化还原、Fischer 酯化、Prilezhaev 环氧化、卤化物水解、酸酐酰基取代与单组分热分解等通用通道。
+- **TS → Rust 单一事实源迁移与异构体缓存防碰撞**：
+  - `localKernel.ts` 的 `analyzeGraphLocal` 同步委托纯 Rust `analyze_graph_json`（过滤非共价虚线键保价态隔离），彻底收敛 L1 感知/孤对/HBD/HBA/诊断双写漂移。
+  - `chemRuntime.ts` 升级 1-hop Weisfeiler–Lehman 邻域拓扑指纹，根除乙醇/甲醚等同分异构体 LRU 缓存碰撞；消除顶部反应说明与下方核算卡片的 $\Delta G / \Delta G^\ddagger$ 数值打架。
+- **2D $\Pi_m^n$ 无魔法数几何标注与手性全家族正上方优先（`MoleculeSvg.tsx`）**：
+  - 仅在开启大 $\pi$ 键且关闭电子密度热图时显示标准堆叠上下标 $\Pi_m^n$；环内字号按可用内接半径闭式反推无魔法数，薁跨环大圈自动选最大凸瓣只标整体 $\Pi_{10}^{10}$，Clar 剩余定域双键环留空，开链/V 型弧正下方优先并全图避碰；手性 `(R)/(S)`、`(E)/(Z)`、`(P)/(M)`、`(Ra)/(Sa)` 统一正上方优先并避碰。
+- **第一性原理相态/熔点精修（`physicalStateEngine.ts`）**：
+  - 新增 `isPureAdjacentDativeDipole` 区分相邻成键配位键偶极（`D⁺–A⁻`）与分离离子对/两性离子盐，消除中性路易斯配合物误判高熔点离子盐。
+  - 改进 WL 共轭环对称数 $\sigma$（消除 Kekulé 假破缺、支持 $C_{2v}$ 轴上固定原子）、稠环桥头共轭碳 `ΔHf`、Coulson–Rushbrooke 二分图检验非交替偶极内聚修正与 Chickos–Acree 多稠环熵项：薁从误判 `(l) 24 °C` 精准修正为 **`(s) 96 °C`**（实测 `99.5 °C`）。
+- **100 例 Held-out 黄金基准冻结（`docs/BENCHMARK_v1.3.0.md`）**：总管线 **`100/100 (100%)`**、纯 Rust 独立基线从 **`28.9%` 跃升至 `76/76 (100%)`**、阴性 FPR 双双 **`0/20 (0.0%)`**，端到端 `p50 = 5.28 ms`、`p95 = 17.72 ms`；回归测试推进至 **`186 / 186 PASS`**、Rust 单测 **`56 / 56 PASS`**。
 
 ---
 

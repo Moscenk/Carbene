@@ -2256,6 +2256,43 @@ export function deduceGeneralInorganicAndOrganicRules(
       cond,
     });
   }
+  // 金属硫化物正盐（Na2S / K2S 等）+ 强酸（HCl / H2SO4）→ 金属盐 + 剧毒 H2S↑（足量完全质子化，不拦截并附剧毒提醒）
+  const sulfideSalt = selectedNodes.find((n) => {
+    const f = computeSummary(n.graph).formula;
+    return f === 'Na2S' || f === 'K2S';
+  });
+  if (sulfideSalt && (hcl || h2so4) && selectedNodes.length === 2) {
+    const acid = (hcl ?? h2so4)!;
+    const sf = computeSummary(sulfideSalt.graph).formula;
+    const mz = sf === 'K2S' ? 19 : 11;
+    const mZh = mz === 19 ? '钾' : '钠';
+    const mSym = mz === 19 ? 'K' : 'Na';
+    const gH2sProd = mkGraph('gr-h2s-acid', [{ id: 1, z: 16, x: 0, y: 0, ih: 2, lp: 2 }], []);
+    const saltProd = hcl
+      ? { title: `氯化${mZh} (${mSym}Cl)`, graph: gMetalHalide(mz, 1, 17) }
+      : { title: `硫酸${mZh} (${mSym}₂SO₄)`, graph: gMetalSulfate(mz, 1) };
+    const resSulfide = buildBalancedResult({
+      reactantNodes: [sulfideSalt, acid],
+      products: [
+        saltProd,
+        { title: '硫化氢 (H₂S)', graph: gH2sProd },
+      ],
+      title: hcl
+        ? `硫化物与强酸复分解（${mSym}₂S + 2 HCl → 2 ${mSym}Cl + H₂S↑）`
+        : `硫化物与强酸复分解（${mSym}₂S + H₂SO₄ → ${mSym}₂SO₄ + H₂S↑）`,
+      summary: `强酸将二元弱酸根 S²⁻ 完全质子化生成剧毒、有臭鸡蛋气味的硫化氢气体（H₂S↑）及相应${mZh}盐。`,
+      stepLabel: '强酸制弱酸',
+      reagentsText: '完全质子化产气',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -56,
+      cond,
+    });
+    if (resSulfide) {
+      resSulfide.safetyWarning =
+        '极高危剧毒气体警告：硫化物正盐遇强酸会迅速逸出剧毒且易燃的硫化氢气体（H₂S↑，高浓度可瞬间麻痹嗅觉并致人窒息死亡），必须在高效通风橱中操作并配备碱液吸收装置！';
+      return resSulfide;
+    }
+  }
   const na2s2o3 = get('Na2O3S2');
   if (na2s2o3 && (h2so4 || hcl)) {
     const acid = (h2so4 ?? hcl)!;

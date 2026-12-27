@@ -13394,6 +13394,97 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #186：v1.3.0 薁/稠环第一性原理熔点估算 + 中性配位键相态不误判离子盐 + P4S3+DIBAL-H 开笼/二聚体校正 + 异构体 LRU 缓存隔离 + L0a/L0b & P2 不确定度区间
+  try {
+    const { getChemRuntime } = await import('../src/kernel/runtime/chemRuntime');
+    const { enrichRuleProductBarrier } = await import('../src/kernel/barrierEnrichment');
+    const rt = getChemRuntime();
+    await rt.warmUp();
+    rt.clearCache();
+
+    // 1. 薁（非交替 5-7 稠环，实测 mp 99.5°C）必须由第一性原理估为固态（mp 60–130°C），不再错估 24°C 液态
+    const azuleneG = parseSmilesV08('c1ccc2cccc2cc1');
+    const azState = resolvePhysicalState(azuleneG, 298.15, 'neat', 'unlisted_azulene_test');
+    if (azState.state !== 's' || azState.mpC === null || azState.mpC < 60 || azState.mpC > 135) {
+      throw new Error(`Azulene first-principles phase/mp error: ${JSON.stringify(azState)}`);
+    }
+
+    // 2. 相邻成键配位键偶极 D⁺–A⁻（如 Me3N⁺–BH3⁻、P4S3→AlH(i-Bu)2）绝不可误判为「紧离子对/两性离子盐」
+    const amineBorane = parseSmilesV08('C[N+](C)(C)[BH3-]');
+    const abState = resolvePhysicalState(amineBorane, 298.15, 'toluene', 'unlisted_me3n_bh3');
+    if (abState.reason.includes('紧离子对/两性离子盐')) {
+      throw new Error(`Adjacent dative adduct misclassified as ionic salt: ${abState.reason}`);
+    }
+
+    // 3. P4S3 + DIBAL-H 在甲苯中优先检出氢负离子还原开笼/裂解（而非仅停留在忽略二聚体的单体配位），且有机铝产物跳过有机小分子 Barrier-GNN
+    const p4s3Valid = parseSmilesV08('S1P2SP3P2P1S3');
+    const dibalG = parseSmilesV08('CC(C)C[AlH]CC(C)C');
+    const p4Rep = await rt.runReactionEngineV2Async({
+      reactants: [p4s3Valid, dibalG],
+      tempK: 298.15,
+      solvent: 'toluene',
+      observationWindowS: 3600,
+      maxCandidates: 6,
+    });
+    const topP4 = p4Rep.candidates[0];
+    if (!topP4 || topP4.candidate.kind !== 'hydride_reduction_quench') {
+      throw new Error(`Expected P4S3 + DIBAL-H top pathway hydride_reduction_quench, got ${topP4?.candidate.kind} (dG=${topP4?.candidate.deltaGKjMol})`);
+    }
+    const gnnSkip = await enrichRuleProductBarrier([topP4.candidate.productGraph], 298.15, -80, 'hydride_reduction_quench');
+    if (gnnSkip !== null) {
+      throw new Error(`Barrier-GNN AD gate should skip Al-containing organometallic product, got ${JSON.stringify(gnnSkip)}`);
+    }
+
+    // 4. LRU 缓存严格按 1-hop WL 拓扑指纹区分同分异构体（乙醇 CCO vs 甲醚 COC 绝不碰撞）
+    const etohG = parseSmilesV08('CCO');
+    const dmeG = parseSmilesV08('COC');
+    const hclG = parseSmilesV08('Cl');
+    const repE = await rt.runReactionEngineV2Async({ reactants: [etohG, hclG], tempK: 298.15, solvent: 'water' });
+    const repD = await rt.runReactionEngineV2Async({ reactants: [dmeG, hclG], tempK: 298.15, solvent: 'water' });
+    if (repE === repD) {
+      throw new Error('LRU cache collided constitutional isomers CCO vs COC');
+    }
+
+    // 5. P2 不确定度传播与 L0a/L0b 拆分（EtBr + OH- 输出 ±1σ 选择性区间；C2H4 + H2 + Pd 识别 L0b 催化剂）
+    const sn2Rep = await rt.runReactionEngineV2Async({
+      reactants: [parseSmilesV08('CCBr'), parseSmilesV08('[OH-]')],
+      tempK: 298.15,
+      solvent: 'water',
+      observationWindowS: 3600,
+      maxCandidates: 6,
+    });
+    const topSn2 = sn2Rep.candidates[0];
+    if (
+      !topSn2 ||
+      typeof topSn2.sigmaKjMol !== 'number' ||
+      typeof topSn2.selectivityLowPct !== 'number' ||
+      typeof topSn2.selectivityHighPct !== 'number' ||
+      !(topSn2.selectivityLowPct <= topSn2.selectivityPct && topSn2.selectivityPct <= topSn2.selectivityHighPct)
+    ) {
+      throw new Error(`P2 uncertainty interval missing/invalid: ${JSON.stringify(topSn2)}`);
+    }
+    const pdRep = await rt.runReactionEngineV2Async({
+      reactants: [parseSmilesV08('C=C'), parseSmilesV08('[H][H]'), parseSmilesV08('[Pd]')],
+      tempK: 298.15,
+      solvent: 'protic_alcohol',
+    });
+    if (!pdRep.speciation.l0bCatalysts?.some((c) => c.mechanismClass === 'hydrogenation_metal')) {
+      throw new Error(`L0b catalyst event missing for Pd hydrogenation: ${JSON.stringify(pdRep.speciation)}`);
+    }
+
+    results.push({
+      name: '回归测试 #186：v1.3.0 薁第一性原理熔点 + 配位键相态修正 + P4S3/DIBAL-H 开笼与 AD 门控 + 异构体缓存隔离 + P2 不确定度区间',
+      ok: true,
+      detail: `azulene=${azState.state}(mp=${azState.mpC}°C) | P4S3+DIBAL=${topP4.candidate.kind}(dG=${topP4.candidate.deltaGKjMol}) | SN2 sel=${topSn2.selectivityPct}%[${topSn2.selectivityLowPct}-${topSn2.selectivityHighPct}%] σ=${topSn2.sigmaKjMol}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #186：v1.3.0 薁第一性原理熔点 + 配位键相态修正 + P4S3/DIBAL-H 开笼与 AD 门控 + 异构体缓存隔离 + P2 不确定度区间',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

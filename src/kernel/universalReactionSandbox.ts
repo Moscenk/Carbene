@@ -370,6 +370,11 @@ export interface SandboxDeductionResult {
   /** 动力学能垒 ΔG‡ 摘要 */
   kineticsSummary?: string;
   deltaGDaggerKjMol?: number;
+  /** P2 不确定度传播：能垒标准差 σ (kJ/mol)、竞争选择性区间与 2σ 低置信拒答标记 */
+  sigmaKjMol?: number;
+  selectivityRangeLabel?: string;
+  lowConfidenceAbstain?: boolean;
+  refinementReason?: string | null;
   halfLifeLabel?: string;
   halfLifeSeconds?: number | null;
   /** 能垒数据来源：物理实算 / GNN 估算 / BEP-Eyring 经验模型 / 未计算；UI 不得混淆来源 */
@@ -1038,11 +1043,16 @@ function deduceMultiReactantMixture(
       const catNodeIds = (bestMultiRust.catalystIndices ?? [])
         .map((ci) => selectedNodes[ci]?.id)
         .filter((id): id is string => Boolean(id));
+      // 催化型通道（如催化加氢、路易斯酸/混酸 SEAr）中的催化剂按非消耗 catalystNodeIds 保留；
+      // 化学计量酸促氧化还原（如 K4[Fe(CN)6] + KMnO4 + 稀H2SO4）中酸作为反应物参与配平。
+      const isTrueCatalystKind =
+        bestMultiRust.kind === 'catalytic_hydrogenation' ||
+        bestMultiRust.kind === 'sear_substitution';
       const participatingRefs = Array.from(
         new Set([
           `existing:${rNodeA.id}`,
           `existing:${rNodeB.id}`,
-          ...catNodeIds.map((cid) => `existing:${cid}`),
+          ...(!isTrueCatalystKind ? catNodeIds.map((cid) => `existing:${cid}`) : []),
         ])
       );
       const newNodes = bestMultiRust.productGraphs.map((pg, idx) => ({
@@ -1054,14 +1064,18 @@ function deduceMultiReactantMixture(
       const kindTitleMap: Record<string, string> = {
         electron_transfer_redox: '多组分外层电子转移氧化还原',
         acid_dehydration_redox: '强酸脱水/酸解反应',
+        catalytic_hydrogenation: '金属催化加氢',
+        sear_substitution: '芳香亲电取代',
       };
       const stepTitle = bestMultiRust.label || kindTitleMap[bestMultiRust.kind] || '多组分通用图变换反应';
       return {
         matched: true,
         title: stepTitle,
-        summary: `纯 Rust 多组分通用图变换引擎推演：在 ${cond.tempK} K · ${cond.solvent} 下发生${kindTitleMap[bestMultiRust.kind] ?? '多组分反应'}（估算 ΔG ≈ ${bestMultiRust.deltaGKjMol?.toFixed(1)} kJ/mol${bestMultiRust.deltaGDaggerKjMol !== null ? `，ΔG‡ ≈ ${bestMultiRust.deltaGDaggerKjMol.toFixed(1)} kJ/mol` : ''}）。`,
+        summary: `纯 Rust 多组分通用图变换引擎推演：在 ${cond.tempK} K · ${cond.solvent} 下发生${kindTitleMap[bestMultiRust.kind] ?? '多组分反应'}（热力学与动力学数值以下方统一核算卡片为准）。`,
+        reactionClass: bestMultiRust.kind,
         safetyWarning: bestMultiRust.hazardWarning ?? undefined,
         confidenceTier: 'high',
+        catalystNodeIds: isTrueCatalystKind && catNodeIds.length > 0 ? catNodeIds : undefined,
         deltaGKjMol: bestMultiRust.deltaGKjMol ?? undefined,
         deltaGDaggerKjMol: bestMultiRust.deltaGDaggerKjMol ?? undefined,
         conditionsUsed: cond,
@@ -1072,7 +1086,8 @@ function deduceMultiReactantMixture(
             reactantCoeffs: participatingRefs.map(() => 1),
             productRefs: newNodes.map((n) => `new:${n.tempKey}`),
             productCoeffs: newNodes.map(() => 1),
-            stepLabel: formatShortReactionLabel(kindTitleMap[bestMultiRust.kind] ?? stepTitle, 'redox'),
+            catalystRefs: isTrueCatalystKind && catNodeIds.length > 0 ? catNodeIds.map((cid) => `existing:${cid}`) : undefined,
+            stepLabel: formatShortReactionLabel(kindTitleMap[bestMultiRust.kind] ?? stepTitle, isTrueCatalystKind ? 'addition' : 'redox'),
             reagentsText: `${cond.tempK} K · ${cond.solvent}`,
             yieldPercent: 92,
             arrowKind: 'forward',
@@ -1367,7 +1382,7 @@ export function deduceUniverseSandboxReaction(
       gated.title.includes('酸碱质子转移成盐') &&
       selectedNodes.some((n) => {
         const f = computeSummary(n.graph).formula;
-        return f === 'CCaO3' || f === 'Na2O3S' || f === 'CNa2O3' || f === 'CK2O3';
+        return f === 'CCaO3' || f === 'Na2O3S' || f === 'CNa2O3' || f === 'CK2O3' || f === 'Na2S' || f === 'K2S';
       })) ||
     (selectedNodes.length === 2 &&
       (!rawConditions?.solvent || rawConditions.solvent === 'water' || rawConditions.solvent === 'neat') &&
@@ -1500,8 +1515,15 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
-  // 两遍法前置门控（多组分）：若选定溶剂与强亲电试剂/氢负离子存在致命冲突（且未命中 Vilsmeier / 低温 Swern 白名单），优先拦截
-  // 若体系中显式包含强氧化剂/过氧酸（KMnO4 / CrO3 / PCC / K2Cr2O7 / m-CPBA），放行给专属剧烈氧化还原/淬灭配平引擎
+  // 两遍法前置门控（多组分）：若选定溶剂与强亲电试剂/氢负离子存在致命冲突，优先提示；
+  // 但若用户显式选中了水/醇作为反应物之一（例如主动推演 LiAlH4 + H2O 淬灭），则绝不拦截，照常放行给淬灭引擎生成产物并附红框高危提醒！
+  const hasExplicitProticReactantMatchingSolvent =
+    (cond.solvent === 'water' && selectedNodes.some((n) => computeSummary(n.graph).formula === 'H2O')) ||
+    (cond.solvent === 'protic_alcohol' &&
+      selectedNodes.some((n) => {
+        const f = computeSummary(n.graph).formula;
+        return f === 'CH4O' || f === 'C2H6O' || f === 'C3H8O';
+      }));
   const hasExplicitStrongOxidizerOrPeroxide = selectedNodes.some((n) => {
     const f = computeSummary(n.graph).formula;
     const hasPeroxideOO = n.graph.bonds.some((b) => {
@@ -1517,9 +1539,10 @@ function deduceUniverseSandboxReactionInner(
       /KMnO4|CrO3|PCC|K2Cr2O7|m-?CPBA|高锰酸钾|重铬酸钾|氯铬酸吡啶/i.test(n.title)
     );
   });
-  const earlySolventConflict = hasExplicitStrongOxidizerOrPeroxide
-    ? null
-    : inspectSolventReagentConflicts(selectedNodes, cond.solvent, cond.tempK);
+  const earlySolventConflict =
+    hasExplicitStrongOxidizerOrPeroxide || hasExplicitProticReactantMatchingSolvent
+      ? null
+      : inspectSolventReagentConflicts(selectedNodes, cond.solvent, cond.tempK);
   if (earlySolventConflict && earlySolventConflict.severity === 'fatal') {
     const notesBlock =
       earlySolventConflict.safetyNotes.length > 0
@@ -3850,6 +3873,11 @@ function deduceUniverseSandboxReactionInner(
           thermal_oxidation: '高温氧化燃烧',
           electron_transfer_redox: '多组分外层电子转移氧化还原',
           acid_dehydration_redox: '强酸脱水/酸解反应',
+          hydride_reduction_quench: '氢负离子还原裂解/淬灭',
+          catalytic_hydrogenation: '金属催化加氢',
+          sear_substitution: '芳香亲电取代',
+          ionic_metathesis: '水相离子复分解',
+          metal_redox: '金属/卤素氧化还原',
         };
         const stepTitle = bestGraphCand.label || kindTitleMap[bestGraphCand.kind] || '通用图变换反应';
         const newNodes = bestGraphCand.productGraphs.map((pg, idx) => ({
@@ -3874,7 +3902,8 @@ function deduceUniverseSandboxReactionInner(
         return {
           matched: true,
           title: stepTitle,
-          summary: `纯 Rust 通用图变换引擎推演：${rNodeA.title} 与 ${rNodeB.title} 在 ${cond.tempK} K · ${cond.solvent} 下发生${kindTitleMap[bestGraphCand.kind] ?? '反应'}（估算 ΔG ≈ ${bestGraphCand.deltaGKjMol?.toFixed(1)} kJ/mol${bestGraphCand.deltaGDaggerKjMol !== null ? `，ΔG‡ ≈ ${bestGraphCand.deltaGDaggerKjMol.toFixed(1)} kJ/mol` : ''}）。`,
+          reactionClass: bestGraphCand.kind,
+          summary: `纯 Rust 通用图变换引擎推演：${rNodeA.title} 与 ${rNodeB.title} 在 ${cond.tempK} K · ${cond.solvent} 下发生${kindTitleMap[bestGraphCand.kind] ?? '反应'}（热力学 ΔG 与动力学 ΔG‡ 以下方统一核算卡片为准）。`,
           safetyWarning: combinedWarn,
           confidenceTier: 'high',
           deltaGKjMol: bestGraphCand.deltaGKjMol ?? undefined,

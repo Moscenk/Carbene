@@ -8,7 +8,9 @@
 //!   -> L6 Independent Non-Blocking `HazardEvaluator`
 
 use crate::graph::ChemGraph;
-use crate::graph_rxn::{generate_generic_graph_reactions, GraphRxnCandidate, GraphRxnRequest};
+use crate::graph_rxn::{
+    generate_generic_graph_reactions_with_speciation, GraphRxnCandidate, GraphRxnRequest,
+};
 use crate::speciation::{solve_speciation, SpeciationReport};
 use serde::{Deserialize, Serialize};
 
@@ -59,8 +61,16 @@ pub struct HazardAssessment {
 pub struct RankedEngineCandidate {
     pub candidate: GraphRxnCandidate,
     pub rate_constant_s: f64,
+    /// Estimated kinetic half-life in seconds (`ln(2)/k`), retaining sub-ms precision.
+    pub half_life_seconds: Option<f64>,
+    /// Barrier uncertainty σ (kJ/mol) propagated to selectivity interval.
+    pub sigma_kj_mol: f64,
     /// Predicted branching selectivity (%) among all competing feasible pathways.
     pub selectivity_pct: f64,
+    /// Lower bound of branching selectivity (%) under ±1σ barrier uncertainty propagation.
+    pub selectivity_low_pct: f64,
+    /// Upper bound of branching selectivity (%) under ±1σ barrier uncertainty propagation.
+    pub selectivity_high_pct: f64,
     /// Predicted conversion (%) within `observation_window_s`.
     pub conversion_pct: f64,
     /// `"kinetic_control"` | `"thermodynamic_control"` | `"blocked"`
@@ -79,8 +89,10 @@ pub struct EngineReactionReport {
     pub candidates: Vec<RankedEngineCandidate>,
     /// Confidence score in [0.0, 1.0] based on barrier separation and conservation.
     pub confidence_score: f64,
+    /// True if Top-2 competing pathways fall within 2σ uncertainty band (refuse dogmatic ranking).
+    pub low_confidence_abstain: bool,
     /// True if Top-2 competing pathways have |ΔΔG‡| < 12 kJ/mol or involve open-shell/TM centers,
-    /// signaling Tier 2 (ONNX MLIP / GFN2-xTB) progressive refinement.
+    /// signaling optional external DFT / electronic descriptor refinement.
     pub needs_quantum_refinement: bool,
     pub refinement_reason: Option<String>,
 }
@@ -129,14 +141,17 @@ impl ReactionOperator for CoreGraphOperatorPool {
     fn generate(
         &self,
         req: &EngineReactionRequest,
-        _speciation: &SpeciationReport,
+        speciation: &SpeciationReport,
     ) -> Vec<GraphRxnCandidate> {
-        generate_generic_graph_reactions(&GraphRxnRequest {
-            reactants: req.reactants.clone(),
-            temp_k: req.temp_k,
-            solvent: req.solvent.clone(),
-            max_candidates: req.max_candidates,
-        })
+        generate_generic_graph_reactions_with_speciation(
+            &GraphRxnRequest {
+                reactants: req.reactants.clone(),
+                temp_k: req.temp_k,
+                solvent: req.solvent.clone(),
+                max_candidates: req.max_candidates,
+            },
+            speciation,
+        )
     }
 }
 
@@ -152,13 +167,38 @@ impl EnergyScorer for PhysicsBepScorer {
         cand: &mut GraphRxnCandidate,
         speciation: &SpeciationReport,
     ) {
-        // Medium correction: ionic proton transfers in nonpolar aprotic solvents incur desolvation penalty
+        let t = speciation.temp_k.clamp(100.0, 2500.0);
+        // 1) Solution standard-state entropy correction (1 atm gas -> 1 M solution):
+        //    ΔG°_corr = -Δn * RT * ln(24.465 * T / 298.15) ≈ +7.9 kJ/mol for 2 -> 1 association.
+        if !speciation.is_anhydrous_or_neat || speciation.dielectric_eps >= 6.0 {
+            let n_prod = cand.product_graphs.len() as i32;
+            let n_react = 2i32;
+            let delta_n = n_prod - n_react;
+            if delta_n != 0 && matches!(cand.kind.as_str(), "lewis_adduct" | "nucleophilic_addition" | "diels_alder" | "e2_elimination") {
+                let ss_kj = R_KJ_MOL_K * t * (24.465 * (t / 298.15)).ln();
+                let corr = -(delta_n as f64) * ss_kj;
+                if let Some(dg) = cand.delta_g_kj_mol.as_mut() {
+                    *dg = ((*dg + corr) * 10.0).round() / 10.0;
+                }
+            }
+        }
+
+        // 2) Born/dielectric implicit solvation correction using L0a ε_r:
+        //    Charge separation in nonpolar aprotic media (ε_r < 10) incurs desolvation penalty,
+        //    while polar protic media stabilize ionic transition states.
+        let born_factor = 1.0 - (1.0 / speciation.dielectric_eps.max(1.0));
         if speciation.is_nonpolar_aprotic && cand.kind == "proton_transfer" {
+            let penalty = ((1.0 - born_factor) * 65.0).clamp(18.0, 35.0);
             if let Some(dg) = cand.delta_g_kj_mol.as_mut() {
-                *dg += 28.0;
+                *dg = ((*dg + penalty) * 10.0).round() / 10.0;
             }
             if let Some(dgd) = cand.delta_g_dagger_kj_mol.as_mut() {
-                *dgd += 22.0;
+                *dgd = ((*dgd + penalty * 0.8) * 10.0).round() / 10.0;
+            }
+        } else if cand.kind == "sn2_substitution" && speciation.is_protic && speciation.water_activity >= 0.5 {
+            // Protic H-bond cage moderately raises anionic SN2 barrier vs polar aprotic DMSO/DMF
+            if let Some(dgd) = cand.delta_g_dagger_kj_mol.as_mut() {
+                *dgd = ((*dgd + 6.0) * 10.0).round() / 10.0;
             }
         }
     }
@@ -253,8 +293,9 @@ impl ReactionEnginePipeline {
             }
         }
 
-        // L5 Parallel Eyring Microkinetics Selectivity & Conversion
+        // L5 Parallel Eyring Microkinetics Selectivity, Reversibility Regime & ±1σ Uncertainty Propagation
         let mut rates: Vec<f64> = Vec::with_capacity(raw_candidates.len());
+        let mut sigmas: Vec<f64> = Vec::with_capacity(raw_candidates.len());
         for cand in &raw_candidates {
             let blocked = cand.kinetic.as_deref() == Some("kinetically_blocked")
                 || cand.delta_g_kj_mol.map(|g| g > 15.0).unwrap_or(false);
@@ -264,7 +305,13 @@ impl ReactionEnginePipeline {
                 let barrier = cand.delta_g_dagger_kj_mol.unwrap_or(75.0);
                 eyring_rate_constant(barrier, temp_k)
             };
+            let sigma = match cand.kind.as_str() {
+                "proton_transfer" | "lewis_adduct" => 5.0,
+                "sn2_substitution" | "e2_elimination" | "diels_alder" | "electrophilic_addition" => 10.0,
+                _ => 14.0,
+            };
             rates.push(k);
+            sigmas.push(sigma);
         }
 
         let k_total: f64 = rates.iter().sum();
@@ -276,27 +323,61 @@ impl ReactionEnginePipeline {
 
         let mut ranked: Vec<RankedEngineCandidate> = raw_candidates
             .into_iter()
-            .zip(rates)
-            .map(|(cand, k)| {
+            .enumerate()
+            .map(|(idx, cand)| {
+                let k = rates[idx];
+                let sigma = sigmas[idx];
                 let sel_pct = if k_total > 0.0 && k > 0.0 {
                     ((k / k_total) * 1000.0).round() / 10.0
                 } else {
                     0.0
                 };
+                // Propagate ±1σ barrier uncertainty into competitive branching interval
+                let (sel_low, sel_high) = if k_total > 0.0 && k > 0.0 {
+                    let k_others = (k_total - k).max(0.0);
+                    if k_others <= 0.0 {
+                        (sel_pct, sel_pct)
+                    } else {
+                        let barrier = cand.delta_g_dagger_kj_mol.unwrap_or(75.0);
+                        let k_lo = eyring_rate_constant(barrier + sigma, temp_k);
+                        let k_hi = eyring_rate_constant((barrier - sigma).max(0.0), temp_k);
+                        let lo = ((k_lo / (k_lo + k_others)) * 1000.0).round() / 10.0;
+                        let hi = ((k_hi / (k_hi + k_others)) * 1000.0).round() / 10.0;
+                        (lo.min(sel_pct), hi.max(sel_pct))
+                    }
+                } else {
+                    (0.0, 0.0)
+                };
                 let conv_pct = ((total_conv_frac * (sel_pct / 100.0)) * 1000.0).round() / 10.0;
+                let half_life_seconds = if k > 0.0 {
+                    Some(std::f64::consts::LN_2 / k)
+                } else {
+                    None
+                };
+                // Determine kinetic vs thermodynamic control from physical reversibility (k_rev * obs_s)
                 let regime = if k <= 0.0 {
                     "blocked"
-                } else if temp_k >= 373.0 {
-                    "thermodynamic_control"
                 } else {
-                    "kinetic_control"
+                    let barrier_fwd = cand.delta_g_dagger_kj_mol.unwrap_or(75.0);
+                    let dg = cand.delta_g_kj_mol.unwrap_or(-20.0);
+                    let barrier_rev = (barrier_fwd - dg).max(0.0);
+                    let k_rev = eyring_rate_constant(barrier_rev, temp_k);
+                    if dg.abs() < 45.0 && (k_rev * obs_s) >= 0.1 {
+                        "thermodynamic_control"
+                    } else {
+                        "kinetic_control"
+                    }
                 }
                 .to_string();
                 let hazard = self.hazard_evaluator.evaluate(&cand, &speciation);
                 RankedEngineCandidate {
                     candidate: cand,
                     rate_constant_s: k,
+                    half_life_seconds,
+                    sigma_kj_mol: sigma,
                     selectivity_pct: sel_pct,
+                    selectivity_low_pct: sel_low,
+                    selectivity_high_pct: sel_high,
                     conversion_pct: conv_pct,
                     regime,
                     hazard,
@@ -319,8 +400,9 @@ impl ReactionEnginePipeline {
         });
         ranked.truncate(req.max_candidates.clamp(1, 24));
 
-        // Uncertainty & Tier-2 Quantum Refinement Trigger
+        // Uncertainty, Abstention & Refinement Trigger
         let mut needs_quantum_refinement = false;
+        let mut low_confidence_abstain = false;
         let mut refinement_reason: Option<String> = None;
         let mut confidence_score = if ranked.is_empty() { 0.85 } else { 0.92 };
 
@@ -328,12 +410,16 @@ impl ReactionEnginePipeline {
             let b0 = ranked[0].candidate.delta_g_dagger_kj_mol.unwrap_or(75.0);
             let b1 = ranked[1].candidate.delta_g_dagger_kj_mol.unwrap_or(75.0);
             let gap = (b1 - b0).abs();
+            let sigma_eff = (ranked[0].sigma_kj_mol.hypot(ranked[1].sigma_kj_mol)).max(6.0);
+            if gap < 2.0 * sigma_eff && ranked[1].selectivity_pct >= 5.0 {
+                low_confidence_abstain = true;
+            }
             if gap < 12.0 && ranked[1].selectivity_pct >= 5.0 {
                 needs_quantum_refinement = true;
                 confidence_score = (0.65 + (gap / 12.0) * 0.25).clamp(0.55, 0.90);
                 refinement_reason = Some(format!(
-                    "竞争路径能垒差 |ΔΔG‡| ≈ {:.1} kJ/mol < 12 kJ/mol，建议触发 Tier 2 ONNX/xTB 精修。",
-                    gap
+                    "竞争路径能垒差 |ΔΔG‡| ≈ {:.1} kJ/mol < 2σ（±{:.1} kJ/mol），拒绝武断单点排序；需外部 DFT（ORCA/PySCF）或实验复核。",
+                    gap, sigma_eff
                 ));
             }
         }
@@ -341,15 +427,16 @@ impl ReactionEnginePipeline {
             && speciation.species.iter().any(|s| s.is_oxidizing_radical)
         {
             needs_quantum_refinement = true;
-            refinement_reason = Some("体系含开壳层自由基，可按需触发 Tier 2 量子自旋精修。".to_string());
+            refinement_reason = Some("体系含开壳层自由基，可按需触发电子结构描述符或外部 DFT 自旋精修。".to_string());
         }
 
         EngineReactionReport {
-            engine_version: "chem-core-v1.2.4".to_string(),
+            engine_version: concat!("chem-core-v", env!("CARGO_PKG_VERSION")).to_string(),
             scorers_used: self.scorers.iter().map(|s| s.name().to_string()).collect(),
             speciation,
             candidates: ranked,
             confidence_score: (confidence_score * 100.0).round() / 100.0,
+            low_confidence_abstain,
             needs_quantum_refinement,
             refinement_reason,
         }
@@ -359,6 +446,217 @@ impl ReactionEnginePipeline {
 /// Top-level convenience entry point for WASM and Tauri IPC adapters.
 pub fn run_reaction_engine_v2(req: &EngineReactionRequest) -> EngineReactionReport {
     ReactionEnginePipeline::default().run(req)
+}
+
+// ============================================================================
+// P3 Sans-I/O Progressive Refinement State Machine (`ReactionSession`)
+// Pure synchronous state machine: host (Tauri IPC / Web Worker) executes
+// external neural or DFT directives and feeds `EvidencePatch` back in.
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionPhase {
+    Init,
+    FastReady,
+    NeuralRefined,
+    QuantumRefined,
+    Done,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum StepDirective {
+    RunFastEngine,
+    RunNeuralBarrier {
+        candidate_indices: Vec<usize>,
+        reason: String,
+    },
+    OfferExternalDft {
+        candidate_indices: Vec<usize>,
+        reason: String,
+    },
+    Complete,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidencePatch {
+    pub source_name: String,
+    pub candidate_index: usize,
+    pub delta_g_dagger_kj_mol: Option<f64>,
+    pub sigma_kj_mol: Option<f64>,
+    pub delta_g_kj_mol: Option<f64>,
+}
+
+pub struct ReactionSession {
+    req: EngineReactionRequest,
+    phase: SessionPhase,
+    report: Option<EngineReactionReport>,
+}
+
+impl ReactionSession {
+    pub fn new(req: EngineReactionRequest) -> Self {
+        Self {
+            req,
+            phase: SessionPhase::Init,
+            report: None,
+        }
+    }
+
+    pub fn phase(&self) -> SessionPhase {
+        self.phase
+    }
+
+    pub fn report(&self) -> Option<&EngineReactionReport> {
+        self.report.as_ref()
+    }
+
+    /// Advance the Sans-I/O state machine with optional external evidence patches.
+    pub fn advance(&mut self, patches: &[EvidencePatch]) -> StepDirective {
+        match self.phase {
+            SessionPhase::Init => {
+                let rep = run_reaction_engine_v2(&self.req);
+                let top_indices: Vec<usize> = (0..rep.candidates.len().min(3)).collect();
+                let has_organic_covalent = rep.candidates.iter().any(|c| {
+                    matches!(
+                        c.candidate.kind.as_str(),
+                        "sn2_substitution"
+                            | "e2_elimination"
+                            | "nucleophilic_addition"
+                            | "electrophilic_addition"
+                            | "diels_alder"
+                            | "condensation_elimination"
+                    )
+                });
+                self.report = Some(rep);
+                self.phase = SessionPhase::FastReady;
+                if has_organic_covalent && !top_indices.is_empty() {
+                    StepDirective::RunNeuralBarrier {
+                        candidate_indices: top_indices,
+                        reason: "L4b-fast 有机共价路径可用，请求本地 Barrier-GNN 校准融合".to_string(),
+                    }
+                } else {
+                    self.phase = SessionPhase::Done;
+                    StepDirective::Complete
+                }
+            }
+            SessionPhase::FastReady => {
+                self.apply_evidence_patches(patches);
+                self.phase = SessionPhase::NeuralRefined;
+                if let Some(ref rep) = self.report {
+                    if rep.low_confidence_abstain || rep.needs_quantum_refinement {
+                        let top_indices: Vec<usize> = (0..rep.candidates.len().min(2)).collect();
+                        return StepDirective::OfferExternalDft {
+                            candidate_indices: top_indices,
+                            reason: rep
+                                .refinement_reason
+                                .clone()
+                                .unwrap_or_else(|| "竞争路径落入 2σ 不确定区间，建议用户显式触发外部 DFT 精修".to_string()),
+                        };
+                    }
+                }
+                self.phase = SessionPhase::Done;
+                StepDirective::Complete
+            }
+            SessionPhase::NeuralRefined => {
+                if !patches.is_empty() {
+                    self.apply_evidence_patches(patches);
+                    self.phase = SessionPhase::QuantumRefined;
+                } else {
+                    self.phase = SessionPhase::Done;
+                }
+                StepDirective::Complete
+            }
+            SessionPhase::QuantumRefined | SessionPhase::Done => {
+                self.phase = SessionPhase::Done;
+                StepDirective::Complete
+            }
+        }
+    }
+
+    fn apply_evidence_patches(&mut self, patches: &[EvidencePatch]) {
+        let Some(ref mut rep) = self.report else {
+            return;
+        };
+        if patches.is_empty() {
+            return;
+        }
+        let temp_k = self.req.temp_k.clamp(100.0, 2500.0);
+        let obs_s = self.req.observation_window_s.clamp(1.0, 86400.0 * 30.0);
+        for p in patches {
+            if !rep.scorers_used.contains(&p.source_name) {
+                rep.scorers_used.push(p.source_name.clone());
+            }
+            if let Some(rc) = rep.candidates.get_mut(p.candidate_index) {
+                if let Some(b_new) = p.delta_g_dagger_kj_mol {
+                    let s_old = rc.sigma_kj_mol.max(2.0);
+                    let s_new = p.sigma_kj_mol.unwrap_or(10.0).max(2.0);
+                    let b_old = rc.candidate.delta_g_dagger_kj_mol.unwrap_or(75.0);
+                    // Inverse-variance calibrated fusion
+                    let w_old = 1.0 / (s_old * s_old);
+                    let w_new = 1.0 / (s_new * s_new);
+                    let fused = (b_old * w_old + b_new * w_new) / (w_old + w_new);
+                    let s_fused = (1.0 / (w_old + w_new)).sqrt();
+                    rc.candidate.delta_g_dagger_kj_mol = Some((fused * 10.0).round() / 10.0);
+                    rc.sigma_kj_mol = (s_fused * 10.0).round() / 10.0;
+                }
+                if let Some(dg_new) = p.delta_g_kj_mol {
+                    rc.candidate.delta_g_kj_mol = Some((dg_new * 10.0).round() / 10.0);
+                }
+            }
+        }
+        // Recompute L5 microkinetics rates & selectivity intervals after fusion
+        let rates: Vec<f64> = rep
+            .candidates
+            .iter()
+            .map(|rc| {
+                if rc.regime == "blocked" {
+                    0.0
+                } else {
+                    eyring_rate_constant(rc.candidate.delta_g_dagger_kj_mol.unwrap_or(75.0), temp_k)
+                }
+            })
+            .collect();
+        let k_total: f64 = rates.iter().sum();
+        let total_conv_frac = if k_total > 0.0 {
+            1.0 - (-k_total * obs_s).clamp(-700.0, 0.0).exp()
+        } else {
+            0.0
+        };
+        for (idx, rc) in rep.candidates.iter_mut().enumerate() {
+            let k = rates[idx];
+            rc.rate_constant_s = k;
+            rc.half_life_seconds = if k > 0.0 {
+                Some(std::f64::consts::LN_2 / k)
+            } else {
+                None
+            };
+            let sel = if k_total > 0.0 && k > 0.0 {
+                ((k / k_total) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            rc.selectivity_pct = sel;
+            rc.conversion_pct = ((total_conv_frac * (sel / 100.0)) * 1000.0).round() / 10.0;
+            let k_others = (k_total - k).max(0.0);
+            if k_total > 0.0 && k > 0.0 && k_others > 0.0 {
+                let b = rc.candidate.delta_g_dagger_kj_mol.unwrap_or(75.0);
+                let k_lo = eyring_rate_constant(b + rc.sigma_kj_mol, temp_k);
+                let k_hi = eyring_rate_constant((b - rc.sigma_kj_mol).max(0.0), temp_k);
+                rc.selectivity_low_pct = (((k_lo / (k_lo + k_others)) * 1000.0).round() / 10.0).min(sel);
+                rc.selectivity_high_pct = (((k_hi / (k_hi + k_others)) * 1000.0).round() / 10.0).max(sel);
+            } else {
+                rc.selectivity_low_pct = sel;
+                rc.selectivity_high_pct = sel;
+            }
+        }
+        rep.candidates.sort_by(|a, b| {
+            b.selectivity_pct
+                .partial_cmp(&a.selectivity_pct)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
 }
 
 #[cfg(test)]
@@ -415,5 +713,52 @@ mod tests {
             top.hazard.as_ref().map(|h| h.severity.as_str()),
             Some("extreme")
         );
+    }
+
+    #[test]
+    fn test_sans_io_reaction_session_and_inverse_variance_fusion() {
+        let req = EngineReactionRequest {
+            reactants: vec![mk("etbr", "CCBr"), mk("oh", "[OH-]")],
+            temp_k: 298.15,
+            solvent: "water".to_string(),
+            observation_window_s: 3600.0,
+            max_candidates: 6,
+        };
+        let mut session = ReactionSession::new(req);
+        assert_eq!(session.phase(), SessionPhase::Init);
+        let d1 = session.advance(&[]);
+        assert_eq!(session.phase(), SessionPhase::FastReady);
+        assert!(matches!(d1, StepDirective::RunNeuralBarrier { .. }));
+        let target_kind = session.report().unwrap().candidates[0].candidate.kind.clone();
+        let before_sigma = session.report().unwrap().candidates[0].sigma_kj_mol;
+        let _d2 = session.advance(&[EvidencePatch {
+            source_name: "onnx-barrier-gnn-l4b-calibrated".to_string(),
+            candidate_index: 0,
+            delta_g_dagger_kj_mol: Some(72.0),
+            sigma_kj_mol: Some(10.0),
+            delta_g_kj_mol: None,
+        }]);
+        let rep = session.report().unwrap();
+        assert!(rep.scorers_used.iter().any(|s| s == "onnx-barrier-gnn-l4b-calibrated"));
+        let fused_cand = rep
+            .candidates
+            .iter()
+            .find(|c| c.candidate.kind == target_kind)
+            .expect("fused candidate exists");
+        assert!(fused_cand.sigma_kj_mol < before_sigma);
+    }
+
+    #[test]
+    fn test_l0b_catalytic_hydrogenation_and_sear() {
+        let req = EngineReactionRequest {
+            reactants: vec![mk("c2h4", "C=C"), mk("h2", "[H][H]"), mk("pd", "[Pd]")],
+            temp_k: 298.15,
+            solvent: "protic_alcohol".to_string(),
+            observation_window_s: 3600.0,
+            max_candidates: 6,
+        };
+        let rep = run_reaction_engine_v2(&req);
+        assert!(rep.speciation.l0b_catalysts.iter().any(|c| c.mechanism_class == "hydrogenation_metal"));
+        assert!(rep.candidates.iter().any(|c| c.candidate.product_formulas.contains(&"C2H6".to_string())));
     }
 }

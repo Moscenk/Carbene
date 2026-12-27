@@ -101,6 +101,20 @@ export function getChemCoreWasmVersion(): string {
   return chem_core_version();
 }
 
+/** 同步 L1 感知与诊断（Rust chem-core 单一事实源，WASM 就绪时供 localKernel.ts 直接委托，消除 TS/Rust 双写漂移） */
+export function analyzeGraphWasmSync(
+  graph: ChemGraph,
+  perceiveH: boolean
+): AnalyzeGraphResponse | null {
+  if (!wasmReady) return null;
+  try {
+    const out = analyze_graph_json(JSON.stringify(graph), perceiveH);
+    return JSON.parse(out) as AnalyzeGraphResponse;
+  } catch {
+    return null;
+  }
+}
+
 export async function analyzeGraphWasm(
   graph: ChemGraph,
   perceiveH: boolean
@@ -326,7 +340,18 @@ export interface WasmGraphRxnCandidate {
     | 'redox_hydride_oxidant'
     | 'thermal_oxidation'
     | 'electron_transfer_redox'
-    | 'acid_dehydration_redox';
+    | 'acid_dehydration_redox'
+    | 'catalytic_hydrogenation'
+    | 'sear_substitution'
+    | 'ionic_metathesis'
+    | 'metal_redox'
+    | 'hydride_reduction_quench'
+    | 'thermal_decomposition'
+    | 'esterification'
+    | 'epoxidation'
+    | 'halide_hydrolysis'
+    | 'oxide_acidolysis'
+    | 'amphoteric_redox';
   label: string;
   reactantIndices: [number, number];
   catalystIndices?: number[];
@@ -393,9 +418,17 @@ export interface WasmSpeciesState {
   roleSummary: string;
 }
 
+export interface WasmCatalystActivationEvent {
+  catalystIndices: number[];
+  activeSpecies: string;
+  mechanismClass: string;
+  note: string;
+}
+
 export interface WasmSpeciationReport {
   solvent: string;
   tempK: number;
+  dielectricEps?: number;
   waterActivity: number;
   isProtic: boolean;
   isNonpolarAprotic: boolean;
@@ -403,6 +436,7 @@ export interface WasmSpeciationReport {
   isDehydratingMedium: boolean;
   estimatedPh: number | null;
   species: WasmSpeciesState[];
+  l0bCatalysts?: WasmCatalystActivationEvent[];
   notes: string[];
 }
 
@@ -416,7 +450,11 @@ export interface WasmHazardAssessment {
 export interface WasmRankedEngineCandidate {
   candidate: WasmGraphRxnCandidate;
   rateConstantS: number;
+  halfLifeSeconds?: number | null;
+  sigmaKjMol?: number;
   selectivityPct: number;
+  selectivityLowPct?: number;
+  selectivityHighPct?: number;
   conversionPct: number;
   regime: 'kinetic_control' | 'thermodynamic_control' | 'blocked';
   hazard: WasmHazardAssessment | null;
@@ -436,6 +474,7 @@ export interface WasmEngineReactionReport {
   speciation: WasmSpeciationReport;
   candidates: WasmRankedEngineCandidate[];
   confidenceScore: number;
+  lowConfidenceAbstain?: boolean;
   needsQuantumRefinement: boolean;
   refinementReason: string | null;
 }

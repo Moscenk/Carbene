@@ -63,8 +63,9 @@ pub use descriptors::{
 pub use elements::{element_by_num, element_by_symbol, ElementInfo};
 pub use engine::{
     run_reaction_engine_v2, CoreGraphOperatorPool, DefaultHazardEvaluator, EnergyScorer,
-    EngineReactionReport, EngineReactionRequest, HazardAssessment, HazardEvaluator,
+    EngineReactionReport, EngineReactionRequest, EvidencePatch, HazardAssessment, HazardEvaluator,
     PhysicsBepScorer, RankedEngineCandidate, ReactionEnginePipeline, ReactionOperator,
+    ReactionSession, SessionPhase, StepDirective,
 };
 pub use export::{
     embed_smart_png_metadata, export_acs_svg, export_latex_chemfig, extract_smart_png_metadata,
@@ -88,8 +89,11 @@ pub use graph::{
     AtomNode, AtomOverlayCache, BondEdge, BondStereo, ChemGraph, ComputeSource, DiagSeverity,
     ValenceDiag,
 };
-pub use graph_rxn::{generate_generic_graph_reactions, GraphRxnCandidate, GraphRxnRequest};
-pub use speciation::{solve_speciation, SpeciationReport, SpeciesState};
+pub use graph_rxn::{
+    generate_generic_graph_reactions, generate_generic_graph_reactions_with_speciation,
+    GraphRxnCandidate, GraphRxnRequest,
+};
+pub use speciation::{solve_speciation, CatalystActivationEvent, SpeciationReport, SpeciesState};
 pub use iupac::{generate_iupac_name, IupacNameResult};
 pub use layout_2d::generate_2d_coords;
 pub use projections::{

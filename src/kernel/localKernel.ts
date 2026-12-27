@@ -1,4 +1,5 @@
 import { materializeSuperatomsForCompute } from '../editor2d/superatoms';
+import { analyzeGraphWasmSync } from './chemCoreWasm';
 import { getNuclideMassU } from './nuclearChemEngine';
 import type {
   AnalyzeGraphResponse,
@@ -647,6 +648,29 @@ export function analyzeGraphLocal(
   perceiveH: boolean
 ): AnalyzeGraphResponse {
   const graph = cloneGraph(input);
+  // TS→Rust 单一事实源迁移：对常规化学图优先委托纯 Rust chem-core WASM 同步计算 L1 感知、孤对电子、HBD/HBA 与价态诊断，
+  // 并无损回填至原图（保留 TS 专有可视化字段如 is_aromatic/bond_style/sdf_3d）；仅在 WASM 未初始化或含超原子/核粒子时走 TS 兜底。
+  const hasTsOnlySpecialAtoms = graph.atoms.some(
+    (a) => a.atomic_num <= 0 || Boolean(a.superatom_label) || (a.isotope != null && a.isotope > 0)
+  );
+  if (!hasTsOnlySpecialAtoms) {
+    // 传给 Rust 内核前过滤掉非共价虚线/氢键，确保非共价相互作用不消耗原子共价价态
+    const covalentOnlyGraph: ChemGraph =
+      graph.bonds.some((b) => !isCovalentStructuralBond(b))
+        ? { ...graph, bonds: graph.bonds.filter((b) => isCovalentStructuralBond(b)) }
+        : graph;
+    const wasmRes = analyzeGraphWasmSync(covalentOnlyGraph, perceiveH);
+    if (wasmRes && wasmRes.graph.atoms.length === graph.atoms.length) {
+      for (let i = 0; i < graph.atoms.length; i++) {
+        graph.atoms[i].implicit_h = wasmRes.graph.atoms[i].implicit_h;
+        graph.atoms[i].lone_pairs = wasmRes.graph.atoms[i].lone_pairs;
+      }
+      normalizeStereoDirection(graph);
+      graph.overlays = wasmRes.graph.overlays;
+      return { graph, summary: wasmRes.summary };
+    }
+  }
+
   if (perceiveH) {
     perceiveImplicitHAndLonePairs(graph);
   } else {
