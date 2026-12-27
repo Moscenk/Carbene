@@ -1,6 +1,6 @@
 import { buildHuckelMoCubeWorker } from '../services/quantumWorkerClient';
 import { resolveSubatomicParticleInfo } from '../kernel/nuclearChemEngine';
-import { applyDelocalizedPiToSdf, renderDelocalizedPi3DOverlay, shouldFlip3DToMatch2DClar } from './delocalizedPi3D';
+import { align3DViewTo2D, applyDelocalizedPiToSdf, renderDelocalizedPi3DOverlay } from './delocalizedPi3D';
 import { resolveTheme } from '../theme/themes';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as $3Dmol from '3dmol';
@@ -1051,12 +1051,12 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     if (lastFramedKeyRef.current !== sdfKey) {
       lastFramedKeyRef.current = sdfKey;
       viewer.zoomTo();
-      if (showDelocalizedPi && shouldFlip3DToMatch2DClar(viewer, activeNode?.graph)) {
-        // 严格保手性绕 Z 轴 180° 对齐 2D 卡片中 Clar/芳香环方位
-        viewer.rotate(180, 'z');
+      // 默认以严格保手性的 Horn 四元数对齐 2D 卡片朝向，使 3D 视图初始角度与 2D 一一对应
+      const aligned = align3DViewTo2D(viewer, activeNode?.graph);
+      if (!aligned) {
+        viewer.rotate(-20, 'x');
+        viewer.rotate(24, 'y');
       }
-      viewer.rotate(-20, 'x');
-      viewer.rotate(24, 'y');
       viewer.zoom(0.86);
     }
     viewer.render();
@@ -1505,9 +1505,11 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           <button
             type="button"
             onClick={() => {
-              viewerRef.current?.zoomTo();
-              viewerRef.current?.zoom(0.86);
-              viewerRef.current?.render();
+              if (!viewerRef.current) return;
+              viewerRef.current.zoomTo();
+              align3DViewTo2D(viewerRef.current, activeNode?.graph);
+              viewerRef.current.zoom(0.86);
+              viewerRef.current.render();
             }}
             className="cb-btn-ghost p-1"
             title="重置视角"
@@ -1833,9 +1835,11 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               type="button"
               onClick={() => {
                 if (autoSpin) toggleAutoSpin();
-                viewerRef.current?.zoomTo();
-                viewerRef.current?.zoom(0.86);
-                viewerRef.current?.render();
+                if (!viewerRef.current) return;
+                viewerRef.current.zoomTo();
+                align3DViewTo2D(viewerRef.current, activeNode?.graph);
+                viewerRef.current.zoom(0.86);
+                viewerRef.current.render();
               }}
               className="cb-btn-ghost p-1 rounded"
               title="居中并重置视角"

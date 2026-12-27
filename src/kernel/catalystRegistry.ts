@@ -151,11 +151,15 @@ export function identifyCatalyst(input: {
     }
   }
 
-  // 5. 结构启发式兜底：含过渡金属催化中心（排除明显高价化学计量氧化剂如 KMnO4 / CrO3 / K2Cr2O7）
+  // 5. 结构启发式兜底：含过渡金属催化中心（排除高价化学计量氧化剂与含碱/碱土抗衡离子的化学计量无机配合物/盐，如 KMnO4 / K2Cr2O7 / K4[Fe(CN)6] / K3[Fe(CN)6]）
   const STOICH_OXIDANT_FORMULAS = new Set(['KMnO4', 'MnO4K', 'CrO3', 'Cr2K2O7', 'Cr2Na2O7', 'K2Cr2O7', 'Na2Cr2O7']);
+  const hasAlkaliOrAeCounterion = Boolean(
+    input.graph?.atoms.some((a) => [3, 11, 12, 19, 20, 37, 38, 55, 56].includes(a.atomic_num))
+  );
   if (
     formula &&
     !STOICH_OXIDANT_FORMULAS.has(formula) &&
+    !hasAlkaliOrAeCounterion &&
     input.graph &&
     input.graph.atoms.some((a) => CATALYTIC_METAL_Z.has(a.atomic_num))
   ) {

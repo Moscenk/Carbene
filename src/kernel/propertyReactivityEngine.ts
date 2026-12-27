@@ -85,6 +85,7 @@ export interface SpeciesReactivityProfileLocal {
   isWater: boolean;
   isStrongHydride: boolean;
   isHydrideDonor: boolean;
+  isRadical: boolean;
   isEtherSolvent: boolean;
   isInertSolvent: boolean;
   isStandardSolvent: boolean;
@@ -801,6 +802,23 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
   let isWater = false;
   let isStrongHydride = false;
   let isHydrideDonor = false;
+  // 第一性原理开壳层奇电子自由基判定：显式未成对电子或主族总价电子数为奇数（如 NO2、NO、ClO2、CH3•）
+  const MAIN_GROUP_VE: Record<number, number> = {
+    1: 1, 2: 2, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5, 8: 6, 9: 7, 10: 8,
+    11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6, 17: 7, 18: 8,
+    19: 1, 20: 2, 31: 3, 32: 4, 33: 5, 34: 6, 35: 7, 36: 8,
+    37: 1, 38: 2, 49: 3, 50: 4, 51: 5, 52: 6, 53: 7, 54: 8,
+  };
+  let isRadical = g.atoms.some((a) => (a.radical_electrons ?? 0) > 0);
+  if (!isRadical && g.atoms.length > 0 && g.atoms.every((a) => MAIN_GROUP_VE[a.atomic_num] !== undefined)) {
+    let totalVe = 0;
+    for (const a of g.atoms) {
+      totalVe += (MAIN_GROUP_VE[a.atomic_num] ?? 0) + (a.implicit_h || 0) - (a.formal_charge || 0);
+    }
+    if ((totalVe & 1) !== 0) {
+      isRadical = true;
+    }
+  }
   let isEtherSolvent = false;
   let isInertSolvent = false;
   let isStandardSolvent = false;
@@ -1922,7 +1940,24 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       }
     }
   }
-  if (!isLewisBase && (pkaConjAcid ?? -99) >= 4.5 && !isIonicSalt && !containsProticOrWater) {
+  // 通用开壳层氧化性自由基与高氧化态氧化剂感知（零分子式硬编码，与 Rust chem-core 对齐）
+  const hasElectronegativeOxAtom = g.atoms.some((a) => [7, 8, 9, 17, 35, 53].includes(a.atomic_num));
+  if (isRadical && hasElectronegativeOxAtom) {
+    oxidantE0V = Math.max(oxidantE0V ?? -99, 1.07);
+    isStrongOxidant = true;
+  }
+  const hasPeroxideBond = g.bonds.some((b) => {
+    if (b.order !== 1) return false;
+    return amap.get(b.from)?.atomic_num === 8 && amap.get(b.to)?.atomic_num === 8;
+  });
+  if (hasPeroxideBond) {
+    oxidantE0V = Math.max(oxidantE0V ?? -99, 1.75);
+    isStrongOxidant = true;
+  }
+  // 禁止氢负离子/自由基/强氧化剂/路易斯酸自身被误判为惰性路易斯碱
+  if (isStrongHydride || isHydrideDonor || isRadical || isStrongOxidant || isLewisAcid) {
+    isLewisBase = false;
+  } else if (!isLewisBase && (pkaConjAcid ?? -99) >= 4.5 && !isIonicSalt && !containsProticOrWater) {
     isLewisBase = true;
   }
 
@@ -1958,6 +1993,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     isWater,
     isStrongHydride,
     isHydrideDonor,
+    isRadical,
     isEtherSolvent,
     isInertSolvent,
     isStandardSolvent,
@@ -2891,10 +2927,12 @@ export function evaluateMixtureReactivityLocal(
       };
     }
 
-    // 1.5 纯路易斯酸 + 路易斯碱可逆配位缔合（如 DIPEA + DIBAL-H），无活泼质子/可还原不饱和键/强氧化剂
-    const hasLewisAcid = profiles.some((p) => p.isLewisAcid);
-    const hasLewisBase = profiles.some((p) => p.isLewisBase);
-    const hasReducibleOrProtic = profiles.some(
+    // 1.5 纯路易斯酸 + 路易斯碱可逆配位缔合（如 DIPEA + DIBAL-H）：
+    // 严格要求供体与受体为不同物种（base.id !== acid.id），且体系不含活泼质子、可还原不饱和键、自由基或强氧化还原对
+    const distinctLewisBases = profiles.filter((p) => p.isLewisBase && !p.isLewisAcid && !p.isStrongHydride && !p.isRadical && !p.isStrongOxidant);
+    const distinctLewisAcids = profiles.filter((p) => p.isLewisAcid && !p.isRadical && !p.isStrongOxidant);
+    const hasDistinctLewisPair = distinctLewisBases.some((b) => distinctLewisAcids.some((a) => a.id !== b.id));
+    const hasReducibleOrProticOrRedox = profiles.some(
       (p) =>
         p.containsProticOrWater ||
         p.hasAldehydeOrKetone ||
@@ -2902,11 +2940,15 @@ export function evaluateMixtureReactivityLocal(
         p.isAcylHalide ||
         p.isAnhydride ||
         p.isStrongOxidant ||
+        p.isRadical ||
         p.isPeroxyacid ||
         p.hasSn2AlkylHalide ||
         p.isCarbodiimide
+    ) || profiles.some((ox) =>
+      ox.oxidantE0V !== null &&
+      profiles.some((red) => red.id !== ox.id && red.reductantE0V !== null && ox.oxidantE0V! - red.reductantE0V >= 0.4)
     );
-    if (hasLewisAcid && hasLewisBase && !hasReducibleOrProtic && solvent !== 'water' && solvent !== 'protic_alcohol') {
+    if (hasDistinctLewisPair && !hasReducibleOrProticOrRedox && solvent !== 'water' && solvent !== 'protic_alcohol') {
       return {
         confidenceTier: 'high',
         profiles,
@@ -2917,7 +2959,7 @@ export function evaluateMixtureReactivityLocal(
         stage1Verdict: {
           kind: 'reversible_lewis_adduct',
           title: '可逆路易斯酸碱配位缔合（无不可逆共价反应）',
-          summary: `${profiles.filter((p) => p.isLewisBase).map((p) => p.title).join('、')} 的孤对电子与 ${profiles.filter((p) => p.isLewisAcid).map((p) => p.title).join('、')} 的空轨道仅发生可逆路易斯酸碱配位缔合（R₃N→Al/B），因体系不含活泼质子或可还原不饱和键，在 ${Math.round(tempK)} K 下无不可逆共价成键反应。`,
+          summary: `${distinctLewisBases.map((p) => p.title).join('、')} 的孤对电子与 ${distinctLewisAcids.map((p) => p.title).join('、')} 的空轨道仅发生可逆路易斯酸碱配位缔合，因体系不含活泼质子、强氧化还原对、自由基或可还原不饱和键，在 ${Math.round(tempK)} K 下无不可逆共价成键反应。`,
         },
       };
     }
@@ -3234,18 +3276,21 @@ export function evaluateMixtureReactivityLocal(
                 acidFormula: hasH2SO4 ? 'H2O4S' : undefined,
               })
             : null;
-        const hasCrOx = Boolean(oxNode?.graph.atoms.some((a) => a.atomic_num === 24));
-        const hasMnOx = Boolean(oxNode?.graph.atoms.some((a) => a.atomic_num === 25));
-        const hasOtherTmOx = Boolean(oxNode?.graph.atoms.some((a) => [26, 29, 76].includes(a.atomic_num)));
+        const oxLabelSuffix = (() => {
+          if (!oxNode) return '';
+          const highOxAtom = oxNode.graph.atoms.find((a) => [24, 25, 26, 29, 76].includes(a.atomic_num));
+          if (!highOxAtom) return '';
+          const symMap: Record<number, string> = { 24: 'Cr', 25: 'Mn', 26: 'Fe', 29: 'Cu', 76: 'Os' };
+          const oBondSum = oxNode.graph.bonds
+            .filter((b) => b.from === highOxAtom.id || b.to === highOxAtom.id)
+            .reduce((s, b) => s + (b.order || 1), 0);
+          const os = oBondSum + (highOxAtom.formal_charge || 0);
+          const roman = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][Math.max(0, Math.min(8, os))] || String(os);
+          return `${symMap[highOxAtom.atomic_num]}(${roman}) `;
+        })();
         const anhydrousSummaryExtra =
           red.isStrongHydride && isAproticSolvent
-            ? hasCrOx
-              ? '无水非质子介质下 Cr(VI) 于固–液界面剧烈还原为绿色 Cr₂O₃↓ 沉淀，铝氢/异丁基断裂生成 Al₂O₃/偏铝酸盐、吡啶盐酸盐（若为 PCC）及异丁烷/异丁烯/H₂↑，若在 THF 中还存在强放热开环失控风险。'
-              : hasMnOx
-                ? '无水非质子介质下 Mn(VII) 于固–液界面主要还原为棕黑色 MnO₂↓ 沉淀，铝氢/烷基断裂生成烷氧铝/钾铝氧化物（KAlO₂/Al₂O₃）及异丁烷/H₂↑，若在 THF 中还将剧烈氧化 α-C–H 生成 γ-丁内酯与过氧化物引发失控。'
-                : hasOtherTmOx
-                  ? '无水非质子介质下过渡金属高价氧化剂与强氢负离子发生剧烈固–液界面氧化还原放热并伴随氢/烃气体逸出。'
-                  : ''
+            ? `无水/无溶剂条件下 ${oxLabelSuffix}强氧化剂与强氢负离子还原剂将发生剧烈、不可逆的放热氧化还原，伴随高能键重组与气体逸出/喷溅失控风险。`
             : '';
         pathways.push({
           title: `自发氧化还原（${ox.title} 氧化 ${red.title}，ΔE° ≈ +${dE.toFixed(2)} V）`,

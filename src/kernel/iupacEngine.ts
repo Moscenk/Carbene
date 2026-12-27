@@ -1190,6 +1190,41 @@ export function generateOfflineIupacName(
   }
   const cyclomaticNumber = heavyBondCount - atoms.length + compCount;
 
+  // 含过渡金属或碱/碱土金属的多组分无机盐/配合物（如 K3[Fe(CN)6]、K4[Fe(CN)6]、[Fe(H2O)6]3+），
+  // 绝不进入有机碳链 DFS（防止把 CN 配体错命为 methanenitrile「甲腈」！）
+  const hasAnyMetal = atoms.some(
+    (a) =>
+      (a.atomic_num >= 21 && a.atomic_num <= 30) ||
+      (a.atomic_num >= 39 && a.atomic_num <= 48) ||
+      (a.atomic_num >= 72 && a.atomic_num <= 80) ||
+      a.atomic_num === 3 ||
+      a.atomic_num === 11 ||
+      a.atomic_num === 12 ||
+      a.atomic_num === 19 ||
+      a.atomic_num === 20
+  );
+  if (hasAnyMetal) {
+    const fKey = computeSummary(graph).formula;
+    if (fKey === 'C6FeK3N6') return 'potassium hexacyanoferrate(III)';
+    if (fKey === 'C6FeK4N6') return 'potassium hexacyanoferrate(II)';
+    if (fKey === 'C6FeN6') {
+      const netQ = graph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+      return netQ === -4 ? 'hexacyanoferrate(II)' : 'hexacyanoferrate(III)';
+    }
+    const inorg = identifyOfflineInorganicName(graph);
+    if (inorg) return inorg;
+    if (
+      atoms.some(
+        (a) =>
+          (a.atomic_num >= 21 && a.atomic_num <= 30) ||
+          (a.atomic_num >= 39 && a.atomic_num <= 48) ||
+          (a.atomic_num >= 72 && a.atomic_num <= 80)
+      )
+    ) {
+      return fKey;
+    }
+  }
+
   const maxGlobalFgRank = Math.max(0, ...carbons.map((c) => carbonFgRank(c.id)));
 
   if (cyclomaticNumber >= 2) {

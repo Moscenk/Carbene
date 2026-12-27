@@ -13202,6 +13202,31 @@ async function runAsyncArchitectureTests() {
     results.push({ name: '回归测试 #180：纯 Rust chem-core v1.2.3 L2+L3+L5 全通道图引擎闭环（SN2/E2/EA/DA/2步缩合+阴性对照）', ok: true, detail: JSON.stringify({ sn2e2: sn2e2.map((x) => x.kind), ea: ea[0].productFormulas, da: da[0].productFormulas, cond: cond.find((x) => x.kind === 'condensation_elimination')?.productFormulas }) });
   } catch (err) { results.push({ name: '回归测试 #180：纯 Rust chem-core v1.2.3 L2+L3+L5 全通道图引擎闭环（SN2/E2/EA/DA/2步缩合+阴性对照）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
 
+  // 回归测试 #181：通用第一性原理奇电子自由基 + 氢负离子氧化还原（DIBAL-H + NO2 无溶剂不得误判为可逆路易斯配位，且产出守恒氧化还原产物）
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { ensureChemCoreWasm } = await import('../src/kernel/chemCoreWasm');
+    await ensureChemCoreWasm();
+    const mk = (id: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return analyzeGraphLocal(raw as any, true).graph; };
+    const dibalG = mk('dibal181', 'CC(C)C[AlH]CC(C)C');
+    const no2G = mk('no2_181', '[O-][N+](=O)');
+    for (const a of no2G.atoms) { a.implicit_h = 0; if (a.atomic_num === 7) a.radical_electrons = 1; }
+    const res181 = deduceUniverseSandboxReaction(
+      [
+        { id: 'n181-no2', title: '二氧化氮', x: 0, y: 0, notes: '', graph: no2G },
+        { id: 'n181-dibal', title: '二异丁基氢化铝', x: 300, y: 0, notes: '', graph: dibalG },
+      ] as any,
+      { solvent: 'neat', tempK: 298.15, pressureBar: 1 } as any
+    );
+    if (!res181.matched) throw new Error(`DIBAL-H + NO2 should match redox, got: ${res181.title}`);
+    if (/可逆路易斯/.test(res181.title)) throw new Error(`False-positive reversible Lewis adduct: ${res181.title}`);
+    const pForms = (res181.newNodes ?? []).map((n) => computeSummary(n.graph).formula).sort();
+    if (!pForms.includes('NO') || !pForms.includes('C8H19AlO')) throw new Error(`Unexpected products: ${JSON.stringify(pForms)}`);
+    results.push({ name: '回归测试 #181：第一性原理自由基/氧化态通用引擎（DIBAL-H + NO₂ 不可逆氧化还原，零自指/零假阳性）', ok: true, detail: JSON.stringify({ title: res181.title, products: pForms, dG: res181.deltaGKjMol }) });
+  } catch (err) { results.push({ name: '回归测试 #181：第一性原理自由基/氧化态通用引擎（DIBAL-H + NO₂ 不可逆氧化还原，零自指/零假阳性）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

@@ -139,12 +139,14 @@ export function buildCardNameCandidates(node: CanvasNode): CardNameCandidateSet 
     if (t) {
       if (isZh) {
         titleIsSysZh = Boolean(sys.zh && norm(sys.zh) === norm(t));
+        // 数据源/词典给出的主标题（如「高锰酸钾」）本身就是最常用展示名，即使与系统名一致也应留在 commonZh 第一位，
+        // 避免把过时/次要俗名（如「灰锰氧」）反客为主顶上主标题；俗名放到左下角副标题即可。
+        pushUnique(candidates.commonZh, t);
         if (titleIsSysZh) pushUnique(candidates.systematicZh, t);
-        else pushUnique(candidates.commonZh, t);
       } else {
         titleIsSysEn = Boolean(sys.en && norm(sys.en) === norm(t));
+        pushUnique(candidates.commonEn, t);
         if (titleIsSysEn) pushUnique(candidates.systematicEn, t);
-        else pushUnique(candidates.commonEn, t);
       }
     }
   }
@@ -155,15 +157,13 @@ export function buildCardNameCandidates(node: CanvasNode): CardNameCandidateSet 
     if (t) pushUnique(candidates.systematicEn, t);
   }
 
-  // common_name（别名）：中文别名通常就是中文标准名/系统名；英文别名归入英文常用名
+  // common_name（别名/俗名）：当主标题已是首选名时，中文别名（如「灰锰氧」「赤血盐」「乙酰水杨酸」）归入副标题槽位
   for (const part of splitAliases(node.common_name)) {
     const isZh = ZH_RE.test(part);
     const t = normalizeForGraph(part, isZh);
     if (!t) continue;
     if (isZh) {
-      // 若标题本身就是系统名（与生成系统名相同），中文别名才是常用名；否则它是标准名/别名
-      if (titleIsSysZh) pushUnique(candidates.commonZh, t);
-      else pushUnique(candidates.systematicZh, t);
+      pushUnique(candidates.systematicZh, t);
     } else {
       // 英文别名（如 [6]helicene / hexahelicene 中的次要名）优先作为常用名；与标题重复时由 selector 跳过
       pushUnique(candidates.commonEn, t);

@@ -19,10 +19,16 @@ export interface GenericGraphCandidate {
     | 'e2_elimination'
     | 'electrophilic_addition'
     | 'diels_alder'
-    | 'condensation_elimination';
+    | 'condensation_elimination'
+    | 'redox_hydride_oxidant'
+    | 'thermal_oxidation'
+    | 'electron_transfer_redox'
+    | 'acid_dehydration_redox';
   label: string;
   /** 参与本次基元图变换的两个反应物在输入数组中的下标 */
   reactantIndices: [number, number];
+  catalystIndices?: number[];
+  hazardWarning?: string | null;
   /** 合并产物超图（兼容旧测试断言） */
   productGraph: ChemGraph;
   /** 按连通分量拆分的独立产物图列表（直接用于写入画布独立卡片） */
@@ -158,6 +164,8 @@ export function generateGenericGraphCandidates(
       kind: c.kind,
       label: c.label,
       reactantIndices: c.reactantIndices,
+      catalystIndices: c.catalystIndices ?? [],
+      hazardWarning: c.hazardWarning ?? null,
       productGraph: c.productGraph,
       productGraphs: c.productGraphs,
       deltaGKjMol: c.deltaGKjMol,

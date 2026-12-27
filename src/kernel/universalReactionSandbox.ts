@@ -1013,6 +1013,75 @@ function deduceMultiReactantMixture(
     }
   }
 
+  // 优先让纯 Rust 通用多反应物图引擎评估完整反应物池（如 3 组分酸促外层氧化还原滴定、浓脱水酸+高价金属酸盐+还原剂高危组合），
+  // 避免拆分成双分子对时丢失第 3 方酸碱助剂或同锅高危上下文。
+  const multiRustCands = generateGenericGraphCandidates(
+    selectedNodes.map((n) => n.graph),
+    cond.tempK,
+    cond.solvent
+  );
+  const bestMultiRust = multiRustCands.find(
+    (c) =>
+      c.productGraphs.length > 0 &&
+      c.deltaGKjMol !== null &&
+      c.deltaGKjMol < -5 &&
+      c.kinetic !== 'kinetically_blocked' &&
+      ((c.catalystIndices && c.catalystIndices.length > 0) ||
+        c.kind === 'electron_transfer_redox' ||
+        c.kind === 'acid_dehydration_redox')
+  );
+  if (bestMultiRust) {
+    const [ri, rj] = bestMultiRust.reactantIndices;
+    const rNodeA = selectedNodes[ri];
+    const rNodeB = selectedNodes[rj];
+    if (rNodeA && rNodeB) {
+      const catNodeIds = (bestMultiRust.catalystIndices ?? [])
+        .map((ci) => selectedNodes[ci]?.id)
+        .filter((id): id is string => Boolean(id));
+      const participatingRefs = Array.from(
+        new Set([
+          `existing:${rNodeA.id}`,
+          `existing:${rNodeB.id}`,
+          ...catNodeIds.map((cid) => `existing:${cid}`),
+        ])
+      );
+      const newNodes = bestMultiRust.productGraphs.map((pg, idx) => ({
+        tempKey: `gg_multi_prod_${idx}`,
+        title: computeSummary(pg).formula,
+        notes: `纯 Rust 多组分通用图引擎推演（${bestMultiRust.kind}）`,
+        graph: pg,
+      }));
+      const kindTitleMap: Record<string, string> = {
+        electron_transfer_redox: '多组分外层电子转移氧化还原',
+        acid_dehydration_redox: '强酸脱水/酸解反应',
+      };
+      const stepTitle = bestMultiRust.label || kindTitleMap[bestMultiRust.kind] || '多组分通用图变换反应';
+      return {
+        matched: true,
+        title: stepTitle,
+        summary: `纯 Rust 多组分通用图变换引擎推演：在 ${cond.tempK} K · ${cond.solvent} 下发生${kindTitleMap[bestMultiRust.kind] ?? '多组分反应'}（估算 ΔG ≈ ${bestMultiRust.deltaGKjMol?.toFixed(1)} kJ/mol${bestMultiRust.deltaGDaggerKjMol !== null ? `，ΔG‡ ≈ ${bestMultiRust.deltaGDaggerKjMol.toFixed(1)} kJ/mol` : ''}）。`,
+        safetyWarning: bestMultiRust.hazardWarning ?? undefined,
+        confidenceTier: 'high',
+        deltaGKjMol: bestMultiRust.deltaGKjMol ?? undefined,
+        deltaGDaggerKjMol: bestMultiRust.deltaGDaggerKjMol ?? undefined,
+        conditionsUsed: cond,
+        newNodes,
+        newEdges: [
+          {
+            reactantRefs: participatingRefs,
+            reactantCoeffs: participatingRefs.map(() => 1),
+            productRefs: newNodes.map((n) => `new:${n.tempKey}`),
+            productCoeffs: newNodes.map(() => 1),
+            stepLabel: formatShortReactionLabel(kindTitleMap[bestMultiRust.kind] ?? stepTitle, 'redox'),
+            reagentsText: `${cond.tempK} K · ${cond.solvent}`,
+            yieldPercent: 92,
+            arrowKind: 'forward',
+          },
+        ],
+      };
+    }
+  }
+
   const candidates: Array<{
     i: number;
     j: number;
@@ -2993,33 +3062,44 @@ function deduceUniverseSandboxReactionInner(
     }
   }
 
-  // 10. 无机氧化还原：[Fe(H2O)6]2+ + [Fe(CN)6]3-
-  const fe2 = findBy(['fe(h2o)6', '亚铁']);
-  const fe3 = findBy(['fe(cn)6', '铁氰']);
-  if (fe2 && fe3) {
-    const fe3w = buildPresetGraph('sb-fe3w', QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'coord_fe2')!.atoms.map((a, i) => (i === 0 ? { ...a, formal_charge: 3 } : a)), QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'coord_fe2')!.bonds, true);
-    const fe2cn = buildPresetGraph('sb-fe2cn', QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'coord_ferricyanide')!.atoms.map((a, i) => (i === 0 ? { ...a, formal_charge: -4 } : a)), QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'coord_ferricyanide')!.bonds, true);
-    return {
-      matched: true,
-      title: '外层单电子氧化还原（Fe²⁺ + [Fe(CN)₆]³⁻）',
-      summary: 'Marcus 外层单电子隧穿：Fe(II) 失去 1e 变为 Fe(III)，[Fe(CN)₆]³⁻ 得 1e 变为亚铁氰根 [Fe(CN)₆]⁴⁻。',
-      atlasId: 'inorg_redox_set',
-      newNodes: [
-        { tempKey: 'prod_fe3', title: '[Fe(H₂O)₆]³⁺', spinLabel: 'Fe(III) · d⁵', notes: '被氧化产物', graph: fe3w },
-        { tempKey: 'prod_fe2cn', title: '[Fe(CN)₆]⁴⁻', spinLabel: 'Fe(II) · 低自旋 d⁶', notes: '被还原产物', graph: fe2cn },
-      ],
-      newEdges: [
-        {
-          reactantRefs: [`existing:${fe2.id}`, `existing:${fe3.id}`],
-          productRefs: ['new:prod_fe3', 'new:prod_fe2cn'],
-          reagentsText: '1e 外层电子转移',
-          stepLabel: '氧化还原',
-          yieldPercent: 95,
-          arrowKind: 'forward',
-          atlasId: 'inorg_redox_set',
-        },
-      ],
-    };
+  // 10. 无机氧化还原：[Fe(H2O)6]2+ + [Fe(CN)6]3-（严格校验双节点独立且拓扑匹配，杜绝「亚铁氰化钾」同时匹配“亚铁”和“铁氰”而自指误触发）
+  if (selectedNodes.length === 2) {
+    const isAquaFe2 = (n: CanvasNode) =>
+      n.graph.atoms.some((a) => a.atomic_num === 26) &&
+      n.graph.atoms.some((a) => a.atomic_num === 8) &&
+      !n.graph.atoms.some((a) => a.atomic_num === 6 || a.atomic_num === 7);
+    const isFerricyanide = (n: CanvasNode) =>
+      n.graph.atoms.some((a) => a.atomic_num === 26) &&
+      n.graph.atoms.filter((a) => a.atomic_num === 6).length >= 4 &&
+      n.graph.atoms.filter((a) => a.atomic_num === 7).length >= 4 &&
+      !n.title.includes('亚铁');
+    const fe2 = selectedNodes.find(isAquaFe2) ?? null;
+    const fe3 = selectedNodes.find((n) => n.id !== fe2?.id && isFerricyanide(n)) ?? null;
+    if (fe2 && fe3 && fe2.id !== fe3.id) {
+      const fe3w = buildPresetGraph('sb-fe3w', QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'coord_fe2')!.atoms.map((a, i) => (i === 0 ? { ...a, formal_charge: 3 } : a)), QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'coord_fe2')!.bonds, true);
+      const fe2cn = buildPresetGraph('sb-fe2cn', QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'coord_ferricyanide')!.atoms.map((a, i) => (i === 0 ? { ...a, formal_charge: -4 } : a)), QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'coord_ferricyanide')!.bonds, true);
+      return {
+        matched: true,
+        title: '外层单电子氧化还原（Fe²⁺ + [Fe(CN)₆]³⁻）',
+        summary: 'Marcus 外层单电子隧穿：Fe(II) 失去 1e 变为 Fe(III)，[Fe(CN)₆]³⁻ 得 1e 变为亚铁氰根 [Fe(CN)₆]⁴⁻。',
+        atlasId: 'inorg_redox_set',
+        newNodes: [
+          { tempKey: 'prod_fe3', title: '[Fe(H₂O)₆]³⁺', spinLabel: 'Fe(III) · d⁵', notes: '被氧化产物', graph: fe3w },
+          { tempKey: 'prod_fe2cn', title: '[Fe(CN)₆]⁴⁻', spinLabel: 'Fe(II) · 低自旋 d⁶', notes: '被还原产物', graph: fe2cn },
+        ],
+        newEdges: [
+          {
+            reactantRefs: [`existing:${fe2.id}`, `existing:${fe3.id}`],
+            productRefs: ['new:prod_fe3', 'new:prod_fe2cn'],
+            reagentsText: '1e 外层电子转移',
+            stepLabel: '氧化还原',
+            yieldPercent: 95,
+            arrowKind: 'forward',
+            atlasId: 'inorg_redox_set',
+          },
+        ],
+      };
+    }
   }
 
   // 10b. 通用无机氧化还原半反应 + 标准电极电势 (ΔE° / ΔG°) 自动配平引擎
@@ -3310,6 +3390,67 @@ function deduceUniverseSandboxReactionInner(
           ...(primaryPw.catalystIds && primaryPw.catalystIds.length > 0 ? { catalystNodeIds: primaryPw.catalystIds } : {}),
           ...(extraSolv.length > 0 ? { implicitSolventGraphs: extraSolv } : {}),
         };
+      }
+    }
+
+    // 若 Layer 0 识别出反应通道但未构建产物图（如强氢负离子 + 氧化性自由基/过氧化物），优先委托纯 Rust 通用图变换引擎生成守恒产物
+    if (selectedNodes.length >= 2 && primaryPw.reactionClass !== 'kinetically_blocked_gas') {
+      const genericCands = generateGenericGraphCandidates(
+        selectedNodes.map((n) => n.graph),
+        cond.tempK,
+        cond.solvent
+      );
+      const bestGen = genericCands.find(
+        (c) =>
+          c.productGraphs.length > 0 &&
+          c.deltaGKjMol !== null &&
+          c.deltaGKjMol < -5 &&
+          c.kinetic !== 'kinetically_blocked'
+      );
+      if (bestGen) {
+        const [ri, rj] = bestGen.reactantIndices;
+        const rNodeA = selectedNodes[ri];
+        const rNodeB = selectedNodes[rj];
+        if (rNodeA && rNodeB) {
+          const genNodes: SandboxNodeBlueprint[] = bestGen.productGraphs.map((pg, idx) => ({
+            tempKey: `gg_l0_prod_${idx}`,
+            title: computeSummary(pg).formula,
+            notes: `纯 Rust 通用图变换推演（${bestGen.label}）`,
+            graph: pg,
+          }));
+          return {
+            matched: true,
+            title: primaryPw.title,
+            reactionClass: primaryPw.reactionClass,
+            deltaGKjMol: bestGen.deltaGKjMol ?? primaryPw.deltaGKjMol ?? undefined,
+            deltaGDaggerKjMol: bestGen.deltaGDaggerKjMol ?? primaryPw.kinetics?.deltaGDaggerKjMol,
+            halfLifeLabel: primaryPw.kinetics?.halfLifeLabel,
+            summary: `${primaryPw.summary} 已由纯 Rust 通用图变换引擎按元素与电荷守恒计算生成产物（ΔG ≈ ${bestGen.deltaGKjMol?.toFixed(1)} kJ/mol）。`,
+            safetyWarning:
+              bestGen.hazardWarning ??
+              (primaryPw.severity === 'danger'
+                ? `高危剧烈放热氧化还原警告：${primaryPw.title}`
+                : ([conflictBanner, ...layer0.warnings].filter(Boolean).join('；') || undefined)),
+            confidenceTier: layer0.confidenceTier,
+            kineticsSummary: kinStr,
+            curvedArrowSuggestions: layer0.curvedArrowSuggestions,
+            recommendedSolvent: layer0.recommendedSolvent,
+            conditionsUsed: cond,
+            newNodes: genNodes,
+            newEdges: [
+              {
+                reactantRefs: [`existing:${rNodeA.id}`, `existing:${rNodeB.id}`],
+                reactantCoeffs: [1, 1],
+                productRefs: genNodes.map((n) => `new:${n.tempKey}`),
+                productCoeffs: genNodes.map(() => 1),
+                stepLabel: formatShortReactionLabel(primaryPw.title, primaryPw.reactionClass),
+                reagentsText: `${cond.tempK} K · ${cond.solvent}`,
+                yieldPercent: 90,
+                arrowKind: 'forward',
+              },
+            ],
+          };
+        }
       }
     }
 
@@ -3672,9 +3813,9 @@ function deduceUniverseSandboxReactionInner(
     }
   }
 
-  // 兜底通用图变换引擎：仅在非极性溶剂弱碱门控之外、且高优先级规则/机理引擎均未命中时触发
+  // 通用纯 Rust 图变换引擎（支持多反应物/酸碱助剂/催化剂/高温燃烧/配合物氧化还原/高危酸酐生成，高危反应照常产出并附带红框安全提醒）
   const isNonpolarSolvent = cond.solvent === 'toluene' || cond.solvent === 'ccl4' || cond.solvent === 'dcm';
-  if (!hasTmComplex && selectedNodes.length >= 2 && layer0.warnings.length === 0) {
+  if (selectedNodes.length >= 2) {
     const graphCands = generateGenericGraphCandidates(
       selectedNodes.map((n) => n.graph),
       cond.tempK,
@@ -3702,19 +3843,37 @@ function deduceUniverseSandboxReactionInner(
           electrophilic_addition: '亲电加成',
           diels_alder: 'Diels–Alder [4+2] 环加成',
           condensation_elimination: '加成-消除缩合反应',
+          redox_hydride_oxidant: '强还原剂–强氧化剂不可逆氧化还原',
+          thermal_oxidation: '高温氧化燃烧',
+          electron_transfer_redox: '多组分外层电子转移氧化还原',
+          acid_dehydration_redox: '强酸脱水/酸解反应',
         };
-        const stepTitle = kindTitleMap[bestGraphCand.kind] ?? '通用图变换反应';
+        const stepTitle = bestGraphCand.label || kindTitleMap[bestGraphCand.kind] || '通用图变换反应';
         const newNodes = bestGraphCand.productGraphs.map((pg, idx) => ({
           tempKey: `gg_prod_${idx}`,
           title: computeSummary(pg).formula,
-          notes: `通用图变换推演（${stepTitle}）`,
+          notes: `纯 Rust 通用图引擎推演（${kindTitleMap[bestGraphCand.kind] ?? bestGraphCand.kind}）`,
           graph: pg,
         }));
+        const catNodeIds = (bestGraphCand.catalystIndices ?? [])
+          .map((ci) => selectedNodes[ci]?.id)
+          .filter((id): id is string => Boolean(id));
+        const participatingRefs = Array.from(
+          new Set([
+            `existing:${rNodeA.id}`,
+            `existing:${rNodeB.id}`,
+            ...catNodeIds.map((cid) => `existing:${cid}`),
+          ])
+        );
+        const combinedWarn = [bestGraphCand.hazardWarning, conflictBanner, ...layer0.warnings]
+          .filter(Boolean)
+          .join('；') || undefined;
         return {
           matched: true,
           title: stepTitle,
-          summary: `基于电子位点与图变换引擎推演：${rNodeA.title} 与 ${rNodeB.title} 在 ${cond.tempK} K 下发生${stepTitle}（估算 ΔG ≈ ${bestGraphCand.deltaGKjMol?.toFixed(1)} kJ/mol${bestGraphCand.deltaGDaggerKjMol !== null ? `，ΔG‡ ≈ ${bestGraphCand.deltaGDaggerKjMol.toFixed(1)} kJ/mol` : ''}，已通过逐元素与电荷守恒检验）。`,
-          confidenceTier: 'competing',
+          summary: `纯 Rust 通用图变换引擎推演：${rNodeA.title} 与 ${rNodeB.title} 在 ${cond.tempK} K · ${cond.solvent} 下发生${kindTitleMap[bestGraphCand.kind] ?? '反应'}（估算 ΔG ≈ ${bestGraphCand.deltaGKjMol?.toFixed(1)} kJ/mol${bestGraphCand.deltaGDaggerKjMol !== null ? `，ΔG‡ ≈ ${bestGraphCand.deltaGDaggerKjMol.toFixed(1)} kJ/mol` : ''}）。`,
+          safetyWarning: combinedWarn,
+          confidenceTier: 'high',
           deltaGKjMol: bestGraphCand.deltaGKjMol ?? undefined,
           deltaGDaggerKjMol: bestGraphCand.deltaGDaggerKjMol ?? undefined,
           curvedArrowSuggestions: layer0.curvedArrowSuggestions,
@@ -3723,13 +3882,13 @@ function deduceUniverseSandboxReactionInner(
           newNodes,
           newEdges: [
             {
-              reactantRefs: [`existing:${rNodeA.id}`, `existing:${rNodeB.id}`],
-              reactantCoeffs: [1, 1],
+              reactantRefs: participatingRefs,
+              reactantCoeffs: participatingRefs.map(() => 1),
               productRefs: newNodes.map((n) => `new:${n.tempKey}`),
               productCoeffs: newNodes.map(() => 1),
-              stepLabel: formatShortReactionLabel(stepTitle, bestGraphCand.kind === 'proton_transfer' ? 'acid_base' : 'addition'),
+              stepLabel: formatShortReactionLabel(kindTitleMap[bestGraphCand.kind] ?? stepTitle, bestGraphCand.kind === 'proton_transfer' ? 'acid_base' : 'addition'),
               reagentsText: `${cond.tempK} K · ${cond.solvent}`,
-              yieldPercent: 85,
+              yieldPercent: 88,
               arrowKind: 'forward',
             },
           ],

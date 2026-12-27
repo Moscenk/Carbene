@@ -321,9 +321,15 @@ export interface WasmGraphRxnCandidate {
     | 'e2_elimination'
     | 'electrophilic_addition'
     | 'diels_alder'
-    | 'condensation_elimination';
+    | 'condensation_elimination'
+    | 'redox_hydride_oxidant'
+    | 'thermal_oxidation'
+    | 'electron_transfer_redox'
+    | 'acid_dehydration_redox';
   label: string;
   reactantIndices: [number, number];
+  catalystIndices?: number[];
+  hazardWarning?: string | null;
   productGraph: ChemGraph;
   productGraphs: ChemGraph[];
   productFormulas: string[];

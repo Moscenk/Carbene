@@ -750,6 +750,13 @@ pre {
   box-shadow: none !important;
 }
 
+/* 框选期间全局禁止原生文本高亮，防止拖框把卡片标题/SVG标签/底栏文字全选变蓝 */
+body.cb-marquee-selecting,
+body.cb-marquee-selecting * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
 /* 全站少描边总则：去除按钮、徽章、弹窗/抽屉/菜单内层子框的杂乱四周描边，改用实色块区分层级 */
 #root button.border:not(.cb-keep-border),
 #root span.border:not(.cb-keep-border),

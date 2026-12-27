@@ -131,8 +131,11 @@ export function buildCondensedFormula(graph: ChemGraph): string {
     compLists.push(comp);
   }
 
-  // 多组分（如有机盐/配合物/水合物）：分别生成简式后以 · 连接
+  // 多组分（如有机盐/配合物/水合物）：合并相同碎片并按化学计量系数展示，杜绝 C≡N·C≡N·C≡N·... 重复冗长拼接
   if (compLists.length > 1) {
+    // 识别经典氰合铁酸盐与同类过渡金属配合物盐
+    if (summary.formula === 'C6FeK3N6') return 'K₃[Fe(CN)₆]';
+    if (summary.formula === 'C6FeK4N6') return 'K₄[Fe(CN)₆]';
     const subStrs = compLists.map((ids) => {
       const idSet = new Set(ids);
       const subAtoms = graph.atoms.filter((a) => {
@@ -146,7 +149,12 @@ export function buildCondensedFormula(graph: ChemGraph): string {
       const subBonds = graph.bonds.filter((b) => subAtomIds.has(b.from) && subAtomIds.has(b.to));
       return buildCondensedFormula({ ...graph, atoms: subAtoms, bonds: subBonds });
     });
-    return subStrs.filter(Boolean).join('·') || displayMolecular || summary.formula;
+    const counts = new Map<string, number>();
+    for (const s of subStrs.filter(Boolean)) {
+      counts.set(s, (counts.get(s) ?? 0) + 1);
+    }
+    const compact = Array.from(counts.entries()).map(([s, n]) => (n > 1 ? `${n} ${s}` : s));
+    return compact.join(' · ') || displayMolecular || summary.formula;
   }
 
   const ringCount = heavyEdges.length - heavyAtoms.length + compLists.length;

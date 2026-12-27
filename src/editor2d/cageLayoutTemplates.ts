@@ -1781,10 +1781,148 @@ export function normalizeMetalloceneGraph(graph: ChemGraph): boolean {
   return true;
 }
 
+/**
+ * 通用配合物自动装配与 2D 几何排版（零分子式硬编码）：
+ * PubChem / SQLite 离线库中大量过渡金属配合物（如 K₃[Fe(CN)₆]、K₄[Fe(CN)₆]、[Co(NH₃)₆]Cl₃、K₂[PtCl₄]）
+ * 以“完全断开的离子碎片”SMILES 存储。本函数检测单个游离过渡金属离子（度 0）+ 4 或 6 个相同单齿配体
+ * （如 CN⁻、CO、NH₃、H₂O、Cl⁻/Br⁻/F⁻），自动补全 M–L 配位键并按标准八面体/平面四方几何排布，
+ * 抗衡离子（K⁺/Na⁺/Cl⁻）整齐排列在左侧。
+ */
+function assembleDisconnectedCoordinationComplex(graph: ChemGraph): boolean {
+  const isTM = (z: number) =>
+    (z >= 21 && z <= 30) || (z >= 39 && z <= 48) || (z >= 72 && z <= 80);
+  const isAlkaliOrAe = (z: number) =>
+    z === 3 || z === 11 || z === 12 || z === 19 || z === 20 || z === 37 || z === 38 || z === 55 || z === 56;
+
+  const deg = new Map<number, number>();
+  for (const a of graph.atoms) deg.set(a.id, 0);
+  for (const b of graph.bonds) {
+    deg.set(b.from, (deg.get(b.from) ?? 0) + 1);
+    deg.set(b.to, (deg.get(b.to) ?? 0) + 1);
+  }
+
+  const freeTms = graph.atoms.filter((a) => isTM(a.atomic_num) && (deg.get(a.id) ?? 0) === 0);
+  if (freeTms.length !== 1) return false;
+  const metal = freeTms[0];
+
+  // 按连通分量拆分非金属碎片
+  const adj = new Map<number, number[]>();
+  for (const a of graph.atoms) adj.set(a.id, []);
+  for (const b of graph.bonds) {
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
+  }
+  const seen = new Set<number>([metal.id]);
+  const counterions: typeof graph.atoms = [];
+  const ligands: Array<{ donorId: number; tailIds: number[]; sig: string }> = [];
+
+  for (const a of graph.atoms) {
+    if (seen.has(a.id)) continue;
+    const comp: typeof graph.atoms = [];
+    const stack = [a.id];
+    seen.add(a.id);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      const node = graph.atoms.find((x) => x.id === u);
+      if (node) comp.push(node);
+      for (const v of adj.get(u) ?? []) {
+        if (!seen.has(v)) {
+          seen.add(v);
+          stack.push(v);
+        }
+      }
+    }
+    if (comp.length === 1 && isAlkaliOrAe(comp[0].atomic_num)) {
+      counterions.push(comp[0]);
+      continue;
+    }
+    // 识别常见单齿配体：CN- (C#N), CO (C#O), H2O (O), NH3 (N), 卤离子 (F-/Cl-/Br-/I-)
+    if (comp.length === 2) {
+      const cAtom = comp.find((x) => x.atomic_num === 6);
+      const nOrO = comp.find((x) => x.atomic_num === 7 || x.atomic_num === 8);
+      if (cAtom && nOrO) {
+        ligands.push({
+          donorId: cAtom.id,
+          tailIds: [nOrO.id],
+          sig: `C#${nOrO.atomic_num}`,
+        });
+        continue;
+      }
+    } else if (comp.length === 1 && [7, 8, 9, 17, 35, 53].includes(comp[0].atomic_num)) {
+      ligands.push({
+        donorId: comp[0].id,
+        tailIds: [],
+        sig: `Z${comp[0].atomic_num}`,
+      });
+      continue;
+    }
+    // 其他未知复杂碎片则不强行装配
+    return false;
+  }
+
+  if (ligands.length !== 4 && ligands.length !== 6) return false;
+  const sig0 = ligands[0].sig;
+  if (!ligands.every((l) => l.sig === sig0)) return false;
+
+  // 把电荷合理归集到金属配离子上（总电荷严格守恒）
+  let netLigandCharge = 0;
+  let nextBondId = Math.max(0, ...graph.bonds.map((b) => b.id)) + 1;
+  for (const lig of ligands) {
+    const donor = graph.atoms.find((a) => a.id === lig.donorId);
+    if (!donor) continue;
+    if (donor.formal_charge < 0) {
+      netLigandCharge += donor.formal_charge;
+      donor.formal_charge = 0;
+    }
+    graph.bonds.push({
+      id: nextBondId++,
+      from: metal.id,
+      to: donor.id,
+      order: 1,
+      stereo: 'None',
+    });
+  }
+  metal.formal_charge = (metal.formal_charge || 0) + netLigandCharge;
+
+  // 标准 2D 八面体（6 配位）或平面四方（4 配位）排版
+  const cx = 300;
+  const cy = 220;
+  const r1 = 56;
+  const r2 = 104;
+  metal.pos_2d = [cx, cy];
+  const angles =
+    ligands.length === 6
+      ? [-Math.PI / 2, -Math.PI / 6, Math.PI / 6, Math.PI / 2, (5 * Math.PI) / 6, (-5 * Math.PI) / 6]
+      : [-Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4];
+  ligands.forEach((lig, idx) => {
+    const ang = angles[idx] ?? 0;
+    const donor = graph.atoms.find((a) => a.id === lig.donorId);
+    if (donor) {
+      donor.pos_2d = [cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1];
+    }
+    if (lig.tailIds.length === 1) {
+      const tail = graph.atoms.find((a) => a.id === lig.tailIds[0]);
+      if (tail) {
+        tail.pos_2d = [cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2];
+      }
+    }
+  });
+
+  // 抗衡离子（如 K⁺）整齐竖排在配离子左侧
+  const ciCount = counterions.length;
+  counterions.forEach((ci, idx) => {
+    const offsetY = (idx - (ciCount - 1) / 2) * 56;
+    ci.pos_2d = [cx - 175, cy + offsetY];
+  });
+
+  return true;
+}
+
 /** 直接对 ChemGraph 应用笼状/桥环教材投影坐标与立体楔形/虚线键（按连通分量独立处理，避免影响同图其他分子或造成重叠） */
 export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
   if (graph.atoms.length === 0) return false;
   if (normalizeMetalloceneGraph(graph)) return true;
+  if (assembleDisconnectedCoordinationComplex(graph)) return true;
   const adj = new Map<number, number[]>();
   for (const a of graph.atoms) adj.set(a.id, []);
   for (const b of graph.bonds) {

@@ -278,7 +278,19 @@ impl ChemGraph {
                 let coord_num = topo.degree[idx] as usize;
                 let d_electrons =
                     (elem.valence_electrons as i16) - (atom.formal_charge as i16);
-                let total_18e = d_electrons + (explicit_sum as i16) * 2;
+                // 中性原子法/共价计电子：每条共价键金属与配体各出 1e，故配体贡献 = 共价键级总和（非 *2）；
+                // 仅当为显式配位键 (order == 9) 时，配体提供 2e 孤对电子。
+                let mut ligand_e: i16 = 0;
+                for b in &self.bonds {
+                    if b.from == atom.id || b.to == atom.id {
+                        if b.order == 9 {
+                            ligand_e += 2;
+                        } else {
+                            ligand_e += b.order as i16;
+                        }
+                    }
+                }
+                let total_18e = d_electrons + ligand_e;
                 if total_18e > 18 {
                     diags.push(ValenceDiag {
                         atom_id: atom.id,

@@ -37,6 +37,8 @@ pub struct SpeciesReactivityProfile {
     pub water_sensitive_halide: bool,
     pub contains_protic_or_water: bool,
     pub is_strong_hydride: bool,
+    #[serde(default)]
+    pub is_radical: bool,
     pub is_ether_solvent: bool,
     pub is_flammable_hydrocarbon: bool,
     pub is_dioxygen: bool,
@@ -94,25 +96,116 @@ pub struct MixtureReactivityReport {
     pub warnings: Vec<String>,
 }
 
-fn pauling_en(z: u8) -> f64 {
+pub fn pauling_en(z: u8) -> f64 {
     match z {
         1 => 2.20,
         3 => 0.98,
+        4 => 1.57,
         5 => 2.04,
         6 => 2.55,
         7 => 3.04,
         8 => 3.44,
         9 => 3.98,
         11 => 0.93,
+        12 => 1.31,
+        13 => 1.61,
         14 => 1.90,
         15 => 2.19,
         16 => 2.58,
         17 => 3.16,
         19 => 0.82,
+        20 => 1.00,
+        24 => 1.66,
+        25 => 1.55,
+        26 => 1.83,
+        29 => 1.90,
+        30 => 1.65,
+        31 => 1.81,
+        33 => 2.18,
         35 => 2.96,
         53 => 2.66,
+        76 => 2.20,
         _ => 2.00,
     }
+}
+
+fn valence_electrons(z: u8) -> u32 {
+    match z {
+        1 => 1,
+        2 => 2,
+        3 | 11 | 19 | 37 | 55 => 1,
+        4 | 12 | 20 | 38 | 56 => 2,
+        5 | 13 | 31 | 49 | 81 => 3,
+        6 | 14 | 32 | 50 | 82 => 4,
+        7 | 15 | 33 | 51 | 83 => 5,
+        8 | 16 | 34 | 52 | 84 => 6,
+        9 | 17 | 35 | 53 | 85 => 7,
+        10 | 18 | 36 | 54 | 86 => 8,
+        _ => 0,
+    }
+}
+
+/// First-principles open-shell radical detector:
+/// returns `true` if any atom explicitly carries unpaired electrons OR if a main-group
+/// molecule has an odd total valence electron count (e.g. NO2, NO, ClO2, CH3•, HO•).
+pub fn is_open_shell_radical(graph: &ChemGraph) -> bool {
+    if graph.atoms.iter().any(|a| a.radical_electrons > 0) {
+        return true;
+    }
+    if graph.atoms.is_empty() {
+        return false;
+    }
+    let all_main_group = graph.atoms.iter().all(|a| valence_electrons(a.atomic_num) > 0);
+    if !all_main_group {
+        return false;
+    }
+    let mut total_ve: i32 = 0;
+    for a in &graph.atoms {
+        total_ve += valence_electrons(a.atomic_num) as i32;
+        total_ve += a.implicit_h as i32;
+        total_ve -= a.formal_charge as i32;
+    }
+    (total_ve & 1) != 0
+}
+
+/// First-principles Pauling-electronegativity formal oxidation state for every atom.
+pub fn compute_atom_oxidation_states(graph: &ChemGraph) -> HashMap<u32, i32> {
+    let mut os: HashMap<u32, i32> = graph
+        .atoms
+        .iter()
+        .map(|a| {
+            let mut val = a.formal_charge as i32;
+            if a.implicit_h > 0 {
+                let en_a = pauling_en(a.atomic_num);
+                if en_a > 2.20 {
+                    val -= a.implicit_h as i32;
+                } else if en_a < 2.20 {
+                    val += a.implicit_h as i32; // Hydridic M-H: H is -1, M is +1
+                }
+            }
+            (a.id, val)
+        })
+        .collect();
+
+    let z_map: HashMap<u32, u8> = graph.atoms.iter().map(|a| (a.id, a.atomic_num)).collect();
+    for b in &graph.bonds {
+        let (Some(&z1), Some(&z2)) = (z_map.get(&b.from), z_map.get(&b.to)) else {
+            continue;
+        };
+        let en1 = pauling_en(z1);
+        let en2 = pauling_en(z2);
+        let ord = b.order as i32;
+        if (en1 - en2).abs() > 1e-4 {
+            if en1 > en2 {
+                if let Some(v) = os.get_mut(&b.from) { *v -= ord; }
+                if let Some(v) = os.get_mut(&b.to) { *v += ord; }
+            } else {
+                if let Some(v) = os.get_mut(&b.from) { *v += ord; }
+                if let Some(v) = os.get_mut(&b.to) { *v -= ord; }
+            }
+        }
+    }
+    os
 }
 
 /// Evaluate Eyring rate constant and BEP kinetic barrier for a balanced reaction step.
@@ -217,6 +310,8 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
     let mut water_sensitive_halide = false;
     let mut contains_protic_or_water = false;
     let mut is_strong_hydride = false;
+    let is_radical = is_open_shell_radical(graph);
+    let ox_states = compute_atom_oxidation_states(graph);
     let mut is_ether_solvent = false;
     let mut is_flammable_hydrocarbon = false;
     let mut is_dioxygen = false;
@@ -301,6 +396,71 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
     }
 
     // 2) Structural graph-based property extraction (generalizes to arbitrary unknown molecules)
+    // 2a) General hydridic M-H reductant detection (EN(M) < EN(H) = 2.20, excluding covalent phosphine P-H)
+    for a in &graph.atoms {
+        let en_a = pauling_en(a.atomic_num);
+        if a.atomic_num > 1 && a.atomic_num != 15 && en_a < 2.20 {
+            let has_h_bond = a.implicit_h > 0
+                || adj
+                    .get(&a.id)
+                    .map(|nbs| nbs.iter().any(|(nid, _)| amap.get(nid).map(|x| x.atomic_num) == Some(1)))
+                    .unwrap_or(false);
+            if has_h_bond {
+                is_strong_hydride = true;
+                let e0 = if a.formal_charge < 0 { -2.25 } else { -1.85 };
+                reductant_e0_v = Some(reductant_e0_v.map_or(e0, |v| v.min(e0)));
+                if !tags.contains(&"strong_hydride".to_string()) {
+                    tags.push("strong_hydride".to_string());
+                }
+            }
+        }
+    }
+
+    // 2b) General high-oxidation-state & oxidizing-radical perception (NO2, ClO2, O3, peroxides, Cr(VI), Mn(VII), etc.)
+    let has_electronegative_atom = graph
+        .atoms
+        .iter()
+        .any(|a| matches!(a.atomic_num, 7 | 8 | 9 | 17 | 35 | 53));
+    if is_radical && has_electronegative_atom {
+        oxidant_e0_v = Some(oxidant_e0_v.map_or(1.07, |v| v.max(1.07)));
+        if !tags.contains(&"oxidizing_radical".to_string()) {
+            tags.push("oxidizing_radical".to_string());
+        }
+    }
+    let has_peroxide_oo = graph.bonds.iter().any(|b| {
+        b.order == 1
+            && amap.get(&b.from).map(|x| x.atomic_num) == Some(8)
+            && amap.get(&b.to).map(|x| x.atomic_num) == Some(8)
+    });
+    if has_peroxide_oo {
+        oxidant_e0_v = Some(oxidant_e0_v.map_or(1.75, |v| v.max(1.75)));
+        if !tags.contains(&"peroxide".to_string()) {
+            tags.push("peroxide".to_string());
+        }
+    }
+    for a in &graph.atoms {
+        let os_val = ox_states.get(&a.id).copied().unwrap_or(0);
+        if a.atomic_num == 7 && os_val >= 3 && !is_dioxygen {
+            let e0 = if os_val >= 4 { 1.07 } else { 0.96 };
+            oxidant_e0_v = Some(oxidant_e0_v.map_or(e0, |v| v.max(e0)));
+            if !tags.contains(&"strong_oxidant".to_string()) {
+                tags.push("strong_oxidant".to_string());
+            }
+        } else if matches!(a.atomic_num, 17 | 35 | 53) && os_val >= 1 {
+            let e0 = 1.15 + (os_val as f64) * 0.08;
+            oxidant_e0_v = Some(oxidant_e0_v.map_or(e0, |v| v.max(e0)));
+            if !tags.contains(&"strong_oxidant".to_string()) {
+                tags.push("strong_oxidant".to_string());
+            }
+        } else if matches!(a.atomic_num, 24 | 25 | 76) && os_val >= 6 {
+            let e0 = if a.atomic_num == 25 { 1.51 } else { 1.33 };
+            oxidant_e0_v = Some(oxidant_e0_v.map_or(e0, |v| v.max(e0)));
+            if !tags.contains(&"strong_oxidant".to_string()) {
+                tags.push("strong_oxidant".to_string());
+            }
+        }
+    }
+
     let has_only_c_h = graph.atoms.iter().all(|a| a.atomic_num == 6 || a.atomic_num == 1) && carbon_count > 0;
     let has_double_or_triple = graph.bonds.iter().any(|b| b.order >= 2);
     if has_only_c_h && !has_double_or_triple {
@@ -334,7 +494,7 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
         }
     }
 
-    // Detect carboxylic acid (-COOH), alcohol (-OH), amine (-NH2/-NR2) for pKa & protic status
+    // Detect carboxylic acid (-COOH), inorganic oxyacids X(=O)_m(OH)_n (Pauling's rule: pKa ≈ 8 - 5m), alcohol (-OH), amine (-NH2/-NR2)
     for a in &graph.atoms {
         let nbs = &adj[&a.id];
         let has_h = a.implicit_h > 0 || nbs.iter().any(|(nid, _)| amap.get(nid).map(|x| x.atomic_num) == Some(1));
@@ -347,6 +507,27 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
                     pka_acid = Some(pka_acid.map_or(4.7, |v| v.min(4.7)));
                 } else {
                     pka_acid = Some(pka_acid.map_or(15.5, |v| v.min(15.5)));
+                }
+            } else if let Some((xid, _)) = nbs.iter().find(|(nid, _)| {
+                let z = amap.get(nid).map(|x| x.atomic_num).unwrap_or(0);
+                matches!(z, 7 | 15 | 16 | 17 | 33 | 34 | 35 | 52 | 53)
+            }) {
+                // Pauling's first-principles oxyacid pKa rule: X(=O)_m(OH)_n -> pKa ≈ 8 - 5m
+                let m_oxo = adj[xid]
+                    .iter()
+                    .filter(|(nn, _)| {
+                        *nn != a.id
+                            && amap.get(nn).map(|x| {
+                                x.atomic_num == 8
+                                    && x.implicit_h == 0
+                                    && !adj[nn].iter().any(|(h_id, _)| amap.get(h_id).map(|h| h.atomic_num) == Some(1))
+                            }).unwrap_or(false)
+                    })
+                    .count();
+                let est_pka = 8.0 - 5.0 * (m_oxo as f64);
+                pka_acid = Some(pka_acid.map_or(est_pka, |v| v.min(est_pka)));
+                if est_pka <= 0.0 && !tags.contains(&"strong_acid".to_string()) {
+                    tags.push("strong_acid".to_string());
                 }
             }
         }
@@ -449,6 +630,7 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
         water_sensitive_halide,
         contains_protic_or_water,
         is_strong_hydride,
+        is_radical,
         is_ether_solvent,
         is_flammable_hydrocarbon,
         is_dioxygen,

@@ -1154,6 +1154,24 @@ export const InfiniteCanvas: React.FC = () => {
     y1: number;
     additive: boolean;
   } | null>(null);
+
+  // 框选期间全局禁止原生 DOM 文本选中，彻底杜绝拖框把卡片标题/SVG原子标签/底栏文字全选变蓝
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (marqueeBox) {
+      document.body.classList.add('cb-marquee-selecting');
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {
+        // ignore
+      }
+    } else {
+      document.body.classList.remove('cb-marquee-selecting');
+    }
+    return () => {
+      document.body.classList.remove('cb-marquee-selecting');
+    };
+  }, [marqueeBox]);
   const [canvasCtxMenu, setCanvasCtxMenu] = useState<{
     clientX: number;
     clientY: number;
@@ -1834,6 +1852,13 @@ export const InfiniteCanvas: React.FC = () => {
         return;
       }
       if (canvasToolMode === 'select') {
+        e.preventDefault();
+        try {
+          window.getSelection()?.removeAllRanges();
+          canvasHostRef.current?.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
         const w = clientToWorld(e.clientX, e.clientY);
         marqueeRef.current = {
           startWx: w.x,
@@ -1957,6 +1982,13 @@ export const InfiniteCanvas: React.FC = () => {
       (e.button === 2 && canvasToolMode === 'pan');
 
     if (!shouldMarquee) return;
+    e.preventDefault();
+    try {
+      window.getSelection()?.removeAllRanges();
+      canvasHostRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
     const w = clientToWorld(e.clientX, e.clientY);
     marqueeRef.current = {
       startWx: w.x,
@@ -2883,8 +2915,34 @@ export const InfiniteCanvas: React.FC = () => {
               )}
 
               {lastSandboxReport.safetyWarning && (
-                <div className="rounded-lg cb-tone-danger border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed flex items-center justify-between gap-2">
-                  <span className="min-w-0 flex-1">{lastSandboxReport.safetyWarning}</span>
+                <div
+                  id="cb-reaction-safety-warning"
+                  className="cb-keep-border rounded-lg cb-tone-danger border px-3 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed flex items-start justify-between gap-2"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="font-bold cb-text-danger text-[calc(0.6875rem*var(--cb-text-scale))] inline-flex items-center gap-1">
+                      <svg
+                        width="12"
+                        height="11"
+                        viewBox="0 0 12 11"
+                        shapeRendering="geometricPrecision"
+                        className="block shrink-0"
+                        aria-hidden="true"
+                      >
+                        <polygon
+                          points="6,0.8 11.4,10.2 0.6,10.2"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.25"
+                          strokeLinejoin="round"
+                        />
+                        <line x1="6" y1="4.1" x2="6" y2="7.2" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+                        <circle cx="6" cy="8.75" r="0.7" fill="currentColor" />
+                      </svg>
+                      <span>{nameDisplayLocale === 'en' ? 'High-Hazard Reaction Warning' : '高危反应安全提醒'}</span>
+                    </div>
+                    <div>{lastSandboxReport.safetyWarning}</div>
+                  </div>
                   {lastSandboxReport.solventConflict && activeReportEdge && (
                     <button
                       type="button"
@@ -5047,7 +5105,63 @@ export const InfiniteCanvas: React.FC = () => {
                 );
               })()}
               <div className="mt-0.5 flex items-center justify-between gap-1 whitespace-nowrap text-[calc(0.625rem*var(--cb-text-scale))]">
-                <span className="font-mono cb-text-accent shrink-0">{edge.yield_percent}%</span>
+                {(() => {
+                  const edgeReport =
+                    edgeSandboxReports[edge.id] ??
+                    (rawLastSandboxReport?.edgeIds?.includes(edge.id) ? rawLastSandboxReport : null);
+                  const edgeHazardWarn = edgeReport?.safetyWarning?.trim() || '';
+                  return (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {edgeHazardWarn && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenEdgeId(edge.id);
+                            openWidget('reaction');
+                            setSandboxReportOpen(true);
+                            window.setTimeout(() => {
+                              document
+                                .getElementById('cb-reaction-safety-warning')
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            }, 60);
+                          }}
+                          className="inline-flex items-center justify-center px-1 py-0.5 rounded cb-bg-danger-soft cb-text-danger hover:brightness-110 transition-all"
+                          title={`高危反应安全提醒（点击跳转查看详情）：${edgeHazardWarn}`}
+                          aria-label="高危反应安全提醒"
+                        >
+                          <svg
+                            width="11"
+                            height="10"
+                            viewBox="0 0 12 11"
+                            shapeRendering="geometricPrecision"
+                            className="block shrink-0"
+                            aria-hidden="true"
+                          >
+                            <polygon
+                              points="6,0.8 11.4,10.2 0.6,10.2"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.25"
+                              strokeLinejoin="round"
+                            />
+                            <line
+                              x1="6"
+                              y1="4.1"
+                              x2="6"
+                              y2="7.2"
+                              stroke="currentColor"
+                              strokeWidth="1.25"
+                              strokeLinecap="round"
+                            />
+                            <circle cx="6" cy="8.75" r="0.7" fill="currentColor" />
+                          </svg>
+                        </button>
+                      )}
+                      <span className="font-mono cb-text-accent shrink-0">{edge.yield_percent}%</span>
+                    </div>
+                  );
+                })()}
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
@@ -5204,7 +5318,7 @@ export const InfiniteCanvas: React.FC = () => {
                                 <svg
                                   viewBox={intVb}
                                   preserveAspectRatio="xMidYMid meet"
-                                  className="w-full h-full"
+                                  className="w-full h-full select-none"
                                 >
                                   <MoleculeSvg
                                     graph={card.graph}
@@ -5757,7 +5871,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <svg
                         viewBox={cardVb}
                         preserveAspectRatio="xMidYMid meet"
-                        className="w-full h-full"
+                        className="w-full h-full select-none"
                       >
                         <MoleculeSvg
                           graph={node.graph}
@@ -6382,7 +6496,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <span className={`font-semibold whitespace-nowrap shrink-0 ${item.dot}`}>{item.name}</span>
                       <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
                         <span>{item.range}</span>
-                        <span className={`px-1 py-0 border border-current/45 text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                        <span className={`cb-keep-border px-1 py-0 border border-current text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
                           {item.ex}
                         </span>
                       </span>
@@ -6484,7 +6598,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
                         <span>{item.range}</span>
                         {item.ex && (
-                          <span className={`px-1 py-0 border border-current/45 text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                          <span className={`cb-keep-border px-1 py-0 border border-current text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
                             {item.ex}
                           </span>
                         )}
@@ -6613,7 +6727,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
                         <span>{item.range}</span>
                         {item.ex && (
-                          <span className={`px-1 py-0 border border-current/45 text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                          <span className={`cb-keep-border px-1 py-0 border border-current text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
                             {item.ex}
                           </span>
                         )}

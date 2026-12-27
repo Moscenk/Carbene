@@ -705,3 +705,186 @@ export function shouldFlip3DToMatch2DClar(
   const cosAngle = (v2x * v3x + v2y * v3y) / (l2 * l3);
   return cosAngle < -0.15;
 }
+
+/**
+ * 严格保手性 3D→2D 初始视角对齐（Horn 1987 四元数闭式最优旋转，det(R) = +1）：
+ * 将 3Dmol 模型中各重原子坐标通过纯相机旋转四元数投影对齐至 2D 卡片上的 (x, -y, 0) 平面朝向，
+ * 让 3D 视图打开时默认与 2D 分子卡片角度一一对应（不修改任何原子 3D 坐标，严格保持 R/S 与螺旋手性）。
+ */
+export function align3DViewTo2D(
+  viewer: $3Dmol.GLViewer,
+  graph: ChemGraph | undefined | null
+): boolean {
+  if (!graph || graph.atoms.length < 2) return false;
+  const posByAtomId = new Map<number, Vec3>();
+  try {
+    const modelAtoms = (viewer.selectedAtoms({}) as Array<{
+      index?: number;
+      serial?: number;
+      x?: number;
+      y?: number;
+      z?: number;
+    }>) ?? [];
+    for (let i = 0; i < modelAtoms.length; i++) {
+      const a = modelAtoms[i];
+      const idx =
+        typeof a.index === 'number'
+          ? a.index
+          : typeof a.serial === 'number'
+            ? a.serial - 1
+            : i;
+      if (
+        idx >= 0 &&
+        idx < graph.atoms.length &&
+        typeof a.x === 'number' &&
+        typeof a.y === 'number' &&
+        typeof a.z === 'number'
+      ) {
+        posByAtomId.set(graph.atoms[idx].id, { x: a.x, y: a.y, z: a.z });
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  const pairs: Array<{ p3: Vec3; p2: Vec3 }> = [];
+  const collect = (includeH: boolean) => {
+    pairs.length = 0;
+    for (const a of graph.atoms) {
+      if (!includeH && a.atomic_num <= 1) continue;
+      const p3 = posByAtomId.get(a.id);
+      if (!p3) continue;
+      // 2D SVG Y 轴向下，取反为与 3Dmol 一致的 +Y 向上坐标系
+      pairs.push({ p3, p2: { x: a.pos_2d[0], y: -a.pos_2d[1], z: 0 } });
+    }
+  };
+  collect(false);
+  if (pairs.length < 2) collect(true);
+  if (pairs.length < 2) return false;
+
+  // 质心居中与无量纲尺度归一化
+  let m3x = 0, m3y = 0, m3z = 0;
+  let m2x = 0, m2y = 0;
+  for (const { p3, p2 } of pairs) {
+    m3x += p3.x; m3y += p3.y; m3z += p3.z;
+    m2x += p2.x; m2y += p2.y;
+  }
+  const invN = 1 / pairs.length;
+  m3x *= invN; m3y *= invN; m3z *= invN;
+  m2x *= invN; m2y *= invN;
+
+  let norm3 = 0;
+  let norm2 = 0;
+  const aPts: Vec3[] = [];
+  const bPts: Vec3[] = [];
+  for (const { p3, p2 } of pairs) {
+    const a = { x: p3.x - m3x, y: p3.y - m3y, z: p3.z - m3z };
+    const b = { x: p2.x - m2x, y: p2.y - m2y, z: 0 };
+    norm3 += a.x * a.x + a.y * a.y + a.z * a.z;
+    norm2 += b.x * b.x + b.y * b.y;
+    aPts.push(a);
+    bPts.push(b);
+  }
+  const s3 = Math.sqrt(norm3);
+  const s2 = Math.sqrt(norm2);
+  if (s3 < 1e-4 || s2 < 1e-4) return false;
+
+  // 交叉协方差矩阵 M = Σ a_i b_i^T（b_z = 0 故 Sxz = Syz = Szz = 0）
+  let sxx = 0, sxy = 0;
+  let syx = 0, syy = 0;
+  let szx = 0, szy = 0;
+  for (let i = 0; i < aPts.length; i++) {
+    const ax = aPts[i].x / s3;
+    const ay = aPts[i].y / s3;
+    const az = aPts[i].z / s3;
+    const bx = bPts[i].x / s2;
+    const by = bPts[i].y / s2;
+    sxx += ax * bx; sxy += ax * by;
+    syx += ay * bx; syy += ay * by;
+    szx += az * bx; szy += az * by;
+  }
+
+  // Horn 4×4 对称矩阵 N（四元数序 [w, x, y, z]），最大特征值对应的单位特征向量即为最优旋转 q
+  const N: number[][] = [
+    [sxx + syy, -szy, szx, sxy - syx],
+    [-szy, sxx - syy, sxy + syx, szx],
+    [szx, sxy + syx, -sxx + syy, szy],
+    [sxy - syx, szx, szy, -sxx - syy],
+  ];
+  const V: number[][] = [
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ];
+
+  // 4×4 对称矩阵 Jacobi 特征值分解（25 轮精确收敛）
+  for (let sweep = 0; sweep < 25; sweep++) {
+    let maxOff = 0;
+    let p = 0;
+    let q = 1;
+    for (let i = 0; i < 4; i++) {
+      for (let j = i + 1; j < 4; j++) {
+        const v = Math.abs(N[i][j]);
+        if (v > maxOff) {
+          maxOff = v;
+          p = i;
+          q = j;
+        }
+      }
+    }
+    if (maxOff < 1e-12) break;
+    const app = N[p][p];
+    const aqq = N[q][q];
+    const apq = N[p][q];
+    const tau = (aqq - app) / (2 * apq);
+    const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+    const c = 1 / Math.sqrt(1 + t * t);
+    const s = t * c;
+    N[p][p] = app - t * apq;
+    N[q][q] = aqq + t * apq;
+    N[p][q] = 0;
+    N[q][p] = 0;
+    for (let r = 0; r < 4; r++) {
+      if (r !== p && r !== q) {
+        const nrp = N[r][p];
+        const nrq = N[r][q];
+        N[r][p] = c * nrp - s * nrq;
+        N[p][r] = N[r][p];
+        N[r][q] = s * nrp + c * nrq;
+        N[q][r] = N[r][q];
+      }
+      const vrp = V[r][p];
+      const vrq = V[r][q];
+      V[r][p] = c * vrp - s * vrq;
+      V[r][q] = s * vrp + c * vrq;
+    }
+  }
+
+  let bestCol = 0;
+  for (let i = 1; i < 4; i++) {
+    if (N[i][i] > N[bestCol][bestCol]) bestCol = i;
+  }
+  let qw = V[0][bestCol];
+  let qx = V[1][bestCol];
+  let qy = V[2][bestCol];
+  let qz = V[3][bestCol];
+  const qLen = Math.hypot(qw, qx, qy, qz);
+  if (qLen < 1e-6) return false;
+  qw /= qLen; qx /= qLen; qy /= qLen; qz /= qLen;
+
+  try {
+    const view = (viewer as unknown as {
+      getView?: () => number[];
+      setView?: (v: number[]) => void;
+    }).getView?.();
+    const setView = (viewer as unknown as { setView?: (v: number[]) => void }).setView;
+    if (Array.isArray(view) && view.length === 8 && typeof setView === 'function') {
+      setView.call(viewer, [view[0], view[1], view[2], view[3], qx, qy, qz, qw]);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}

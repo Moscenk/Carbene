@@ -1,5 +1,5 @@
 {
-  "title": "Carbene v1.0.1 — 开源本地化学工作台实机发布宣传片（120s · 四类反应推演 × 全实机四乐章）",
+  "title": "Carbene v1.2.3 — 开源本地化学工作台实机发布宣传片（120s · 纯 Rust 图引擎 × 全实机四乐章）",
   "resolution": {
     "width": 1920,
     "height": 1080
@@ -34,9 +34,9 @@
   },
   "brand": {
     "name": "Carbene",
-    "version": "v1.0.1",
+    "version": "v1.2.3",
     "tagline": "把整座化学实验室，装进一个本地窗口",
-    "subtitle": "自动反应推演 · 2D/3D · L-BFGS & SMIRKS · 宏观实验 · 四谱与 ELN · 核化学 · 56.7 万离线库",
+    "subtitle": "纯 Rust 通用图引擎 · 确定性 IUPAC 命名 · 2D/3D · 宏观实验 · 四谱与 ELN · 核化学 · 56.7 万离线库",
     "url": "github.com/Moscenk/Carbene",
     "webUrl": "carbene.pages.dev",
     "platforms": "Windows (Lite / Standard / Extended)  ·  macOS  ·  Linux  ·  Android  ·  Web Demo"
@@ -58,8 +58,8 @@
     },
     {
       "value": "chem-core",
-      "unit": "纯 Rust 确定性化学内核",
-      "sub": "L-BFGS 3D 力场 · Horton 精确 SSSR · SMARTS 位掩码剪枝 · SMIRKS 反应引擎",
+      "unit": "纯 Rust 确定性化学内核 v1.2.3",
+      "sub": "8 通道守恒图变换与 2 步缩合涌现 · Von Baeyer 确定性 IUPAC 命名 · L-BFGS 3D 力场",
       "accent": "#0D9488",
       "dark": false
     },

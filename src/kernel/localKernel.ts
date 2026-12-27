@@ -399,7 +399,14 @@ export function runValenceDiagnostics(graph: ChemGraph): ValenceDiag[] {
     if (elem.is_transition_metal) {
       const coordNum = getNeighbors(graph, atom.id).length;
       const dElectrons = elem.valence_electrons - atom.formal_charge;
-      const total18e = dElectrons + explicitSum * 2;
+      // 中性原子法/共价计电子：共价键配体贡献 = 键级之和，配位键 (Dative) 配体贡献 2e，杜绝高价氧合配合物(MnO4-/CrO4^2-)与[Fe(CN)6]4-双倍计电子误报
+      let ligandE = 0;
+      for (const b of graph.bonds) {
+        if (b.from === atom.id || b.to === atom.id) {
+          ligandE += b.bond_style === 'Dative' ? 2 : b.order;
+        }
+      }
+      const total18e = dElectrons + ligandE;
       if (total18e > 18) {
         diags.push({
           atom_id: atom.id,
