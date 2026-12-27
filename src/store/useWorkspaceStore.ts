@@ -1828,7 +1828,7 @@ export interface WorkspaceState {
   triggerXtbRefine: () => Promise<void>;
 
   // 确定性查库、导入导出与项目存取
-  importByNameOrSmiles: (query: string) => Promise<void>;
+  importByNameOrSmiles: (query: string) => Promise<boolean>;
   importGraphAsNewNode: (title: string, graph: ChemGraph, sourceLabel?: string, speciesMeta?: SpeciesCardMeta) => Promise<void>;
   importRawFile: (fileName: string, ext: string, text: string | null, binary?: Uint8Array, filePath?: string | null) => Promise<void>;
   saveCurrentProject: () => Promise<void>;
@@ -11253,7 +11253,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   importByNameOrSmiles: async (query) => {
     const q = query.trim();
-    if (!q) return;
+    if (!q) return false;
     set({ statusMessage: `正在查找「${q}」…` });
     try {
       let smiles = q;
@@ -11282,10 +11282,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const mol2d = await smilesTo2DMolfileWorker(smiles);
       const [, graph] = await parseMolfileV2000(mol2d, `lookup-${Date.now()}`);
       await get().importGraphAsNewNode(title, graph, sourceLabel, speciesMeta);
+      return true;
     } catch (err: unknown) {
-      set({
-        statusMessage: err instanceof Error ? err.message : `解析「${q}」失败`,
-      });
+      const isCas = /^\d{2,7}-\d{2}-\d$/.test(q);
+      const rawMsg = err instanceof Error ? err.message : '';
+      const msg = isCas
+        ? `未检索到 CAS ${q} 的单一分子结构（可能为聚合物/混合物或离线库未收录）`
+        : rawMsg
+          ? `无法解析「${q}」：${rawMsg}`
+          : `无法识别「${q}」（非有效 SMILES / CAS / 物质名称）`;
+      set({ statusMessage: msg });
+      get().flashStatusLight('error', '解析失败');
+      return false;
     }
   },
 

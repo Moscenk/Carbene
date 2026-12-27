@@ -230,6 +230,38 @@ export function parseCondensedFormulaToSmiles(raw: string): string | null {
     }
   }
 
+  // 自动配对相邻价态亏缺原子（处理省略 '=' / '#' 的结构简式，如 CH2CHCH2+ -> C=C[CH2+]、CH2CH2 -> C=C、CHCH -> C#C）
+  const expectedValenceFor = (a: CfAtom): number | undefined => {
+    const v0 = DEFAULT_VALENCE[a.sym];
+    if (v0 === undefined) return undefined;
+    if (a.charge === 0) return v0;
+    if (a.sym === 'C') return Math.max(1, v0 - Math.abs(a.charge));
+    return Math.max(1, v0 + a.charge);
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    let changed = false;
+    for (const b of bonds) {
+      if (b.order >= 3) continue;
+      const au = atoms[b.u];
+      const av = atoms[b.v];
+      const eu = expectedValenceFor(au);
+      const ev = expectedValenceFor(av);
+      if (eu === undefined || ev === undefined) continue;
+      const defU = eu - (bondOrderSum[b.u] + au.hCount);
+      const defV = ev - (bondOrderSum[b.v] + av.hCount);
+      if (defU > 0 && defV > 0) {
+        const inc = Math.min(3 - b.order, defU, defV);
+        if (inc > 0) {
+          b.order = (b.order + inc) as 1 | 2 | 3;
+          bondOrderSum[b.u] += inc;
+          bondOrderSum[b.v] += inc;
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
   const children = new Map<number, Array<{ to: number; order: 1 | 2 | 3 }>>();
   for (let i = 0; i < atoms.length; i++) children.set(i, []);
   for (const b of bonds) {

@@ -306,8 +306,8 @@ export interface CanvasNode {
   species_id?: string;
   /** 同素异形体/晶型标签，如 白磷 P₄、红磷（聚合网络）、石墨 sp² 层状碳 */
   allotrope?: string;
-  /** 'molecular' | 'covalent_network' | 'amorphous' | 'polyatomic' */
-  structure_kind?: 'molecular' | 'covalent_network' | 'amorphous' | 'polyatomic';
+  /** 'molecular' | 'covalent_network' | 'amorphous' | 'polyatomic' | 'polymer' */
+  structure_kind?: 'molecular' | 'covalent_network' | 'amorphous' | 'polyatomic' | 'polymer';
   /** 该物种条目的主 CAS（通用 CAS 存放在别名中，不作为唯一主键） */
   cas?: string;
   /** 计量基准单元（如 S8 / P4 / C60；用于与通用元素换算） */

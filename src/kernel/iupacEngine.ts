@@ -1195,6 +1195,21 @@ export function generateOfflineIupacName(
     return computeSummary(graph).formula;
   }
 
+  // 碳酸 O=C(O)O 精确排除：避免单碳双羟基羰基被常规羧酸规则误命为 methanoic acid（甲酸）
+  if (carbons.length === 1 && atoms.length === 4) {
+    const cAtom = carbons[0];
+    const cNbs = adj.get(cAtom.id) ?? [];
+    const dblO = cNbs.filter((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8);
+    const sngO = cNbs.filter((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 8);
+    if (dblO.length === 1 && sngO.length === 2 && cAtom.formal_charge === 0) {
+      const oCharges = sngO.map((n) => atomMap.get(n.to)?.formal_charge ?? 0);
+      const netQ = oCharges.reduce((a, b) => a + b, 0);
+      if (netQ === 0) return 'carbonic acid';
+      if (netQ === -1) return 'hydrogen carbonate';
+      if (netQ === -2) return 'carbonate';
+    }
+  }
+
   // 简单二价卡宾命名（:CH₂ 亚甲基、:CCl₂ 二氯卡宾、:CF₂、:CBr₂、:CClF 等），防止显式 C–H 误判成环甲烷
   if (carbons.length === 1 && atoms.length <= 3) {
     const cAtom = carbons[0];
@@ -1595,6 +1610,9 @@ const EXACT_EN_TO_ZH: Record<string, string> = {
   '1,3-cyclopentadiene': '环戊二烯',
   'toluene (methylbenzene)': '甲苯',
   toluene: '甲苯',
+  'carbonic acid': '碳酸',
+  'hydrogen carbonate': '碳酸氢根',
+  carbonate: '碳酸根',
   phenol: '苯酚',
   aniline: '苯胺',
   chlorobenzene: '氯苯',

@@ -154,9 +154,13 @@ function computeGraphViewBox(
     !hasSubatomic &&
     (node.kind === 'intermediate' ||
       node.kind === 'transition_state' ||
+      node.structure_kind === 'polymer' ||
       (netCharge !== 0 && totalAtoms >= 2));
   const pad = hasBrackets ? 64 : 56;
-  const rightExtra = hasBrackets && (netCharge !== 0 || node.kind === 'transition_state') ? 22 : 0;
+  const rightExtra =
+    hasBrackets && (netCharge !== 0 || node.kind === 'transition_state' || node.structure_kind === 'polymer')
+      ? 22
+      : 0;
   const bottomPad = displayGraph.atoms.length >= 40 ? 22 : 0;
   const contentW = Math.max(120, maxX - minX + pad * 2 + rightExtra);
   const contentH = Math.max(90, maxY - minY + pad * 2 + bottomPad);
@@ -5722,7 +5726,15 @@ export const InfiniteCanvas: React.FC = () => {
                           renderScale={computeViewBoxRenderScale(cardVb, 297, 168)}
                           typographyScale={canvasSpacingScale}
                           isNuclearContext={isNuclearNode}
-                          bracketMode={isTs ? 'transition_state' : isIntermediate ? 'intermediate' : 'auto'}
+                          bracketMode={
+                            isTs
+                              ? 'transition_state'
+                              : isIntermediate
+                                ? 'intermediate'
+                                : node.structure_kind === 'polymer'
+                                  ? 'polymer'
+                                  : 'auto'
+                          }
                           showLonePairs={showLonePairs}
                           showFormalCharges={showFormalCharges}
                           showDelocalizedPi={showDelocalizedPi}
@@ -5774,7 +5786,10 @@ export const InfiniteCanvas: React.FC = () => {
                           ? 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics'
                           : 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn';
                   const effectiveMode: CardFormulaMode = nodeFormulaModes[node.id] ?? cardFormulaMode;
-                  const formulaText = formatCardFormulaSubscript(node.graph, effectiveMode) || '空';
+                  const formulaText =
+                    node.structure_kind === 'polymer' && node.formula_unit
+                      ? node.formula_unit
+                      : formatCardFormulaSubscript(node.graph, effectiveMode) || '空';
                   const isFormulaExpanded = expandedFormulaNodeId === node.id;
                   return (
                     <div

@@ -175,6 +175,7 @@ export const TopToolbar: React.FC = () => {
   const fileOpsGroupRef = useRef<HTMLDivElement>(null);
   const toolOpsGroupRef = useRef<HTMLDivElement>(null);
   const [symmetricStatusWidth, setSymmetricStatusWidth] = useState<number>(108);
+  const [lookupError, setLookupError] = useState<string | null>(null);
 
   const computeMenuPos = (which: 'new' | 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status') => {
     const btn =
@@ -276,6 +277,15 @@ export const TopToolbar: React.FC = () => {
     [favoriteSubstances]
   );
 
+  const isSmilesLikeQuery = (raw: string): boolean => {
+    const t = raw.trim();
+    if (!t || /\s/.test(t) || /[\u4e00-\u9fff]/.test(t)) return false;
+    // 排除纯 CAS 号（如 25067-58-7）
+    if (/^\d{2,7}-\d{2}-\d$/.test(t)) return false;
+    // 含明显 SMILES 语法符（方括号/双键/三键/手性/@）且全部为合法 SMILES 字符时，禁止模糊候选劫持
+    return /^[A-Za-z0-9@+\-[\]()\\/#=%.]+$/.test(t) && /[=#[\]@\\/]/.test(t);
+  };
+
   const localCands = useMemo<SubstanceEntryWithSource[]>(() => {
     if (quickQuery.length === 0) return [];
     const q = quickQuery.trim();
@@ -285,13 +295,14 @@ export const TopToolbar: React.FC = () => {
       return searchLocalSubstances('', 'all', 20)
         .map((item) => ({ ...item, source: 'builtin' as const }));
     }
+    if (isSmilesLikeQuery(q)) return [];
     return searchLocalSubstances(q, 'all', 8)
       .map((item) => ({ ...item, source: 'builtin' as const }));
   }, [quickQuery, kbLoadedRev]);
 
   useEffect(() => {
     const q = quickQuery.trim();
-    if (!q || !dropdownOpen) {
+    if (!q || !dropdownOpen || isSmilesLikeQuery(q)) {
       setSqliteCands([]);
       return;
     }
@@ -387,6 +398,7 @@ export const TopToolbar: React.FC = () => {
   const handleSelectCandidate = async (entry: SubstanceEntryWithSource) => {
     setDropdownOpen(false);
     setActiveCandIdx(-1);
+    setLookupError(null);
     setSearching(true);
     try {
       if (entry.smiles) {
@@ -395,10 +407,17 @@ export const TopToolbar: React.FC = () => {
           entry.smiles,
           `CAS ${entry.cas || '—'} | ${entry.formula || '—'} | MW ${entry.mw > 0 ? entry.mw.toFixed(2) : '—'}`
         );
+        setQuickQuery('');
       } else {
-        await importByNameOrSmiles(entry.nameZh || entry.nameEn || entry.cas);
+        const ok = await importByNameOrSmiles(entry.nameZh || entry.nameEn || entry.cas);
+        if (ok) {
+          setQuickQuery('');
+        } else {
+          setLookupError(useWorkspaceStore.getState().statusMessage || '解析失败');
+          syncDropdownRect();
+          setDropdownOpen(true);
+        }
       }
-      setQuickQuery('');
     } finally {
       setSearching(false);
     }
@@ -412,12 +431,20 @@ export const TopToolbar: React.FC = () => {
     }
     const q = (quickInput || quickQuery).trim();
     if (!q) return;
-    setDropdownOpen(false);
     setActiveCandIdx(-1);
+    setLookupError(null);
     setSearching(true);
     try {
-      await importByNameOrSmiles(q);
-      setQuickQuery('');
+      const ok = await importByNameOrSmiles(q);
+      if (ok) {
+        setDropdownOpen(false);
+        setQuickQuery('');
+      } else {
+        // 解析失败时保留用户输入并弹出清晰错误提示，绝不静默清空输入框
+        setLookupError(useWorkspaceStore.getState().statusMessage || `无法解析「${q}」`);
+        syncDropdownRect();
+        setDropdownOpen(true);
+      }
     } finally {
       setSearching(false);
     }
@@ -878,6 +905,7 @@ export const TopToolbar: React.FC = () => {
                   quickInputProps.onChange(e);
                   const v = e.target.value;
                   setActiveCandIdx(-1);
+                  setLookupError(null);
                   if (v.length > 0) {
                     syncDropdownRect();
                     setDropdownOpen(true);
@@ -1016,6 +1044,11 @@ export const TopToolbar: React.FC = () => {
                     ) : (
                       <div className="px-3 py-2 text-xs text-[var(--cb-ink-muted)]">
                         离线库未命中「{quickQuery.trim()}」
+                      </div>
+                    )}
+                    {lookupError && (
+                      <div className="px-3 py-1.5 text-[11px] cb-text-danger cb-bg-danger-soft border-t cb-border-danger-soft font-medium">
+                        {lookupError}
                       </div>
                     )}
                     {onlineNotice && (

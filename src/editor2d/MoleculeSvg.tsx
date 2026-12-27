@@ -42,7 +42,7 @@ interface MoleculeSvgProps {
   /** 画布/节点编辑器传入的粗细倍率：骨架尺寸恒定不变，仅等比缩放字号并让附属元素外移避让 */
   typographyScale?: number;
   isNuclearContext?: boolean;
-  bracketMode?: 'none' | 'auto' | 'intermediate' | 'transition_state';
+  bracketMode?: 'none' | 'auto' | 'intermediate' | 'transition_state' | 'polymer';
   draftArrows?: CurvedArrowOp[];
   showLonePairs?: boolean;
   showFormalCharges?: boolean;
@@ -1984,7 +1984,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     return [ox, oy];
                   });
                   const segParts: string[] = [];
-                  let firstIn: [number, number] | null = null;
+                  let started = false;
                   for (let i = 0; i < nPts; i++) {
                     const pPrev = offsetPts[(i - 1 + nPts) % nPts];
                     const pCur = offsetPts[i];
@@ -1999,18 +1999,30 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     const len2 = Math.hypot(dx2, dy2) || 1;
                     const u2x = dx2 / len2;
                     const u2y = dy2 / len2;
+                    const cross = u1x * u2y - u1y * u2x;
+                    const isConvexCorner = cross * inwardSign > 0;
+                    if (!isConvexCorner) {
+                      // 凹桥头顶点借鉴锯齿链经验：不画反向大圆弧（避免外凸撞上桥头键），
+                      // 直接用直线段沿内偏移顶点衔接两侧凸环圆弧，严格保持 targetInset 间距。
+                      if (!started) {
+                        started = true;
+                        segParts.push(`M ${pCur[0].toFixed(2)} ${pCur[1].toFixed(2)}`);
+                      } else {
+                        segParts.push(`L ${pCur[0].toFixed(2)} ${pCur[1].toFixed(2)}`);
+                      }
+                      continue;
+                    }
                     const d = Math.min(len1, len2) * 0.5;
                     const inX = pCur[0] - u1x * d;
                     const inY = pCur[1] - u1y * d;
                     const outX = pCur[0] + u2x * d;
                     const outY = pCur[1] + u2y * d;
-                    if (!firstIn) {
-                      firstIn = [inX, inY];
+                    if (!started) {
+                      started = true;
                       segParts.push(`M ${inX.toFixed(2)} ${inY.toFixed(2)}`);
                     } else {
                       segParts.push(`L ${inX.toFixed(2)} ${inY.toFixed(2)}`);
                     }
-                    const cross = u1x * u2y - u1y * u2x;
                     const dot = Math.max(-0.9999, Math.min(0.9999, u1x * u2x + u1y * u2y));
                     if (Math.abs(cross) > 1e-3) {
                       const rArc = Math.max(2, (d * (1 + dot)) / Math.abs(cross));
@@ -3310,8 +3322,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const totalAtoms =
           graph.atoms.length + graph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
         const isPolyatomicIon = netCharge !== 0 && totalAtoms >= 2;
+        const isPolymer = bracketMode === 'polymer';
         const isBracketedSpecies =
-          bracketMode === 'intermediate' || bracketMode === 'transition_state' || isPolyatomicIon;
+          bracketMode === 'intermediate' ||
+          bracketMode === 'transition_state' ||
+          isPolymer ||
+          isPolyatomicIon;
         if (!isBracketedSpecies) return null;
 
         let minX = Infinity;
@@ -3412,6 +3428,20 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 {...textThickStroke('var(--cb-bond)', tm.F)}
               >
                 {topRightLabel}
+              </text>
+            )}
+            {isPolymer && (
+              <text
+                x={(bx2 + tm.pad).toFixed(2)}
+                y={(by2 + tm.F_sub * 0.2).toFixed(2)}
+                textAnchor="start"
+                fill="var(--cb-bond)"
+                fontSize={tm.F}
+                fontStyle="italic"
+                fontWeight={ATOM_FONT_WEIGHT}
+                {...textThickStroke('var(--cb-bond)', tm.F)}
+              >
+                n
               </text>
             )}
           </g>
