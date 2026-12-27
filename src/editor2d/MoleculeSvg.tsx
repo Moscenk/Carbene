@@ -2528,10 +2528,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         delocalizedPi &&
         (() => {
           // 统一排版比例：主字号在 1:1 编辑器为 tm.F，在缩放卡片中按 tm.H_cap / safeRenderScale 保持跨卡片一致的屏幕字号与描边粗细，
-          // 上下标比例 = tm.F_sub / tm.F（直接继承全局原子与下标度量，零拍脑袋常数）；小环由内接圆可用半径 availR 闭式约束。
+          // 上下标比例 = tm.F_sub / tm.F（直接继承全局原子与下标度量，零拍脑袋常数）；小环由内接圆可用半径 availR 闭式约束，且不因过小隐藏（大分子亦直接显示）。
           const idxRatio = tm.F_sub / tm.F;
           const targetRingPiF = Math.max(tm.F, tm.H_cap / safeRenderScale);
-          const minLegibleCssF = tm.F_sub * 0.5;
           const measureStackedPi = (centers: number, piElectrons: number, fontSize: number) => {
             const mStr = String(centers);
             const nStr = String(piElectrons);
@@ -2555,7 +2554,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             const baseM = measureStackedPi(centers, piElectrons, targetRingPiF);
             if (baseM.circumR <= 1e-3) return null;
             const fitF = Math.min(targetRingPiF, targetRingPiF * (availR / baseM.circumR));
-            return fitF * safeRenderScale >= minLegibleCssF ? fitF : null;
+            return fitF > 0.5 ? fitF : null;
           };
 
           // 收集全图障碍矩形（原子标签、孤对电子、形式电荷/CIP/HBD/HBA 角标、双键 E/Z 角标）供非环 Πₘⁿ 避碰

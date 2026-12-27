@@ -28,8 +28,10 @@ export function isWithinPhyschemGnnAD(graph: ChemGraph): boolean {
   const heavySet = new Set(heavyAtoms.map((a) => a.id));
   const adj = new Map<number, number[]>();
   for (const a of heavyAtoms) adj.set(a.id, []);
+  let heavyBondCount = 0;
   for (const b of graph.bonds) {
     if (heavySet.has(b.from) && heavySet.has(b.to)) {
+      heavyBondCount += 1;
       adj.get(b.from)?.push(b.to);
       adj.get(b.to)?.push(b.from);
     }
@@ -45,7 +47,11 @@ export function isWithinPhyschemGnnAD(graph: ChemGraph): boolean {
       }
     }
   }
-  return seen.size === heavyAtoms.length;
+  if (seen.size !== heavyAtoms.length) return false;
+  // 轻量局部 MPNN（Physchem-GNN-v2，仅 222 样本训练）无法感知稠环对称性、非交替偶极（如薁）或桥环笼状塑晶，
+  // 因此严格限定其 AD 为单环及无环常规有机小分子（ringCount <= 1），多环/稠环/桥环交由第一性原理物理引擎计算。
+  const ringCount = Math.max(0, heavyBondCount - heavyAtoms.length + 1);
+  return ringCount <= 1;
 }
 
 export function getPhyschemGnnCacheKey(graph: ChemGraph): string {
@@ -1028,21 +1034,131 @@ function analyzeHeavyTopology(graph: ChemGraph) {
     return Math.max(0, (a.implicit_h ?? 0) + expH);
   };
 
-  return { heavyAtoms, heavyCount, heavyBonds, atomById, incBonds, hAdj, components, ringCount, inRingAtoms, bridgeEdges, totalH };
+  // 识别共轭/芳香环原子（仅环内存在芳香键或环内多键，排除孤立脂肪环酮 C=O），用于区分平面稠环与 3D 饱和桥环笼
+  const conjRingAtoms = new Set<number>();
+  for (const a of heavyAtoms) {
+    if (!inRingAtoms.has(a.id)) continue;
+    const bs = incBonds.get(a.id) ?? [];
+    const hasRingMultiple = bs.some(
+      (b) =>
+        inRingAtoms.has(b.from === a.id ? b.to : b.from) &&
+        (b.is_aromatic || b.order >= 2)
+    );
+    if (a.is_aromatic || hasRingMultiple) {
+      conjRingAtoms.add(a.id);
+    }
+  }
+
+  // 计算重原子图直径（用于球形度/紧致度 compactness = heavyCount / (diam + 1)）
+  let graphDiameter = Math.max(0, heavyCount - 1);
+  if (heavyCount >= 2 && heavyCount <= 40 && components === 1) {
+    let maxD = 0;
+    for (const start of heavyAtoms) {
+      const dist = new Map<number, number>([[start.id, 0]]);
+      const q: number[] = [start.id];
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        const d0 = dist.get(cur)!;
+        if (d0 > maxD) maxD = d0;
+        for (const nb of hAdj.get(cur) ?? []) {
+          if (!dist.has(nb)) {
+            dist.set(nb, d0 + 1);
+            q.push(nb);
+          }
+        }
+      }
+    }
+    graphDiameter = maxD;
+  }
+  const compactness = heavyCount / (graphDiameter + 1);
+
+  // 严格区分 3D 桥环笼状塑晶骨架（如降冰片烷/樟脑/金刚烷）与平面稠环/甾体并环（如蒽/芘/雌二醇/十氢萘）：
+  // 真实 3D 桥环笼的桥头原子均为非共轭饱和环原子，且彼此不直接相连（排除并环共有边两端相邻的 fused junction）。
+  let isBridgedCage = false;
+  let bridgeheadCount = 0;
+  if (ringCount >= 2 && heavyCount <= 22 && compactness >= 1.55) {
+    const ringAdj = new Map<number, Set<number>>();
+    for (const id of inRingAtoms) ringAdj.set(id, new Set());
+    for (const b of heavyBonds) {
+      if (!bridgeEdges.has(b.id) && inRingAtoms.has(b.from) && inRingAtoms.has(b.to)) {
+        ringAdj.get(b.from)?.add(b.to);
+        ringAdj.get(b.to)?.add(b.from);
+      }
+    }
+    const allRingJunctions = new Set<number>();
+    for (const id of inRingAtoms) {
+      if ((ringAdj.get(id)?.size ?? 0) >= 3) allRingJunctions.add(id);
+    }
+    // 孤立饱和桥头：自身非共轭、环度 >= 3，且不与任何其他环交汇点直接相连（严格排除并环共享边）
+    const isolatedBridgeheads: number[] = [];
+    for (const id of allRingJunctions) {
+      if (conjRingAtoms.has(id)) continue;
+      const rNbs = ringAdj.get(id)!;
+      const touchesOtherJunction = [...rNbs].some((nb) => allRingJunctions.has(nb));
+      if (!touchesOtherJunction) {
+        isolatedBridgeheads.push(id);
+      }
+    }
+    bridgeheadCount = isolatedBridgeheads.length;
+    if (isolatedBridgeheads.length >= 2) {
+      for (let i = 0; i < isolatedBridgeheads.length && !isBridgedCage; i++) {
+        const u = isolatedBridgeheads[i];
+        const seenR = new Set<number>([u]);
+        const q = [u];
+        while (q.length > 0) {
+          const cur = q.shift()!;
+          if (cur !== u && isolatedBridgeheads.includes(cur)) {
+            isBridgedCage = true;
+            break;
+          }
+          for (const nb of ringAdj.get(cur) ?? []) {
+            if (!seenR.has(nb)) {
+              seenR.add(nb);
+              q.push(nb);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    heavyAtoms,
+    heavyCount,
+    heavyBonds,
+    atomById,
+    incBonds,
+    hAdj,
+    components,
+    ringCount,
+    inRingAtoms,
+    conjRingAtoms,
+    bridgeEdges,
+    totalH,
+    isBridgedCage,
+    bridgeheadCount,
+    graphDiameter,
+    compactness,
+  };
 }
 
-/** 计算共价分子图拓扑旋转对称数 σ（基于 3 轮 Weisfeiler–Lehman 轨道等价划分，芳香/共轭环键规范化避免 Kekulé 假破缺，支持 C2v 轴上固定原子） */
+/** 计算共价分子图拓扑旋转对称数 σ（基于 3 轮 Weisfeiler–Lehman 轨道等价划分，芳香/共轭环键规范化避免 Kekulé 假破缺，支持 Td/Oh/D6h/D3h/D2h/C2v） */
 function estimateSymmetryNumber(topo: ReturnType<typeof analyzeHeavyTopology>): number {
-  const { heavyAtoms, incBonds, inRingAtoms, totalH, ringCount } = topo;
+  const { heavyAtoms, incBonds, inRingAtoms, totalH, ringCount, isBridgedCage, bridgeheadCount } = topo;
   const n = heavyAtoms.length;
   if (n <= 1) return 1;
 
-  // 识别共轭/芳香环原子，避免 Kekulé 单双键交替破坏分子图的真实对称性（如萘 D2h、薁 C2v、菲 C2v）
+  // 识别共轭/芳香环原子（排除孤立脂肪环酮 C=O）
   const conjRingAtom = new Set<number>();
   for (const a of heavyAtoms) {
     if (!inRingAtoms.has(a.id)) continue;
     const bs = incBonds.get(a.id) ?? [];
-    if (a.is_aromatic || bs.some((b) => b.is_aromatic || b.order >= 2)) {
+    const hasRingMultiple = bs.some(
+      (b) =>
+        inRingAtoms.has(b.from === a.id ? b.to : b.from) &&
+        (b.is_aromatic || b.order >= 2)
+    );
+    if (a.is_aromatic || hasRingMultiple) {
       conjRingAtom.add(a.id);
     }
   }
@@ -1072,26 +1188,48 @@ function estimateSymmetryNumber(topo: ReturnType<typeof analyzeHeavyTopology>): 
   }
   const orbits = new Map<string, number>();
   for (const l of labels.values()) orbits.set(l, (orbits.get(l) ?? 0) + 1);
-  // 全等价芳环（如苯 C6H6 / 环己烷 C6H12）：σ = 2 * n = 12
-  if (orbits.size === 1 && ringCount === 1 && n >= 5) return 2 * n;
-  // 高度对称中心球形/四面体分子（如 CCl4 / 新戊烷 / 季戊四醇：中心原子唯一，4 条完全等同取代臂）
-  if (orbits.get([...orbits.entries()].sort((a, b) => a[1] - b[1])[0][0]) === 1) {
-    const maxDeg = Math.max(...heavyAtoms.map((a) => (incBonds.get(a.id) ?? []).length));
-    const quadEquiv = [...orbits.values()].some((cnt) => cnt === 4);
-    if (maxDeg === 4 && quadEquiv) return 12;
+  const orbitCounts = [...orbits.values()].sort((a, b) => a - b);
+
+  // 严格按点群轨道分解判定中心八面体/四面体对称（零原子数上限硬编码）：
+  // 唯一中心原子（唯一大小为 1 的轨道）度为 6/4，且其余所有轨道大小均为 6/4 的整数倍
+  if (orbitCounts.length >= 2 && orbitCounts[0] === 1) {
+    const centerLabel = [...orbits.entries()].find(([, cnt]) => cnt === 1)?.[0];
+    const centerAtom = centerLabel
+      ? heavyAtoms.find((a) => labels.get(a.id) === centerLabel)
+      : undefined;
+    const centerDeg = centerAtom ? (incBonds.get(centerAtom.id)?.length ?? 0) : 0;
+    const restOrbits = orbitCounts.slice(1);
+    if (centerDeg === 6 && restOrbits.every((c) => c % 6 === 0)) return 24;
+    if (centerDeg === 4 && restOrbits.every((c) => c % 4 === 0)) return 12;
   }
-  if (n <= 28) {
-    const counts = [...orbits.values()];
-    const oddCounts = counts.filter((c) => c % 2 === 1);
-    const evenCounts = counts.filter((c) => c % 2 === 0);
+  // Td 桥环笼（如金刚烷：3 环、4 等价桥头 + 6 等价亚甲基）-> σ = 12
+  if (isBridgedCage && ringCount >= 3 && bridgeheadCount >= 4 && orbits.size === 2 && orbitCounts[0] === 4 && orbitCounts[1] === 6) {
+    return 12;
+  }
+  // 全等价单环：苯 D6h -> σ=12；环己烷椅式 D3d -> σ=6；环戊烷赝旋转 -> σ=2
+  if (orbits.size === 1 && ringCount === 1 && n >= 5) {
+    if (conjRingAtom.size === n) return 2 * n;
+    return n === 6 ? 6 : 2;
+  }
+  // 六取代 D6h 芳环（如六甲苯、六氯苯、六氟苯：所有轨道均为 6 的倍数）-> σ = 12
+  if (ringCount === 1 && conjRingAtom.size === 6 && orbitCounts.every((c) => c % 6 === 0)) {
+    return 12;
+  }
+  // 1,3,5-三取代 D3h 芳环（如均三甲苯：所有轨道均为 3 的倍数）-> σ = 6
+  if (ringCount === 1 && conjRingAtom.size === 6 && orbitCounts.every((c) => c % 3 === 0)) {
+    return 6;
+  }
+  if (n <= 30) {
+    const oddCounts = orbitCounts.filter((c) => c % 2 === 1);
+    const evenCounts = orbitCounts.filter((c) => c % 2 === 0);
     if (oddCounts.length === 0) {
-      // D2h / 四重等价稠环（如萘 {2,4,4}、蒽 {2,4,4,4}、芘 {2,4,4,4,2}）-> σ = 4；
-      // 其余纯偶数配对体系（如菲 {2×7}、联苯、六螺烯）-> σ = 2
+      // D2h 稠环（萘/蒽/芘）或 D2h 对位二取代苯（对二甲苯/对二氯苯/对苯二酚/联苯）-> σ = 4
       const quadOrbitCount = evenCounts.filter((c) => c % 4 === 0).length;
       if (ringCount >= 2 && quadOrbitCount >= 2 && n >= 10) return 4;
+      if (ringCount === 1 && conjRingAtom.size === 6 && quadOrbitCount >= 1 && evenCounts.includes(2)) return 4;
       return 2;
     }
-    // C2v / C2 轴上含 1–3 个固定原子（如薁 2 个轴碳 + 4 对对称碳、吡啶、咔唑、甲苯）-> σ = 2
+    // C2v / C2 轴上含 1–3 个固定原子（如薁、吡啶、咔唑、甲苯、尿素）-> σ = 2
     if (oddCounts.length <= 3 && oddCounts.every((c) => c === 1) && evenCounts.length >= 2) {
       return 2;
     }
@@ -1099,10 +1237,29 @@ function estimateSymmetryNumber(topo: ReturnType<typeof analyzeHeavyTopology>): 
   return 1;
 }
 
-/** 计算分子拓扑柔性度 Φ（Yalkowsky UPPER）：非端基无环单键数 + 0.5×可旋转羟基/伯胺 + 0.5×大环单键 */
-function estimateFlexibilityPhi(topo: ReturnType<typeof analyzeHeavyTopology>): number {
-  const { heavyBonds, atomById, incBonds, bridgeEdges, totalH, ringCount, heavyCount } = topo;
+/** 计算分子拓扑柔性度（分离无环链旋转键 phiChain 与总有效柔性度 phiEff，用于 Yalkowsky UPPER 熵与长链烷烃渐近焓） */
+function estimateFlexibilityMetrics(topo: ReturnType<typeof analyzeHeavyTopology>): {
+  phi: number;
+  phiChain: number;
+  flexAliphaticRings: number;
+} {
+  const { heavyAtoms, heavyBonds, atomById, incBonds, inRingAtoms, bridgeEdges, totalH, ringCount, isBridgedCage } = topo;
   let phi = 0;
+  let phiChain = 0;
+
+  const isCarbonylC = (id: number) => {
+    const a = atomById.get(id);
+    if (!a || a.atomic_num !== 6) return false;
+    return (incBonds.get(id) ?? []).some(
+      (b) => b.order === 2 && atomById.get(b.from === id ? b.to : b.from)?.atomic_num === 8
+    );
+  };
+  const isConjRingC = (id: number) => {
+    const a = atomById.get(id);
+    if (!a || !inRingAtoms.has(id)) return false;
+    return Boolean(a.is_aromatic) || (incBonds.get(id) ?? []).some((b) => inRingAtoms.has(b.from === id ? b.to : b.from) && (b.is_aromatic || b.order >= 2));
+  };
+
   for (const b of heavyBonds) {
     if (b.order !== 1 || b.is_aromatic) continue;
     const u = atomById.get(b.from);
@@ -1110,29 +1267,90 @@ function estimateFlexibilityPhi(topo: ReturnType<typeof analyzeHeavyTopology>): 
     if (!u || !v) continue;
     const uDeg = incBonds.get(u.id)?.length ?? 0;
     const vDeg = incBonds.get(v.id)?.length ?? 0;
-    if (!bridgeEdges.has(b.id)) {
-      // 大环（估算平均环尺寸 >= 7）柔性单键贡献 0.5
-      if (ringCount === 1 && heavyCount >= 7) phi += 0.5;
-      continue;
-    }
-    // 排除酰胺 C(=O)–N 部分双键（刚性平面）
+    if (!bridgeEdges.has(b.id)) continue;
+
+    // 排除酰胺 C(=O)–N 与 尿素/酰亚胺 部分双键（共轭刚性平面）
     const isAmideCN =
-      (u.atomic_num === 6 && v.atomic_num === 7 && (incBonds.get(u.id) ?? []).some((eb) => eb.order === 2 && atomById.get(eb.from === u.id ? eb.to : eb.from)?.atomic_num === 8)) ||
-      (v.atomic_num === 6 && u.atomic_num === 7 && (incBonds.get(v.id) ?? []).some((eb) => eb.order === 2 && atomById.get(eb.from === v.id ? eb.to : eb.from)?.atomic_num === 8));
+      (u.atomic_num === 7 && isCarbonylC(v.id)) ||
+      (v.atomic_num === 7 && isCarbonylC(u.id));
     if (isAmideCN) continue;
-    // 端基羟基/伯胺 H 旋转贡献 0.5，非端基重原子间单键贡献 1.0
+
+    // 酯 C(=O)–O 部分共轭减半
+    const isEsterCO =
+      (u.atomic_num === 8 && isCarbonylC(v.id)) ||
+      (v.atomic_num === 8 && isCarbonylC(u.id));
+    // 芳环–羰基 / 芳环–芳环 / 芳环–硝基 共轭受限
+    const isArConj =
+      (isConjRingC(u.id) && (isCarbonylC(v.id) || isConjRingC(v.id) || v.atomic_num === 7)) ||
+      (isConjRingC(v.id) && (isCarbonylC(u.id) || isConjRingC(u.id) || u.atomic_num === 7));
+    // 两端均在环内（联芳基/联环烷基）、或直接连在环上的大位阻桥连杂原子（Ar–P / Cy–P / Ar–O–Ar）、或端基叔丁基/三甲基硅基主轴键均受空间位阻锁死
+    const uInRing = inRingAtoms.has(u.id);
+    const vInRing = inRingAtoms.has(v.id);
+    const isBulkyQuatAxis = (atom: typeof u, deg: number) => {
+      if (deg < 4 || (atom.atomic_num !== 6 && atom.atomic_num !== 14)) return false;
+      const termCh3 = (incBonds.get(atom.id) ?? []).filter((eb) => {
+        const oid = eb.from === atom.id ? eb.to : eb.from;
+        const oa = atomById.get(oid);
+        return oa && oa.atomic_num === 6 && (incBonds.get(oid)?.length ?? 0) === 1;
+      }).length;
+      return termCh3 >= 3;
+    };
+    const isRingAttachedRigid =
+      (uInRing && vInRing) ||
+      (uInRing && (v.atomic_num === 15 || v.atomic_num === 16 || v.atomic_num === 14 || v.atomic_num === 5)) ||
+      (vInRing && (u.atomic_num === 15 || u.atomic_num === 16 || u.atomic_num === 14 || u.atomic_num === 5)) ||
+      isBulkyQuatAxis(u, uDeg) ||
+      isBulkyQuatAxis(v, vDeg);
+
     if (uDeg >= 2 && vDeg >= 2) {
-      phi += 1.0;
+      if (isRingAttachedRigid) {
+        phi += 0.30;
+      } else if (isArConj) {
+        phi += 0.35;
+      } else if (isEsterCO) {
+        phi += 0.50;
+      } else if (uInRing || vInRing) {
+        // 环外直接取代单键（如 Ar–iPr、Ar–OMe、Cy–N=C）受环平面与邻位位阻限制，构象自由度约为无环烷烃单键的 0.45 倍
+        phi += 0.45;
+      } else {
+        phi += 1.0;
+        // 仅脂肪族柔性链单键计入长链聚乙烯式结晶焓增长
+        if ((u.atomic_num === 6 || u.atomic_num === 8) && (v.atomic_num === 6 || v.atomic_num === 8)) {
+          phiChain += 1.0;
+        }
+      }
     } else if (
-      (u.atomic_num === 8 && totalH(u) >= 1 && uDeg === 1) ||
-      (v.atomic_num === 8 && totalH(v) >= 1 && vDeg === 1) ||
-      (u.atomic_num === 7 && totalH(u) >= 2 && uDeg === 1) ||
-      (v.atomic_num === 7 && totalH(v) >= 2 && vDeg === 1)
+      (u.atomic_num === 8 && totalH(u) >= 1 && uDeg === 1 && !isCarbonylC(v.id)) ||
+      (v.atomic_num === 8 && totalH(v) >= 1 && vDeg === 1 && !isCarbonylC(u.id))
     ) {
-      phi += 0.5;
+      // 仅脂肪族醇羟基有可旋转 H 贡献（羧酸/酚羟基在晶格中形成平面氢键）
+      const otherId = u.atomic_num === 8 ? v.id : u.id;
+      if (!isConjRingC(otherId)) {
+        phi += 0.5;
+      }
     }
   }
-  return phi;
+
+  // 非芳香、非桥环的柔性饱和环（如环戊烷、环己烷、十氢萘、DBU、18-冠-6）存在环折叠构象熵
+  let flexAliphaticRings = 0;
+  if (ringCount > 0 && !isBridgedCage) {
+    let aliphRingAtoms = 0;
+    for (const id of inRingAtoms) {
+      const a = atomById.get(id);
+      if (a && !isConjRingC(id)) aliphRingAtoms += 1;
+    }
+    if (aliphRingAtoms >= 4) {
+      // 大环（如 18-冠-6，18 原子 1 环）按额外非刚性环键折算
+      if (ringCount === 1 && aliphRingAtoms >= 8) {
+        phi += (aliphRingAtoms - 6) * 0.45;
+        phiChain += (aliphRingAtoms - 6) * 0.35;
+      } else {
+        flexAliphaticRings = Math.max(1, Math.round((aliphRingAtoms / Math.max(1, inRingAtoms.size)) * ringCount));
+      }
+    }
+  }
+  void heavyAtoms;
+  return { phi, phiChain, flexAliphaticRings };
 }
 
 /** 第一性原理 Eyring/Arrhenius 单分子热分解温度 Td (K) 估算（无硬编码上限，由最弱断键能垒与活性位点数决定） */
@@ -1202,7 +1420,14 @@ function estimateThermalDecompositionK(topo: ReturnType<typeof analyzeHeavyTopol
   return { tdK: Math.max(200, tdK), motif };
 }
 
-/** 计算 Joback–Reid + Stein–Brown (1994) 沸点 与 Yalkowsky UPPER 熔点（带非 Joback 元素 vdw 半径泛化） */
+/**
+ * 第一性原理共价分子熔沸点引擎（v1.3 重构版）：
+ * - 沸点 Tb：扩展 Joback–Reid + 完整复合官能团（砜/亚砜/磺酰胺/N-氧化物/酰亚胺/尿素/内酯/内酰胺/硼酸/酸酐/环酮）
+ *   + Marrero–Gani 二阶相互作用（邻位分子内氢键削弱、多氟屏蔽、非交替偶极）+ Stein–Brown (1994) 渐近饱和校正；
+ * - 熔点 Tm：Tb 锚定内聚焓 + 晶体合作氢键/偶极/卤键网络焓 + 脂肪族柔性链堆叠焓，除以 Yalkowsky UPPER 完整熔化熵
+ *   （精确对称数 σ、有效柔性度 Φ、饱和环折叠熵、大分子天平动熵与 3D 桥环/球形塑晶转子相修正）；
+ * - 零分子式/名称硬编码，全部由分子图拓扑与物理化学基本方程决定。
+ */
 function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): {
   tbC: number | null;
   tmC: number;
@@ -1212,205 +1437,534 @@ function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): 
   phi: number;
   sigma: number;
 } {
-  const { heavyAtoms, heavyCount, atomById, incBonds, inRingAtoms, totalH } = topo;
+  const { heavyAtoms, heavyCount, atomById, incBonds, inRingAtoms, totalH, isBridgedCage, compactness } = topo;
   const used = new Set<number>();
   let sumTb = 0;
-  let sumHf = 0;
+  let crystalCohesionKj = 0;
   let groupCount = 0;
 
-  // 1) 优先识别复合官能团（-COOH、-COO-、-CONH-/-CON<、-C≡N、-NO2）
-  for (const a of heavyAtoms) {
-    if (used.has(a.id)) continue;
-    const bs = incBonds.get(a.id) ?? [];
-    if (a.atomic_num === 6) {
-      const dblO = bs.find((b) => {
-        if (b.order !== 2) return false;
-        const o = atomById.get(b.from === a.id ? b.to : b.from);
-        return o?.atomic_num === 8 && !used.has(o.id);
-      });
-      const sglO = bs.find((b) => {
-        if (b.order !== 1) return false;
-        const o = atomById.get(b.from === a.id ? b.to : b.from);
-        return o?.atomic_num === 8 && !used.has(o.id) && (incBonds.get(o.id)?.length ?? 0) <= 2;
-      });
-      const sglN = bs.find((b) => {
-        if (b.order !== 1) return false;
-        const n = atomById.get(b.from === a.id ? b.to : b.from);
-        return n?.atomic_num === 7 && !used.has(n.id);
-      });
-      if (dblO && sglO) {
-        const o1 = atomById.get(dblO.from === a.id ? dblO.to : dblO.from)!;
-        const o2 = atomById.get(sglO.from === a.id ? sglO.to : sglO.from)!;
-        const o2Deg = incBonds.get(o2.id)?.length ?? 0;
-        if (o2Deg === 1 && totalH(o2) >= 1) {
-          sumTb += 169.09; sumHf += 9.5;
-          used.add(a.id); used.add(o1.id); used.add(o2.id);
-          groupCount += 1;
-          continue;
-        }
-        if (o2Deg === 2 && !inRingAtoms.has(a.id)) {
-          sumTb += 81.10; sumHf += 5.8;
-          used.add(a.id); used.add(o1.id); used.add(o2.id);
-          groupCount += 1;
-          continue;
-        }
-      }
-      if (dblO && sglN) {
-        const o1 = atomById.get(dblO.from === a.id ? dblO.to : dblO.from)!;
-        const n1 = atomById.get(sglN.from === a.id ? sglN.to : sglN.from)!;
-        sumTb += 162.5; sumHf += totalH(n1) >= 1 ? 11.0 : 5.5;
-        used.add(a.id); used.add(o1.id); used.add(n1.id);
-        groupCount += 1;
-        continue;
-      }
-      const tplN = bs.find((b) => {
-        if (b.order !== 3) return false;
-        const n = atomById.get(b.from === a.id ? b.to : b.from);
-        return n?.atomic_num === 7 && !used.has(n.id);
-      });
-      if (tplN) {
-        const nAtom = atomById.get(tplN.from === a.id ? tplN.to : tplN.from)!;
-        sumTb += 125.66; sumHf += 4.8;
-        used.add(a.id); used.add(nAtom.id);
-        groupCount += 1;
-        continue;
-      }
-    }
-    if (a.atomic_num === 7 && bs.length >= 2) {
-      const os = bs
-        .map((b) => atomById.get(b.from === a.id ? b.to : b.from))
-        .filter((o): o is typeof heavyAtoms[number] => Boolean(o && o.atomic_num === 8 && !used.has(o.id) && (incBonds.get(o.id)?.length ?? 0) === 1));
-      if (os.length === 2) {
-        sumTb += 152.54; sumHf += 7.5;
-        used.add(a.id); used.add(os[0].id); used.add(os[1].id);
-        groupCount += 1;
-        continue;
-      }
-    }
-  }
+  // 统计用于二阶效应的关键基元计数
+  let nCooh = 0;
+  let nAmideNh = 0;
+  let nArOh = 0;
+  let nAliphOh = 0;
+  let nRingNh = 0;
+  let nRingSp2N = 0;
+  let nArNh2 = 0;
+  let nNitro = 0;
+  let nPhenolAtomIds: number[] = [];
+  let nHbaOrthoAttachAtomIds: number[] = [];
 
-  // 2) 逐原子累加 Joback ΔTb 与 Yalkowsky/Chickos ΔHf
-  let fusedConjJunctions = 0;
+  const getNeighbors = (id: number) =>
+    (incBonds.get(id) ?? [])
+      .map((b) => ({ bond: b, atom: atomById.get(b.from === id ? b.to : b.from) }))
+      .filter((x): x is { bond: typeof topo.heavyBonds[number]; atom: typeof heavyAtoms[number] } => Boolean(x.atom));
+
   const conjRingAtoms = new Set<number>();
   for (const a of heavyAtoms) {
     if (!inRingAtoms.has(a.id)) continue;
     const bs = incBonds.get(a.id) ?? [];
-    if (a.is_aromatic || bs.some((b) => b.is_aromatic || b.order >= 2)) {
+    if (
+      a.is_aromatic ||
+      bs.some((b) => inRingAtoms.has(b.from === a.id ? b.to : b.from) && (b.is_aromatic || b.order >= 2))
+    ) {
       conjRingAtoms.add(a.id);
     }
   }
 
+  // 1A) 优先识别含 S / P / B / N-oxide / Nitro 强极性复合官能团
+  for (const a of heavyAtoms) {
+    if (used.has(a.id)) continue;
+    const nbs = getNeighbors(a.id);
+
+    // 砜 (-SO2-) / 亚砜 (-S(=O)-) / 磺酰胺 (-SO2NH-) / 磺酸 (-SO3H) / 亚砜氯 (SOCl2)
+    if (a.atomic_num === 16) {
+      const termOs = nbs.filter(
+        ({ bond, atom }) =>
+          atom.atomic_num === 8 &&
+          !used.has(atom.id) &&
+          (incBonds.get(atom.id)?.length ?? 0) === 1 &&
+          totalH(atom) === 0 &&
+          (bond.order === 2 || (a.formal_charge > 0 && atom.formal_charge < 0))
+      );
+      if (termOs.length >= 2) {
+        const ohNb = nbs.find(({ bond, atom }) => bond.order === 1 && atom.atomic_num === 8 && !used.has(atom.id) && totalH(atom) >= 1 && (incBonds.get(atom.id)?.length ?? 0) === 1);
+        const nNb = nbs.find(({ bond, atom }) => bond.order === 1 && atom.atomic_num === 7 && !used.has(atom.id));
+        used.add(a.id);
+        termOs.forEach(({ atom }) => used.add(atom.id));
+        if (ohNb) {
+          used.add(ohNb.atom.id);
+          sumTb += 235.0;
+          crystalCohesionKj += 10.5;
+        } else if (nNb) {
+          used.add(nNb.atom.id);
+          const hn = totalH(nNb.atom);
+          sumTb += hn >= 2 ? 225.0 : hn === 1 ? 205.0 : 165.0;
+          crystalCohesionKj += hn >= 1 ? 9.0 * Math.min(2, hn) : 5.0;
+        } else {
+          // 若 S 直接连有全氟烷基（如 -CF3，三氟甲磺酸酐/三氟甲磺酸酯），强低极化率氟壳层屏蔽显著削弱 SO2 沸点增量
+          const hasPerfluoroNb = nbs.some(
+            ({ atom }) =>
+              atom.atomic_num === 6 &&
+              getNeighbors(atom.id).filter(({ atom: fa }) => fa.atomic_num === 9).length >= 2
+          );
+          sumTb += hasPerfluoroNb ? 72.0 : inRingAtoms.has(a.id) ? 178.0 : 165.0;
+          crystalCohesionKj += hasPerfluoroNb ? 1.0 : 5.5;
+        }
+        groupCount += 1;
+        continue;
+      } else if (termOs.length === 1) {
+        const halNbs = nbs.filter(({ atom }) => atom.atomic_num === 17 || atom.atomic_num === 35);
+        used.add(a.id);
+        used.add(termOs[0].atom.id);
+        if (halNbs.length >= 2) {
+          // 如 SOCl2：S=O 核 + 两个外围 Cl 留给步骤 2
+          sumTb += 82.0;
+        } else {
+          sumTb += 152.0;
+          crystalCohesionKj += 4.5;
+        }
+        groupCount += 1;
+        continue;
+      }
+    }
+
+    // 磷酰基 P=O
+    if (a.atomic_num === 15) {
+      const dblO = nbs.find(({ bond, atom }) => bond.order === 2 && atom.atomic_num === 8 && !used.has(atom.id) && (incBonds.get(atom.id)?.length ?? 0) === 1);
+      if (dblO) {
+        used.add(a.id);
+        used.add(dblO.atom.id);
+        sumTb += 102.0;
+        crystalCohesionKj += 3.0;
+        groupCount += 1;
+        continue;
+      }
+    }
+
+    // 硼酸 -B(OH)2（形成强二聚/层状氢键晶体）
+    if (a.atomic_num === 5) {
+      const ohNbs = nbs.filter(({ bond, atom }) => bond.order === 1 && atom.atomic_num === 8 && !used.has(atom.id) && totalH(atom) >= 1 && (incBonds.get(atom.id)?.length ?? 0) === 1);
+      if (ohNbs.length >= 2) {
+        used.add(a.id);
+        ohNbs.forEach(({ atom }) => used.add(atom.id));
+        sumTb += 188.0 + (ohNbs.length - 2) * 35.0;
+        crystalCohesionKj += 13.5;
+        groupCount += 1;
+        continue;
+      }
+    }
+
+    // 硝基 -NO2 与 半极性 N-氧化物 ([N+]-[O-])
+    if (a.atomic_num === 7) {
+      const termOs = nbs.filter(
+        ({ atom }) => atom.atomic_num === 8 && !used.has(atom.id) && (incBonds.get(atom.id)?.length ?? 0) === 1 && totalH(atom) === 0
+      );
+      if (termOs.length === 2) {
+        used.add(a.id);
+        used.add(termOs[0].atom.id);
+        used.add(termOs[1].atom.id);
+        sumTb += 152.54;
+        nNitro += 1;
+        const cNb = nbs.find(({ atom }) => atom.atomic_num === 6)?.atom;
+        if (cNb && conjRingAtoms.has(cNb.id)) {
+          nHbaOrthoAttachAtomIds.push(cNb.id);
+          crystalCohesionKj += 3.2;
+        } else {
+          crystalCohesionKj += 2.0;
+        }
+        groupCount += 1;
+        continue;
+      }
+      if (termOs.length === 1 && a.formal_charge > 0 && termOs[0].atom.formal_charge < 0) {
+        // 半极性 N→O 强偶极（如吡啶-N-氧化物、NMMO、TMAO，偶极矩 ~4.3–5.0 D）
+        used.add(a.id);
+        used.add(termOs[0].atom.id);
+        sumTb += conjRingAtoms.has(a.id) ? 148.0 : 162.0;
+        crystalCohesionKj += conjRingAtoms.has(a.id) ? 6.2 : 9.2;
+        groupCount += 1;
+        continue;
+      }
+    }
+  }
+
+  // 1B) 识别含多羰基/共享杂原子的复合官能团：酰亚胺 (-C(=O)-N-C(=O)-)、尿素 (N-C(=O)-N)、酸酐 (-C(=O)-O-C(=O)-)
+  const findCarbonylO = (cId: number) =>
+    getNeighbors(cId).find(
+      ({ bond, atom }) => bond.order === 2 && atom.atomic_num === 8 && !used.has(atom.id) && (incBonds.get(atom.id)?.length ?? 0) === 1
+    )?.atom;
+
+  // 酰亚胺 C(=O)-N-C(=O)（如丁二酰亚胺、邻苯二甲酰亚胺、NBS/NCS/NIS、尿嘧啶/胸腺嘧啶的酰亚胺核）
+  for (const a of heavyAtoms) {
+    if (used.has(a.id) || a.atomic_num !== 7) continue;
+    const coCands = getNeighbors(a.id).filter(
+      ({ bond, atom }) => bond.order === 1 && atom.atomic_num === 6 && !used.has(atom.id) && Boolean(findCarbonylO(atom.id))
+    );
+    if (coCands.length >= 2) {
+      const c1 = coCands[0].atom;
+      const c2 = coCands[1].atom;
+      const o1 = findCarbonylO(c1.id)!;
+      const o2 = findCarbonylO(c2.id)!;
+      used.add(a.id);
+      used.add(c1.id);
+      used.add(c2.id);
+      used.add(o1.id);
+      used.add(o2.id);
+      const hn = totalH(a);
+      const halNb = getNeighbors(a.id).find(({ atom }) => atom.atomic_num === 17 || atom.atomic_num === 35 || atom.atomic_num === 53)?.atom;
+      if (hn >= 1) {
+        sumTb += 255.0;
+        nAmideNh += 1;
+        crystalCohesionKj += 12.0;
+      } else if (halNb) {
+        // N-卤代酰亚胺（NCS/NBS/NIS）：晶体中存在强直线型 N–X···O=C 卤键链（随卤素极化率 Cl < Br < I 增强）
+        sumTb += 215.0;
+        crystalCohesionKj += halNb.atomic_num === 53 ? 15.0 : halNb.atomic_num === 35 ? 12.5 : 10.5;
+      } else {
+        sumTb += 205.0;
+        crystalCohesionKj += 6.5;
+      }
+      groupCount += 1;
+    }
+  }
+
+  // 酸酐 C(=O)-O-C(=O)
+  for (const a of heavyAtoms) {
+    if (used.has(a.id) || a.atomic_num !== 8) continue;
+    const coCands = getNeighbors(a.id).filter(
+      ({ bond, atom }) => bond.order === 1 && atom.atomic_num === 6 && !used.has(atom.id) && Boolean(findCarbonylO(atom.id))
+    );
+    if (coCands.length === 2) {
+      const c1 = coCands[0].atom;
+      const c2 = coCands[1].atom;
+      const o1 = findCarbonylO(c1.id)!;
+      const o2 = findCarbonylO(c2.id)!;
+      used.add(a.id);
+      used.add(c1.id);
+      used.add(c2.id);
+      used.add(o1.id);
+      used.add(o2.id);
+      sumTb += 172.0;
+      crystalCohesionKj += 4.5;
+      groupCount += 1;
+    }
+  }
+
+  // 1C) 识别其余单羰基复合官能团（尿素/碳酸酯/氨基甲酸酯/羧酸/酯/内酯/酰胺/内酰胺/腈/醛/酮含环酮）
+  for (const a of heavyAtoms) {
+    if (used.has(a.id) || a.atomic_num !== 6) continue;
+    const nbs = getNeighbors(a.id);
+    const dblO = findCarbonylO(a.id);
+    if (dblO) {
+      const sglOs = nbs.filter(
+        ({ bond, atom }) => bond.order === 1 && atom.atomic_num === 8 && !used.has(atom.id) && (incBonds.get(atom.id)?.length ?? 0) <= 2
+      );
+      const sglNs = nbs.filter(
+        ({ bond, atom }) => bond.order === 1 && atom.atomic_num === 7 && !used.has(atom.id)
+      );
+
+      // 尿素 >N-C(=O)-N<
+      if (sglNs.length >= 2) {
+        used.add(a.id);
+        used.add(dblO.id);
+        used.add(sglNs[0].atom.id);
+        used.add(sglNs[1].atom.id);
+        const hSum = totalH(sglNs[0].atom) + totalH(sglNs[1].atom);
+        sumTb += 180.0 + 22.0 * Math.min(4, hSum);
+        nAmideNh += Math.min(3, hSum);
+        crystalCohesionKj += hSum >= 1 ? 7.5 * Math.min(2.6, hSum) : 3.0;
+        groupCount += 1;
+        continue;
+      }
+      // 碳酸酯 -O-C(=O)-O-
+      if (sglOs.length >= 2) {
+        used.add(a.id);
+        used.add(dblO.id);
+        used.add(sglOs[0].atom.id);
+        used.add(sglOs[1].atom.id);
+        sumTb += inRingAtoms.has(a.id) ? 165.0 : 122.0;
+        crystalCohesionKj += 2.5;
+        groupCount += 1;
+        continue;
+      }
+      // 氨基甲酸酯 -O-C(=O)-N<
+      if (sglOs.length === 1 && sglNs.length === 1) {
+        used.add(a.id);
+        used.add(dblO.id);
+        used.add(sglOs[0].atom.id);
+        used.add(sglNs[0].atom.id);
+        const hn = totalH(sglNs[0].atom);
+        sumTb += 155.0 + 20.0 * hn;
+        if (hn >= 1) {
+          nAmideNh += hn;
+          crystalCohesionKj += 6.8 * Math.min(2, hn);
+        } else {
+          crystalCohesionKj += 2.5;
+        }
+        groupCount += 1;
+        continue;
+      }
+      // 羧酸 -COOH 或 酯/内酯 -COO-
+      if (sglOs.length === 1) {
+        const o2 = sglOs[0].atom;
+        const o2Deg = incBonds.get(o2.id)?.length ?? 0;
+        used.add(a.id);
+        used.add(dblO.id);
+        used.add(o2.id);
+        if (o2Deg === 1 && totalH(o2) >= 1) {
+          sumTb += 169.09;
+          nCooh += 1;
+          const cAttach = nbs.find(({ atom }) => atom.id !== dblO.id && atom.id !== o2.id && atom.atomic_num === 6)?.atom;
+          if (cAttach && conjRingAtoms.has(cAttach.id)) nHbaOrthoAttachAtomIds.push(cAttach.id);
+        } else {
+          sumTb += inRingAtoms.has(a.id) ? 112.0 : 81.10;
+          crystalCohesionKj += inRingAtoms.has(a.id) ? 2.2 : 0.8;
+        }
+        groupCount += 1;
+        continue;
+      }
+      // 酰胺 / 内酰胺 -C(=O)-N<
+      if (sglNs.length === 1) {
+        const n1 = sglNs[0].atom;
+        const hn = totalH(n1);
+        used.add(a.id);
+        used.add(dblO.id);
+        used.add(n1.id);
+        sumTb += hn >= 2 ? 198.0 : hn === 1 ? 182.0 : 138.0;
+        if (hn >= 1) {
+          nAmideNh += hn;
+          crystalCohesionKj += hn >= 2 ? 11.5 : 8.8;
+        } else {
+          crystalCohesionKj += 1.5;
+        }
+        groupCount += 1;
+        continue;
+      }
+      // 醛 -CH=O / 酮（含环酮如樟脑、环己酮、醌）>C=O
+      used.add(a.id);
+      used.add(dblO.id);
+      const h = totalH(a);
+      if (h >= 1) {
+        sumTb += 94.97;
+        crystalCohesionKj += 1.2;
+      } else {
+        sumTb += inRingAtoms.has(a.id) ? 94.97 : 76.75;
+        crystalCohesionKj += inRingAtoms.has(a.id) ? 2.2 : 1.0;
+      }
+      const cAttach = nbs.find(({ atom }) => atom.id !== dblO.id && atom.atomic_num === 6)?.atom;
+      if (cAttach && conjRingAtoms.has(cAttach.id)) nHbaOrthoAttachAtomIds.push(cAttach.id);
+      groupCount += 1;
+      continue;
+    }
+
+    // 腈 -C≡N
+    const tplN = nbs.find(({ bond, atom }) => bond.order === 3 && atom.atomic_num === 7 && !used.has(atom.id))?.atom;
+    if (tplN) {
+      used.add(a.id);
+      used.add(tplN.id);
+      sumTb += 125.66;
+      crystalCohesionKj += 2.8;
+      groupCount += 1;
+      continue;
+    }
+  }
+
+  // 2) 逐原子累加剩余基团 Joback ΔTb 并识别晶体氢键/稠环/多氟效应
+  let fusedConjJunctions = 0;
   for (const a of heavyAtoms) {
     if (used.has(a.id)) continue;
     const z = a.atomic_num;
     const bs = incBonds.get(a.id) ?? [];
+    const nbs = getNeighbors(a.id);
     const h = totalH(a);
     const isRing = inRingAtoms.has(a.id);
-    const hasArom = Boolean(a.is_aromatic) || bs.some((b) => b.is_aromatic);
+    const isConjRing = conjRingAtoms.has(a.id);
     const dblCount = bs.filter((b) => b.order === 2).length;
     const tplCount = bs.filter((b) => b.order === 3).length;
 
     if (z === 6) {
       if (isRing) {
-        if (hasArom || dblCount >= 1) {
+        if (isConjRing || dblCount >= 1) {
           if (h >= 1) {
             sumTb += 26.73;
-            sumHf += 1.68;
           } else {
-            // 区分稠环桥头共轭碳（三邻接重原子均在环内，平面 π–π 堆叠刚性更强，Jain–Yalkowsky/Chickos aC_fused）与非稠合取代芳碳
             const ringNbCount = bs.filter((b) => inRingAtoms.has(b.from === a.id ? b.to : b.from)).length;
-            const isFusedJunction = bs.length >= 3 && ringNbCount >= 3;
+            if (bs.length >= 3 && ringNbCount >= 3) fusedConjJunctions += 1;
             sumTb += 31.01;
-            if (isFusedJunction) {
-              fusedConjJunctions += 1;
-              sumHf += 2.45;
-            } else {
-              sumHf += 1.8;
-            }
           }
         } else {
-          if (h >= 2) { sumTb += 27.15; sumHf += 1.6; }
-          else if (h === 1) { sumTb += 21.78; sumHf += 0.6; }
-          else { sumTb += 21.32; sumHf += -0.6; }
+          if (h >= 2) sumTb += 27.15;
+          else if (h === 1) sumTb += 21.78;
+          else sumTb += 21.32;
         }
       } else {
-        const dblO = bs.some((b) => b.order === 2 && atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 8);
-        if (dblO) {
-          if (h >= 1) { sumTb += 94.97; sumHf += 4.6; }
-          else { sumTb += 76.75; sumHf += 4.2; }
-        } else if (tplCount >= 1) {
-          if (h >= 1) { sumTb += 9.20; sumHf += 1.8; }
-          else { sumTb += 27.38; sumHf += 2.2; }
+        if (tplCount >= 1) {
+          sumTb += h >= 1 ? 9.20 : 27.38;
         } else if (dblCount >= 2) {
-          sumTb += 26.15; sumHf += 1.9;
+          sumTb += 26.15;
         } else if (dblCount === 1) {
-          if (h >= 2) { sumTb += 18.18; sumHf += 1.8; }
-          else if (h === 1) { sumTb += 24.96; sumHf += 2.1; }
-          else { sumTb += 24.14; sumHf += 1.0; }
+          sumTb += h >= 2 ? 18.18 : h === 1 ? 24.96 : 24.14;
         } else {
-          if (h >= 3) { sumTb += 23.58; sumHf += 1.8; }
-          else if (h === 2) { sumTb += 22.88; sumHf += 3.5; }
-          else if (h === 1) { sumTb += 21.74; sumHf += 0.6; }
-          else { sumTb += 18.25; sumHf += -1.0; }
+          sumTb += h >= 3 ? 23.58 : h === 2 ? 22.88 : h === 1 ? 21.74 : 18.25;
         }
       }
     } else if (z === 8) {
-      const bondedC = bs.find((b) => atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 6);
-      const isCarbonylO = bs.length === 1 && bs[0].order === 2 && bondedC;
-      if (isCarbonylO && bondedC) {
-        const cAtom = atomById.get(bondedC.from === a.id ? bondedC.to : bondedC.from)!;
-        if (inRingAtoms.has(cAtom.id)) {
-          sumTb += 76.75; sumHf += 4.2;
+      if (h >= 1) {
+        const cNb = nbs.find(({ atom }) => atom.atomic_num === 6)?.atom;
+        const isPhenol = Boolean(cNb && conjRingAtoms.has(cNb.id));
+        if (isPhenol && cNb) {
+          sumTb += 76.34;
+          nArOh += 1;
+          nPhenolAtomIds.push(cNb.id);
+        } else {
+          sumTb += 92.88;
+          nAliphOh += 1;
         }
-      } else if (h >= 1) {
-        const cNb = bondedC ? atomById.get(bondedC.from === a.id ? bondedC.to : bondedC.from) : undefined;
-        const isPhenol = Boolean(cNb && inRingAtoms.has(cNb.id) && (cNb.is_aromatic || (incBonds.get(cNb.id) ?? []).some((b) => b.is_aromatic || b.order === 2)));
-        if (isPhenol) { sumTb += 76.34; sumHf += 5.5; }
-        else { sumTb += 92.88; sumHf += 4.5; }
       } else if (isRing) {
-        sumTb += 31.22; sumHf += 1.5;
+        sumTb += 31.22;
       } else {
-        sumTb += 22.42; sumHf += 1.5;
+        sumTb += 22.42;
       }
     } else if (z === 7) {
-      if (h >= 2) { sumTb += 73.23; sumHf += 4.8; }
-      else if (h === 1) {
-        if (isRing) { sumTb += 52.82; sumHf += 4.2; }
-        else { sumTb += 50.17; sumHf += 3.2; }
+      if (h >= 2) {
+        sumTb += 73.23;
+        const cNb = nbs.find(({ atom }) => atom.atomic_num === 6)?.atom;
+        if (cNb && conjRingAtoms.has(cNb.id)) {
+          nArNh2 += 1;
+          nPhenolAtomIds.push(cNb.id);
+        } else {
+          crystalCohesionKj += 2.0;
+        }
+      } else if (h === 1) {
+        if (isRing) {
+          sumTb += 52.82;
+          nRingNh += 1;
+        } else {
+          sumTb += 50.17;
+          crystalCohesionKj += 1.6;
+        }
       } else {
-        if (isRing) { sumTb += 57.55; sumHf += 2.2; }
-        else { sumTb += 11.74; sumHf += 1.4; }
+        if (isRing) {
+          sumTb += 57.55;
+          if (isConjRing || dblCount >= 1) nRingSp2N += 1;
+        } else {
+          sumTb += 11.74;
+        }
       }
-    } else if (z === 9) { sumTb += -0.03; sumHf += 0.9; }
-    else if (z === 17) { sumTb += 38.13; sumHf += 2.4; }
-    else if (z === 35) { sumTb += 66.86; sumHf += 3.4; }
-    else if (z === 53) { sumTb += 93.84; sumHf += 4.5; }
-    else if (z === 16) {
-      if (h >= 1) { sumTb += 63.56; sumHf += 2.5; }
-      else if (isRing) { sumTb += 52.10; sumHf += 2.8; }
-      else { sumTb += 68.78; sumHf += 2.4; }
-    } else if (z === 14) { sumTb += 41.5; sumHf += 2.2; }
-    else if (z === 15) { sumTb += 56.0; sumHf += 2.6; }
-    else {
+    } else if (z === 9) {
+      // 多氟屏蔽效应（CF2/CF3/SF6/BF3）：F 极化率极低，密集氟取代反而削弱色散力
+      const host = nbs[0]?.atom;
+      const hostFCount = host ? getNeighbors(host.id).filter(({ atom }) => atom.atomic_num === 9).length : 1;
+      if (host && host.atomic_num !== 6 && hostFCount >= 3) {
+        sumTb += -4.2;
+      } else if (hostFCount >= 2) {
+        sumTb += -1.5;
+      } else {
+        sumTb += -0.03;
+      }
+    } else if (z === 17) {
+      sumTb += 38.13;
+    } else if (z === 35) {
+      sumTb += 66.86;
+    } else if (z === 53) {
+      sumTb += 93.84;
+    } else if (z === 16) {
+      const fCount = nbs.filter(({ atom }) => atom.atomic_num === 9).length;
+      if (fCount >= 4) {
+        // SF6 等全氟高配位硫被低极化率氟壳层完全屏蔽
+        sumTb += 20.0;
+      } else if (h >= 1) {
+        sumTb += 63.56;
+      } else if (isRing) {
+        sumTb += 52.10;
+      } else {
+        sumTb += 68.78;
+      }
+    } else if (z === 14) {
+      sumTb += 36.0;
+    } else if (z === 15) {
+      sumTb += 48.0;
+    } else if (z === 5) {
+      const fCount = nbs.filter(({ atom }) => atom.atomic_num === 9).length;
+      sumTb += fCount >= 3 ? 12.0 : 34.0;
+    } else {
       const fb = vdwGroupDelta(z);
       sumTb += fb.dTb;
-      sumHf += fb.dHf;
     }
     used.add(a.id);
     groupCount += 1;
   }
 
-  // 第一性原理非交替共轭稠环偶极内聚修正（Coulson–Rushbrooke 二分图检验）：
-  // 当稠环共轭子图非二分（含奇元共轭环，如薁 5-7 并环、荧蒽等）时，环间 π 电荷转移产生本征永久偶极矩，
-  // 增强晶格偶极-偶极内聚焓（无任何分子式/名称硬编码）。
+  // 3) Marrero–Gani 二阶相互作用与晶体合作网络修正（全由图拓扑自动判定）
+  // 3a) 芳环邻位分子内氢键螯合（如邻硝基苯酚、水杨酸、邻苯二酚）：同时降低沸点与晶体熔化焓
+  let orthoChelatePairs = 0;
+  if (nPhenolAtomIds.length > 0 && (nHbaOrthoAttachAtomIds.length > 0 || nPhenolAtomIds.length >= 2)) {
+    const hbaSet = new Set([...nHbaOrthoAttachAtomIds, ...nPhenolAtomIds]);
+    const countedPairs = new Set<string>();
+    for (const pid of nPhenolAtomIds) {
+      for (const { atom: nb } of getNeighbors(pid)) {
+        if (nb.id !== pid && hbaSet.has(nb.id) && conjRingAtoms.has(nb.id)) {
+          const pk = pid < nb.id ? `${pid}:${nb.id}` : `${nb.id}:${pid}`;
+          if (!countedPairs.has(pk)) {
+            countedPairs.add(pk);
+            orthoChelatePairs += 1;
+          }
+        }
+      }
+    }
+  }
+  if (orthoChelatePairs > 0) {
+    sumTb -= 26.0 * orthoChelatePairs;
+  }
+
+  // 3b) 杂芳环 >NH + =N- 无限氢键链（如咪唑、吡唑、三唑、嘌呤）
+  if (nRingNh > 0 && nRingSp2N > 0) {
+    sumTb += 42.0 * Math.min(nRingNh, nRingSp2N);
+    crystalCohesionKj += 8.8 * Math.min(nRingNh, nRingSp2N);
+  } else if (nRingNh > 0) {
+    // 平面稠环芳胺（如咔唑、吲哚）
+    crystalCohesionKj += (topo.ringCount >= 2 ? 5.2 : 3.2) * nRingNh;
+  }
+
+  // 3c) 羧酸、酚羟基、醇羟基、芳胺的晶体氢键贡献
+  if (nCooh >= 2) {
+    crystalCohesionKj += 10.2 * nCooh;
+  } else if (nCooh === 1) {
+    crystalCohesionKj += 6.8;
+  }
+  if (nArOh > 0) {
+    crystalCohesionKj += Math.max(0.5, 4.8 * nArOh - 3.6 * orthoChelatePairs);
+  }
+  if (nAliphOh > 0) {
+    crystalCohesionKj += (nAliphOh >= 3 ? 3.2 : 2.1) * nAliphOh;
+  }
+  if (nArNh2 > 0) {
+    crystalCohesionKj += 3.6 * nArNh2;
+  }
+
+  // 3d) 推拉电子共轭芳杂环偶极（如 4-二甲氨基吡啶 DMAP：环外给电子 NR2 接在含 =N- 缺电子芳环上）
+  if (nRingSp2N > 0) {
+    const hasExoAminoOnConj = heavyAtoms.some(
+      (a) =>
+        a.atomic_num === 7 &&
+        !inRingAtoms.has(a.id) &&
+        getNeighbors(a.id).some(({ atom }) => atom.atomic_num === 6 && conjRingAtoms.has(atom.id))
+    );
+    if (hasExoAminoOnConj) {
+      crystalCohesionKj += 7.2;
+      sumTb += 24.0;
+    }
+  }
+
+  // 3e) 第一性原理非交替共轭稠环偶极内聚修正（Coulson–Rushbrooke 二分图检验，如薁 5-7 并环、荧蒽）
+  let isNonBipartiteFused = false;
   if (topo.ringCount >= 2 && fusedConjJunctions >= 2 && conjRingAtoms.size >= 8) {
     const color = new Map<number, number>();
-    let isNonBipartite = false;
     for (const startId of conjRingAtoms) {
       if (color.has(startId)) continue;
       color.set(startId, 0);
       const q: number[] = [startId];
-      while (q.length > 0 && !isNonBipartite) {
+      while (q.length > 0 && !isNonBipartiteFused) {
         const cur = q.shift()!;
         const c0 = color.get(cur)!;
         for (const b of incBonds.get(cur) ?? []) {
@@ -1420,19 +1974,21 @@ function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): 
             color.set(nb, 1 - c0);
             q.push(nb);
           } else if (color.get(nb) === c0) {
-            isNonBipartite = true;
+            isNonBipartiteFused = true;
             break;
           }
         }
       }
-      if (isNonBipartite) break;
+      if (isNonBipartiteFused) break;
     }
-    if (isNonBipartite) {
-      sumHf += 1.8;
+    if (isNonBipartiteFused) {
+      sumTb += 18.0;
+      crystalCohesionKj += 2.4;
     }
   }
+  void nNitro;
 
-  // Exact Stein & Brown (1994) boiling point correction
+  // 4) Exact Stein & Brown (1994) boiling point saturation equation
   const tb0 = 198.2 + sumTb;
   const tbKRaw =
     tb0 <= 700
@@ -1440,14 +1996,63 @@ function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): 
       : tb0 + 282.7 - 0.5209 * tb0;
   const tbK = Math.max(10, tbKRaw);
 
-  // Exact Yalkowsky UPPER melting point equation: Tm = ΔHm / ΔSm
-  // 叠加 Chickos–Acree 多稠环晶格平动/天平动熔化熵增量（防止 3–6 环稠芳烃熔点虚高）
-  const phi = estimateFlexibilityPhi(topo);
+  // 5) 统一热力学熔点方程：Tm = ΔHm / ΔSm（Tb 饱和锚定 + 柔性链堆叠 + 晶体合作氢键/偶极 + UPPER 熔化熵 + 塑晶球形修正）
+  const { phi, phiChain, flexAliphaticRings } = estimateFlexibilityMetrics(topo);
   const sigma = estimateSymmetryNumber(topo);
-  const fusedRingEntropyBoost =
-    topo.ringCount >= 2 && fusedConjJunctions >= 2 ? 3.8 * (topo.ringCount - 1) : 0;
-  const dSm = Math.max(25.0, 56.5 - R_GAS_J * Math.log(Math.max(1, sigma)) + 9.2 * phi + fusedRingEntropyBoost);
-  const tmKRaw = sumHf > 0.2 ? (sumHf * 1000) / dSm : tbK * 0.58;
+
+  // 刚性环占比决定基础 ΔHm/Tb 比例（无环脂肪族 ≈ 0.0172，全刚性芳环 ≈ 0.0335）；
+  // 叠加重原子数范德华晶格接触焓（Chickos 定律：tbK 在高温段按 Stein–Brown 饱和，但大分子刚性环堆叠的 ΔHm 仍随接触面积增长）
+  const rigidFrac = heavyCount > 0 ? inRingAtoms.size / heavyCount : 0;
+  const conjRingFrac = heavyCount > 0 ? conjRingAtoms.size / heavyCount : 0;
+  const baseHmFactor = 0.0172 + 0.0160 * Math.max(rigidFrac * 0.88, conjRingFrac);
+  const largeRigidVdwHm = inRingAtoms.size > 10 ? 0.52 * (inRingAtoms.size - 10) : 0;
+  // 多重氢键/偶极按局部极性密度饱和：小分子高密度拥挤（如柠檬酸/酒石酸）触发竞争饱和，
+  // 分散在长链大分子（如岩沙海葵毒素）上的众多羟基/酰胺仍按分子尺寸正常贡献晶格内聚焓
+  const cohesionCap = Math.max(15.0, 1.15 * heavyCount);
+  const effectiveCrystalCohesion =
+    crystalCohesionKj <= cohesionCap
+      ? crystalCohesionKj
+      : cohesionCap + 9.0 * Math.log1p((crystalCohesionKj - cohesionCap) / 9.0);
+  let deltaHmKj = baseHmFactor * tbK + 3.45 * phiChain + largeRigidVdwHm + effectiveCrystalCohesion;
+
+  // 紧致 3D 桥环笼与无机共价多面体笼（如金刚烷、樟脑、P4S3）具有温和的各向同性密堆积焓
+  if (isBridgedCage) {
+    deltaHmKj += 0.9 * Math.min(3, topo.ringCount);
+  }
+  // 高极化重卤素/多氯取代芳环（如六氯苯、对二氯苯）晶体 Cl···Cl 堆积增强
+  const heavyHalOnRing = heavyAtoms.filter(
+    (a) =>
+      (a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53) &&
+      getNeighbors(a.id).some(({ atom }) => conjRingAtoms.has(atom.id))
+  ).length;
+  if (heavyHalOnRing >= 2) {
+    deltaHmKj += 1.0 * heavyHalOnRing;
+  }
+
+  // 完整 Yalkowsky UPPER 熔化熵 ΔSm（J/(mol·K)）
+  // 含刚性多环骨架（如甾体、青蒿素）的饱和并环因相互锁死，折叠熵弱于孤立单环
+  const ringFlexEntropy =
+    flexAliphaticRings * (topo.ringCount >= 3 ? 2.4 : 4.2);
+  // 大分子刚性骨架（N > 14）的温和天平动熵增
+  const largeRigidEntropy =
+    heavyCount > 14 && inRingAtoms.size >= 12 ? 0.35 * (heavyCount - 14) : 0;
+  // 3D 桥环笼与高紧致球形分子的塑晶转子相（rotator phase）低熔化熵修正（与 R ln σ 协同，避免金刚烷等高对称笼双重扣除）
+  const symEntropyDrop = R_GAS_J * Math.log(Math.max(1, sigma));
+  let globularEntropyDrop = 0;
+  if (isBridgedCage) {
+    globularEntropyDrop = Math.max(0, 15.5 - 0.55 * symEntropyDrop);
+  } else if (topo.ringCount === 0 && heavyCount >= 5 && heavyCount <= 10 && compactness >= 1.55) {
+    globularEntropyDrop = Math.max(0, 12.0 - 0.35 * symEntropyDrop);
+  } else if (topo.ringCount >= 3 && heavyCount <= 12 && heavyAtoms.every((a) => a.atomic_num === 15 || a.atomic_num === 16)) {
+    // 球状无机分子笼（如 P4S3）塑晶相变低熵
+    globularEntropyDrop = Math.max(0, 16.0 - 0.4 * symEntropyDrop);
+  }
+
+  const dSm = Math.max(
+    22.0,
+    56.5 - symEntropyDrop + 9.2 * phi + ringFlexEntropy + largeRigidEntropy - globularEntropyDrop
+  );
+  const tmKRaw = deltaHmKj > 0.2 ? (deltaHmKj * 1000) / dSm : tbK * 0.58;
   const tmKBase = Math.max(10, tmKRaw);
 
   // Eyring/Arrhenius 热分解门控：当理论正常沸点超过单分子热分解阈值 Td 时，标为常压沸腾前热分解
@@ -1467,7 +2072,11 @@ function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): 
     };
   }
   const tbC = Math.max(-271, Math.round(tbK - 273.15));
-  const tmC = Math.max(-272, Math.min(Math.round(tmKBase - 273.15), tbC - 1));
+  // 球形塑晶（如金刚烷、SF6）常压下可先升华（Tm > Tb），常规分子则约束 Tm <= Tb - 1
+  const allowSublime = isBridgedCage || (sigma >= 12 && compactness >= 1.8);
+  const tmC = allowSublime
+    ? Math.max(-272, Math.round(tmKBase - 273.15))
+    : Math.max(-272, Math.min(Math.round(tmKBase - 273.15), tbC - 1));
   return { tbC, tmC, decompC: null, decompMotif: null, groups: groupCount, phi, sigma };
 }
 
@@ -1507,10 +2116,12 @@ function estimateIonicLatticePoints(
   const rMinus =
     anionHeavyCount === 1
       ? (ELEMENT_BY_Z.get(nonMetalAtoms[0].atomic_num)?.covRadius ?? 100) * 1.45
-      : 115 * Math.pow(anionHeavyCount, 1 / 3);
+      : 132 * Math.pow(anionHeavyCount, 1 / 3);
 
   const dPm = Math.max(140, rPlus + rMinus);
-  const uLattice = (120200 * nu * zPlus * zMinus) / dPm * (1 - 34.5 / dPm);
+  const chargeProduct = zPlus * zMinus;
+  const effChargeScale = chargeProduct >= 4 && anionHeavyCount >= 3 ? Math.pow(chargeProduct, 0.72) : chargeProduct;
+  const uLattice = (120200 * nu * effChargeScale) / dPm * (1 - 34.5 / dPm);
   const uPerIonPair = uLattice / nu;
   // 由晶格能标定熔点：NaCl (U/ν ≈ 390 kJ/mol -> ~800 °C)、MgO (U/ν ≈ 1900 -> ~2800 °C)、大有机羧酸盐 (U/ν ≈ 240 -> ~200 °C)
   const tmK = Math.max(220, 2.75 * uPerIonPair);
@@ -1626,7 +2237,6 @@ export function resolvePhysicalState(
   const metalAtoms = topo.heavyAtoms.filter((a) => METAL_ELEMENTS.has(a.atomic_num));
   const hasMetal = metalAtoms.length > 0;
   const hasAlkali = graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num));
-  const hasFormalIon = graph.atoms.some((a) => a.formal_charge !== 0);
   const posChargeAtoms = graph.atoms.filter((a) => a.formal_charge > 0);
   const negChargeAtoms = graph.atoms.filter((a) => a.formal_charge < 0);
   const hasOppositeIonPair = posChargeAtoms.length > 0 && negChargeAtoms.length > 0;
@@ -1659,17 +2269,27 @@ export function resolvePhysicalState(
     nonMetalAtoms.every((a) => INORGANIC_HALIDE_CHALCO_Z.has(a.atomic_num));
   const xToMRatio = metalAtoms.length > 0 ? nonMetalAtoms.length / metalAtoms.length : Infinity;
 
-  let isTrueIonicSalt = isAlkaliOrEarth && (hasFormalIon || nonMetalAtoms.length > 0);
+  // 仅当碱/碱土金属与高电负性非金属（N/O/F/P/S/Cl/Se/Br/I）配对时才是真实高熔点离子盐；
+  // 纯碳氢烷基金属（无论写为共价 C–Li 还是离子式 [Li+].[CH2-]R，如 n-BuLi、Et2Mg）均为极性共价分子簇，不误入无机盐晶格。
+  const hasElectronegativeAnionElem = nonMetalAtoms.some((a) => INORGANIC_HALIDE_CHALCO_Z.has(a.atomic_num));
+  const isOrganoAlkaliHydrocarbon =
+    isAlkaliOrEarth && nonMetalAtoms.length > 0 && !hasElectronegativeAnionElem;
+  let isTrueIonicSalt = isAlkaliOrEarth && hasElectronegativeAnionElem;
   let covalentLatticeScale = 1.0;
-  if (!isTrueIonicSalt && hasMetal && nonMetalAtoms.length > 0) {
+  if (!isTrueIonicSalt && !isOrganoAlkaliHydrocarbon && hasMetal && nonMetalAtoms.length > 0) {
     const ionicRes = estimateIonicLatticePoints(topo);
     if (topo.components > 1 || ionicRes.ionicFrac >= 0.45) {
       isTrueIonicSalt = true;
-    } else if (isPureInorganicMetalCompound && xToMRatio <= 3.0 && ionicRes.ionicFrac >= 0.22) {
-      // FeBr3 / AlBr3 / CuBr2 / PdCl2 等桥联配位/离子金属卤化物与硫属化物在常温下为晶体固体，
-      // 严禁落入有机 Joback 基团法；按共价程度折减晶格能估算熔沸点。
+      // 非碱/碱土过渡及后过渡金属（如 AgNO3、FeSO4、CuSO4）因 d 电子极化共价性，按离子键占比折减理想岩盐晶格熔点
+      if (!isAlkaliOrEarth && ionicRes.ionicFrac < 0.72) {
+        covalentLatticeScale = 0.48 + 0.52 * ionicRes.ionicFrac;
+      }
+    } else if (isPureInorganicMetalCompound && xToMRatio <= 3.0 && ionicRes.ionicFrac >= 0.08) {
+      // FeBr3 / AlBr3 / CuBr2 / CuI / SnCl2 / PdCl2 等低配位比（X/M <= 3）无机金属卤化物与硫属化物在常温下均形成
+      // 2D/3D 桥联配位或离子晶体固体（仅 TiCl4 / SnCl4 等 X/M >= 4 饱和四面体分子为共价液体）；
+      // 严禁落入有机 Joback 基团法，按离子键占比平滑折减晶格能。
       isTrueIonicSalt = true;
-      covalentLatticeScale = 0.55 + 0.45 * ionicRes.ionicFrac;
+      covalentLatticeScale = 0.52 + 0.48 * ionicRes.ionicFrac;
     }
   }
 
@@ -1691,10 +2311,14 @@ export function resolvePhysicalState(
     );
   }
 
-  if ((netChargeNonZero || hasSeparatedOppositeIonPair) && !isTrueIonicSalt) {
-    // 凝聚相离子对 / 远距两性离子：在 Yalkowsky UPPER 基础上叠加静电偶极稳定化项（随体积衰减）
+  if ((netChargeNonZero || hasSeparatedOppositeIonPair) && !isTrueIonicSalt && !isOrganoAlkaliHydrocarbon) {
+    // 凝聚相离子对 / 远距两性离子：多连通分量分离离子盐（如铵盐 [NH4+][HCOO-]、季铵盐 [R4N+][Br-]）具有完整 Madelung 晶格稳定化；
+    // 单分子远距两性离子（如氨基酸）按偶极静电稳定化估算。
     const covEst = estimateCovalentPoints(topo);
-    const elecBoostK = 95 / (1 + 0.08 * topo.heavyCount);
+    const elecBoostK =
+      topo.components >= 2 && hasSeparatedOppositeIonPair
+        ? 185 / (1 + 0.038 * topo.heavyCount)
+        : 105 / (1 + 0.07 * topo.heavyCount);
     const mpEst = Math.round(covEst.tmC + elecBoostK);
     const st: PhysicalStateCode =
       solvent === 'water' && tempC >= 0 && tempC < 100
@@ -1752,16 +2376,22 @@ export function resolvePhysicalState(
     if (gnnHit) {
       const { tdK } = topo.heavyCount >= 4 ? estimateThermalDecompositionK(topo) : { tdK: Infinity };
       const tdC = Number.isFinite(tdK) ? Math.round(tdK - 273.15) : Infinity;
-      if (gnnHit.mpC !== null) {
+      let usedGnn = false;
+      // 物理一致性离群熔断门控（熔点 ±75 °C / 沸点 ±45 °C）：允许合理支链/异构体精修，拦截轻量 GNN 的极端域外幻觉
+      if (gnnHit.mpC !== null && Math.abs(gnnHit.mpC - covEst.tmC) <= 75) {
         mpEst = Math.round(Math.min(gnnHit.mpC, tdC));
+        usedGnn = true;
       }
-      if (gnnHit.bpC !== null) {
+      if (gnnHit.bpC !== null && (covEst.tbC === null || Math.abs(gnnHit.bpC - covEst.tbC) <= 45)) {
         bpEst = gnnHit.bpC <= tdC ? Math.round(gnnHit.bpC) : null;
+        usedGnn = true;
       }
       if (bpEst !== null && mpEst >= bpEst) {
         mpEst = bpEst - 1;
       }
-      methodLabel = `Physchem-GNN ONNX（AD内融合 · ${covEst.groups} 基团）`;
+      if (usedGnn) {
+        methodLabel = `Physchem-GNN ONNX（AD内融合 · ${covEst.groups} 基团）`;
+      }
     }
   }
 
