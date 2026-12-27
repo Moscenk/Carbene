@@ -13346,6 +13346,54 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #185：戊二烯基阳离子命名/物态 + Mn₂O₇ 液态 + 产物图孤对电子/HBA 刷新 + K⁺ 不标 HBA
+  try {
+    const pent = parseSmilesV08('[CH2+]C=CC=C');
+    const pentName = generateSystematicNameOffline(pent);
+    if (!/penta-2,4-dien-1-ylium/.test(pentName.nameEn) || !/戊-2,4-二烯-1-基阳离子/.test(pentName.nameZh)) {
+      throw new Error(`Pentadienyl cation naming mismatch: ${JSON.stringify(pentName)}`);
+    }
+    if (/1,3-diene|cation/.test(pentName.nameEn) && !/ylium/.test(pentName.nameEn)) {
+      throw new Error(`Pentadienyl cation must use -ylium, got: ${pentName.nameEn}`);
+    }
+    const pentState = resolvePhysicalState(pent, 298.15, 'neat', '戊二烯基阳离子');
+    if (pentState.state === 'l') throw new Error(`Naked carbocation must not be liquid, got ${JSON.stringify(pentState)}`);
+
+    const mn2o7 = parseSmilesV08('O=[Mn](=O)(=O)O[Mn](=O)(=O)=O');
+    const mnState = resolvePhysicalState(mn2o7, 298.15, 'neat', '七氧化二锰');
+    if (mnState.state !== 'l' || Math.abs((mnState.mpC ?? 0) - 5.9) > 0.2) {
+      throw new Error(`Mn2O7 should be liquid at 25°C (mp 5.9°C), got ${JSON.stringify(mnState)}`);
+    }
+
+    const kmno4Node = { id: 't185-kmno4', title: '高锰酸钾', x: 0, y: 0, notes: '', graph: parseSmilesV08('[O-][Mn](=O)(=O)=O.[K+]') } as any;
+    const h2so4Node = { id: 't185-h2so4', title: '浓硫酸', x: 0, y: 0, notes: '', graph: parseSmilesV08('OS(=O)(=O)O') } as any;
+    const res185 = deduceUniverseSandboxReaction([kmno4Node, h2so4Node], { solvent: 'neat', tempK: 298.15, pressureBar: 1 } as any);
+    if (!res185.matched) throw new Error(`KMnO4 + H2SO4 should match, got ${res185.title}`);
+    const prod185 = res185.newNodes ?? [];
+    const mnProd = prod185.find((n) => computeSummary(n.graph).formula === 'Mn2O7');
+    const khso4 = prod185.find((n) => computeSummary(n.graph).formula === 'HKO4S');
+    if (!mnProd || !khso4) throw new Error(`Missing Mn2O7/KHSO4 products: ${JSON.stringify(prod185.map((n) => computeSummary(n.graph).formula))}`);
+    if ((khso4.graph.overlays?.hba_atoms?.length ?? 0) === 0) throw new Error('KHSO4 product missing HBA overlays after refresh');
+    const khso4Oxy = khso4.graph.atoms.filter((a) => a.atomic_num === 8);
+    if (!khso4Oxy.every((a) => (a.lone_pairs ?? 0) > 0)) throw new Error('KHSO4 product oxygens missing lone pairs after refresh');
+    const kAtom = khso4.graph.atoms.find((a) => a.atomic_num === 19);
+    if (kAtom && khso4.graph.overlays.hba_atoms.includes(kAtom.id)) throw new Error('K+ must never be HBA');
+    const kmK = kmno4Node.graph.atoms.find((a: any) => a.atomic_num === 19);
+    if (kmK && kmno4Node.graph.overlays.hba_atoms.includes(kmK.id)) throw new Error('KMnO4 K+ must never be HBA');
+
+    results.push({
+      name: '回归测试 #185：戊二烯基阳离子 (2E)-penta-2,4-dien-1-ylium + Mn₂O₇ 液态 + 产物 HBA/孤对电子刷新',
+      ok: true,
+      detail: `pent=${pentName.nameEn}/${pentName.nameZh} state=${pentState.state} | Mn2O7=${mnState.state}(mp ${mnState.mpC}) | KHSO4 hba=${khso4.graph.overlays.hba_atoms.length} lp=${khso4Oxy.map((a) => a.lone_pairs).join(',')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #185：戊二烯基阳离子 (2E)-penta-2,4-dien-1-ylium + Mn₂O₇ 液态 + 产物 HBA/孤对电子刷新',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

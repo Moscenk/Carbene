@@ -235,6 +235,9 @@ pub fn compute_gasteiger_charges_with_topo(graph: &ChemGraph, topo: &MolTopology
 
 /// 刷新 ChemGraph 的 L1 原子视觉叠加缓存（单次构建 CSR 拓扑，消除重复扫描）
 pub fn refresh_l1_overlays(graph: &mut ChemGraph) -> GraphSummary {
+    // 图反应/图重写产物常只调整了键级与形式电荷，孤对电子若停留在旧值或 0 会导致
+    // 产物卡片缺蓝点、缺 HBA；先按价电子守恒重算孤对电子，再生成 HBA/电荷/诊断 overlay。
+    graph.recompute_lone_pairs_preserving_h();
     let topo = MolTopology::from_graph(graph);
     let partial_charges = compute_gasteiger_charges_with_topo(graph, &topo);
     let (hbd_atoms, hba_atoms) = graph.detect_hbd_hba_with_topo(&topo);

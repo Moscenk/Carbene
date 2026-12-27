@@ -9,7 +9,6 @@ import {
   Crosshair,
   Droplets,
   Eraser,
-  Scale,
   ChevronDown,
   ChevronUp,
   Edit3,
@@ -33,6 +32,7 @@ import {
   Redo2,
   RefreshCw,
   RotateCcw,
+  Scale,
   SlidersHorizontal,
   Snowflake,
   Sparkles,
@@ -65,7 +65,7 @@ import {
 } from '../kernel/mechanismStageBuilder';
 import { isReactionModelReady, predictPhyschemOffline, saveTextFile } from '../kernel/kernelBridge';
 import { resolveCardNames } from '../services/cardNaming';
-import { graphToSmilesWorker } from '../services/oclWorkerClient';
+import { analyzeChemWorker, graphToSmilesWorker } from '../services/oclWorkerClient';
 import {
   formatDistinctCommonName,
   formatIupacDisplaySuperscripts,
@@ -226,7 +226,6 @@ export const InfiniteCanvas: React.FC = () => {
   const reDeduceReactionEdgeInPlace = useWorkspaceStore((s) => s.reDeduceReactionEdgeInPlace);
   const deleteNodesBatch = useWorkspaceStore((s) => s.deleteNodesBatch);
   const updateEdgeStoichEntry = useWorkspaceStore((s) => s.updateEdgeStoichEntry);
-  const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
   const recalculateEdgeFromStoich = useWorkspaceStore((s) => s.recalculateEdgeFromStoich);
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
@@ -255,6 +254,42 @@ export const InfiniteCanvas: React.FC = () => {
   const physchemQueriedRef = useRef<Set<string>>(new Set());
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
   const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
+  // 开启手性标注时，为画布上所有卡片异步计算 CIP（R/S、E/Z）并缓存；不再只在选中/悬停单张卡片时显示。
+  const [cardCipAnalyses, setCardCipAnalyses] = useState<
+    Record<string, { cipAtoms: Array<{ atomId: number; label: 'R' | 'S' | 'r' | 's' }>; cipBonds: Array<{ bondId: number; label: 'E' | 'Z' }> }>
+  >({});
+  const cipNodeSignature = doc.nodes
+    .map((n) => `${n.id}:${n.graph?.revision ?? 0}:${n.graph?.atoms?.length ?? 0}:${n.graph?.bonds?.length ?? 0}`)
+    .join('|');
+  useEffect(() => {
+    if (!showCipLabels) return;
+    let cancelled = false;
+    const pending = doc.nodes.filter((n) => {
+      if (!n.graph?.atoms?.length) return false;
+      const key = `${n.id}:${n.graph.revision ?? 0}:${n.graph.atoms.length}:${n.graph.bonds.length}`;
+      return !cardCipAnalyses[key];
+    });
+    if (pending.length === 0) return;
+    void (async () => {
+      for (const n of pending) {
+        try {
+          const res = await analyzeChemWorker(n.graph);
+          if (cancelled) return;
+          const key = `${n.id}:${n.graph.revision ?? 0}:${n.graph.atoms.length}:${n.graph.bonds.length}`;
+          setCardCipAnalyses((prev) => ({
+            ...prev,
+            [key]: { cipAtoms: res.cipAtoms, cipBonds: res.cipBonds },
+          }));
+        } catch {
+          // 单张卡片解析失败不影响其余卡片
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCipLabels, cipNodeSignature]);
 
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const openNodeEditor = useWorkspaceStore((s) => s.openNodeEditor);
@@ -3345,7 +3380,7 @@ export const InfiniteCanvas: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void writeAllStage1ProductsToCanvas()}
-                          className={`${allWritten ? 'cb-pill-success' : 'cb-pill-accent'} px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium`}
+                          className="cb-pill-accent px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
                           title={
                             allWritten
                               ? '全套产物均已在画布中，点击直接定位（不会重复写入）'
@@ -3401,7 +3436,7 @@ export const InfiniteCanvas: React.FC = () => {
                                 </span>
                               )}
                               {writtenExists && (
-                                <span className="px-1 py-0 rounded cb-tone-success">已写入</span>
+                                <span className="px-1 py-0 rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] text-[var(--cb-ink-muted)]">已写入</span>
                               )}
                             </div>
                             {reportViewMode === 'audit' && (() => {
@@ -4905,9 +4940,10 @@ export const InfiniteCanvas: React.FC = () => {
           const pillMx = (pillLeftX + pillRightX) / 2;
           const isEdgeOpen = openEdgeId === edge.id;
           const isEdgeDropHover = dropTarget?.type === 'edge' && dropTarget.edgeId === edge.id;
-          const hasVisualAtlas = Boolean(
-            matchVisualMechanismForEdge(edge.reagents_text, edge.mechanism_atlas_id, edge.step_label)
-          );
+          const edgeHazardWarn = (
+            edgeSandboxReports[edge.id] ??
+            (rawLastSandboxReport?.edgeIds?.includes(edge.id) ? rawLastSandboxReport : null)
+          )?.safetyWarning?.trim() || '';
           const edgeThermo = edgeThermoById[edge.id];
           const edgeInts = edgeIntermediatesMap.get(edge.id) ?? [];
           const hasIntermediates = edgeInts.length > 0;
@@ -5135,72 +5171,56 @@ export const InfiniteCanvas: React.FC = () => {
                 );
               })()}
               <div className="mt-0.5 flex items-center justify-between gap-1 whitespace-nowrap text-[calc(0.625rem*var(--cb-text-scale))]">
-                {(() => {
-                  const edgeReport =
-                    edgeSandboxReports[edge.id] ??
-                    (rawLastSandboxReport?.edgeIds?.includes(edge.id) ? rawLastSandboxReport : null);
-                  const edgeHazardWarn = edgeReport?.safetyWarning?.trim() || '';
-                  return (
-                    <div className="flex items-center gap-1 shrink-0">
-                      {edgeHazardWarn && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenEdgeId(edge.id);
-                            openWidget('reaction');
-                            setSandboxReportOpen(true);
-                            window.setTimeout(() => {
-                              document
-                                .getElementById('cb-reaction-safety-warning')
-                                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }, 60);
-                          }}
-                          className="inline-flex items-center justify-center px-1 py-0.5 rounded cb-bg-danger-soft cb-text-danger hover:brightness-110 transition-all"
-                          title={`高危反应安全提醒（点击跳转查看详情）：${edgeHazardWarn}`}
-                          aria-label="高危反应安全提醒"
-                        >
-                          <svg
-                            width="11"
-                            height="10"
-                            viewBox="0 0 12 11"
-                            shapeRendering="geometricPrecision"
-                            className="block shrink-0"
-                            aria-hidden="true"
-                          >
-                            <polygon
-                              points="6,0.8 11.4,10.2 0.6,10.2"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.25"
-                              strokeLinejoin="round"
-                            />
-                            <line
-                              x1="6"
-                              y1="4.1"
-                              x2="6"
-                              y2="7.2"
-                              stroke="currentColor"
-                              strokeWidth="1.25"
-                              strokeLinecap="round"
-                            />
-                            <circle cx="6" cy="8.75" r="0.7" fill="currentColor" />
-                          </svg>
-                        </button>
-                      )}
-                      <span className="font-mono cb-text-accent shrink-0">{edge.yield_percent}%</span>
-                    </div>
-                  );
-                })()}
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void autoBalanceEdge(edge.id)}
-                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded cb-bg-kinetics-soft hover:cb-bg-kinetics-soft-hover cb-text-kinetics"
-                    title="自动配平化学方程式"
-                  >
-                    <Scale className="w-2.5 h-2.5" />
-                  </button>
+                  <span className="font-mono cb-text-accent shrink-0">{edge.yield_percent}%</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {edgeHazardWarn && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenEdgeId(edge.id);
+                        openWidget('reaction');
+                        setSandboxReportOpen(true);
+                        window.setTimeout(() => {
+                          document
+                            .getElementById('cb-reaction-safety-warning')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }, 60);
+                      }}
+                      className="inline-flex items-center justify-center px-1 py-0.5 rounded cb-bg-danger-soft cb-text-danger hover:brightness-110 transition-all"
+                      title={`高危反应安全提醒（点击跳转查看详情）：${edgeHazardWarn}`}
+                      aria-label="高危反应安全提醒"
+                    >
+                      <svg
+                        width="11"
+                        height="10"
+                        viewBox="0 0 12 11"
+                        shapeRendering="geometricPrecision"
+                        className="block shrink-0"
+                        aria-hidden="true"
+                      >
+                        <polygon
+                          points="6,0.8 11.4,10.2 0.6,10.2"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.25"
+                          strokeLinejoin="round"
+                        />
+                        <line
+                          x1="6"
+                          y1="4.1"
+                          x2="6"
+                          y2="7.2"
+                          stroke="currentColor"
+                          strokeWidth="1.25"
+                          strokeLinecap="round"
+                        />
+                        <circle cx="6" cy="8.75" r="0.7" fill="currentColor" />
+                      </svg>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -5213,11 +5233,7 @@ export const InfiniteCanvas: React.FC = () => {
                       }
                     }}
                   className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    isEdgeOpen
-                      ? 'cb-block-active'
-                      : hasVisualAtlas
-                        ? 'cb-pill-success'
-                        : 'cb-pill-accent'
+                    isEdgeOpen ? 'cb-block-active' : 'cb-pill-accent'
                   }`}
                   title="查看反应详情、分步机理、可视化图谱与 3D 动画"
                 >
@@ -5927,8 +5943,18 @@ export const InfiniteCanvas: React.FC = () => {
                           heatmapMode={heatmapMode}
                           showHbdHbaBadges={showHbdHbaBadges}
                           showCipLabels={showCipLabels}
-                          cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
-                          cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
+                          cipAtoms={
+                            showCipLabels
+                              ? (cardCipAnalyses[`${node.id}:${node.graph.revision ?? 0}:${node.graph.atoms.length}:${node.graph.bonds.length}`]?.cipAtoms ??
+                                (isSelected ? activeOclAnalysis?.cipAtoms : undefined))
+                              : undefined
+                          }
+                          cipBonds={
+                            showCipLabels
+                              ? (cardCipAnalyses[`${node.id}:${node.graph.revision ?? 0}:${node.graph.atoms.length}:${node.graph.bonds.length}`]?.cipBonds ??
+                                (isSelected ? activeOclAnalysis?.cipBonds : undefined))
+                              : undefined
+                          }
                           highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
                         />
                       </svg>

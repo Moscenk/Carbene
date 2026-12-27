@@ -409,7 +409,7 @@ async function main() {
       coordCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.0.1 · 2D 高配位排布、0.10L̄ 紧凑多键与大 π 键、富勒烯与 IF₇ 零警告核验',
+      'Carbene v1.2.5 · 2D 高配位排布、0.10L̄ 紧凑多键与大 π 键、富勒烯与 IF₇ 零警告核验',
       '默认 1.0px 细线宽 · 0.10L̄ 紧凑间距 · 纯实线内切圆弧 · 1:1 Clar 迁移箭头',
       4,
       2,
@@ -434,7 +434,7 @@ async function main() {
       clarCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.0.1 新特性 · Clar 开壳自由基、无 Halo 平行断口、锯齿离域链与 8e 孤对成对',
+      'Carbene v1.2.5 新特性 · Clar 开壳自由基、无 Halo 平行断口、锯齿离域链与 8e 孤对成对',
       '第一性原理图论门控 · R/S & E/Z & P/M · 默认 1.0px 线宽 · 0.10L̄',
       3,
       2,

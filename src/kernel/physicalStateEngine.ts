@@ -588,6 +588,8 @@ const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
   F4Si: [{ mpC: -90.2, bpC: -86.0, waterSoluble: false, label: 'SiF₄' }],
   P4: [{ mpC: 44.1, bpC: 280.5, waterSoluble: false, label: 'P₄' }],
   P4S3: [{ mpC: 172.5, bpC: 408.0, waterSoluble: false, label: 'P₄S₃' }],
+  // 七氧化二锰：暗红/深绿色油状液体，mp 5.9 °C，约 95 °C 分解（不能按金属氧化物默认固体）
+  Mn2O7: [{ mpC: 5.9, bpC: 95.0, waterSoluble: true, label: 'Mn₂O₇' }],
   // 常见烃类（含 C4 异构体区分）
   CH4: [{ mpC: -182.5, bpC: -161.5, waterSoluble: false, label: 'CH₄' }],
   C2H4: [{ mpC: -169.2, bpC: -103.7, waterSoluble: false, label: 'C₂H₄' }],
@@ -1569,6 +1571,24 @@ export function resolvePhysicalState(
       isTrueIonicSalt = true;
       covalentLatticeScale = 0.55 + 0.45 * ionicRes.ionicFrac;
     }
+  }
+
+  const hasCarbocationCenter = graph.atoms.some(
+    (a) => a.atomic_num === 6 && (a.formal_charge ?? 0) > 0
+  );
+  if (netChargeNonZero && !hasOppositeIonPair && hasCarbocationCenter) {
+    // 裸碳正离子没有抗衡离子，常压下不能作为纯净凝聚相独立存在；
+    // 短链共轭碳正离子通常仅存在于超强酸溶液或气相质谱中。
+    const st: PhysicalStateCode =
+      solvent === 'water' && tempC >= 0 && tempC < 100 ? 'aq' : 'g';
+    return buildResult(
+      st,
+      'estimated',
+      null,
+      null,
+      tempC,
+      `裸碳正离子（无抗衡离子，仅在超强酸/气相中稳定），常压下不能作为凝聚相独立存在；当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+    );
   }
 
   if ((netChargeNonZero || hasOppositeIonPair) && !isTrueIonicSalt) {

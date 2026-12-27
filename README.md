@@ -38,47 +38,46 @@
 
 ---
 
-## v1.2.0 更新摘要
+## v1.2.5 更新摘要
 
-- **通用反应引擎**：新增通用给体-受体配位加合引擎（不再依赖 BF₃/NH₃ 或 AsF₅/DMSO 专属配对规则）与按元素去向生成的通用有机氧化/燃烧路径（C/H/O/N/S/卤素，产物自动配平）。
-- **动力学观察窗**：新增可配置半衰期阈值（30 min / 3 h / 24 h / 1 周 / 1 月 / 1 年，支持自定义小时）；超过观察窗的反应不再自动写入画布，仅在「扩展信息 → 反应」展示路径、ΔG/ΔG‡ 与半衰期，并由用户手动确认写入。超阈值但不足 1 年标为“极缓慢 / 长期风险灰区”。
-- **单位与条件**：底层统一采用 K / bar / kJ·mol⁻¹；条件卡片默认以 °C 与 bar 显示，默认 25 °C、1 bar；温度预设按整数摄氏度、压力预设按 bar 取整。
-- **热力学与能垒**：新增共享 BDE 热力学估算模块；氧化路径以 BEP/Eyring 估算能垒并标注来源；Barrier-GNN / xTB --path 来源显式区分，缺失时显示“未计算”。
-- **守恒与候选校验**：元素 + 电荷守恒统一门控；多组分 T5 原样回显（如 `CC#N.O=O`）过滤；质子化修正后使用修复后的分子图展示。
-- **图论与 AI**：GraphEdit / Fukui-BE 不再因 T5 回显或规则已命中而被短路；AI 新增查库添加物质、物种/同素异形体查询、运行时能力查询工具，并可由 AI 经审批执行；Qwen4-35B-A3B 已用于工具调用验证。
-- **绘图与设置**：粗细倍率 1.0× 标注为默认并在滑块下方显示指向 1.0 的小三角；顶栏设置新增反应动力学观察窗与运行能力/模型状态卡片。
+- **Clar 规则 π 电子守恒修复**：萘/蒽/并苯等迁移六隅体不再把目标环双键全部压成单键；萘恢复 1 圈 + 2 根局域双键 = 10π，并新增 11 种稠环芳烃全量审计回归。
+- **动力学与自动写入修复**：亚毫秒半衰期不再被四舍五入为 0；`0 s` 视为瞬时而非“未计算”，`ΔG‡ ≈ 55.5 kJ/mol` 等场景可正确自动写入。
+- **HBA / 孤对电子修复**：NO₂ 中性自由基氮与 K⁺ 不再标为氢键受体；Rust `refresh_l1_overlays` 重算孤对电子，KHSO₄ 等产物卡片恢复蓝点与 HBA。
+- **命名与物态修复**：戊二烯基阳离子规范命名为 `(2E)-penta-2,4-dien-1-ylium` / `(2E)-戊-2,4-二烯-1-基阳离子`；裸碳正离子不再估算为液态；Mn₂O₇ 按实测 mp 5.9 °C 显示为液态。
+- **2D / UI 打磨**：温区精确中点（-137 / -39 / 12.5 / 62.5 / 166 / 446 / 872.5 °C）、`沸液氮`；手性标注开启后对所有卡片显示并避让电荷/角标；反应标题去除 `node-…` 内部 ID；界面分隔符 `·` 改为方框/胶囊（化学式/单位/自由基标准中点保留）；移除反应卡片冗余配平按钮并调整警告图标位置；“已写入 定位”改用中性色。
+- **工程与文档**：Rust 化学内核单一事实来源 + TS 同步回退双端一致性回归；`docs/ROADMAP_P0_P3.md` 务实路线图；中文主宣传片按 v1.2.4 重录；README 截图与 SECURITY 同步更新。
 
 ---
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.0.1 现代简洁架构：二层整栏页签工作区、chem-core L-BFGS/SMIRKS 内核、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.2.5 现代简洁架构：二层整栏页签工作区、chem-core L-BFGS/SMIRKS 内核、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
-![Carbene v1.0.1 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
+![Carbene v1.2.5 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
-![Carbene v1.0.1 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.2.5 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.0.1 2D 高配位排布、0.10L̄ 紧凑多键与纯实线内切圆弧大 π 键、1.0 px 默认线宽、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.2.5 2D 高配位排布、0.10L̄ 紧凑多键与纯实线内切圆弧大 π 键、1.0 px 默认线宽、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
 
-![Carbene v1.0.1 新特性展板：Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、六螺烯前景 3 粗键与无 Halo 平行断口 (M)、开放锯齿离域链完整圆弧直连 CH₂CH=CHCH=CHCH=CH₂⁺、二茂铁 η⁵ 透视夹心与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
+![Carbene v1.2.5 新特性展板：Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、六螺烯前景 3 粗键与无 Halo 平行断口 (M)、开放锯齿离域链完整圆弧直连 CH₂CH=CHCH=CHCH=CH₂⁺、二茂铁 η⁵ 透视夹心与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
 
-![Carbene v1.0.1 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
+![Carbene v1.2.5 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
 
-![Carbene v1.0.1 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
+![Carbene v1.2.5 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
 
-![Carbene v1.0.1 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 绘图参数」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
+![Carbene v1.2.5 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 绘图参数」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
 
-![Carbene v1.0.1 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 绘图参数」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
+![Carbene v1.2.5 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 绘图参数」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
 
-![Carbene v1.0.1 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5×–2.0× 粗细倍率滑块与默认语言设置）](docs/assets/screenshot-settings.png)
+![Carbene v1.2.5 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5×–2.0× 粗细倍率滑块与默认语言设置）](docs/assets/screenshot-settings.png)
 
-![Carbene v1.0.1 6 标签页浅色图文说明文档：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
+![Carbene v1.2.5 6 标签页浅色图文说明文档：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.0.1 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.2.5 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
 </p>
 
-![Carbene v1.0.1 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
+![Carbene v1.2.5 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
 
 ---
 
@@ -479,9 +478,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **Tier 1 离线核心数据库（v2.0.0，`carbene_core.sqlite`）**：桌面端支持读取 `<data_dir>/kb/carbene_core.sqlite`（内置在 Release 全量便携包/安装包中，或可在百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip` 安装），收录 **567,468 条去重物质**（Tier 0 + 557,468 PubChemLite `2026-05-29` Tier 1，含结构化 `GHS 码` 与 `XLogP`）及 **12 张开源化学参考表**（NASA Glenn CEA 无机热力学 2,030 条、标准电极电势 E° 98 条、K<sub>sp</sub>、pK<sub>a</sub>、溶剂 NMR 残留峰、IR/NMR 参考等）。经 256 MB mmap 与严格索引改造，预热检索仅 **`0.46–0.99 ms`**。
 - **PubChem 在线兜底**：离线未收录的极冷门物质自动联网检索 PubChem（覆盖 1.19 亿化合物 + GHS 安全摘要，中文名经 Wikidata 自动映射）。
 
-![Carbene v1.0.1「添加物质到画布」：5×20 网格展示三维分类（单质/无机物/有机物/混合物 · 用途角色 · 气态/液态/固态/水溶液）、97 项常用溶液与 GHS 标签](docs/assets/screenshot-quick-add.png)
+![Carbene v1.2.5「添加物质到画布」：5×20 网格展示三维分类（单质/无机物/有机物/混合物 · 用途角色 · 气态/液态/固态/水溶液）、97 项常用溶液与 GHS 标签](docs/assets/screenshot-quick-add.png)
 
-![Carbene v1.0.1 统一「百科图谱」（物质百科 + 50 套精绘机理 + 189 条反应机理库），并与「添加物质」双向联动](docs/assets/screenshot-encyclopedia.png)
+![Carbene v1.2.5 统一「百科图谱」（物质百科 + 50 套精绘机理 + 189 条反应机理库），并与「添加物质」双向联动](docs/assets/screenshot-encyclopedia.png)
 
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
 - 不内置任何私有 Key；所有密钥仅保存于本机 `data/config.json`。
@@ -550,6 +549,15 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v1.2.5
+
+- **Clar π-electron conservation**: migration target rings in naphthalene/anthracene/acenes keep their local double bonds (naphthalene: 1 sextet + 2 doubles = 10π), audited across 11 PAHs.
+- **Kinetics auto-write**: sub-ms half-lives keep precision instead of rounding to 0; 0 s is treated as instantaneous and auto-materializes.
+- **HBA / lone pairs**: NO₂ radical N and K⁺ are never HBA; Rust overlay refresh recomputes lone pairs so KHSO₄ product cards show blue dots and HBA.
+- **Naming & phases**: pentadienyl cation is `(2E)-penta-2,4-dien-1-ylium`; naked carbocations are gas-phase/superacid species (not liquid); Mn₂O₇ uses measured mp 5.9 °C and is liquid at 25 °C.
+- **2D/UI polish**: exact temperature tier midpoints, `沸液氮`, boxed separator chips, all-card CIP labels with collision avoidance, reaction titles without internal `node-…` IDs, neutral “written” status, and simplified reaction-card header.
+- **Docs**: refreshed README screenshots, SECURITY policy, and `docs/ROADMAP_P0_P3.md`.
 
 ### What's New in v1.0.1
 

@@ -342,6 +342,33 @@ impl ChemGraph {
         diags
     }
 
+    /// 保留 implicit_h / formal_charge / radical_electrons，仅按价电子守恒重算孤对电子数。
+    /// 与 TS localKernel::recomputeLonePairsPreservingH 保持同一口径，供图反应产物与图重写后刷新 L1 overlay。
+    pub fn recompute_lone_pairs_preserving_h(&mut self) {
+        let topo = MolTopology::from_graph(self);
+        for (idx, atom) in self.atoms.iter_mut().enumerate() {
+            if atom.atomic_num == 0 {
+                atom.lone_pairs = 0;
+                continue;
+            }
+            let elem = element_by_num(atom.atomic_num);
+            if elem.is_transition_metal {
+                continue;
+            }
+            let explicit_sum = topo.bond_order_sum[idx] as i16;
+            let total_bonds = explicit_sum + atom.implicit_h as i16;
+            let non_bonding = elem.valence_electrons as i16
+                - atom.formal_charge as i16
+                - total_bonds
+                - atom.radical_electrons as i16;
+            atom.lone_pairs = if non_bonding >= 2 {
+                (non_bonding / 2) as u8
+            } else {
+                0
+            };
+        }
+    }
+
     /// 识别氢键供体（HBD）与氢键受体（HBA）原子 ID（O(V + E) 扁平 CSR 优化版）
     pub fn detect_hbd_hba(&self) -> (Vec<u32>, Vec<u32>) {
         let topo = MolTopology::from_graph(self);

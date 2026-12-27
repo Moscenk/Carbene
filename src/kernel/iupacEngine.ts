@@ -981,6 +981,9 @@ export function generateOfflineIupacName(
   }
 
   const carbons = atoms.filter((a) => a.atomic_num === 6);
+  const cationicCarbonIds = new Set(
+    carbons.filter((c) => (c.formal_charge ?? 0) > 0).map((c) => c.id)
+  );
   const cipBondMap = new Map((cipBonds ?? []).map((c) => [c.bondId, c.label]));
   const stereoPrefix =
     cipLabels && cipLabels.length > 0
@@ -1436,6 +1439,7 @@ export function generateOfflineIupacName(
   };
 
   const evaluateDirection = (seq: number[]) => {
+    const chargeLocs: number[] = [];
     const fgLocs: number[] = [];
     const multLocs: number[] = [];
     const subs: ChainBranchSub[] = [];
@@ -1444,6 +1448,10 @@ export function generateOfflineIupacName(
     for (let i = 0; i < seq.length; i++) {
       const cid = seq[i];
       const loc = i + 1;
+      // 碳正离子中心作为主特征基团优先取最低位次（如戊二烯基阳离子从 C+ 端编为 1 号）
+      if (cationicCarbonIds.has(cid)) {
+        chargeLocs.push(loc);
+      }
       if (maxGlobalFgRank > 0 && carbonFgRank(cid) === maxGlobalFgRank) {
         fgLocs.push(loc);
       }
@@ -1468,7 +1476,7 @@ export function generateOfflineIupacName(
       .sort((a, b) => a.alphaKey.localeCompare(b.alphaKey) || a.loc - b.loc)
       .map((s) => s.loc);
 
-    return { fgLocs, multLocs, subLocs, alphaLocs, subs, hasUncoveredBranch };
+    return { chargeLocs, fgLocs, multLocs, subLocs, alphaLocs, subs, hasUncoveredBranch };
   };
 
   const compareVec = (a: number[], b: number[]): number => {
@@ -1483,6 +1491,8 @@ export function generateOfflineIupacName(
     cand: ReturnType<typeof evaluateDirection>,
     curr: ReturnType<typeof evaluateDirection>
   ): boolean => {
+    const cCharge = compareVec(cand.chargeLocs, curr.chargeLocs);
+    if (cCharge !== 0) return cCharge < 0;
     const cFg = compareVec(cand.fgLocs, curr.fgLocs);
     if (cFg !== 0) return cFg < 0;
     const cMult = compareVec(cand.multLocs, curr.multLocs);
@@ -1596,6 +1606,14 @@ export function generateOfflineIupacName(
   const combinedPrefix = `${stereoPrefix}${ezPrefix}${prefixStr}`;
   const rawName = `${combinedPrefix}${ringPrefix}${root}${infix}${suffix}`;
   const netCharge = graph.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
+  const positiveCarbonLocs = orderedChain
+    .map((id, idx) => (cationicCarbonIds.has(id) ? idx + 1 : null))
+    .filter((loc): loc is number => loc !== null);
+  if (netCharge === 1 && suffix === 'e' && positiveCarbonLocs.length === 1) {
+    // IUPAC 碳正离子：以 C+ 为 1 号，双键位次随重编号更新，后缀用 -ylium（省略 ene 的 e）。
+    // 例：CH2=CHCH=CHCH2+ → (2E)-penta-2,4-dien-1-ylium
+    return `${combinedPrefix}${ringPrefix}${root}${infix}-${positiveCarbonLocs[0]}-ylium`;
+  }
   return netCharge !== 0 ? ensureIonNameEn(rawName, netCharge) : rawName;
 }
 
@@ -2215,6 +2233,14 @@ export function translateIupacEnToZh(enName: string): string {
   const anhMatch = raw.match(/^(.+?)\s+anhydride$/i);
   if (anhMatch) {
     const out = `${translateIupacEnToZh(anhMatch[1])}酐`;
+    return hasUntranslatedEnglishResidue(out) ? raw : out;
+  }
+
+  // 2.4 碳正离子 -ylium："(2E)-penta-2,4-dien-1-ylium" -> "(2E)-戊-2,4-二烯-1-基阳离子"
+  const yliumMatch = raw.match(/^(.+?)-(\d+)-ylium$/i);
+  if (yliumMatch) {
+    const baseZh = translateIupacEnToZh(`${yliumMatch[1]}e`);
+    const out = `${baseZh}-${yliumMatch[2]}-基阳离子`;
     return hasUntranslatedEnglishResidue(out) ? raw : out;
   }
 

@@ -29,6 +29,7 @@ import {
 } from './geometry';
 import {
   resolveMoleculeBadgePlacements,
+  rectsOverlap,
   type AtomBadgeRequest,
 } from './labelCollisionResolver';
 import { detectHelicalChirality } from './cageLayoutTemplates';
@@ -205,8 +206,28 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     avgDisplayBondLen * 0.075 * targetStrokePx
   );
 
-  const hbdSet = new Set(graph.overlays.hbd_atoms);
-  const hbaSet = new Set(graph.overlays.hba_atoms);
+  // 渲染前按当前原子状态二次过滤，防止旧图/旧 overlay 中的 K⁺、金属离子或自由基氮被误显示为 HBA。
+  const hbdSet = new Set(
+    graph.overlays.hbd_atoms.filter((id) => {
+      const a = atomMap.get(id);
+      if (!a || (a.atomic_num !== 7 && a.atomic_num !== 8)) return false;
+      if ((a.implicit_h ?? 0) > 0) return true;
+      return graph.bonds.some(
+        (b) =>
+          (b.from === id || b.to === id) &&
+          (atomMap.get(b.from === id ? b.to : b.from)?.atomic_num ?? 0) === 1
+      );
+    })
+  );
+  const hbaSet = new Set(
+    graph.overlays.hba_atoms.filter((id) => {
+      const a = atomMap.get(id);
+      if (!a || ![7, 8, 9].includes(a.atomic_num)) return false;
+      if ((a.formal_charge ?? 0) > 0 || (a.lone_pairs ?? 0) <= 0) return false;
+      if (a.atomic_num === 7 && (a.formal_charge ?? 0) === 0 && (a.radical_electrons ?? 0) > 0) return false;
+      return true;
+    })
+  );
   const highlightSet = new Set(highlightedAtomIds);
   const cipAtomMap = new Map((cipAtoms ?? []).map((c) => [c.atomId, c.label]));
   const cipBondMap = new Map((cipBonds ?? []).map((c) => [c.bondId, c.label]));
@@ -650,6 +671,70 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     return x;
   };
   const unifiedMultiBondGap = DELOC_INSET_RATIO * avgDisplayBondLen;
+
+  // 双键 (E)/(Z) 角标同样纳入避碰：避开原子标签、孤对电子点与所有原子角标（如 ⅓+）。
+  const bondCipPlacements = new Map<
+    number,
+    { x: number; y: number; box: { minX: number; minY: number; maxX: number; maxY: number } }
+  >();
+  if (showCipLabels) {
+    const obstacles: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+    for (const p of badgePlacements.values()) obstacles.push(p.box);
+    for (const a of graph.atoms) {
+      const l = labelLayouts.get(a.id);
+      if (l?.visible) {
+        obstacles.push({
+          minX: a.pos_2d[0] - l.boxHalfW,
+          minY: a.pos_2d[1] - l.boxHalfH,
+          maxX: a.pos_2d[0] + l.boxHalfW,
+          maxY: a.pos_2d[1] + l.boxHalfH,
+        });
+      }
+      for (const [lx, ly] of lonePairsByAtom.get(a.id) ?? []) {
+        const r = tm.lpDotRadius + tm.pad * 0.4;
+        obstacles.push({ minX: lx - r, minY: ly - r, maxX: lx + r, maxY: ly + r });
+      }
+    }
+    for (const bond of graph.bonds) {
+      const cfg = cipBondMap.get(bond.id);
+      if (!cfg) continue;
+      const a1 = atomMap.get(bond.from);
+      const a2 = atomMap.get(bond.to);
+      if (!a1 || !a2) continue;
+      const mx = (a1.pos_2d[0] + a2.pos_2d[0]) / 2;
+      const my = (a1.pos_2d[1] + a2.pos_2d[1]) / 2;
+      const dx = a2.pos_2d[0] - a1.pos_2d[0];
+      const dy = a2.pos_2d[1] - a1.pos_2d[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const bTxt = `(${cfg})`;
+      const bW = measureArialTextWidth(bTxt, tm.F_sub) + tm.pad * 1.6;
+      const bH = tm.F_sub + tm.pad * 1.2;
+      const baseOff = unifiedMultiBondGap * 0.5 + bH * 0.5 + tm.pad;
+      const step = tm.pad * 1.5;
+      let chosen: { x: number; y: number; box: { minX: number; minY: number; maxX: number; maxY: number } } | null = null;
+      for (const side of [1, -1]) {
+        for (const extra of [0, step, step * 2, step * 3, step * 5]) {
+          const cx = mx + nx * side * (baseOff + extra);
+          const cy = my + ny * side * (baseOff + extra);
+          const box = { minX: cx - bW / 2, minY: cy - bH / 2, maxX: cx + bW / 2, maxY: cy + bH / 2 };
+          if (!obstacles.some((o) => rectsOverlap(box, o, tm.pad * 0.5))) {
+            chosen = { x: cx, y: cy, box };
+            break;
+          }
+        }
+        if (chosen) break;
+      }
+      if (!chosen) {
+        const cx = mx - nx * baseOff;
+        const cy = my - ny * baseOff;
+        chosen = { x: cx, y: cy, box: { minX: cx - bW / 2, minY: cy - bH / 2, maxX: cx + bW / 2, maxY: cy + bH / 2 } };
+      }
+      obstacles.push(chosen.box);
+      bondCipPlacements.set(bond.id, chosen);
+    }
+  }
 
   const computeRingMetrics = (pts: Array<[number, number]>) => {
     const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
@@ -1852,8 +1937,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               const bW = measureArialTextWidth(bTxt, tm.F_sub) + tm.pad * 1.6;
               const bH = tm.F_sub + tm.pad * 1.2;
               const bOff = multiBondGap * 0.5 + bH * 0.5 + tm.pad;
+              const cipPos = bondCipPlacements.get(bond.id);
               return (
-                <g transform={`translate(${mx + nx * bOff}, ${my + ny * bOff})`} className="pointer-events-none">
+                <g transform={`translate(${cipPos ? cipPos.x : mx + nx * bOff}, ${cipPos ? cipPos.y : my + ny * bOff})`} className="pointer-events-none">
                   <rect
                     x={-bW / 2}
                     y={-bH / 2}
