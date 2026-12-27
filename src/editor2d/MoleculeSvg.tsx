@@ -1932,9 +1932,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   }
                 }
                 if (!isConvex) {
-                  const targetInset = Math.min(apothem * 0.45, unifiedMultiBondGap);
-                  // 对非凸多边形（如薁 10π 5-7 并环外周）采用内法向平行偏移 + 逐顶点相切正圆弧闭合路径：
-                  // 凸顶点严格退化为对应正多边形的内切正圆弧，凹桥头顶点以相切内凹圆弧平滑过渡，处处 C¹ 连续。
+                  // 非凸芳香外周（如薁 10π 5-7 并环）统一按「内切正圆弧 + 端点直线连接」规则绘制：
+                  // 1. 识别凹桥头顶点，将外周拆分为若干凸瓣子环（如 5 元环 4/5 共轭 → 288°、7 元环 6/7 共轭 → 308.6°）；
+                  // 2. 每个凸瓣若首尾由内部稠合键闭合则直接按 N = k + 1 凸多边形取精确圆心角 360°×k/N 的内切正圆弧，
+                  //    否则按等边多边形补齐后取 360°×k/N 内切正圆弧；
+                  // 3. 相邻圆弧的端点之间直接以单条直线段连接（与锯齿链规则完全一致）。
                   let signedArea2 = 0;
                   for (let i = 0; i < pts.length; i++) {
                     const [x0, y0] = pts[i];
@@ -1943,110 +1945,160 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   }
                   const inwardSign = signedArea2 >= 0 ? 1 : -1;
                   const nPts = pts.length;
-                  const edgeDirs: Array<[number, number]> = [];
-                  const edgeNorms: Array<[number, number]> = [];
+                  const concaveIndices: number[] = [];
                   for (let i = 0; i < nPts; i++) {
-                    const [x0, y0] = pts[i];
-                    const [x1, y1] = pts[(i + 1) % nPts];
-                    const dx = x1 - x0;
-                    const dy = y1 - y0;
-                    const len = Math.hypot(dx, dy) || 1;
-                    const ux = dx / len;
-                    const uy = dy / len;
-                    edgeDirs.push([ux, uy]);
-                    edgeNorms.push([-uy * inwardSign, ux * inwardSign]);
-                  }
-                  const miterLimit = targetInset * 2.2;
-                  const offsetPts: Array<[number, number]> = pts.map(([px, py], i) => {
-                    const prevIdx = (i - 1 + nPts) % nPts;
-                    const [u1x, u1y] = edgeDirs[prevIdx];
-                    const [n1x, n1y] = edgeNorms[prevIdx];
-                    const [u2x, u2y] = edgeDirs[i];
-                    const [n2x, n2y] = edgeNorms[i];
-                    const q1x = px + n1x * targetInset;
-                    const q1y = py + n1y * targetInset;
-                    const q2x = px + n2x * targetInset;
-                    const q2y = py + n2y * targetInset;
-                    const det = u1x * u2y - u1y * u2x;
-                    let ox = px + n2x * targetInset;
-                    let oy = py + n2y * targetInset;
-                    if (Math.abs(det) > 1e-3) {
-                      const t = ((q2x - q1x) * u2y - (q2y - q1y) * u2x) / det;
-                      ox = q1x + u1x * t;
-                      oy = q1y + u1y * t;
-                      const dist = Math.hypot(ox - px, oy - py);
-                      if (dist > miterLimit && dist > 1e-4) {
-                        const scale = miterLimit / dist;
-                        ox = px + (ox - px) * scale;
-                        oy = py + (oy - py) * scale;
-                      }
-                    }
-                    return [ox, oy];
-                  });
-                  const segParts: string[] = [];
-                  let started = false;
-                  for (let i = 0; i < nPts; i++) {
-                    const pPrev = offsetPts[(i - 1 + nPts) % nPts];
-                    const pCur = offsetPts[i];
-                    const pNext = offsetPts[(i + 1) % nPts];
-                    const dx1 = pCur[0] - pPrev[0];
-                    const dy1 = pCur[1] - pPrev[1];
-                    const len1 = Math.hypot(dx1, dy1) || 1;
-                    const u1x = dx1 / len1;
-                    const u1y = dy1 / len1;
-                    const dx2 = pNext[0] - pCur[0];
-                    const dy2 = pNext[1] - pCur[1];
-                    const len2 = Math.hypot(dx2, dy2) || 1;
-                    const u2x = dx2 / len2;
-                    const u2y = dy2 / len2;
+                    const pPrev = pts[(i - 1 + nPts) % nPts];
+                    const pCur = pts[i];
+                    const pNext = pts[(i + 1) % nPts];
+                    const u1x = pCur[0] - pPrev[0];
+                    const u1y = pCur[1] - pPrev[1];
+                    const u2x = pNext[0] - pCur[0];
+                    const u2y = pNext[1] - pCur[1];
                     const cross = u1x * u2y - u1y * u2x;
-                    const isConvexCorner = cross * inwardSign > 0;
-                    if (!isConvexCorner) {
-                      // 凹桥头顶点借鉴锯齿链经验：不画反向大圆弧（避免外凸撞上桥头键），
-                      // 直接用直线段沿内偏移顶点衔接两侧凸环圆弧，严格保持 targetInset 间距。
-                      if (!started) {
-                        started = true;
-                        segParts.push(`M ${pCur[0].toFixed(2)} ${pCur[1].toFixed(2)}`);
-                      } else {
-                        segParts.push(`L ${pCur[0].toFixed(2)} ${pCur[1].toFixed(2)}`);
-                      }
-                      continue;
-                    }
-                    const d = Math.min(len1, len2) * 0.5;
-                    const inX = pCur[0] - u1x * d;
-                    const inY = pCur[1] - u1y * d;
-                    const outX = pCur[0] + u2x * d;
-                    const outY = pCur[1] + u2y * d;
-                    if (!started) {
-                      started = true;
-                      segParts.push(`M ${inX.toFixed(2)} ${inY.toFixed(2)}`);
-                    } else {
-                      segParts.push(`L ${inX.toFixed(2)} ${inY.toFixed(2)}`);
-                    }
-                    const dot = Math.max(-0.9999, Math.min(0.9999, u1x * u2x + u1y * u2y));
-                    if (Math.abs(cross) > 1e-3) {
-                      const rArc = Math.max(2, (d * (1 + dot)) / Math.abs(cross));
-                      const sweep = cross > 0 ? 1 : 0;
-                      segParts.push(
-                        `A ${rArc.toFixed(2)} ${rArc.toFixed(2)} 0 0 ${sweep} ${outX.toFixed(2)} ${outY.toFixed(2)}`
-                      );
-                    } else {
-                      segParts.push(`L ${outX.toFixed(2)} ${outY.toFixed(2)}`);
+                    if (cross * inwardSign < -1e-3) {
+                      concaveIndices.push(i);
                     }
                   }
-                  const dPath = `${segParts.join(' ')} Z`;
+
+                  interface LobeArc {
+                    sx: number;
+                    sy: number;
+                    ex: number;
+                    ey: number;
+                    r: number;
+                    largeArc: number;
+                    sweepFlag: number;
+                  }
+                  const lobeArcs: LobeArc[] = [];
+                  if (concaveIndices.length >= 2) {
+                    const bondPairSet = new Set<string>();
+                    for (const b of graph.bonds) {
+                      const k1 = b.from < b.to ? `${b.from}:${b.to}` : `${b.to}:${b.from}`;
+                      bondPairSet.add(k1);
+                    }
+                    for (let c = 0; c < concaveIndices.length; c++) {
+                      const startIdx = concaveIndices[c];
+                      const endIdx = concaveIndices[(c + 1) % concaveIndices.length];
+                      const chainAtomIds: number[] = [];
+                      const chainPts: Array<[number, number]> = [];
+                      let idx = startIdx;
+                      for (let step = 0; step <= nPts; step++) {
+                        chainAtomIds.push(ring.atomIds[idx]);
+                        chainPts.push(pts[idx]);
+                        if (idx === endIdx) break;
+                        idx = (idx + 1) % nPts;
+                      }
+                      const kBonds = chainPts.length - 1;
+                      if (kBonds < 2) continue;
+                      const aFirst = chainAtomIds[0];
+                      const aLast = chainAtomIds[chainAtomIds.length - 1];
+                      const pairKey = aFirst < aLast ? `${aFirst}:${aLast}` : `${aLast}:${aFirst}`;
+                      const hasFusionChord = bondPairSet.has(pairKey);
+
+                      let cx = 0;
+                      let cy = 0;
+                      let lobeApothem = 0;
+                      let totalEdges = kBonds + 1;
+                      if (hasFusionChord) {
+                        const m = computeRingMetrics(chainPts);
+                        cx = m.cx;
+                        cy = m.cy;
+                        lobeApothem = m.apothem;
+                        totalEdges = chainPts.length;
+                      } else {
+                        const comp = completeOpenChainToEquilateralPolygon(chainPts);
+                        if (!comp) continue;
+                        const m =
+                          comp.isRegular && comp.cx !== undefined && comp.cy !== undefined && comp.apothem !== undefined
+                            ? { cx: comp.cx, cy: comp.cy, apothem: comp.apothem }
+                            : computeRingMetrics(comp.polyPts ?? chainPts);
+                        cx = m.cx;
+                        cy = m.cy;
+                        lobeApothem = m.apothem;
+                        totalEdges = comp.totalEdges;
+                      }
+
+                      const lobeR = Math.max(4, lobeApothem - unifiedMultiBondGap);
+                      const angles = chainPts.map(([px, py]) => Math.atan2(py - cy, px - cx));
+                      let totalSweep = 0;
+                      for (let j = 0; j < angles.length - 1; j++) {
+                        totalSweep += wrapPi(angles[j + 1] - angles[j]);
+                      }
+                      if (Math.abs(totalSweep) < 0.05) continue;
+                      const dir = totalSweep >= 0 ? 1 : -1;
+                      const exactSpan = (2 * Math.PI * kBonds) / Math.max(3, totalEdges);
+                      const effSpan = Math.min(2 * Math.PI - 0.08, Math.max(0.25, exactSpan));
+                      const midAngle = angles[0] + totalSweep * 0.5;
+                      const effSweep = dir * effSpan;
+                      const aStart = midAngle - effSweep * 0.5;
+                      const aEnd = midAngle + effSweep * 0.5;
+                      lobeArcs.push({
+                        sx: cx + lobeR * Math.cos(aStart),
+                        sy: cy + lobeR * Math.sin(aStart),
+                        ex: cx + lobeR * Math.cos(aEnd),
+                        ey: cy + lobeR * Math.sin(aEnd),
+                        r: lobeR,
+                        largeArc: Math.abs(effSweep) > Math.PI ? 1 : 0,
+                        sweepFlag: effSweep >= 0 ? 1 : 0,
+                      });
+                    }
+                  }
+
+                  if (lobeArcs.length >= 2) {
+                    const segParts: string[] = [
+                      `M ${lobeArcs[0].sx.toFixed(2)} ${lobeArcs[0].sy.toFixed(2)}`,
+                    ];
+                    for (let m = 0; m < lobeArcs.length; m++) {
+                      const arc = lobeArcs[m];
+                      if (m > 0) {
+                        segParts.push(`L ${arc.sx.toFixed(2)} ${arc.sy.toFixed(2)}`);
+                      }
+                      segParts.push(
+                        `A ${arc.r.toFixed(2)} ${arc.r.toFixed(2)} 0 ${arc.largeArc} ${arc.sweepFlag} ${arc.ex.toFixed(2)} ${arc.ey.toFixed(2)}`
+                      );
+                    }
+                    segParts.push('Z');
+                    const dPath = segParts.join(' ');
+                    return (
+                      <g key={`aromatic-ring-${rIdx}`}>
+                        <title>{ring.tooltip}</title>
+                        <path
+                          d={dPath}
+                          fill="none"
+                          stroke="var(--cb-bond)"
+                          strokeWidth={DELOC_STROKE}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path d={dPath} fill="none" stroke="transparent" strokeWidth={9} />
+                      </g>
+                    );
+                  }
+
+                  // 极罕见退化兜底（仅单个凹顶点时）：内法向平行偏移闭合折线
+                  const targetInset = Math.min(apothem * 0.45, unifiedMultiBondGap);
+                  const insetPts = pts
+                    .map(([px, py], i) => {
+                      const [nx0, ny0] = pts[(i + 1) % nPts];
+                      const dx = nx0 - px;
+                      const dy = ny0 - py;
+                      const len = Math.hypot(dx, dy) || 1;
+                      const inx = (-dy / len) * inwardSign;
+                      const iny = (dx / len) * inwardSign;
+                      return `${(px + inx * targetInset).toFixed(1)},${(py + iny * targetInset).toFixed(1)}`;
+                    })
+                    .join(' ');
                   return (
                     <g key={`aromatic-ring-${rIdx}`}>
                       <title>{ring.tooltip}</title>
-                      <path
-                        d={dPath}
+                      <polygon
+                        points={insetPts}
                         fill="none"
                         stroke="var(--cb-bond)"
                         strokeWidth={DELOC_STROKE}
-                        strokeLinecap="round"
                         strokeLinejoin="round"
                       />
-                      <path d={dPath} fill="none" stroke="transparent" strokeWidth={9} />
+                      <polygon points={insetPts} fill="none" stroke="transparent" strokeWidth={9} />
                     </g>
                   );
                 }

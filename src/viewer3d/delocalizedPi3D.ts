@@ -216,8 +216,103 @@ export function renderDelocalizedPi3DOverlay(
     return { center, radius, uAxis, vAxis };
   };
 
-  // 1. 芳香环 / Clar 六隅体 3D 内切圆环
+  // 1. 芳香环 / Clar 六隅体 3D 内切圆环（非凸并环外周如薁 10π 自动按内部稠合键拆分为 360°×k/N 3D 圆弧 + 端点直线衔接）
+  const bondPairSet3D = new Set<string>();
+  for (const b of graph.bonds) {
+    bondPairSet3D.add(b.from < b.to ? `${b.from}:${b.to}` : `${b.to}:${b.from}`);
+  }
+  const wrapPi3D = (a: number) => {
+    let x = a;
+    while (x > Math.PI) x -= 2 * Math.PI;
+    while (x < -Math.PI) x += 2 * Math.PI;
+    return x;
+  };
   for (const ring of deloc.aromaticRings) {
+    // 检测外周环内部是否存在稠合弦（如薁的 5-7 共享键），若是则拆为两个子环绘制精确 360°×k/N 圆弧并用直线段衔接端点
+    const nR = ring.atomIds.length;
+    let chordPair: [number, number] | null = null;
+    if (nR >= 8) {
+      outer: for (let i = 0; i < nR; i++) {
+        for (let j = i + 2; j < nR; j++) {
+          if (i === 0 && j === nR - 1) continue;
+          const a = ring.atomIds[i];
+          const b = ring.atomIds[j];
+          const pk = a < b ? `${a}:${b}` : `${b}:${a}`;
+          if (bondPairSet3D.has(pk)) {
+            chordPair = [i, j];
+            break outer;
+          }
+        }
+      }
+    }
+    if (chordPair) {
+      const [i0, i1] = chordPair;
+      const lobe1Ids: number[] = [];
+      for (let idx = i0; idx <= i1; idx++) lobe1Ids.push(ring.atomIds[idx]);
+      const lobe2Ids: number[] = [];
+      for (let idx = i1; idx < nR; idx++) lobe2Ids.push(ring.atomIds[idx]);
+      for (let idx = 0; idx <= i0; idx++) lobe2Ids.push(ring.atomIds[idx]);
+
+      const lobeEndpoints: Array<{ start: Vec3; end: Vec3 }> = [];
+      for (const lIds of [lobe1Ids, lobe2Ids]) {
+        const g3 = computeRing3D(lIds);
+        if (!g3 || lIds.length < 3) continue;
+        const kBonds = lIds.length - 1;
+        const angles = lIds.map((aid) => {
+          const p = posByAtomId.get(aid);
+          if (!p) return 0;
+          const rel = vSub(p, g3.center);
+          return Math.atan2(vDot(rel, g3.vAxis), vDot(rel, g3.uAxis));
+        });
+        let totalSweep = 0;
+        for (let j = 0; j < angles.length - 1; j++) totalSweep += wrapPi3D(angles[j + 1] - angles[j]);
+        const dir = totalSweep >= 0 ? 1 : -1;
+        const exactSpan = (2 * Math.PI * kBonds) / lIds.length;
+        const midAngle = angles[0] + totalSweep * 0.5;
+        const effSweep = dir * exactSpan;
+        const aStart = midAngle - effSweep * 0.5;
+        const aEnd = midAngle + effSweep * 0.5;
+        const ptAt = (ang: number) =>
+          vAdd(g3.center, vAdd(vScale(g3.uAxis, g3.radius * Math.cos(ang)), vScale(g3.vAxis, g3.radius * Math.sin(ang))));
+        const segs = 20;
+        for (let s = 0; s < segs; s++) {
+          const t0 = aStart + (effSweep * s) / segs;
+          const t1 = aStart + (effSweep * (s + 1)) / segs;
+          viewer.addCylinder({
+            start: ptAt(t0),
+            end: ptAt(t1),
+            radius: rPi,
+            fromCap: 1,
+            toCap: 1,
+            color: piColor,
+            opacity: 0.92,
+          });
+        }
+        lobeEndpoints.push({ start: ptAt(aStart), end: ptAt(aEnd) });
+      }
+      if (lobeEndpoints.length === 2) {
+        viewer.addCylinder({
+          start: lobeEndpoints[0].end,
+          end: lobeEndpoints[1].start,
+          radius: rPi,
+          fromCap: 1,
+          toCap: 1,
+          color: piColor,
+          opacity: 0.92,
+        });
+        viewer.addCylinder({
+          start: lobeEndpoints[1].end,
+          end: lobeEndpoints[0].start,
+          radius: rPi,
+          fromCap: 1,
+          toCap: 1,
+          color: piColor,
+          opacity: 0.92,
+        });
+        continue;
+      }
+    }
+
     const geom = computeRing3D(ring.atomIds);
     if (!geom) continue;
     const { center, radius, uAxis, vAxis } = geom;

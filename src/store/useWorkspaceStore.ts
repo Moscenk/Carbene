@@ -1914,7 +1914,7 @@ function scheduleNodeNameEnrichment(
             isDatabaseRegistryId(n.title) ||
             looksLikeRawSmilesOrFormula(n.title) ||
             /^(?:未命名|新分子|未知|产物|副产物|推荐产物|预测产物|预测碎片|推演产物)/.test(n.title.trim()) ||
-            /(?:可溶盐副产物|主产物|副产物|环加成产物|加成产物|取代产物|消除产物|氧化产物|还原产物|水解产物|缩合产物|偶联产物|脱羧产物|重排产物|热解产物|分解产物|产物)(?:\s*\(.*\))?$/.test(
+            /(?:前体|砌块|底物|可溶盐副产物|主产物|副产物|环加成产物|加成产物|取代产物|消除产物|氧化产物|还原产物|水解产物|缩合产物|偶联产物|脱羧产物|重排产物|热解产物|分解产物|产物)(?:\s*\(.*\))?$/.test(
               n.title.trim()
             );
           const hasMeaningfulZh =
@@ -4025,9 +4025,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           !baseTitle.trim() ||
           /^(?:未命名|新分子|未知|产物|副产物|推荐产物|预测产物|预测碎片|推演产物)/.test(
             baseTitle.trim()
+          ) ||
+          /(?:前体|砌块|底物|可溶盐副产物|主产物|副产物|环加成产物|加成产物|取代产物|消除产物|氧化产物|还原产物|水解产物|缩合产物|偶联产物|脱羧产物|重排产物|热解产物|分解产物|产物)$/.test(
+            baseTitle.trim()
           );
         const hasZhTitle = /[\u4e00-\u9fff]/.test(baseTitle) && !isGenericOrRegistry;
-        let nextTitle = baseTitle;
+        let nextTitle = isGenericOrRegistry ? origFormula : baseTitle;
         if (!hasZhTitle && baseTitle.trim() && !isGenericOrRegistry) {
           const translatedBase = translateIupacEnToZh(baseTitle);
           if (/[\u4e00-\u9fff]/.test(translatedBase)) {
