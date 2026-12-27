@@ -8272,7 +8272,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     } catch {
       // ignore
     }
-    set({ nameDisplayLocale: normalized });
+    set({
+      locale: normalized,
+      nameDisplayLocale: normalized,
+      statusMessage: normalized === 'en' ? 'Switched interface language to English' : '已切换界面语言为中文',
+    });
   },
   setBondStrokeWidth: (width) => {
     const parsed = Number(width);

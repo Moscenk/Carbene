@@ -11,7 +11,15 @@ import { estimateReactionDeltaGLocal } from './thermoLite';
 import type { CanvasNode, ChemGraph } from './types';
 
 export interface GenericGraphCandidate {
-  kind: 'proton_transfer' | 'lewis_adduct' | 'nucleophilic_addition';
+  kind:
+    | 'proton_transfer'
+    | 'lewis_adduct'
+    | 'nucleophilic_addition'
+    | 'sn2_substitution'
+    | 'e2_elimination'
+    | 'electrophilic_addition'
+    | 'diels_alder'
+    | 'condensation_elimination';
   label: string;
   /** 参与本次基元图变换的两个反应物在输入数组中的下标 */
   reactantIndices: [number, number];

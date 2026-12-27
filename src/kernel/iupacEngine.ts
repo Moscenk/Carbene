@@ -10,6 +10,7 @@
  */
 
 import { resolveSubatomicParticleInfo, getNuclideEnglishName } from './nuclearChemEngine';
+import { generateIupacNameWasmSync } from './chemCoreWasm';
 import type { AtomNode, ChemGraph } from './types';
 import { computeSummary } from './localKernel';
 import { detectHeliceneOrder } from '../editor2d/cageLayoutTemplates';
@@ -1192,6 +1193,11 @@ export function generateOfflineIupacName(
   const maxGlobalFgRank = Math.max(0, ...carbons.map((c) => carbonFgRank(c.id)));
 
   if (cyclomaticNumber >= 2) {
+    // 优先调用纯 Rust 确定性 IUPAC 命名器（支持 Von Baeyer 桥环与 oxa/aza/thia 替换命名）
+    const rustIupac = generateIupacNameWasmSync(graph);
+    if (rustIupac && rustIupac.nameEn) {
+      return rustIupac.nameEn;
+    }
     return computeSummary(graph).formula;
   }
 

@@ -49,6 +49,7 @@ const MiniMolPreview: React.FC<{ graph: ChemGraph; label: string }> = ({ graph, 
 };
 
 export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ onApplied }) => {
+  const locale = useWorkspaceStore((s) => s.locale);
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const applyRetrosynthesisToCanvas = useWorkspaceStore((s) => s.applyRetrosynthesisToCanvas);
@@ -272,7 +273,7 @@ export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ on
                       className="cb-pill-ai inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium"
                     >
                       <GitBranch className="w-3.5 h-3.5" />
-                      铺开逆合成树 (⇒)
+                      {locale === 'en' ? 'Expand Retro Tree (⇒)' : '铺开逆合成树 (⇒)'}
                     </button>
                     <button
                       type="button"
@@ -280,7 +281,7 @@ export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ on
                       className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
-                      生成正向路线
+                      {locale === 'en' ? 'Forward Route' : '生成正向路线'}
                       <ArrowRight className="w-3 h-3" />
                     </button>
                   </div>
@@ -294,6 +295,7 @@ export const RetrosynthesisContent: React.FC<{ onApplied?: () => void }> = ({ on
 };
 
 export const RetrosynthesisModal: React.FC = () => {
+  const locale = useWorkspaceStore((s) => s.locale);
   const open = useWorkspaceStore((s) => s.showRetroModal);
   const setOpen = useWorkspaceStore((s) => s.setShowRetroModal);
   if (!open) return null;
@@ -314,7 +316,9 @@ export const RetrosynthesisModal: React.FC = () => {
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
           <div className="flex items-center gap-2">
             <GitBranch className="w-4 h-4 cb-text-accent" />
-            <h2 className="text-sm font-semibold text-slate-100">逆合成规划</h2>
+            <h2 className="text-sm font-semibold text-slate-100">
+              {locale === 'en' ? 'Retrosynthesis Planner' : '逆合成规划'}
+            </h2>
           </div>
           <button
             type="button"

@@ -629,9 +629,9 @@ export const TopToolbar: React.FC = () => {
                   >
                     <span className="inline-flex items-center gap-2">
                       <PenTool className="w-3.5 h-3.5 cb-text-accent" />
-                      新建 2D 节点
+                      {tr(locale, '新建 2D 节点', 'New 2D Node')}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-400">手绘</span>
+                    <span className="font-mono text-[10px] text-slate-400">{tr(locale, '手绘', 'Draw')}</span>
                   </button>
                   <button
                     type="button"
@@ -643,7 +643,7 @@ export const TopToolbar: React.FC = () => {
                   >
                     <span className="inline-flex items-center gap-2">
                       <Box className="w-3.5 h-3.5 cb-text-success" />
-                      新建 3D 立体节点
+                      {tr(locale, '新建 3D 立体节点', 'New 3D Node')}
                     </span>
                     <span className="font-mono text-[10px] cb-text-success">3D</span>
                   </button>
@@ -658,7 +658,7 @@ export const TopToolbar: React.FC = () => {
                   >
                     <span className="inline-flex items-center gap-2">
                       <Layers className="w-3.5 h-3.5 cb-text-accent" />
-                      新建画布
+                      {tr(locale, '新建画布', 'New Canvas')}
                     </span>
                     <span className="font-mono text-[10px] text-slate-400">Alt+N</span>
                   </button>
@@ -672,9 +672,9 @@ export const TopToolbar: React.FC = () => {
                   >
                     <span className="inline-flex items-center gap-2">
                       <FolderPlus className="w-3.5 h-3.5 cb-text-warn" />
-                      新建项目
+                      {tr(locale, '新建项目', 'New Project')}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-400">多画布</span>
+                    <span className="font-mono text-[10px] text-slate-400">{tr(locale, '多画布', 'Multi-tab')}</span>
                   </button>
                 </div>,
                 document.body
@@ -695,8 +695,8 @@ export const TopToolbar: React.FC = () => {
                     }}
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left font-medium cb-text-accent"
                   >
-                    <span>保存完整项目 (.cproj)</span>
-                    <span className="font-mono text-[10px] cb-text-accent">全部画布+草稿</span>
+                    <span>{tr(locale, '保存完整项目 (.cproj)', 'Save Project (.cproj)')}</span>
+                    <span className="font-mono text-[10px] cb-text-accent">{tr(locale, '全部画布+草稿', 'All Tabs')}</span>
                   </button>
                   <div className="my-1 border-t border-slate-800" />
                   <button
@@ -707,7 +707,7 @@ export const TopToolbar: React.FC = () => {
                     }}
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
-                    <span>保存当前画布</span>
+                    <span>{tr(locale, '保存当前画布', 'Save Canvas')}</span>
                     <span className="font-mono text-[10px] text-slate-400">Ctrl+S</span>
                   </button>
                   <button
@@ -718,7 +718,7 @@ export const TopToolbar: React.FC = () => {
                     }}
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
-                    <span>另存为…</span>
+                    <span>{tr(locale, '另存为…', 'Save As…')}</span>
                     <span className="font-mono text-[10px] text-slate-400">Ctrl+Shift+S</span>
                   </button>
                   <div className="my-1 border-t border-slate-800" />
@@ -730,7 +730,7 @@ export const TopToolbar: React.FC = () => {
                     }}
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
-                    <span>全部保存</span>
+                    <span>{tr(locale, '全部保存', 'Save All')}</span>
                     <span className="font-mono text-[10px] text-slate-400">Ctrl+Alt+S</span>
                   </button>
                   <button
@@ -741,7 +741,7 @@ export const TopToolbar: React.FC = () => {
                     }}
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
-                    <span>全部另存为…</span>
+                    <span>{tr(locale, '全部另存为…', 'Save All As…')}</span>
                   </button>
                   {activeTabFilePath && (
                     <div className="px-2.5 pt-1 text-[10px] text-slate-500 truncate border-t border-slate-800 mt-1">
@@ -768,8 +768,8 @@ export const TopToolbar: React.FC = () => {
                     }}
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
-                    <span>图片导出 (PNG / SVG)</span>
-                    <span className="font-mono text-[10px] text-slate-400">图像</span>
+                    <span>{tr(locale, '图片导出 (PNG / SVG)', 'Export Image (PNG / SVG)')}</span>
+                    <span className="font-mono text-[10px] text-slate-400">{tr(locale, '图像', 'Image')}</span>
                   </button>
                   <button
                     type="button"
@@ -780,7 +780,7 @@ export const TopToolbar: React.FC = () => {
                     }}
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
-                    <span>期刊出版级反应式</span>
+                    <span>{tr(locale, '期刊出版级反应式', 'Publication Scheme')}</span>
                     <span className="font-mono text-[10px] text-slate-400">ACS/RSC</span>
                   </button>
                   <div className="my-1 border-t border-slate-800" />
@@ -926,7 +926,7 @@ export const TopToolbar: React.FC = () => {
                     setActiveCandIdx(-1);
                   }
                 }}
-                placeholder="搜索分子名、CAS、SMILES 或输入空格浏览…"
+                placeholder={tr(locale, '搜索分子名、CAS、SMILES 或输入空格浏览…', 'Search molecule, CAS, SMILES or press Space…')}
                 className="cb-search-input flex-1 min-w-0 !bg-transparent !border-0 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
               {searching && (
@@ -1332,7 +1332,7 @@ export const TopToolbar: React.FC = () => {
                     title="将所有浮窗固定归位并重置默认宽度，保持当前分栏模式不变"
                   >
                     <RotateCcw className="w-3 h-3 shrink-0" />
-                    重置布局
+                    {tr(locale, '重置布局', 'Reset Layout')}
                   </button>
                   <button
                     type="button"
@@ -1346,7 +1346,7 @@ export const TopToolbar: React.FC = () => {
                     title="将右侧栏恢复 50px 等距默认宽度，底栏恢复自适应高度"
                   >
                     <MoveHorizontal className="w-3 h-3 shrink-0" />
-                    重置宽度
+                    {tr(locale, '重置宽度', 'Reset Width')}
                   </button>
                 </div>
               </div>,

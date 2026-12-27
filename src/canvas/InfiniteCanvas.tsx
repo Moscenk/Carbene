@@ -562,8 +562,32 @@ export const InfiniteCanvas: React.FC = () => {
     const val = pressureBarToUnitValue(bar, unit);
     return unit === 'bar' ? `${val} bar` : `${val} ${unit} (${Math.round(bar * 1000) / 1000} bar)`;
   };
+  const toSciSuperscript = (exp: number): string =>
+    String(exp).replace(/[-0-9]/g, (ch) =>
+      ch === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(ch)] ?? ch
+    );
+  const formatCompactSci = (v: number): string => {
+    if (!Number.isFinite(v) || v === 0) return '0';
+    const sign = v < 0 ? '-' : '';
+    const abs = Math.abs(v);
+    let exp = Math.floor(Math.log10(abs));
+    let mantissa = Math.round((abs / Math.pow(10, exp)) * 100) / 100;
+    if (mantissa >= 10) {
+      mantissa = Math.round((mantissa / 10) * 100) / 100;
+      exp += 1;
+    }
+    if (Math.abs(mantissa - 1) < 1e-6) {
+      return `${sign}10${toSciSuperscript(exp)}`;
+    }
+    return `${sign}${mantissa}×10${toSciSuperscript(exp)}`;
+  };
+  const PRESSURE_PRESET_BARS = [0.01, 0.1, 1, 10, 100, 1000, 10000] as const;
+  const useSciPressure = PRESSURE_PRESET_BARS.some(
+    (b) => Math.abs(pressureBarToUnitValue(b, pressureUnit)) >= 10000
+  );
   const formatPressureBound = (bar: number): string => {
     const v = pressureBarToUnitValue(bar, pressureUnit);
+    if (useSciPressure) return formatCompactSci(v);
     if (v >= 100) return String(Math.round(v));
     if (v >= 10) return String(Math.round(v * 10) / 10);
     if (v >= 0.1) return String(Math.round(v * 100) / 100);
@@ -730,17 +754,27 @@ export const InfiniteCanvas: React.FC = () => {
     );
   };
 
+  const TEMP_PRESET_KS = [77.15, 136.2, 195.15, 234.2, 273.15, 285.7, 298.15, 335.7, 373.15, 439.2, 505.15, 719.2, 933.15, 1145.7, 1358.15] as const;
+  const tempRawInUnit = (k: number): number =>
+    tempUnit === 'C' ? k - 273.15 : tempUnit === 'F' ? ((k - 273.15) * 9) / 5 + 32 : k;
+  const useSciTemp = TEMP_PRESET_KS.some((k) => Math.abs(tempRawInUnit(k)) >= 10000);
   const formatTempBound = (k: number): string => {
-    const v = tempUnit === 'C' ? k - 273.15 : tempUnit === 'F' ? ((k - 273.15) * 9) / 5 + 32 : k;
+    const v = tempRawInUnit(k);
+    if (useSciTemp) return formatCompactSci(v);
     return String(Math.round(v * 100) / 100);
   };
   const tempUnitSuffix = tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F';
 
+  const LIGHT_PRESET_NMS = [10, 254, 280, 302, 315, 365, 400, 450, 500, 532, 700, 808] as const;
+  const lightRawInUnit = (nm: number): number =>
+    lightUnit === 'eV' ? 1239.84193 / nm : lightUnit === 'kJ/mol' ? 119626.57 / nm : nm;
+  const useSciLight = LIGHT_PRESET_NMS.some((nm) => Math.abs(lightRawInUnit(nm)) >= 10000);
   const formatLightRange = (minNm: number | null, maxNm: number | null): string => {
     const fmt = (nm: number) => {
-      if (lightUnit === 'eV') return (1239.84193 / nm).toFixed(2);
-      if (lightUnit === 'kJ/mol') return String(Math.round(119626.57 / nm));
-      return String(Math.round(nm));
+      const v = lightRawInUnit(nm);
+      if (useSciLight) return formatCompactSci(v);
+      if (lightUnit === 'eV') return v.toFixed(2);
+      return String(Math.round(v));
     };
     if (minNm === null && maxNm !== null) {
       return lightUnit === 'nm' ? `< ${fmt(maxNm)} nm` : `> ${fmt(maxNm)} ${lightUnit}`;
@@ -779,7 +813,11 @@ export const InfiniteCanvas: React.FC = () => {
   };
   const formatTempTarget = (k: number): string => {
     const val = tempKToUnitValue(k, tempUnit);
-    const text = Number.isInteger(val) ? String(val) : String(Math.round(val * 100) / 100);
+    const text = useSciTemp
+      ? formatCompactSci(val)
+      : Number.isInteger(val)
+        ? String(val)
+        : String(Math.round(val * 100) / 100);
     return `${text} ${tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F'}`;
   };
   const unitValueToTempK = (v: number, unit: 'K' | 'C' | 'F'): number => {
@@ -5634,8 +5672,8 @@ export const InfiniteCanvas: React.FC = () => {
                         {typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
                           ? `×${node.stoich_ratio}`
                           : node.stoich_mode === 'excess'
-                            ? '过量'
-                            : '足量'}
+                            ? (nameDisplayLocale === 'en' ? 'Excess' : '过量')
+                            : (nameDisplayLocale === 'en' ? 'Auto' : '足量')}
                       </button>
                     )}
                     <button
@@ -5689,10 +5727,10 @@ export const InfiniteCanvas: React.FC = () => {
                           : 'bg-slate-800/80 border-slate-700 text-slate-400';
                     const optLabel =
                       optStatus === 'optimizing'
-                        ? '优化中'
+                        ? (nameDisplayLocale === 'en' ? 'Opt…' : '优化中')
                         : optStatus === 'optimized'
-                          ? '已优化'
-                          : '未优化';
+                          ? (nameDisplayLocale === 'en' ? 'Opt' : '已优化')
+                          : (nameDisplayLocale === 'en' ? 'Unopt' : '未优化');
                     return (
                       <span
                         className={`pointer-events-none absolute right-2 bottom-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] font-medium ${optCls}`}
@@ -5829,7 +5867,10 @@ export const InfiniteCanvas: React.FC = () => {
                             title={`${physState.labelZh} · ${physState.sourceLabel}（${physState.reason}）`}
                             className={`px-1 py-0 rounded border font-sans text-[calc(0.5625rem*var(--cb-text-scale))] font-medium shrink-0 ${phaseCls}`}
                           >
-                            {physState.badge} {physState.sourceLabel}
+                            {physState.badge}{' '}
+                            {nameDisplayLocale === 'en'
+                              ? (physState.sourceLabel === '实测值' ? 'Exp.' : physState.sourceLabel === '估算值' ? 'Est.' : physState.sourceLabel)
+                              : physState.sourceLabel}
                           </span>
                         )}
                       </div>
@@ -5840,9 +5881,9 @@ export const InfiniteCanvas: React.FC = () => {
                         <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/70 w-full font-sans">
                           <div className="inline-flex items-center gap-0.5">
                             {([
-                              ['condensed', '结构简式'],
-                              ['molecular', '分子式'],
-                              ['empirical', '实验式'],
+                              ['condensed', nameDisplayLocale === 'en' ? 'Condensed' : '结构简式'],
+                              ['molecular', nameDisplayLocale === 'en' ? 'Formula' : '分子式'],
+                              ['empirical', nameDisplayLocale === 'en' ? 'Empirical' : '实验式'],
                             ] as const).map(([mVal, mLabel]) => (
                               <button
                                 key={mVal}
@@ -6012,7 +6053,7 @@ export const InfiniteCanvas: React.FC = () => {
               title="按当前条件推演并新生成一组反应与产物卡片（保留画布原有反应）"
             >
               <Sparkles className="w-3 h-3" />
-              自动推演
+              {nameDisplayLocale === 'en' ? 'Predict' : '自动推演'}
             </button>
             {/* 自适应蓝色主操作按钮（5 态合一）：溶剂冲突反应→更换溶剂；常规反应→更新条件；全为异常卡→清除标记；单物质→添加物质；多物质→顺序连接 */}
             {isEdgeSelectionMode && selectedEdge ? (
@@ -6047,7 +6088,7 @@ export const InfiniteCanvas: React.FC = () => {
                   }
                 >
                   <Droplets className="w-3 h-3" />
-                  更换溶剂
+                  {nameDisplayLocale === 'en' ? 'Fix Solvent' : '更换溶剂'}
                 </button>
               ) : (
                 <button
@@ -6076,7 +6117,7 @@ export const InfiniteCanvas: React.FC = () => {
                   title="使用当前条件重新推算该反应并直接替换原有反应与产物卡片（自动推演则保留原有并新建）"
                 >
                   <RefreshCw className="w-3 h-3" />
-                  更新条件
+                  {nameDisplayLocale === 'en' ? 'Re-run' : '更新条件'}
                 </button>
               )
             ) : allSelectedMarked ? (
@@ -6087,7 +6128,7 @@ export const InfiniteCanvas: React.FC = () => {
                 title="清除选中异常/标记卡片的特殊状态，转为常规反应物卡片（保留选中态，按钮随即更新）"
               >
                 <Eraser className="w-3 h-3" />
-                清除标记
+                {nameDisplayLocale === 'en' ? 'Clear Flag' : '清除标记'}
               </button>
             ) : validSelectedIds.length === 1 ? (
               <button
@@ -6097,7 +6138,7 @@ export const InfiniteCanvas: React.FC = () => {
                 title="打开添加物质页面，向画布添加共反应物或新物质"
               >
                 <Plus className="w-3 h-3" />
-                添加物质
+                {nameDisplayLocale === 'en' ? 'Add Species' : '添加物质'}
               </button>
             ) : (
               <button
@@ -6107,7 +6148,7 @@ export const InfiniteCanvas: React.FC = () => {
                 title="按选中先后顺序连接为反应物 → 产物，并自动依据原子配平与元素守恒识别分组"
               >
                 <ArrowRight className="w-3 h-3" />
-                顺序连接
+                {nameDisplayLocale === 'en' ? 'Connect' : '顺序连接'}
               </button>
             )}
             {validSelectedIds.length >= 2 && (
@@ -6132,7 +6173,7 @@ export const InfiniteCanvas: React.FC = () => {
                 title="将已选卡片水平对齐并自动展开间距"
               >
                 <AlignCenterHorizontal className="w-3 h-3" />
-                对齐
+                {nameDisplayLocale === 'en' ? 'Align' : '对齐'}
               </button>
             )}
             <button
@@ -6143,7 +6184,7 @@ export const InfiniteCanvas: React.FC = () => {
               title="复制选中卡片 (Ctrl+D，溶剂/临时催化剂卡片复制后自动转为常规反应物)"
             >
               <Copy className="w-3 h-3" />
-              复制
+              {nameDisplayLocale === 'en' ? 'Duplicate' : '复制'}
             </button>
             <button
               type="button"
@@ -6152,7 +6193,7 @@ export const InfiniteCanvas: React.FC = () => {
               title="全选画布全部物质卡片 (Ctrl+A)"
             >
               <CheckSquare className="w-3 h-3" />
-              全选
+              {nameDisplayLocale === 'en' ? 'All' : '全选'}
             </button>
             <button
               type="button"
@@ -6168,11 +6209,11 @@ export const InfiniteCanvas: React.FC = () => {
               title={isEdgeSelectionMode ? '删除选中反应连线（保留物质卡片）' : '批量删除 (Delete)'}
             >
               <Trash2 className="w-3 h-3" />
-              删除
+              {nameDisplayLocale === 'en' ? 'Delete' : '删除'}
             </button>
             <span className="h-3.5 w-px bg-slate-700 mx-0.5" />
             <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300" title="关键试剂相对底物的摩尔当量">
-              <span>当量</span>
+              <span>{nameDisplayLocale === 'en' ? 'Equiv' : '当量'}</span>
               <input
                 type="number"
                 min={0.1}
@@ -6233,7 +6274,7 @@ export const InfiniteCanvas: React.FC = () => {
               title="将已选物质的反应计量数一键恢复为默认足量（自动配平）"
             >
               <RotateCcw className="w-3 h-3 cb-text-accent" />
-              恢复足量
+              {nameDisplayLocale === 'en' ? 'Reset Stoich' : '恢复足量'}
             </button>
             <button
               type="button"
@@ -6253,7 +6294,9 @@ export const InfiniteCanvas: React.FC = () => {
           <div className="cb-conditions-row flex flex-nowrap items-center justify-center gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
             {/* 温度 */}
             <div className="relative inline-flex items-center gap-1">
-              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">温度</span>
+              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">
+                {nameDisplayLocale === 'en' ? 'Temp' : '温度'}
+              </span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -6310,20 +6353,20 @@ export const InfiniteCanvas: React.FC = () => {
                 {renderTempStatusIcon(sandboxConditions.tempK)}
               </button>
               {openConditionPreset === 'temp' && (
-                <div className="absolute top-full left-0 mt-1.5 z-50 w-72 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
+                <div className="absolute top-full left-0 mt-1.5 z-50 w-max min-w-[288px] rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
                   <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
                     温区
                   </div>
                   {(
                     [
-                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(136.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(77.15)} · 液氮`, dot: 'cb-tier-temp0' },
-                      { k: 195.15, name: '低温', range: `${formatTempBound(136.2)}–${formatTempBound(234.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(195.15)} · 干冰浴`, dot: 'cb-tier-temp1' },
-                      { k: 273.15, name: '中低温', range: `${formatTempBound(234.2)}–${formatTempBound(285.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(273.15)} · 冰水浴`, dot: 'cb-tier-temp2' },
-                      { k: 298.15, name: '常温', range: `${formatTempBound(285.7)}–${formatTempBound(335.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(298.15)} · 室温`, dot: 'cb-tier-temp3' },
-                      { k: 373.15, name: '加热', range: `${formatTempBound(335.7)}–${formatTempBound(439.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(373.15)} · 沸水浴`, dot: 'cb-tier-temp4' },
-                      { k: 505.15, name: '中高温', range: `${formatTempBound(439.2)}–${formatTempBound(719.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(505.15)} · 熔融锡`, dot: 'cb-tier-temp5' },
-                      { k: 933.15, name: '高温', range: `${formatTempBound(719.2)}–${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(933.15)} · 熔融铝`, dot: 'cb-tier-temp6' },
-                      { k: 1358.15, name: '超高温', range: `≥ ${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(1358.15)} · 熔融铜`, dot: 'cb-tier-temp7' },
+                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(136.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(77.15)} 液氮`, dot: 'cb-tier-temp0' },
+                      { k: 195.15, name: '低温', range: `${formatTempBound(136.2)}–${formatTempBound(234.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(195.15)} 干冰浴`, dot: 'cb-tier-temp1' },
+                      { k: 273.15, name: '中低温', range: `${formatTempBound(234.2)}–${formatTempBound(285.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(273.15)} 冰水浴`, dot: 'cb-tier-temp2' },
+                      { k: 298.15, name: '常温', range: `${formatTempBound(285.7)}–${formatTempBound(335.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(298.15)} 室温`, dot: 'cb-tier-temp3' },
+                      { k: 373.15, name: '加热', range: `${formatTempBound(335.7)}–${formatTempBound(439.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(373.15)} 沸水浴`, dot: 'cb-tier-temp4' },
+                      { k: 505.15, name: '中高温', range: `${formatTempBound(439.2)}–${formatTempBound(719.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(505.15)} 熔融锡`, dot: 'cb-tier-temp5' },
+                      { k: 933.15, name: '高温', range: `${formatTempBound(719.2)}–${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(933.15)} 熔融铝`, dot: 'cb-tier-temp6' },
+                      { k: 1358.15, name: '超高温', range: `≥ ${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(1358.15)} 熔融铜`, dot: 'cb-tier-temp7' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -6334,11 +6377,14 @@ export const InfiniteCanvas: React.FC = () => {
                         setTempDraft(String(tempKToUnitValue(item.k, tempUnit)));
                         setOpenConditionPreset(null);
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
+                      className="w-full flex items-center justify-between gap-2.5 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
                     >
                       <span className={`font-semibold whitespace-nowrap shrink-0 ${item.dot}`}>{item.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400 text-right">
-                        {item.range} · {item.ex}
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
+                        <span>{item.range}</span>
+                        <span className={`px-1 py-0 border border-current/45 text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                          {item.ex}
+                        </span>
                       </span>
                     </button>
                   ))}
@@ -6350,7 +6396,9 @@ export const InfiniteCanvas: React.FC = () => {
 
             {/* 压力 */}
             <div className="relative inline-flex items-center gap-1">
-              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">压力</span>
+              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">
+                {nameDisplayLocale === 'en' ? 'Press' : '压力'}
+              </span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -6407,7 +6455,7 @@ export const InfiniteCanvas: React.FC = () => {
                 {renderPressureStatusIcon(sandboxConditions.pressureBar ?? 1.0)}
               </button>
               {openConditionPreset === 'pressure' && (
-                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
+                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-50 w-max min-w-[240px] rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
                   <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
                     压区
                   </div>
@@ -6430,11 +6478,16 @@ export const InfiniteCanvas: React.FC = () => {
                         setPressureDraft(String(pressureBarToUnitValue(item.bar, pressureUnit)));
                         setOpenConditionPreset(null);
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
+                      className="w-full flex items-center justify-between gap-3 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
                     >
-                      <span className={`font-semibold ${item.dot}`}>{item.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        {item.range}{item.ex ? ` · ${item.ex}` : ''}
+                      <span className={`font-semibold whitespace-nowrap shrink-0 ${item.dot}`}>{item.name}</span>
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
+                        <span>{item.range}</span>
+                        {item.ex && (
+                          <span className={`px-1 py-0 border border-current/45 text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                            {item.ex}
+                          </span>
+                        )}
                       </span>
                     </button>
                   ))}
@@ -6446,11 +6499,13 @@ export const InfiniteCanvas: React.FC = () => {
 
             {/* 光照 */}
             <div className="relative inline-flex items-center gap-1">
-              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">光照</span>
+              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">
+                {nameDisplayLocale === 'en' ? 'Light' : '光照'}
+              </span>
               <input
                 type="text"
                 inputMode="decimal"
-                placeholder="无"
+                placeholder={nameDisplayLocale === 'en' ? 'Dark' : '无'}
                 value={wavelengthDraft}
                 onFocus={() => setIsWaveFocused(true)}
                 onChange={(e) => {
@@ -6521,7 +6576,7 @@ export const InfiniteCanvas: React.FC = () => {
                 {renderLightStatusIcon(sandboxConditions.wavelengthNm)}
               </button>
               {openConditionPreset === 'light' && (
-                <div className="absolute top-full right-0 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
+                <div className="absolute top-full right-0 mt-1.5 z-50 w-max min-w-[230px] rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
                   <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
                     波段
                   </div>
@@ -6552,11 +6607,16 @@ export const InfiniteCanvas: React.FC = () => {
                         }
                         setOpenConditionPreset(null);
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
+                      className="w-full flex items-center justify-between gap-3 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
                     >
-                      <span className={`font-semibold ${item.dot}`}>{item.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        {item.ex ? `${item.range} · ${item.ex}` : item.range}
+                      <span className={`font-semibold whitespace-nowrap shrink-0 ${item.dot}`}>{item.name}</span>
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
+                        <span>{item.range}</span>
+                        {item.ex && (
+                          <span className={`px-1 py-0 border border-current/45 text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                            {item.ex}
+                          </span>
+                        )}
                       </span>
                     </button>
                   ))}
@@ -7111,10 +7171,10 @@ export const InfiniteCanvas: React.FC = () => {
               {/* 粗细倍率固定置底：纯滑块 0.5×–2.0×，默认标准 1.0×（= 1.0 px 键宽；同时等比缩放图面键距、字体/标注与键宽） */}
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
-                  <span>粗细倍率</span>
+                  <span>{nameDisplayLocale === 'en' ? 'Line Scale' : '粗细倍率'}</span>
                   <span className="font-mono text-[var(--cb-ink)] inline-flex items-center gap-1">
                     {Math.min(2.0, bondStrokeWidth).toFixed(1)}×
-                    {Math.abs(bondStrokeWidth - 1.0) < 0.001 && <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] font-sans font-normal">默认</span>}
+                    {Math.abs(bondStrokeWidth - 1.0) < 0.001 && <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] font-sans font-normal">{nameDisplayLocale === 'en' ? 'Default' : '默认'}</span>}
                   </span>
                 </div>
                 <div className="relative pb-2.5">
@@ -7126,13 +7186,19 @@ export const InfiniteCanvas: React.FC = () => {
                     value={bondStrokeWidth}
                     onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
                     className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                    aria-label="粗细倍率（0.5×–2.0×；1.0× 为标准 1.0 px 键宽，同时缩放图面键距、字体/标注与键宽）"
+                    aria-label={nameDisplayLocale === 'en' ? 'Line Thickness Scale (0.5x to 2.0x)' : '粗细倍率（0.5×–2.0×；1.0× 为标准 1.0 px 键宽，同时缩放图面键距、字体/标注与键宽）'}
                   />
-                  <span
-                    className="pointer-events-none absolute bottom-0 w-0 h-0 -translate-x-1/2 border-l-[4px] border-r-[4px] border-b-[6px] border-l-transparent border-r-transparent border-b-[var(--cb-accent)]"
+                  <svg
+                    width="10"
+                    height="5"
+                    viewBox="0 0 10 5"
+                    shapeRendering="geometricPrecision"
+                    className="pointer-events-none absolute bottom-0 -translate-x-1/2 block"
                     style={{ left: 'calc((100% - 14px) / 3 + 7px)' }}
                     aria-hidden="true"
-                  />
+                  >
+                    <polygon points="0,5 5,0 10,5" fill="var(--cb-accent)" />
+                  </svg>
                 </div>
               </div>
             </div>,
@@ -7179,7 +7245,7 @@ export const InfiniteCanvas: React.FC = () => {
             title="选择模式（V）：左键框选 · 右键拖动画布"
           >
             <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
-            <span>选择</span>
+            <span>{nameDisplayLocale === 'en' ? 'Select' : '选择'}</span>
           </button>
           <button
             type="button"
@@ -7192,7 +7258,7 @@ export const InfiniteCanvas: React.FC = () => {
             title="拖动模式（H）：左键抓手拖动画布 · 右键框选（按住 Space 亦可临时拖动）"
           >
             <Hand className="w-3.5 h-3.5 shrink-0" />
-            <span>拖动</span>
+            <span>{nameDisplayLocale === 'en' ? 'Pan' : '拖动'}</span>
           </button>
           <button
             type="button"
@@ -7205,7 +7271,7 @@ export const InfiniteCanvas: React.FC = () => {
             title="移动模式（M）：八象限按住左键持续漫游 · 右键短按瞬移居中 · 右键长按鸟瞰着陆 · 键盘 ↑↓←→"
           >
             <Move className="w-3.5 h-3.5 shrink-0" />
-            <span>移动</span>
+            <span>{nameDisplayLocale === 'en' ? 'Roam' : '移动'}</span>
           </button>
         </div>
 

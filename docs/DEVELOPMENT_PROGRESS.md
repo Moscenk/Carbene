@@ -1,11 +1,11 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-27 | 当前版本：**`v1.2.2`** | 回归测试：**`178 / 178 PASS`** | Rust `chem-core` 单测：**`43 / 43 PASS`**
+> 更新时间：2026-12-27 | 当前版本：**`v1.2.3`** | 回归测试：**`180 / 180 PASS`** | Rust `chem-core` 单测：**`50 / 50 PASS`**
 > 开发红线与规范约束见根目录 `AGENTS.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.2.2）
+## 一、当前已完成进度（v1.1.0 → v1.2.3）
 
 ### 1. 工作台 UI / 布局 / 双语国际化
 - **右侧双栏定稿**：
@@ -24,24 +24,22 @@
 - **环内双键闭合**：恢复 `MoleculeSvg.tsx` 中 `layout.mode === 'inner'` 分支，环内双键严格闭合零断口；端基杂原子/孤立双键保持对称居中严格对齐原子字母中心。
 - **非凸芳香外周（薁 10π 等）圆弧规范化**：2D（`MoleculeSvg.tsx`）与 3D（`delocalizedPi3D.ts`）同步重构——识别凹桥头/稠合弦拆分凸瓣，按 $\theta = 360^\circ \times \frac{k}{N}$ 绘制完整内切正圆弧（五元环 $288^\circ$、七元环 $308.6^\circ$），相邻圆弧端点直接用单条直线段连接闭合。
 
-### 3. 纯 Rust 化学内核与计算引擎优化
-- **纯 Rust 通用图反应引擎（`crates/chem-core/src/graph_rxn.rs`）**：
-  - 原生实现三大通道：① Brønsted 质子转移（显/隐式 H + $\Delta\text{p}K_a \ge 1.5$ 门控）；② 路易斯酸碱配位加合；③ 极性 $\pi$ 键亲核加成（自动质子迁移中和）。
-  - 内置连通分量拆分、规范 SMILES 去重、逐元素 + 电荷守恒检验与热力学/BEP 排序；已接入 WASM（`generate_graph_reactions_json`）与 Tauri（`chem_generate_graph_reactions`），回归测试 `#178` 验收通过。
-- **共轭氮 pKa 门控修复（`crates/chem-core/src/reactivity.rs`）**：排除与不饱和碳/芳环/羰基/吸电子杂原子共轭的非碱性氮被误判为脂肪胺（`pKa 10.5`）。
+### 3. 纯 Rust 化学内核与计算引擎闭环（v1.2.3）
+- **纯 Rust 确定性 IUPAC 2013 命名器（`crates/chem-core/src/iupac.rs`）**：原生支持 Von Baeyer 桥环与 `oxa/aza/thia` 杂原子替换命名（如 `bicyclo[2.2.1]heptane`、`7-oxabicyclo[2.2.1]heptane`）、常见单环杂环、碳酸守恒及完整无环主链/主官能团系统命名；已双端接入 WASM / Tauri，回归测试 `#179` 通过。
+- **纯 Rust 通用图反应引擎 L2+L3+L5 闭环（`crates/chem-core/src/graph_rxn.rs`）**：
+  - 扩充至 **7 大守恒基元算子**：质子转移（$\Delta\text{p}K_a \ge 1.5$ + 共轭氮门控）、路易斯酸碱配位、极性 $\pi$ 键亲核加成（排除共振钝化羰基假阳性）、$S_N2$ 亲核取代（叔碳位阻拦截）、$E2$ $\beta$-消除（非共振强阴离子碱 + Zaitsev 加权）、烯/炔亲电加成（马氏规则 & $\text{X}_2$）、Diels–Alder $[4+2]$ 环加成；
+  - 新增 **L3 2 步缩合消除涌现（`condensation_elimination`）**：自动从四面体加合物展开酰基亲核取代（酰氯+胺→酰胺+HCl）与亚胺缩合脱水，无需手写人名反应模板；
+  - 内置连通分量拆分、规范 SMILES 去重、逐元素 + 电荷守恒检验与 **L5 Held-out 阴性对照基准**，回归测试 `#178` / `#180` 与 50 项 Rust 单测全绿。
+- **2D 视觉与交互细节打磨（v1.2.3）**：大分子 1.0× 键宽按平均键长上限约束防粗黑体；两处粗细倍率滑块下方标记统一为抗锯齿 SVG 等腰直角三角形；设置「界面语言」与「屏幕布局」置顶并全工作台打通英文切换；温/压/光预设补全 `.cb-tier-pressure6` 深红色、单行防折行、大数统一科学计数法与同色单线方框标注。
 - **xTB 性能与缓存修复（`src-tauri/src/sidecar_xtb.rs` & `useWorkspaceStore.ts`）**：修复 `xyz_override` 绕过缓存问题；重试/GFN-FF 兜底共享总 `deadline`；队列按总原子数升序执行，小分子秒出。
 
 ---
 
 ## 二、下一阶段重点路线图
 
-### 方向 A：纯 Rust `chem-core` 通用计算引擎升级（提升陌生反应自主推演正确率）
-1. **L1 电子与位点感知统一**：在 `reactivity.rs` + `fukui_enum.rs` 统一 EEQ/Gasteiger 电荷、凝聚福井指数 ($f^+/f^-/f^0$)、微物种 $\text{p}K_a$、离去基能力与环张力。
-2. **L2 8 类守恒基元算子（全部经 `be_matrix::apply_curved_arrows`）**：在现有 3 通道基础上补齐 $S_N2/S_N1$ 亲核取代、$E2/E1$ $\beta$-消除、亲电加成/$S_E\text{Ar}$、协同周环反应（Diels–Alder 等）、自由基与单电子氧化还原。
-3. **L3 2–3 步束搜索（Beam Search）**：串联基元步自动涌现酯化、酰胺化、亚胺/羟醛缩合等复杂反应，无需手写人名模板。
-4. **L4 混合定量打分**：热力学结合 GEM/VBT + `thermo_dgf_gnn.onnx` + 溶剂化校正；动力学结合 BEP + `barrier_gnn.onnx`（桌面端 Top-2 按需 xTB 精修）+ Eyring 观察窗门控。
-5. **L5 Held-out 陌生反应验证集**：独立于规则库的有机/无机 + 阴性对照「不反应」基准，量化跟踪 Top-1 准确率与假阳性率。
-
-### 方向 B：宣传片制作（复用 `scripts/promo_video/` 与 `scripts/tutorial_video/`）
+### 方向 A：宣传片制作（当前优先，复用 `scripts/promo_video/` 与 `scripts/tutorial_video/`）
 1. **中文竖屏宣传片（9:16，`1080×1920`，30–45s）**：复用竖屏布局 `data-cb-layout="portrait"`，适配抖音/小红书/短视频平台安全区。
-2. **YouTube 英文宣传片（16:9，`1920×1080`，60–90s）**：切 `English` 界面录制 + Edge TTS 英文神经旁白与英文字幕；录制前按需补齐出镜弹窗的剩余英文文案。
+2. **YouTube 英文宣传片（16:9，`1920×1080`，60–90s）**：切 `English` 界面录制 + Edge TTS 英文神经旁白与英文字幕。
+
+### 方向 B：`v1.2.4` 混合定量打分深化
+- 将 L4 热力学/动力学打分从 BDE/pKa 升级为 `thermo_dgf_gnn.onnx` + `barrier_gnn.onnx`（桌面端 Top-2 竞争路径按需触发 `GFN2-xTB --path` 精修），并补充单电子自由基与氧化还原基元算子。

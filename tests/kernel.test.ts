@@ -13160,6 +13160,48 @@ async function runAsyncArchitectureTests() {
     results.push({ name: '回归测试 #178：纯 Rust chem-core WASM 通用图反应引擎（质子转移 / 路易斯配位 / 亲核加成）', ok: true, detail: JSON.stringify({ pt: pt[0].productFormulas, la: la[0].productFormulas, na: na[0].productFormulas }) });
   } catch (err) { results.push({ name: '回归测试 #178：纯 Rust chem-core WASM 通用图反应引擎（质子转移 / 路易斯配位 / 亲核加成）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
 
+  // 回归测试 #179：纯 Rust chem-core WASM 确定性 IUPAC 2013 命名器（Von Baeyer 桥环 + 杂环 + 碳酸 + 无环）
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { ensureChemCoreWasm, generateIupacNameWasmSync } = await import('../src/kernel/chemCoreWasm');
+    await ensureChemCoreWasm();
+    const mk = (id: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return analyzeGraphLocal(raw as any, true).graph; };
+    const norb = generateIupacNameWasmSync(mk('norb', 'C1CC2CCC1C2'));
+    const oxab = generateIupacNameWasmSync(mk('oxab', 'C1CC2CCC1O2'));
+    const carb = generateIupacNameWasmSync(mk('carb', 'O=C(O)O'));
+    const brp = generateIupacNameWasmSync(mk('brp', 'CC(Br)C'));
+    if (norb?.nameEn !== 'bicyclo[2.2.1]heptane') throw new Error(`norbornane mismatch: ${JSON.stringify(norb)}`);
+    if (oxab?.nameEn !== '7-oxabicyclo[2.2.1]heptane') throw new Error(`oxabicyclic mismatch: ${JSON.stringify(oxab)}`);
+    if (carb?.nameEn !== 'carbonic acid') throw new Error(`carbonic acid mismatch: ${JSON.stringify(carb)}`);
+    if (brp?.nameEn !== '2-bromopropane') throw new Error(`2-bromopropane mismatch: ${JSON.stringify(brp)}`);
+    results.push({ name: '回归测试 #179：纯 Rust chem-core WASM 确定性 IUPAC 命名器（Von Baeyer 桥环 / 杂环 / 碳酸 / 无环）', ok: true, detail: JSON.stringify({ norb: norb.nameEn, oxab: oxab.nameEn, carb: carb.nameEn, brp: brp.nameEn }) });
+  } catch (err) { results.push({ name: '回归测试 #179：纯 Rust chem-core WASM 确定性 IUPAC 命名器（Von Baeyer 桥环 / 杂环 / 碳酸 / 无环）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
+  // 回归测试 #180：纯 Rust chem-core v1.2.3 L2+L3+L5 全通道图引擎闭环（SN2 / E2 / 亲电加成 / Diels-Alder / 2步缩合涌现 + 阴性对照）
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { generateGraphReactionsWasm } = await import('../src/kernel/chemCoreWasm');
+    const mk = (id: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return analyzeGraphLocal(raw as any, true).graph; };
+    const sn2e2 = await generateGraphReactionsWasm({ reactants: [mk('etbr', 'CCBr'), mk('oh', '[OH-]')], tempK: 298.15, solvent: 'water' });
+    const ea = await generateGraphReactionsWasm({ reactants: [mk('prop', 'C=CC'), mk('hbr', 'Br')], tempK: 298.15, solvent: 'neat' });
+    const da = await generateGraphReactionsWasm({ reactants: [mk('diene', 'C=CC=C'), mk('acrolein', 'C=CC=O')], tempK: 350, solvent: 'toluene' });
+    const cond = await generateGraphReactionsWasm({ reactants: [mk('accl', 'CC(=O)Cl'), mk('meam', 'CN')], tempK: 298.15, solvent: 'dcm' });
+    const negAlk = await generateGraphReactionsWasm({ reactants: [mk('p1', 'CCC'), mk('p2', 'CCCC')], tempK: 298.15, solvent: 'neat' });
+    const negTert = await generateGraphReactionsWasm({ reactants: [mk('tbu', 'CC(C)(C)Br'), mk('cn', '[C-]#N')], tempK: 298.15, solvent: 'dmso' });
+    if (!sn2e2.some((c) => c.kind === 'sn2_substitution')) throw new Error('missing SN2');
+    if (!sn2e2.some((c) => c.kind === 'e2_elimination')) throw new Error('missing E2');
+    if (!ea.some((c) => c.kind === 'electrophilic_addition')) throw new Error('missing EA');
+    if (!da.some((c) => c.kind === 'diels_alder' && c.productFormulas.includes('C7H10O'))) throw new Error('missing Diels-Alder');
+    if (!cond.some((c) => c.kind === 'condensation_elimination' && c.productFormulas.includes('C3H7NO'))) throw new Error('missing 2-step acyl substitution');
+    if (negAlk.length !== 0) throw new Error(`alkane false positive: ${negAlk.length}`);
+    if (negTert.some((c) => c.kind === 'sn2_substitution')) throw new Error('tertiary SN2 false positive');
+    results.push({ name: '回归测试 #180：纯 Rust chem-core v1.2.3 L2+L3+L5 全通道图引擎闭环（SN2/E2/EA/DA/2步缩合+阴性对照）', ok: true, detail: JSON.stringify({ sn2e2: sn2e2.map((x) => x.kind), ea: ea[0].productFormulas, da: da[0].productFormulas, cond: cond.find((x) => x.kind === 'condensation_elimination')?.productFormulas }) });
+  } catch (err) { results.push({ name: '回归测试 #180：纯 Rust chem-core v1.2.3 L2+L3+L5 全通道图引擎闭环（SN2/E2/EA/DA/2步缩合+阴性对照）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

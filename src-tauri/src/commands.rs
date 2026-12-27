@@ -1205,6 +1205,11 @@ pub fn chem_generate_graph_reactions(
 }
 
 #[tauri::command]
+pub fn chem_generate_iupac_name(graph: chem_core::ChemGraph) -> chem_core::IupacNameResult {
+    chem_core::generate_iupac_name(&graph)
+}
+
+#[tauri::command]
 pub fn force_close_main_window(app: AppHandle) -> Result<(), String> {
     let _ = crate::storage::clear_crash_autosave_file(&app);
     #[cfg(desktop)]

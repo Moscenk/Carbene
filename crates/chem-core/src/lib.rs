@@ -20,6 +20,7 @@ pub mod fukui_enum;
 pub mod gem;
 pub mod graph;
 pub mod graph_rxn;
+pub mod iupac;
 pub mod layout_2d;
 pub mod projections;
 pub mod pub_tools;
@@ -81,6 +82,7 @@ pub use graph::{
     ValenceDiag,
 };
 pub use graph_rxn::{generate_generic_graph_reactions, GraphRxnCandidate, GraphRxnRequest};
+pub use iupac::{generate_iupac_name, IupacNameResult};
 pub use layout_2d::generate_2d_coords;
 pub use projections::{
     convert_projection, project_3d_to_2d_with_wedges, Projection2DReport, ProjectionKind,

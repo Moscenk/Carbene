@@ -12,6 +12,7 @@ use chem_core::{
     AdcrExploreRequest, CanvasDocument, ChemGraph, Conformer3DReport, CurvedArrowOp,
     GemSolveRequest, GraphRxnRequest, GraphSummary, MolScreeningProfile, MolTopology, RingInfo,
     VbtSaltRequest, estimate_vbt_salt_thermo, generate_generic_graph_reactions,
+    generate_iupac_name,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -450,5 +451,13 @@ pub fn run_adcr_explore_json(req_json: &str) -> Result<String, JsValue> {
 pub fn generate_graph_reactions_json(req_json: &str) -> Result<String, JsValue> {
     let req: GraphRxnRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
     let res = generate_generic_graph_reactions(&req);
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// 纯 Rust 确定性 IUPAC 2013 命名器（含 Von Baeyer 桥环与杂环替换命名），与桌面端同源。
+#[wasm_bindgen]
+pub fn generate_iupac_name_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let res = generate_iupac_name(&graph);
     serde_json::to_string(&res).map_err(to_js_err)
 }

@@ -1702,6 +1702,12 @@ html {
 .cb-tier-pressure5 { color: var(--cb-tier-pressure5); }
 .cb-tier-pressure5-soft { background-color: color-mix(in srgb, var(--cb-tier-pressure5) 14%, var(--cb-surface)); }
 .cb-tier-pressure5-border { border-color: color-mix(in srgb, var(--cb-tier-pressure5) 48%, var(--cb-border)); }
+.cb-tier-pressure6 { color: var(--cb-tier-pressure6); }
+.cb-tier-pressure6-soft { background-color: color-mix(in srgb, var(--cb-tier-pressure6) 14%, var(--cb-surface)); }
+.cb-tier-pressure6-border { border-color: color-mix(in srgb, var(--cb-tier-pressure6) 48%, var(--cb-border)); }
+.cb-tier-light-xray { color: var(--cb-tier-light-xray); }
+.cb-tier-light-xray-soft { background-color: color-mix(in srgb, var(--cb-tier-light-xray) 14%, var(--cb-surface)); }
+.cb-tier-light-xray-border { border-color: color-mix(in srgb, var(--cb-tier-light-xray) 48%, var(--cb-border)); }
 .cb-tier-light0 { color: var(--cb-tier-light0); }
 .cb-tier-light0-soft { background-color: color-mix(in srgb, var(--cb-tier-light0) 14%, var(--cb-surface)); }
 .cb-tier-light0-border { border-color: color-mix(in srgb, var(--cb-tier-light0) 48%, var(--cb-border)); }

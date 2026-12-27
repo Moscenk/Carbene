@@ -154,8 +154,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         }
       : {};
   };
-  // 目标线宽是卡片/画布上的 CSS 像素：按当前视口缩放反算至 viewBox 单位。
-  const baseStroke = targetStrokePx / safeRenderScale;
+  // 目标线宽是卡片/画布上的 CSS 像素：按当前视口缩放反算至 viewBox 单位；
+  // 对超大分子（如岩沙海葵毒素，viewBox 极大导致 renderScale 很小）按平均键长上限 0.075*targetStrokePx 约束，
+  // 彻底避免 1.0× 倍率下大分子所有键退化为粗黑体。
   const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
   const effectiveCustomAtomDisplay = customAtomDisplayProp ?? storeCustomAtomDisplay;
   const { showSkeletonCarbon } = resolveAtomDisplayFlags(
@@ -182,6 +183,27 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   );
   const atomMap = new Map<number, AtomNode>();
   graph.atoms.forEach((a) => atomMap.set(a.id, a));
+
+  // 全分子所有显示键长的算术平均值 L̄（同时用于多重键间距、离域内切圆缩进与大分子线宽比例上限）
+  const avgDisplayBondLen = (() => {
+    let sum = 0;
+    let count = 0;
+    for (const b of graph.bonds) {
+      const a1 = atomMap.get(b.from);
+      const a2 = atomMap.get(b.to);
+      if (!a1 || !a2) continue;
+      const l = Math.hypot(a2.pos_2d[0] - a1.pos_2d[0], a2.pos_2d[1] - a1.pos_2d[1]);
+      if (l > 1e-3) {
+        sum += l;
+        count += 1;
+      }
+    }
+    return count > 0 ? sum / count : 56;
+  })();
+  const baseStroke = Math.min(
+    targetStrokePx / safeRenderScale,
+    avgDisplayBondLen * 0.075 * targetStrokePx
+  );
 
   const hbdSet = new Set(graph.overlays.hbd_atoms);
   const hbaSet = new Set(graph.overlays.hba_atoms);
@@ -627,24 +649,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     while (x < -Math.PI) x += 2 * Math.PI;
     return x;
   };
-  // 全分子所有显示键长的算术平均值 L̄：
-  // - 对常规等键长平面分子，L̄ 严格等于单键长 L；
-  // - 对透视投影或键长不均匀的立体结构（如富勒烯、桥环等），统一以 L̄ 作为全部多重键间距与离域内切圆缩进的唯一基准，零硬编码夹逼。
-  const avgDisplayBondLen = (() => {
-    let sum = 0;
-    let count = 0;
-    for (const b of graph.bonds) {
-      const a1 = atomMap.get(b.from);
-      const a2 = atomMap.get(b.to);
-      if (!a1 || !a2) continue;
-      const l = Math.hypot(a2.pos_2d[0] - a1.pos_2d[0], a2.pos_2d[1] - a1.pos_2d[1]);
-      if (l > 1e-3) {
-        sum += l;
-        count += 1;
-      }
-    }
-    return count > 0 ? sum / count : 56;
-  })();
   const unifiedMultiBondGap = DELOC_INSET_RATIO * avgDisplayBondLen;
 
   const computeRingMetrics = (pts: Array<[number, number]>) => {

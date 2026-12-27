@@ -18,6 +18,7 @@ import initWasm, {
   estimate_vbt_salt_thermo_json,
   run_adcr_explore_json,
   generate_graph_reactions_json,
+  generate_iupac_name_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -312,7 +313,15 @@ export interface WasmGraphRxnRequest {
 }
 
 export interface WasmGraphRxnCandidate {
-  kind: 'proton_transfer' | 'lewis_adduct' | 'nucleophilic_addition';
+  kind:
+    | 'proton_transfer'
+    | 'lewis_adduct'
+    | 'nucleophilic_addition'
+    | 'sn2_substitution'
+    | 'e2_elimination'
+    | 'electrophilic_addition'
+    | 'diels_alder'
+    | 'condensation_elimination';
   label: string;
   reactantIndices: [number, number];
   productGraph: ChemGraph;
@@ -345,4 +354,20 @@ export async function generateGraphReactionsWasm(
   if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
   const out = generate_graph_reactions_json(JSON.stringify(req));
   return JSON.parse(out) as WasmGraphRxnCandidate[];
+}
+
+export interface WasmIupacNameResult {
+  nameEn: string;
+  category: string;
+}
+
+/** 纯 Rust 确定性 IUPAC 2013 命名器（WASM 同步调用） */
+export function generateIupacNameWasmSync(graph: ChemGraph): WasmIupacNameResult | null {
+  if (!wasmReady) return null;
+  try {
+    const out = generate_iupac_name_json(JSON.stringify(graph));
+    return JSON.parse(out) as WasmIupacNameResult;
+  } catch {
+    return null;
+  }
 }

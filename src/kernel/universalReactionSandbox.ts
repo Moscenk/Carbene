@@ -3693,13 +3693,23 @@ function deduceUniverseSandboxReactionInner(
       const rNodeA = selectedNodes[ri];
       const rNodeB = selectedNodes[rj];
       if (rNodeA && rNodeB) {
+        const kindTitleMap: Record<string, string> = {
+          proton_transfer: '酸碱质子转移',
+          lewis_adduct: '路易斯酸碱配位加合',
+          nucleophilic_addition: '极性 π 键亲核加成',
+          sn2_substitution: 'SN2 亲核取代',
+          e2_elimination: 'E2 β-消除',
+          electrophilic_addition: '亲电加成',
+          diels_alder: 'Diels–Alder [4+2] 环加成',
+          condensation_elimination: '加成-消除缩合反应',
+        };
+        const stepTitle = kindTitleMap[bestGraphCand.kind] ?? '通用图变换反应';
         const newNodes = bestGraphCand.productGraphs.map((pg, idx) => ({
           tempKey: `gg_prod_${idx}`,
           title: computeSummary(pg).formula,
-          notes: `通用图变换推演（${bestGraphCand.kind === 'proton_transfer' ? '质子转移' : '路易斯酸碱配位'}）`,
+          notes: `通用图变换推演（${stepTitle}）`,
           graph: pg,
         }));
-        const stepTitle = bestGraphCand.kind === 'proton_transfer' ? '酸碱质子转移' : '路易斯酸碱配位加合';
         return {
           matched: true,
           title: stepTitle,

@@ -316,13 +316,14 @@ export const ThemeModal: React.FC = () => {
     setMirrorDrafts(modelMirrorUrls);
   }, [modelMirrorUrls]);
 
+  const isEn = nameDisplayLocale === 'en';
   const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
-    { id: 'appearance', label: '外观', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'canvas', label: '画布', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'units', label: '导出', icon: <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'compute', label: '计算', icon: <Zap className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'network', label: '网络', icon: <Globe className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'data', label: '系统', icon: <Database className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'appearance', label: isEn ? 'Appearance' : '外观', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'canvas', label: isEn ? 'Canvas' : '画布', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'units', label: isEn ? 'Export' : '导出', icon: <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'compute', label: isEn ? 'Compute' : '计算', icon: <Zap className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'network', label: isEn ? 'Network' : '网络', icon: <Globe className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'data', label: isEn ? 'System' : '系统', icon: <Database className="w-3.5 h-3.5 shrink-0" /> },
   ];
 
   if (!open) return null;
@@ -459,7 +460,7 @@ export const ThemeModal: React.FC = () => {
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
-            <span className="text-sm font-semibold text-slate-100">设置</span>
+            <span className="text-sm font-semibold text-slate-100">{isEn ? 'Settings' : '设置'}</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
               v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.2'}
             </span>
@@ -517,9 +518,80 @@ export const ThemeModal: React.FC = () => {
             <div className="flex-1 min-h-0 p-4 overflow-y-auto space-y-5">
               {activeTab === 'appearance' && (
                 <>
+          {/* 上 1：界面语言 */}
+          <section>
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Languages className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                {isEn ? 'Interface Language' : '界面语言'}
+              </div>
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                {isEn ? 'English' : '中文'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {([
+                ['zh', '中文', '界面与卡片主标题优先中文常用名，副标题优先中文系统/标准名；缺失时回退英文'],
+                ['en', 'English', 'English UI & English common/IUPAC card names (fallback to Chinese if missing)'],
+              ] as const).map(([val, lbl, tip]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setNameDisplayLocale(val)}
+                  title={tip}
+                  className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                    nameDisplayLocale === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="mt-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+              {isEn
+                ? 'Switches workspace UI and molecule card naming between English and Chinese.'
+                : '同步切换工作台界面语言与卡片命名（主标题常用名优先，副标题系统/标准名优先）。'}
+            </div>
+          </section>
+          {/* 上 2：屏幕布局 */}
+          <section className="pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Monitor className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                {isEn ? 'Screen Layout' : '屏幕布局'}
+              </div>
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                {viewportLayoutMode === 'auto'
+                  ? (isEn ? 'Auto' : '自动')
+                  : viewportLayoutMode === 'portrait'
+                    ? (isEn ? 'Portrait' : '竖屏')
+                    : (isEn ? 'Landscape' : '横屏')}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                ['auto', isEn ? 'Auto' : '自动', isEn ? 'Follow window aspect ratio' : '随屏幕方向与宽度自动切换竖屏/横屏排版'],
+                ['portrait', isEn ? 'Portrait' : '竖屏', isEn ? 'Force compact portrait layout' : '强制采用移动竖屏紧凑排版'],
+                ['landscape', isEn ? 'Landscape' : '横屏', isEn ? 'Force desktop landscape layout' : '强制采用横屏桌面排版'],
+              ] as const).map(([val, lbl, tip]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setViewportLayoutMode(val)}
+                  title={tip}
+                  className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                    viewportLayoutMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </section>
           {/* 风格切换 */}
-          <section className="bg-slate-950 px-3 py-2.5 flex items-center justify-between gap-2.5">
-            <div className="text-xs font-semibold text-slate-100">风格</div>
+          <section className="pt-3 border-t border-slate-800">
+            <div className="bg-slate-950 px-3 py-2.5 flex items-center justify-between gap-2.5">
+            <div className="text-xs font-semibold text-slate-100">{isEn ? 'Style' : '风格'}</div>
             <div className="inline-flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
@@ -528,7 +600,7 @@ export const ThemeModal: React.FC = () => {
                   styleTone === 'vivid' ? 'cb-major-active' : 'cb-btn-secondary'
                 }`}
               >
-                鲜明
+                {isEn ? 'Vivid' : '鲜明'}
               </button>
               <button
                 type="button"
@@ -537,8 +609,9 @@ export const ThemeModal: React.FC = () => {
                   styleTone === 'plain' ? 'cb-major-active' : 'cb-btn-secondary'
                 }`}
               >
-                朴素
+                {isEn ? 'Plain' : '朴素'}
               </button>
+            </div>
             </div>
           </section>
           {/* 内置配色（跟随上方风格筛选，消除重复分组标题） */}
@@ -806,70 +879,6 @@ export const ThemeModal: React.FC = () => {
               ))}
             </div>
           </section>
-          {/* 物质命名默认语言 */}
-          <section className="pt-3 border-t border-slate-800">
-            <div className="flex items-center justify-between mb-2">
-              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Languages className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
-                {nameDisplayLocale === 'en' ? 'Language (UI & Naming)' : '界面与命名语言'}
-              </div>
-              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                {nameDisplayLocale === 'en' ? 'English' : '中文'}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {([
-                ['zh', '中文', '卡片主标题优先中文常用名，副标题优先中文系统/标准名；缺失时回退英文'],
-                ['en', 'English', '主标题优先英文常用名，副标题优先英文系统/标准名；缺失时回退中文'],
-              ] as const).map(([val, lbl, tip]) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setNameDisplayLocale(val)}
-                  title={tip}
-                  className={`px-2 py-1.5 text-xs text-center transition-colors ${
-                    nameDisplayLocale === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-            <div className="mt-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-              左上主标题：常用名优先；左下：系统/标准名优先。缺失或重复时自动回退，无中文译名则使用英文。
-            </div>
-          </section>
-          {/* 横竖屏布局 */}
-          <section className="pt-3 border-t border-slate-800">
-            <div className="flex items-center justify-between mb-2">
-              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Monitor className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
-                屏幕布局
-              </div>
-              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                {viewportLayoutMode === 'auto' ? '自动' : viewportLayoutMode === 'portrait' ? '竖屏' : '横屏'}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {([
-                ['auto', '自动', '随屏幕方向与宽度自动切换竖屏/横屏排版'],
-                ['portrait', '竖屏', '强制采用移动竖屏紧凑排版'],
-                ['landscape', '横屏', '强制采用横屏桌面排版'],
-              ] as const).map(([val, lbl, tip]) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setViewportLayoutMode(val)}
-                  title={tip}
-                  className={`px-2 py-1.5 text-xs text-center transition-colors ${
-                    viewportLayoutMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-          </section>
                 </>
               )}
 
@@ -936,10 +945,18 @@ export const ThemeModal: React.FC = () => {
 
               <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-slate-300">粗细倍率（键 / 离域弧 / Clar 箭头 / 方括号 · 同时缩放图面键距、字体粗细与字号）</span>
+                  <span className="text-xs text-slate-300">
+                    {isEn
+                      ? 'Line Thickness Scale (bonds / delocalized arcs / Clar arrows / brackets)'
+                      : '粗细倍率（键 / 离域弧 / Clar 箭头 / 方括号 · 同时缩放图面键距、字体粗细与字号）'}
+                  </span>
                   <span className="font-mono text-xs text-slate-200 inline-flex items-center gap-1">
                     {Math.min(2.0, bondStrokeWidth).toFixed(1)}×
-                    {Math.abs(bondStrokeWidth - 1.0) < 0.001 && <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] text-slate-400 font-sans">默认</span>}
+                    {Math.abs(bondStrokeWidth - 1.0) < 0.001 && (
+                      <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] text-slate-400 font-sans">
+                        {isEn ? 'Default' : '默认'}
+                      </span>
+                    )}
                   </span>
                 </div>
                 <div className="relative pb-2.5">
@@ -951,13 +968,19 @@ export const ThemeModal: React.FC = () => {
                     value={bondStrokeWidth}
                     onChange={(e) => setBondStrokeWidth(Number(e.target.value))}
                     className="w-full accent-[var(--cb-accent)] cursor-pointer"
-                    aria-label="粗细倍率（0.5×–2.0×，1.0× = 1.0 px 标准键宽，同时缩放图面键距、字体粗细与字号）"
+                    aria-label={isEn ? 'Line Thickness Scale (0.5x to 2.0x)' : '粗细倍率（0.5×–2.0×，1.0× = 1.0 px 标准键宽，同时缩放图面键距、字体粗细与字号）'}
                   />
-                  <span
-                    className="pointer-events-none absolute bottom-0 w-0 h-0 -translate-x-1/2 border-l-[4px] border-r-[4px] border-b-[6px] border-l-transparent border-r-transparent border-b-[var(--cb-accent)]"
+                  <svg
+                    width="10"
+                    height="5"
+                    viewBox="0 0 10 5"
+                    shapeRendering="geometricPrecision"
+                    className="pointer-events-none absolute bottom-0 -translate-x-1/2 block"
                     style={{ left: 'calc((100% - 14px) / 3 + 7px)' }}
                     aria-hidden="true"
-                  />
+                  >
+                    <polygon points="0,5 5,0 10,5" fill="var(--cb-accent)" />
+                  </svg>
                 </div>
               </div>
 
