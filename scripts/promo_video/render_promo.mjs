@@ -1684,7 +1684,7 @@ function drawPrologue(localT) {
   ctx.fillRect(W / 2 + 126, H / 2 - 4 + (1 - t1) * 14, 128, 46);
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 26px "Sarasa UI SC", monospace';
-  ctx.fillText(CFG.brand.version || 'v1.0.1', W / 2 + 190, H / 2 + 28 + (1 - t1) * 14);
+  ctx.fillText(CFG.brand.version || 'v1.2.4', W / 2 + 190, H / 2 + 28 + (1 - t1) * 14);
   ctx.restore();
 
   const t2 = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.9) / 0.5)));
@@ -1721,7 +1721,7 @@ function drawMetrics(scene, localT) {
 
   ctx.fillStyle = c.accent;
   ctx.font = '700 20px "Sarasa UI SC", monospace';
-  ctx.fillText('CARBENE ' + (CFG.brand.version || 'v1.0.1') + '  ·  0' + (idx + 1) + ' / 0' + cards.length, W / 2, H / 2 - 148);
+  ctx.fillText('CARBENE ' + (CFG.brand.version || 'v1.2.4') + '  ·  0' + (idx + 1) + ' / 0' + cards.length, W / 2, H / 2 - 148);
 
   ctx.fillStyle = dark ? '#FFFFFF' : '#181715';
   ctx.font = '800 132px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
@@ -1901,7 +1901,7 @@ function drawChapterCard(scene, localT, globalT) {
 
   ctx.textAlign = 'left';
   // Eyebrow pill
-  const eyebrow = (scene.actLabel || 'CHAPTER') + '  ·  CARBENE ' + (CFG.brand.version || 'v1.0.1');
+  const eyebrow = (scene.actLabel || 'CHAPTER') + '  ·  CARBENE ' + (CFG.brand.version || 'v1.2.4');
   ctx.fillStyle = accent;
   ctx.font = '700 22px "Sarasa UI SC", monospace';
   ctx.fillText(eyebrow, 160, H / 2 - 108 + (1 - e1) * 18);

@@ -13,6 +13,7 @@ import {
   solveHuckelMO,
 } from '../kernel/quantumEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { CbDotText } from './CbChip';
 
 type LabTab = 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft';
 
@@ -227,7 +228,7 @@ export const QuantumLabModal: React.FC = () => {
                     <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800">
                       <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">共轭 π 中心 / π 电子数</div>
                       <div className="font-mono text-sm font-semibold cb-text-accent">
-                        {huckel.piAtomIds.length} 原子 · {huckel.totalPiElectrons} e⁻
+                        <CbDotText text={`${huckel.piAtomIds.length} 原子 · ${huckel.totalPiElectrons} e⁻`} />
                       </div>
                     </div>
                     <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800">
@@ -451,7 +452,7 @@ export const QuantumLabModal: React.FC = () => {
                     <div className="p-2 rounded bg-slate-900 border border-slate-800">
                       <div className="text-slate-400">节面数 (径向 / 角度)</div>
                       <div className="cb-text-warn font-semibold">
-                        {orbSpec.radialNodes} 径向 · {orbSpec.angularNodes} 角度
+                        <CbDotText text={`${orbSpec.radialNodes} 径向 · ${orbSpec.angularNodes} 角度`} />
                       </div>
                     </div>
                   </div>
@@ -549,7 +550,7 @@ export const QuantumLabModal: React.FC = () => {
                 <div className="flex flex-wrap gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
                   {spec.ir.peaks.map((pk, idx) => (
                     <span key={idx} className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 cb-text-accent font-mono">
-                      {pk.wavenumber} cm⁻¹ · {pk.assignment}
+                      <CbDotText text={`${pk.wavenumber} cm⁻¹ · ${pk.assignment}`} />
                     </span>
                   ))}
                 </div>
@@ -559,7 +560,7 @@ export const QuantumLabModal: React.FC = () => {
               <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-200">
-                    模拟 ¹H NMR 多重峰谱图（12 → 0 ppm · 已按拓扑对称性自动归并化学等价质子）
+                    <CbDotText text="模拟 ¹H NMR 多重峰谱图（12 → 0 ppm · 已按拓扑对称性自动归并化学等价质子）" />
                   </span>
                   <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
                     独立信号 {spec.hnmr.length} 组
@@ -672,7 +673,7 @@ export const QuantumLabModal: React.FC = () => {
                       HRMS 高分辨质谱与精细同位素峰簇 ({hrmsSummary.adductLabel})
                     </span>
                     <span className="font-mono cb-text-accent">
-                      {hrmsSummary.formula} · 精确质量 {hrmsSummary.monoisotopicNeutralMass.toFixed(5)} Da · [M+H]⁺ {hrmsSummary.monoisotopicMz.toFixed(5)}
+                      <CbDotText text={`${hrmsSummary.formula} · 精确质量 ${hrmsSummary.monoisotopicNeutralMass.toFixed(5)} Da · [M+H]⁺ ${hrmsSummary.monoisotopicMz.toFixed(5)}`} />
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono">
@@ -765,10 +766,10 @@ export const QuantumLabModal: React.FC = () => {
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div>
                     <div className="text-sm font-semibold text-slate-100">
-                      {metalSpec.label} + {ligandSpec.formula} ({ligandSpec.nameZh} · {ligandSpec.strength})
+                      <CbDotText text={`${metalSpec.label} + ${ligandSpec.formula} (${ligandSpec.nameZh} · ${ligandSpec.strength})`} />
                     </div>
                     <div className="text-xs cb-text-accent font-mono mt-0.5">
-                      d 轨道电子构型：{cft.configNotation} · {cft.spinState}
+                      <CbDotText text={`d 轨道电子构型：${cft.configNotation} · ${cft.spinState}`} />
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -822,7 +823,7 @@ export const QuantumLabModal: React.FC = () => {
                     <div className="cb-text-success font-semibold">{cft.cfseFormulaText}</div>
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
                       轨道 {cft.cfseKjMol} kJ/mol
-                      {cft.pairingPenaltyCount > 0 ? ` · 含成对能 ${cft.netCfseWithPairingKjMol} kJ/mol` : ''}
+                      {cft.pairingPenaltyCount > 0 ? <CbDotText text={`含成对能 ${cft.netCfseWithPairingKjMol} kJ/mol`} className="ml-1" /> : null}
                     </div>
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
@@ -832,7 +833,7 @@ export const QuantumLabModal: React.FC = () => {
                     </div>
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
                       {cft.unpairedElectrons > 0 ? '顺磁性' : '抗磁性'}
-                      {cft.spinForbidden ? ' · d⁵ 自旋禁阻' : ''}
+                      {cft.spinForbidden ? <CbDotText text="d⁵ 自旋禁阻" className="ml-1" /> : null}
                     </div>
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">

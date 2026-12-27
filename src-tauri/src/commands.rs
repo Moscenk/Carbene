@@ -1211,9 +1211,16 @@ pub fn chem_generate_iupac_name(graph: chem_core::ChemGraph) -> chem_core::Iupac
 
 #[tauri::command]
 pub fn chem_run_reaction_engine_v2(
+    app: AppHandle,
     req: chem_core::EngineReactionRequest,
 ) -> chem_core::EngineReactionReport {
-    chem_core::run_reaction_engine_v2(&req)
+    let mut pipeline = chem_core::ReactionEnginePipeline::default();
+    if let Some(model_path) = crate::sidecar_onnx_suite::resolve_barrier_model_path(&app) {
+        pipeline.add_scorer(Box::new(crate::sidecar_onnx_suite::OnnxBarrierScorer::new(
+            model_path,
+        )));
+    }
+    pipeline.run(&req)
 }
 
 #[tauri::command]

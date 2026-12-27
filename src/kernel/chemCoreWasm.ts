@@ -432,6 +432,7 @@ export interface WasmEngineReactionRequest {
 
 export interface WasmEngineReactionReport {
   engineVersion: string;
+  scorersUsed?: string[];
   speciation: WasmSpeciationReport;
   candidates: WasmRankedEngineCandidate[];
   confidenceScore: number;

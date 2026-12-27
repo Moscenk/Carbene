@@ -263,7 +263,7 @@ export function generateGenericGraphCandidates(
           const kin = deltaG !== null ? estimateKineticBarrierBep('acid_base', deltaG, tempK) : null;
           out.push({
             kind: 'proton_transfer',
-            label: `质子转移（${donorG.id || 'donor'} → ${acceptorG.id || 'acceptor'}）`,
+            label: `质子转移（${computeSummary(donorG).formula} → ${computeSummary(acceptorG).formula}）`,
             reactantIndices: [i, j],
             productGraph: analyzed,
             productGraphs: components,
@@ -338,7 +338,7 @@ export function generateGenericGraphCandidates(
             const kin = deltaG !== null ? estimateKineticBarrierBep('addition', deltaG, tempK) : null;
             out.push({
               kind: 'lewis_adduct',
-              label: `路易斯酸碱配位加合（${donorG.id || 'donor'} → ${acceptorG.id || 'acceptor'}）`,
+              label: `路易斯酸碱配位加合（${computeSummary(donorG).formula} → ${computeSummary(acceptorG).formula}）`,
               reactantIndices: [i, j],
               productGraph: analyzed,
               productGraphs: components,

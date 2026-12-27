@@ -11,6 +11,7 @@ import {
   Waves,
   X,
 } from 'lucide-react';
+import { CbDotText } from './CbChip';
 import {
   estimateVbtSaltThermoWasm,
   sweepInorganicEquilibrium,
@@ -724,8 +725,7 @@ export const PhaseDiagramModal: React.FC = () => {
                   {usingCanvasSweep && nearestCanvasPt ? (
                     <div className="space-y-1 text-xs">
                       <div className="font-semibold text-slate-100">
-                        T = {nearestCanvasPt.tempK.toFixed(1)} K · ΔrG = {nearestCanvasPt.deltaGKj >= 0 ? '+' : ''}
-                        {nearestCanvasPt.deltaGKj.toFixed(1)} kJ/mol · 气相 {nearestCanvasPt.gasMoles} mol
+                        <CbDotText text={`T = ${nearestCanvasPt.tempK.toFixed(1)} K · ΔrG = ${nearestCanvasPt.deltaGKj >= 0 ? '+' : ''}${nearestCanvasPt.deltaGKj.toFixed(1)} kJ/mol · 气相 ${nearestCanvasPt.gasMoles} mol`} />
                       </div>
                       <div className="text-slate-300 font-mono">
                         {nearestCanvasPt.species
@@ -736,14 +736,12 @@ export const PhaseDiagramModal: React.FC = () => {
                   ) : (
                     <div className="space-y-1 text-xs">
                       <div className="font-semibold text-slate-100">
-                        T = {nearestOfflinePt.tempK.toFixed(1)} K · 转化率 {(nearestOfflinePt.extent * 100).toFixed(1)}% · ΔrG(T,P) ={' '}
-                        {nearestOfflinePt.deltaGPressionAdjustedKj >= 0 ? '+' : ''}
-                        {nearestOfflinePt.deltaGPressionAdjustedKj.toFixed(1)} kJ/mol
+                        <CbDotText text={`T = ${nearestOfflinePt.tempK.toFixed(1)} K · 转化率 ${(nearestOfflinePt.extent * 100).toFixed(1)}% · ΔrG(T,P) = ${nearestOfflinePt.deltaGPressionAdjustedKj >= 0 ? '+' : ''}${nearestOfflinePt.deltaGPressionAdjustedKj.toFixed(1)} kJ/mol`} />
                       </div>
                       <div className="text-slate-300 font-mono">
-                        {activePreset.species
+                        <CbDotText text={activePreset.species
                           .map((s) => `${s.formula}: ${(nearestOfflinePt.speciesMoles[s.key] ?? 0).toFixed(2)} mol`)
-                          .join(' · ')}
+                          .join(' · ')} />
                       </div>
                     </div>
                   )}
@@ -1007,8 +1005,7 @@ export const PhaseDiagramModal: React.FC = () => {
                         <Waves className="w-4 h-4 cb-text-accent" />
                       )}
                       <span className="font-semibold text-slate-100">
-                        pH {probeInfo.ph.toFixed(1)} · E = {probeInfo.eShe >= 0 ? '+' : ''}
-                        {probeInfo.eShe.toFixed(2)} V → 优势相：
+                        <CbDotText text={`pH ${probeInfo.ph.toFixed(1)} · E = ${probeInfo.eShe >= 0 ? '+' : ''}${probeInfo.eShe.toFixed(2)} V → 优势相：`} />
                         <span className="font-mono cb-text-warn ml-1">{probeInfo.species.formula}</span>
                       </span>
                     </div>
@@ -1024,7 +1021,7 @@ export const PhaseDiagramModal: React.FC = () => {
                       {DOMAIN_COLORS[probeInfo.species.domain].label}
                     </span>
                   </div>
-                  <div className="text-slate-300">{probeInfo.species.nameZh} · {probeInfo.waterStatusZh}</div>
+                  <div className="text-slate-300"><CbDotText text={`${probeInfo.species.nameZh} · ${probeInfo.waterStatusZh}`} /></div>
                   <div className="text-slate-400">{probeInfo.adviceZh}</div>
                 </div>
               </div>

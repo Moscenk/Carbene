@@ -1,4 +1,5 @@
 import { setUserOverrideName } from '../kernel/userOverrides';
+import { CbDotText } from './CbChip';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -564,7 +565,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                 </div>
               </div>
               <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 font-mono">
-                频率 ν ≈ {freqTHz} THz · E = hc/λ
+                <CbDotText text={`频率 ν ≈ ${freqTHz} THz · E = hc/λ`} />
               </div>
             </div>
 
@@ -796,9 +797,10 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
           {expComparison && expSpec && (
             <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate">
-                  实测镜像对照 · {expSpec.title}
-                </span>
+                <CbDotText
+                  text={`实测镜像对照 · ${expSpec.title}`}
+                  className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate"
+                />
                 <span
                   className={`px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 ${
                     expComparison.matchScorePct >= 75
@@ -862,7 +864,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                 </div>
                 <div className="font-mono text-[10.5px] text-slate-300 leading-relaxed">
                   {spec.hnmr.length > 0
-                    ? spec.hnmr.slice(0, 8).map((p) => `${p.shiftPpm.toFixed(2)} (${p.multiplicity}, ${p.protons}H)`).join(' · ')
+                    ? <CbDotText text={spec.hnmr.slice(0, 8).map((p) => `${p.shiftPpm.toFixed(2)} (${p.multiplicity}, ${p.protons}H)`).join(' · ')} />
                     : '无质子信号'}
                 </div>
               </div>
@@ -884,7 +886,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                 </div>
                 <div className="font-mono text-[10.5px] text-slate-300 leading-relaxed">
                   {spec.ir.peaks.length > 0
-                    ? spec.ir.peaks.slice(0, 8).map((p) => `${Math.round(p.wavenumber)} cm⁻¹`).join(' · ')
+                    ? <CbDotText text={spec.ir.peaks.slice(0, 8).map((p) => `${Math.round(p.wavenumber)} cm⁻¹`).join(' · ')} />
                     : '无显著红外特征峰'}
                 </div>
               </div>
@@ -895,7 +897,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                     <button type="button" onClick={() => setSpecSubTab('hrms')} className="text-[10px] cb-text-accent hover:underline">展开谱图</button>
                   </div>
                   <div className="font-mono text-[10.5px] text-slate-300 leading-relaxed">
-                    基峰 m/z {hrmsPattern.basePeakMz.toFixed(4)} · {hrmsPattern.peaks.slice(0, 4).map((p) => `${p.mz.toFixed(3)} (${p.relIntensityPct.toFixed(0)}%)`).join(' · ')}
+                    <CbDotText text={`基峰 m/z ${hrmsPattern.basePeakMz.toFixed(4)} · ${hrmsPattern.peaks.slice(0, 4).map((p) => `${p.mz.toFixed(3)} (${p.relIntensityPct.toFixed(0)}%)`).join(' · ')}`} />
                   </div>
                 </div>
               )}
@@ -1144,8 +1146,8 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                   <div className="cb-text-success font-semibold">{hrmsPattern.basePeakMz.toFixed(5)}</div>
                 </div>
                 <div className="p-2 rounded bg-slate-950 border border-slate-800">
-                  <div className="text-slate-400">分子式 · 不饱和度 RDB</div>
-                  <div className="text-slate-100">{hrmsPattern.formula} · {hrmsPattern.rdb}</div>
+                  <div className="text-slate-400"><CbDotText text="分子式 · 不饱和度 RDB" /></div>
+                  <div className="text-slate-100"><CbDotText text={`${hrmsPattern.formula} · ${hrmsPattern.rdb}`} /></div>
                 </div>
               </div>
 
@@ -1498,9 +1500,10 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                   <>
                     <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-2.5 space-y-1.5 select-text">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-100 truncate">
-                          当前分子理化参数 · {activeNode.title}
-                        </span>
+                        <CbDotText
+                          text={`当前分子理化参数 · ${activeNode.title}`}
+                          className="font-semibold text-slate-100 truncate"
+                        />
                         <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] cb-text-accent shrink-0">
                           {summary.formula}
                         </span>
@@ -1700,7 +1703,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                                   {condRecs.map((rec, rIdx) => (
                                     <div key={rIdx} className="rounded bg-slate-900/70 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] space-y-0.5">
                                       <div className="font-semibold text-slate-200">{rec.goal}：{rec.recommendedBaseOrReagent}</div>
-                                      <div className="text-slate-400">{rec.solvent} · {rec.tempRange}</div>
+                                      <div className="text-slate-400"><CbDotText text={`${rec.solvent} · ${rec.tempRange}`} /></div>
                                       <div className="text-slate-300">{rec.rationale}</div>
                                     </div>
                                   ))}
@@ -1727,7 +1730,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-slate-100">相态与温度尺</span>
                             <span className="font-mono cb-text-accent">
-                              {ph.badge} {ph.labelZh} · {ph.sourceLabel}
+                              <CbDotText text={`${ph.badge} ${ph.labelZh} · ${ph.sourceLabel}`} />
                             </span>
                           </div>
                           <div className="relative h-4 rounded bg-slate-900 border border-slate-800 overflow-hidden">
@@ -1876,7 +1879,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                       className="cb-btn-secondary px-2.5 py-1 rounded inline-flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]"
                     >
                       <Wrench className="w-3 h-3" />
-                      打开顶部工具箱 · 晶体场 CFT
+                      <CbDotText text="打开顶部工具箱 · 晶体场 CFT" />
                     </button>
                   </div>
                 ) : (
@@ -1891,7 +1894,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                         </span>
                       </div>
                       <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                        配位原子：{detectedComplex.donorSummary} · 推断构型：
+                        <CbDotText text={`配位原子：${detectedComplex.donorSummary} · 推断构型：`} />
                         {detectedComplex.detectedGeom === 'octahedral'
                           ? '八面体 Oh'
                           : detectedComplex.detectedGeom === 'square_planar'
@@ -1913,13 +1916,13 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                           />
                           <div className="space-y-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
                             <div className="font-semibold text-slate-100">
-                              {detectedComplex.detectedMetalSpec?.label} · {detectedComplex.detectedLigandSpec.formula} 估算：{detectedComplex.analysis.observedColorName} ({detectedComplex.analysis.spinState})
+                              <CbDotText text={`${detectedComplex.detectedMetalSpec?.label} · ${detectedComplex.detectedLigandSpec.formula} 估算：${detectedComplex.analysis.observedColorName} (${detectedComplex.analysis.spinState})`} />
                             </div>
                             <div className="font-mono cb-text-accent">
-                              Δ = {detectedComplex.analysis.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ {detectedComplex.analysis.lambdaAbsNm ? `${detectedComplex.analysis.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}
+                              <CbDotText text={`Δ = ${detectedComplex.analysis.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ ${detectedComplex.analysis.lambdaAbsNm ? `${detectedComplex.analysis.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}`} />
                             </div>
                             <div className="font-mono text-slate-400">
-                              μ = {detectedComplex.analysis.magneticMomentBM.toFixed(2)} BM · JT: {detectedComplex.analysis.jahnTeller}
+                              <CbDotText text={`μ = ${detectedComplex.analysis.magneticMomentBM.toFixed(2)} BM · JT: ${detectedComplex.analysis.jahnTeller}`} />
                             </div>
                           </div>
                         </div>
@@ -2014,9 +2017,10 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
       headerContent={
         <div className="min-w-0 flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 cb-text-accent shrink-0" />
-          <span className="text-xs font-semibold text-slate-100 truncate">
-            多功能查看器 · {titleLabel}
-          </span>
+          <CbDotText
+            text={`多功能查看器 · ${titleLabel}`}
+            className="text-xs font-semibold text-slate-100 truncate"
+          />
         </div>
       }
     >

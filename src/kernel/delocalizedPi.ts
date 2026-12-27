@@ -917,10 +917,9 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     };
 
     let chosenSol = allMaxSolutions[0];
-    const coveredRingIdx = new Set<number>();
 
     if (allMaxSolutions.length === 1) {
-      for (const ci of chosenSol.indices) coveredRingIdx.add(ci);
+      // 唯一最大 Clar 解：仅 chosenSol.indices 中的环画 Clar 圆圈。
     } else {
       // 多解情形：优先识别 (A) 单六隅体线性迁移链（萘/蒽/并四苯等）；(B) 同步多六隅体迁移解对（晕苯/六螺烯等）
       let handledMigration = false;
@@ -956,7 +955,8 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
           if (pathIdx.length === mobileList.length) {
             const startSol = allMaxSolutions.find((s) => s.indices[0] === startEnd);
             if (startSol) chosenSol = startSol;
-            for (const ci of pathIdx) coveredRingIdx.add(ci);
+            // 注意：迁移箭头经过的环不等于 Clar 圆圈所在环！只有 chosenSol.indices 画圆圈；
+            // 其余迁移目标环必须保留 chosenSol.matching 的局域双键（如萘：1 圈 6π + 2 根双键 4π = 10π）。
             clarMigrationArrows.push({
               ringAtomSeq: pathIdx.map((ci) => candidates[ci].ring.atomIds),
               tooltip: `Clar 迁移芳香六隅体（1 个 π-六隅体在 ${pathIdx.length} 个并环间共振迁移）`,
@@ -1001,7 +1001,6 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
           chosenSol = bestPair.sol;
           // 多六隅体体系（如六螺烯 26π = 3×6 + 4×2、晕苯 24π = 3×6 + 3×2）：
           // 仅对画有六隅体圆圈的环隐藏双键，空环外侧的剩余局域双键必须保留以严格满足总 π 电子守恒。
-          for (const ci of chosenSol.indices) coveredRingIdx.add(ci);
           for (const [u, v] of bestPair.pairs) {
             clarMigrationArrows.push({
               ringAtomSeq: [candidates[u].ring.atomIds, candidates[v].ring.atomIds],
@@ -1012,7 +1011,6 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
           // 兜底：选 outerScore 最高的解
           allMaxSolutions.sort((a, b) => b.outerScore - a.outerScore);
           chosenSol = allMaxSolutions[0];
-          for (const ci of chosenSol.indices) coveredRingIdx.add(ci);
         }
       }
     }
@@ -1021,10 +1019,11 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     for (const ci of chosenSol.indices) {
       finalSelectedRings.push(candidates[ci].ring);
     }
-    for (const ci of coveredRingIdx) {
+    // 只有实际画有 Clar 圆圈的环（chosenSol.indices）隐藏环内双键；
+    // 迁移箭头经过但未画圆圈的环不能隐藏双键，否则会丢失 π 电子（萘/蒽等线性并苯历史缺陷）。
+    for (const ci of chosenSol.indices) {
       for (const bid of candidates[ci].ring.bondIds) coveredBondIds.add(bid);
     }
-    // 仅在未被 Clar 圆圈或迁移箭头覆盖的剩余区域画局域双键；迁移环内的边全部画单键避免与迁移箭头冲突
     for (const e of compEdges) {
       if (coveredBondIds.has(e.id)) {
         clarBondOrderOverrides.set(e.id, 1);

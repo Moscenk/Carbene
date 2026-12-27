@@ -831,6 +831,66 @@ pub fn predict_reactivity_offline_impl(
     predict_reactivity_from_path(&path, &g)
 }
 
+pub fn resolve_barrier_model_path(app: &AppHandle) -> Option<PathBuf> {
+    resolve_suite_model_path(app, "Barrier-GNN", "barrier_gnn.onnx")
+}
+
+/// L4b Native Desktop ONNX Barrier-GNN Adapter implementing `chem_core::EnergyScorer`.
+/// Keeps `chem-core` 100% pure Rust (zero `ort` dependency) while injecting neural barrier
+/// refinement into covalent organic reaction pathways when `barrier_gnn.onnx` is installed.
+pub struct OnnxBarrierScorer {
+    model_path: PathBuf,
+}
+
+impl OnnxBarrierScorer {
+    pub fn new(model_path: PathBuf) -> Self {
+        Self { model_path }
+    }
+}
+
+impl chem_core::EnergyScorer for OnnxBarrierScorer {
+    fn name(&self) -> &'static str {
+        "onnx-barrier-gnn-l4b"
+    }
+
+    fn score_candidate(
+        &self,
+        cand: &mut chem_core::GraphRxnCandidate,
+        _speciation: &chem_core::SpeciationReport,
+    ) {
+        let is_organic_covalent = matches!(
+            cand.kind.as_str(),
+            "sn2_substitution"
+                | "e2_elimination"
+                | "nucleophilic_addition"
+                | "electrophilic_addition"
+                | "diels_alder"
+                | "condensation_elimination"
+        );
+        if !is_organic_covalent || cand.product_graphs.is_empty() {
+            return;
+        }
+        // Pick largest organic product graph (C-containing, 1..=128 atoms)
+        let target = cand
+            .product_graphs
+            .iter()
+            .filter(|g| !g.atoms.is_empty() && g.atoms.len() <= 128 && g.atoms.iter().any(|a| a.atomic_num == 6))
+            .max_by_key(|g| g.atoms.len());
+        let Some(prod_g) = target else {
+            return;
+        };
+        if let Ok(pred) = predict_barrier_from_path(&self.model_path, prod_g) {
+            let gnn_b = pred.barrier_kj_mol;
+            if gnn_b.is_finite() && (10.0..=250.0).contains(&gnn_b) {
+                let phys_b = cand.delta_g_dagger_kj_mol.unwrap_or(75.0);
+                // Conservative physics-anchored neural blend (55% BEP/Eyring + 45% Barrier-GNN)
+                let blended = ((phys_b * 0.55 + gnn_b * 0.45) * 10.0).round() / 10.0;
+                cand.delta_g_dagger_kj_mol = Some(blended);
+            }
+        }
+    }
+}
+
 pub fn predict_barrier_offline_impl(
     app: &AppHandle,
     smiles: &str,

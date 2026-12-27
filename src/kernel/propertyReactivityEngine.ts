@@ -424,7 +424,8 @@ export function buildKineticFromBarrier(
     reactionClass,
     deltaGKjMol: Math.round(deltaGKjMol * 10) / 10,
     deltaGDaggerKjMol: Math.round(safeBarrier * 10) / 10,
-    halfLifeSeconds: Number.isFinite(halfLifeS) ? Math.round(halfLifeS * 100) / 100 : null,
+    // 禁止把 <5 ms 的半衰期四舍五入成 0：0 会在观察窗策略里被误判为“未计算”。
+    halfLifeSeconds: Number.isFinite(halfLifeS) ? Number(halfLifeS.toPrecision(6)) : null,
     tempK: t,
     halfLifeLabel,
     kineticVerdict,

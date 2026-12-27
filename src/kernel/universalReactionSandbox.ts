@@ -3374,6 +3374,7 @@ function deduceUniverseSandboxReactionInner(
           confidenceTier: primaryPw.confidenceTier,
           kineticsSummary: kinStr,
           deltaGDaggerKjMol: primaryPw.kinetics?.deltaGDaggerKjMol,
+          halfLifeSeconds: primaryPw.kinetics?.halfLifeSeconds,
           halfLifeLabel: primaryPw.kinetics?.halfLifeLabel,
           curvedArrowSuggestions: layer0.curvedArrowSuggestions,
           recommendedSolvent: layer0.recommendedSolvent,
@@ -3424,6 +3425,7 @@ function deduceUniverseSandboxReactionInner(
             reactionClass: primaryPw.reactionClass,
             deltaGKjMol: bestGen.deltaGKjMol ?? primaryPw.deltaGKjMol ?? undefined,
             deltaGDaggerKjMol: bestGen.deltaGDaggerKjMol ?? primaryPw.kinetics?.deltaGDaggerKjMol,
+            halfLifeSeconds: primaryPw.kinetics?.halfLifeSeconds,
             halfLifeLabel: primaryPw.kinetics?.halfLifeLabel,
             summary: `${primaryPw.summary} 已由纯 Rust 通用图变换引擎按元素与电荷守恒计算生成产物（ΔG ≈ ${bestGen.deltaGKjMol?.toFixed(1)} kJ/mol）。`,
             safetyWarning:
@@ -3464,6 +3466,7 @@ function deduceUniverseSandboxReactionInner(
       confidenceTier: layer0.confidenceTier,
       kineticsSummary: kinStr,
       deltaGDaggerKjMol: primaryPw.kinetics?.deltaGDaggerKjMol,
+      halfLifeSeconds: primaryPw.kinetics?.halfLifeSeconds,
       halfLifeLabel: primaryPw.kinetics?.halfLifeLabel,
       curvedArrowSuggestions: layer0.curvedArrowSuggestions,
       recommendedSolvent: layer0.recommendedSolvent,

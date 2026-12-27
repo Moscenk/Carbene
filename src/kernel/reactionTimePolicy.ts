@@ -28,6 +28,12 @@ export function clampReactionHalfLifeThresholdSec(raw: unknown): number {
 }
 
 export function formatReactionHalfLifeThreshold(seconds: number): string {
+  const raw = Number(seconds);
+  if (Number.isFinite(raw) && raw >= 0 && raw < 60) {
+    if (raw < 1e-3) return '< 1 ms';
+    if (raw < 1) return `${Math.max(1, Math.round(raw * 1000))} ms`;
+    return `${raw < 10 ? raw.toFixed(1) : Math.round(raw)} s`;
+  }
   const s = clampReactionHalfLifeThresholdSec(seconds);
   if (s < 3600) return `${Math.round(s / 60)} 分钟`;
   if (s < 86400) return `${(s / 3600).toFixed(s % 3600 === 0 ? 0 : 1)} 小时`;
@@ -44,8 +50,10 @@ export function findMatchingHalfLifePresetIndex(seconds: number): number {
 
 /** 24 h 等观察窗内的累计转化率（一级动力学近似，仅供 UI/策略参考；半衰期未知返回 null） */
 export function conversionWithinWindow(halfLifeSeconds: number | null | undefined, windowSeconds: number): number | null {
-  if (halfLifeSeconds === null || halfLifeSeconds === undefined || !Number.isFinite(halfLifeSeconds) || halfLifeSeconds <= 0) return null;
+  if (halfLifeSeconds === null || halfLifeSeconds === undefined || !Number.isFinite(halfLifeSeconds) || halfLifeSeconds < 0) return null;
   const w = clampReactionHalfLifeThresholdSec(windowSeconds);
+  // 0 秒表示数值上已瞬时完成（<1 ms 的极快反应），不是“未计算”。
+  if (halfLifeSeconds === 0) return 1;
   return 1 - Math.pow(2, -w / halfLifeSeconds);
 }
 
@@ -87,13 +95,14 @@ export const INERT_ONE_YEAR_SECONDS = 365 * 86400;
 
 export function classifyReactionTimescale(halfLifeSeconds: number | null | undefined, thresholdSeconds: number): ReactionTimescaleClassification {
   const threshold = clampReactionHalfLifeThresholdSec(thresholdSeconds);
-  const h = halfLifeSeconds !== null && halfLifeSeconds !== undefined && Number.isFinite(halfLifeSeconds) && halfLifeSeconds > 0 ? halfLifeSeconds : null;
+  const h = halfLifeSeconds !== null && halfLifeSeconds !== undefined && Number.isFinite(halfLifeSeconds) && halfLifeSeconds >= 0 ? halfLifeSeconds : null;
   const conversion = conversionWithinWindow(h, threshold);
   if (h === null) {
     return { zone: 'unknown', halfLifeSeconds: null, thresholdSeconds: threshold, conversion: null, reason: '半衰期未计算，不能判定时间尺度，请在扩展信息中手动确认' };
   }
   if (h <= threshold) {
-    return { zone: 'reactive', halfLifeSeconds: h, thresholdSeconds: threshold, conversion, reason: `半衰期 ${formatReactionHalfLifeThreshold(h)} 在观察窗 ${formatReactionHalfLifeThreshold(threshold)} 内（窗口内转化率约 ${((conversion ?? 0) * 100).toFixed(1)}%），按可反应处理` };
+    const halfLifeText = h === 0 ? '< 1 ms（瞬时）' : formatReactionHalfLifeThreshold(h);
+    return { zone: 'reactive', halfLifeSeconds: h, thresholdSeconds: threshold, conversion, reason: `半衰期 ${halfLifeText} 在观察窗 ${formatReactionHalfLifeThreshold(threshold)} 内（窗口内转化率约 ${((conversion ?? 0) * 100).toFixed(1)}%），按可反应处理` };
   }
   if (h <= INERT_ONE_YEAR_SECONDS) {
     return { zone: 'slow_gray', halfLifeSeconds: h, thresholdSeconds: threshold, conversion, reason: `极缓慢/长期风险灰区：半衰期 ${formatReactionHalfLifeThreshold(h)} 超过观察窗 ${formatReactionHalfLifeThreshold(threshold)} 但不足 1 年（窗口内转化率约 ${((conversion ?? 0) * 100).toFixed(1)}%）；可能需加热加速，长期存放/安全评估仍需注意，仅在扩展信息显示，手动确认可写入` };

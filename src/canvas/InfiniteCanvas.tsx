@@ -49,6 +49,7 @@ import {
 } from 'lucide-react';
 import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
 import { ReactionDetailFrame } from '../ui/ReactionDetailFrame';
+import { CbChip, CbDotText } from '../ui/CbChip';
 import { subscribeWidgetPortalHost } from '../ui/widgetPortalHost';
 import {
   expandGraphHydrogensForDisplay,
@@ -676,7 +677,9 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   // ITS-90 规范化温度档位（Sn/Al/Cu 熔点等整数摄氏度预设）；档位边界取相邻预设的几何/算术中点。
-  const TEMP_TIER_BOUNDS_K = [136.2, 234.2, 285.7, 335.7, 439.2, 719.2, 1145.7];
+  // 精确中点（°C → K）：-137 / -39 / 12.5 / 62.5 / 166 / 446 / 872.5 °C
+  // 禁止先把 K 四舍五入到 1 位小数，否则换算回 °C 会出现 -136.95 这类 .05 误差
+  const TEMP_TIER_BOUNDS_K = [136.15, 234.15, 285.65, 335.65, 439.15, 719.15, 1145.65];
   const getTempStatusMeta = (k: number) => {
     if (k < TEMP_TIER_BOUNDS_K[0]) return { label: '超低温', tone: 'cb-tier-temp0-soft cb-tier-temp0-border cb-tier-temp0', icon: 'snowflake' as const };
     if (k < TEMP_TIER_BOUNDS_K[1]) return { label: '低温', tone: 'cb-tier-temp1-soft cb-tier-temp1-border cb-tier-temp1', icon: 'snowflake' as const };
@@ -754,7 +757,7 @@ export const InfiniteCanvas: React.FC = () => {
     );
   };
 
-  const TEMP_PRESET_KS = [77.15, 136.2, 195.15, 234.2, 273.15, 285.7, 298.15, 335.7, 373.15, 439.2, 505.15, 719.2, 933.15, 1145.7, 1358.15] as const;
+  const TEMP_PRESET_KS = [77.15, 136.15, 195.15, 234.15, 273.15, 285.65, 298.15, 335.65, 373.15, 439.15, 505.15, 719.15, 933.15, 1145.65, 1358.15] as const;
   const tempRawInUnit = (k: number): number =>
     tempUnit === 'C' ? k - 273.15 : tempUnit === 'F' ? ((k - 273.15) * 9) / 5 + 32 : k;
   const useSciTemp = TEMP_PRESET_KS.some((k) => Math.abs(tempRawInUnit(k)) >= 10000);
@@ -2449,7 +2452,7 @@ export const InfiniteCanvas: React.FC = () => {
           <div className="px-2.5 py-1.5 space-y-1.5 bg-[var(--cb-surface)]">
             {activeReportEdge?.user_edited && (
               <div className="rounded px-2 py-1 cb-tone-warn border flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
-                <span className="font-semibold truncate">已编辑 · 含人工修改，请注意核验</span>
+                <CbDotText text="已编辑 · 含人工修改，请注意核验" className="font-semibold" />
                 <button
                   type="button"
                   onClick={() => {
@@ -2565,9 +2568,11 @@ export const InfiniteCanvas: React.FC = () => {
                 parts.push(`hν ${usedCond.wavelengthNm} nm`);
               }
               return (
-                <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] font-mono leading-snug">
+                <div className="flex flex-wrap items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] font-mono leading-snug">
                   <span className="font-sans font-semibold text-[var(--cb-ink)] mr-1">条件：</span>
-                  {parts.join(' · ')}
+                  {parts.map((part, partIdx) => (
+                    <CbChip key={`${part}-${partIdx}`}>{part}</CbChip>
+                  ))}
                 </div>
               );
             })()}
@@ -2798,14 +2803,14 @@ export const InfiniteCanvas: React.FC = () => {
                             {effectiveTier === 'blocked'
                               ? '确定性拦截'
                               : hasThermoDivergence
-                                ? '方法分歧 · 谨慎参考'
+                                ? <CbDotText text="方法分歧 · 谨慎参考" />
                                 : fellBackToL1Est
-                                  ? '中确定度 · 估算'
+                                  ? <CbDotText text="中确定度 · 估算" />
                                   : effectiveTier === 'high'
                                     ? '高确定度'
                                     : effectiveTier === 'competing'
                                       ? '多路径竞争'
-                                      : '低确定度 · 建议复核'}
+                                      : <CbDotText text="低确定度 · 建议复核" />}
                           </span>
                         )}
                         {reportViewMode === 'audit' && (
@@ -3037,9 +3042,10 @@ export const InfiniteCanvas: React.FC = () => {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <span className="font-semibold text-[var(--cb-ink)]">热力学与动力学</span>
-                          <span className="text-[var(--cb-ink-muted)] font-mono">
-                            {formatTempDisplay(usedCond.tempK, tempUnit)} · {formatSolventLabelZh(usedCond.solvent, effectiveReportTitle)}
-                          </span>
+                          <CbDotText
+                            text={`${formatTempDisplay(usedCond.tempK, tempUnit)} · ${formatSolventLabelZh(usedCond.solvent, effectiveReportTitle)}`}
+                            className="text-[var(--cb-ink-muted)] font-mono"
+                          />
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           {canDrawProfile && (
@@ -3091,28 +3097,49 @@ export const InfiniteCanvas: React.FC = () => {
                               : 'ΔG 未知（缺失基线）'}
                           </span>
                         ) : primaryDg !== null ? (
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-mono border ${
-                              hasThermoDivergence ? 'cb-tone-warn' : 'cb-tone-success'
-                            }`}
-                          >
-                            ΔG ≈ {primaryDg > 0 ? '+' : ''}
-                            {primaryDg} kJ/mol{primaryDgSource && reportViewMode === 'audit' ? ` · ${primaryDgSource}` : ''}
-                          </span>
+                          <>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-mono border ${
+                                hasThermoDivergence ? 'cb-tone-warn' : 'cb-tone-success'
+                              }`}
+                            >
+                              ΔG ≈ {primaryDg > 0 ? '+' : ''}
+                              {primaryDg} kJ/mol
+                            </span>
+                            {primaryDgSource && reportViewMode === 'audit' ? <CbChip>{primaryDgSource}</CbChip> : null}
+                          </>
                         ) : null}
 
                         {realBarrier !== null ? (
-                          <span
-                            title={s2?.kineticVerdict || 'GFN2-xTB --path 过渡态实算活化自由能垒'}
-                            className="px-2 py-0.5 rounded-full cb-tone-accent border font-mono"
-                          >
-                            ΔG‡ ≈ {realBarrier} kJ/mol{reportViewMode === 'audit' ? ' · GFN2-xTB' : ''}
-                          </span>
+                          <>
+                            <span
+                              title={s2?.kineticVerdict || 'GFN2-xTB --path 过渡态实算活化自由能垒'}
+                              className="px-2 py-0.5 rounded-full cb-tone-accent border font-mono"
+                            >
+                              ΔG‡ ≈ {realBarrier} kJ/mol
+                            </span>
+                            {reportViewMode === 'audit' ? <CbChip>GFN2-xTB</CbChip> : null}
+                          </>
                         ) : estBarrier !== null ? (
-                          <span className="px-2 py-0.5 rounded-full cb-tone-kinetics border font-mono">
-                            ΔG‡ ≈ {estBarrier} kJ/mol
-                            {lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}
-                          </span>
+                          <>
+                            <span className="px-2 py-0.5 rounded-full cb-tone-kinetics border font-mono">
+                              ΔG‡ ≈ {estBarrier} kJ/mol
+                            </span>
+                            {lastSandboxReport.halfLifeLabel
+                              ? lastSandboxReport.halfLifeLabel
+                                  .split('·')
+                                  .map((part) => part.trim())
+                                  .filter(Boolean)
+                                  .map((part, partIdx) => (
+                                    <span
+                                      key={`half-life-chip-${partIdx}`}
+                                      className="cb-keep-border px-1.5 py-0.5 rounded border cb-border-kinetics-soft font-mono text-[var(--cb-ink-muted)]"
+                                    >
+                                      {part}
+                                    </span>
+                                  ))
+                              : null}
+                          </>
                         ) : null}
                       </div>
 
@@ -3204,7 +3231,7 @@ export const InfiniteCanvas: React.FC = () => {
                                   <div className="font-semibold cb-text-accent">{eqSummary.systemLabelZh}</div>
                                   <div className="flex items-center gap-2 flex-wrap font-mono text-[var(--cb-ink)]">
                                     <span>K = {eqSummary.kFormatted}</span>
-                                    <span>·</span>
+                                    <span className="cb-sep-box" aria-hidden="true" />
                                     {isVirtuallyIrreversible ? (
                                       <span className="cb-text-success font-sans">热力学强倾向正向，近似完全转化</span>
                                     ) : (
@@ -3212,7 +3239,7 @@ export const InfiniteCanvas: React.FC = () => {
                                     )}
                                     {eqSummary.inversionTempK !== null && (
                                       <>
-                                        <span>·</span>
+                                        <span className="cb-sep-box" aria-hidden="true" />
                                         <span className="cb-text-warn">反转零点 T* ≈ {eqSummary.inversionTempK} K</span>
                                       </>
                                     )}
@@ -3325,7 +3352,7 @@ export const InfiniteCanvas: React.FC = () => {
                               : '将全部产物与副产物接入同一反应边写入画布'
                           }
                         >
-                          {allWritten ? '已写入 · 定位' : '写入全套产物'}
+                          {allWritten ? <CbDotText text="已写入 · 定位" /> : '写入全套产物'}
                         </button>
                       );
                     })()}
@@ -3386,7 +3413,7 @@ export const InfiniteCanvas: React.FC = () => {
                               return (
                                 <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] leading-snug">
                                   {prodPhase?.reason ? `相态依据：${prodPhase.reason}` : ''}
-                                  {prodPhase?.reason && uniqueNote ? ' · ' : ''}
+                                  {prodPhase?.reason && uniqueNote ? <span className="cb-sep-box mx-1" aria-hidden="true" /> : null}
                                   {uniqueNote}
                                 </div>
                               );
@@ -3573,14 +3600,14 @@ export const InfiniteCanvas: React.FC = () => {
                                           <span className="font-mono cb-text-accent">
                                             ΔG ≈ {cand.deltaGKjMol > 0 ? '+' : ''}
                                             {cand.deltaGKjMol} kJ/mol
-                                            {reportViewMode === 'audit' ? ` · ${cand.deltaGSource}` : ''}
+                                            {reportViewMode === 'audit' ? <CbChip className="ml-1">{cand.deltaGSource}</CbChip> : null}
                                           </span>
                                         )}
                                         {!cand.atomMismatchWarning && (
                                           cand.deltaGDaggerKjMol != null && Number.isFinite(cand.deltaGDaggerKjMol) ? (
                                             <span className="font-mono cb-text-warn">
                                               ΔG‡ ≈ {cand.deltaGDaggerKjMol} kJ/mol
-                                              {reportViewMode === 'audit' ? ` · ${cand.barrierSource || 'Barrier-GNN'}` : ''}
+                                              {reportViewMode === 'audit' ? <CbChip className="ml-1">{cand.barrierSource || 'Barrier-GNN'}</CbChip> : null}
                                             </span>
                                           ) : (
                                             <span className="font-mono text-[var(--cb-ink-muted)]">ΔG‡ 未计算</span>
@@ -3599,7 +3626,7 @@ export const InfiniteCanvas: React.FC = () => {
                                         title={`该候选未通过原子守恒或价态校验（${cand.atomMismatchWarning}），已禁止写入画布`}
                                         className="shrink-0 px-2 py-0.5 rounded cb-tone-danger border text-[calc(0.625rem*var(--cb-text-scale))] cursor-not-allowed select-none"
                                       >
-                                        已拦截 · 禁止写入
+                                        <CbDotText text="已拦截 · 禁止写入" />
                                       </span>
                                     ) : (
                                       <button
@@ -3715,7 +3742,7 @@ export const InfiniteCanvas: React.FC = () => {
                     {showExtraCandidatesHere && s2.aiCandidates && (
                       <div className="space-y-1 pt-1">
                         <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">
-                          多模型排序候选 · 前 {Math.min(10, s2.aiCandidates.length)} 种
+                          <CbDotText text={`多模型排序候选 · 前 ${Math.min(10, s2.aiCandidates.length)} 种`} />
                         </div>
                         {s2.aiCandidates.slice(0, 10).map((cand, idx) => (
                           <div
@@ -3760,7 +3787,7 @@ export const InfiniteCanvas: React.FC = () => {
                                 title={`该候选未通过原子守恒或价态校验（${cand.atomMismatchWarning}），已禁止写入画布`}
                                 className="shrink-0 px-2 py-0.5 rounded cb-tone-danger border text-[calc(0.625rem*var(--cb-text-scale))] cursor-not-allowed select-none"
                               >
-                                已拦截 · 禁止写入
+                                <CbDotText text="已拦截 · 禁止写入" />
                               </span>
                             ) : (
                               <button
@@ -4982,11 +5009,14 @@ export const InfiniteCanvas: React.FC = () => {
                   }`}
                 >
                   ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}
-                  {edgeThermo.deltaGKjMol.toFixed(1)}
-                  {edgeThermo.deltaGDaggerKjMol != null
-                    ? ` · ΔG‡ ${edgeThermo.deltaGDaggerKjMol.toFixed(0)}`
-                    : ''}{' '}
+                  {edgeThermo.deltaGKjMol.toFixed(1)}{' '}
                   kJ/mol ({edgeThermo.source})
+                  {edgeThermo.deltaGDaggerKjMol != null && (
+                    <>
+                      <span className="cb-sep-box mx-1" aria-hidden="true" />
+                      ΔG‡ {edgeThermo.deltaGDaggerKjMol.toFixed(0)}
+                    </>
+                  )}
                 </div>
               )}
               {isEdgeDropHover && (
@@ -5017,12 +5047,12 @@ export const InfiniteCanvas: React.FC = () => {
                   }
                 >
                   {edge.missing_reactants && edge.missing_reactants.length > 0
-                    ? `反应物不全 · 点击补齐 (${edge.missing_reactants.map((m) => m.title).join('、')})`
+                    ? <CbDotText text={`反应物不全 · 点击补齐 (${edge.missing_reactants.map((m) => m.title).join('、')})`} />
                     : edge.missing_products && edge.missing_products.length > 0
-                      ? `产物不全 · 点击补齐重算`
+                      ? <CbDotText text="产物不全 · 点击补齐重算" />
                       : edge.stoich_warning
-                        ? `${edge.stoich_warning} · 点击重算`
-                        : '待重算 · 点击恢复实线'}
+                        ? <CbDotText text={`${edge.stoich_warning} · 点击重算`} />
+                        : <CbDotText text="待重算 · 点击恢复实线" />}
                 </button>
               )}
               {(() => {
@@ -5099,7 +5129,7 @@ export const InfiniteCanvas: React.FC = () => {
                       className="font-mono truncate"
                       style={{ color: 'var(--cb-node-border-photon)' }}
                     >
-                      {nmVal ? `${nmVal} nm · ${band}` : '光照'}
+                      {nmVal ? <CbDotText text={`${nmVal} nm · ${band}`} /> : '光照'}
                     </span>
                   </button>
                 );
@@ -5372,11 +5402,14 @@ export const InfiniteCanvas: React.FC = () => {
                 }`}
               >
                 ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}
-                {edgeThermo.deltaGKjMol.toFixed(1)}
-                {edgeThermo.deltaGDaggerKjMol != null
-                  ? ` · ΔG‡ ${edgeThermo.deltaGDaggerKjMol.toFixed(0)}`
-                  : ''}{' '}
+                {edgeThermo.deltaGKjMol.toFixed(1)}{' '}
                 kJ/mol ({edgeThermo.source})
+                {edgeThermo.deltaGDaggerKjMol != null && (
+                  <>
+                    <span className="cb-sep-box mx-1" aria-hidden="true" />
+                    ΔG‡ {edgeThermo.deltaGDaggerKjMol.toFixed(0)}
+                  </>
+                )}
               </div>
             )}
             </React.Fragment>
@@ -5429,7 +5462,7 @@ export const InfiniteCanvas: React.FC = () => {
                     {n.title}
                   </span>
                   <span className="px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono font-medium bg-slate-800 text-slate-300 shrink-0">
-                    原料汇总 · {stoichText}
+                    <CbDotText text={`原料汇总 · ${stoichText}`} />
                   </span>
                 </div>
                 <div className="flex-1 min-h-0 bg-[#0b1120] relative overflow-hidden">
@@ -6473,14 +6506,14 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   {(
                     [
-                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(136.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(77.15)} 液氮`, dot: 'cb-tier-temp0' },
-                      { k: 195.15, name: '低温', range: `${formatTempBound(136.2)}–${formatTempBound(234.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(195.15)} 干冰浴`, dot: 'cb-tier-temp1' },
-                      { k: 273.15, name: '中低温', range: `${formatTempBound(234.2)}–${formatTempBound(285.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(273.15)} 冰水浴`, dot: 'cb-tier-temp2' },
-                      { k: 298.15, name: '常温', range: `${formatTempBound(285.7)}–${formatTempBound(335.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(298.15)} 室温`, dot: 'cb-tier-temp3' },
-                      { k: 373.15, name: '加热', range: `${formatTempBound(335.7)}–${formatTempBound(439.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(373.15)} 沸水浴`, dot: 'cb-tier-temp4' },
-                      { k: 505.15, name: '中高温', range: `${formatTempBound(439.2)}–${formatTempBound(719.2)} ${tempUnitSuffix}`, ex: `${formatTempTarget(505.15)} 熔融锡`, dot: 'cb-tier-temp5' },
-                      { k: 933.15, name: '高温', range: `${formatTempBound(719.2)}–${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(933.15)} 熔融铝`, dot: 'cb-tier-temp6' },
-                      { k: 1358.15, name: '超高温', range: `≥ ${formatTempBound(1145.7)} ${tempUnitSuffix}`, ex: `${formatTempTarget(1358.15)} 熔融铜`, dot: 'cb-tier-temp7' },
+                      { k: 77.15, name: '超低温', range: `< ${formatTempBound(TEMP_TIER_BOUNDS_K[0])} ${tempUnitSuffix}`, ex: `${formatTempTarget(77.15)} 沸液氮`, dot: 'cb-tier-temp0' },
+                      { k: 195.15, name: '低温', range: `${formatTempBound(TEMP_TIER_BOUNDS_K[0])}–${formatTempBound(TEMP_TIER_BOUNDS_K[1])} ${tempUnitSuffix}`, ex: `${formatTempTarget(195.15)} 干冰浴`, dot: 'cb-tier-temp1' },
+                      { k: 273.15, name: '中低温', range: `${formatTempBound(TEMP_TIER_BOUNDS_K[1])}–${formatTempBound(TEMP_TIER_BOUNDS_K[2])} ${tempUnitSuffix}`, ex: `${formatTempTarget(273.15)} 冰水浴`, dot: 'cb-tier-temp2' },
+                      { k: 298.15, name: '常温', range: `${formatTempBound(TEMP_TIER_BOUNDS_K[2])}–${formatTempBound(TEMP_TIER_BOUNDS_K[3])} ${tempUnitSuffix}`, ex: `${formatTempTarget(298.15)} 室温`, dot: 'cb-tier-temp3' },
+                      { k: 373.15, name: '加热', range: `${formatTempBound(TEMP_TIER_BOUNDS_K[3])}–${formatTempBound(TEMP_TIER_BOUNDS_K[4])} ${tempUnitSuffix}`, ex: `${formatTempTarget(373.15)} 沸水浴`, dot: 'cb-tier-temp4' },
+                      { k: 505.15, name: '中高温', range: `${formatTempBound(TEMP_TIER_BOUNDS_K[4])}–${formatTempBound(TEMP_TIER_BOUNDS_K[5])} ${tempUnitSuffix}`, ex: `${formatTempTarget(505.15)} 熔融锡`, dot: 'cb-tier-temp5' },
+                      { k: 933.15, name: '高温', range: `${formatTempBound(TEMP_TIER_BOUNDS_K[5])}–${formatTempBound(TEMP_TIER_BOUNDS_K[6])} ${tempUnitSuffix}`, ex: `${formatTempTarget(933.15)} 熔融铝`, dot: 'cb-tier-temp6' },
+                      { k: 1358.15, name: '超高温', range: `≥ ${formatTempBound(TEMP_TIER_BOUNDS_K[6])} ${tempUnitSuffix}`, ex: `${formatTempTarget(1358.15)} 熔融铜`, dot: 'cb-tier-temp7' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -6496,7 +6529,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <span className={`font-semibold whitespace-nowrap shrink-0 ${item.dot}`}>{item.name}</span>
                       <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
                         <span>{item.range}</span>
-                        <span className={`cb-keep-border px-1 py-0 border border-current text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                        <span className={`cb-keep-border px-1 py-0 border text-[9.5px] leading-tight whitespace-nowrap text-[var(--cb-ink-muted)] ${item.dot}-border`}>
                           {item.ex}
                         </span>
                       </span>
@@ -6598,7 +6631,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
                         <span>{item.range}</span>
                         {item.ex && (
-                          <span className={`cb-keep-border px-1 py-0 border border-current text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                          <span className={`cb-keep-border px-1 py-0 border text-[9.5px] leading-tight whitespace-nowrap text-[var(--cb-ink-muted)] ${item.dot}-border`}>
                             {item.ex}
                           </span>
                         )}
@@ -6727,7 +6760,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
                         <span>{item.range}</span>
                         {item.ex && (
-                          <span className={`cb-keep-border px-1 py-0 border border-current text-[9.5px] leading-tight whitespace-nowrap ${item.dot}`}>
+                          <span className={`cb-keep-border px-1 py-0 border text-[9.5px] leading-tight whitespace-nowrap text-[var(--cb-ink-muted)] ${item.dot}-border`}>
                             {item.ex}
                           </span>
                         )}
@@ -6775,7 +6808,7 @@ export const InfiniteCanvas: React.FC = () => {
             title="重新打开反应推演报告面板"
           >
             <FlaskConical className="w-3.5 h-3.5 cb-text-accent shrink-0" />
-            <span className="truncate">展开推演报告 · {lastSandboxReport.title}</span>
+            <CbDotText text={`展开推演报告 · ${lastSandboxReport.title}`} className="truncate" />
           </button>
           <button
             type="button"
@@ -7004,7 +7037,7 @@ export const InfiniteCanvas: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full cb-bg-warn-soft hover:cb-bg-warn-soft-hover border cb-border-warn-soft cb-text-warn font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] shadow-xl backdrop-blur-md transition-colors"
               title="上游物质结构或化学计量比已变更，点击按拓扑序一键级联重算全部受影响反应步并恢复实线"
             >
-              <span>全路线待重算 ({dirtyEdgeCount} 步) · 点击同步</span>
+              <CbDotText text={`全路线待重算 (${dirtyEdgeCount} 步) · 点击同步`} />
             </button>
           </div>
         );
@@ -7016,7 +7049,7 @@ export const InfiniteCanvas: React.FC = () => {
           data-layer="overlay"
           className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full cb-bg-accent-soft border cb-border-accent-soft cb-text-accent text-xs font-semibold shadow-lg backdrop-blur-md"
         >
-          鸟瞰定位中 · 移动鼠标瞄准目标位置，松开右键立即着陆
+          <CbDotText text="鸟瞰定位中 · 移动鼠标瞄准目标位置，松开右键立即着陆" />
         </div>
       )}
 

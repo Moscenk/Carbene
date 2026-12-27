@@ -10,6 +10,7 @@ import {
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import { getOnnxModelProvenanceMeta } from '../kernel/webOnnxSuite';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { CbDotText } from './CbChip';
 
 /** 下载进度条：下载中显示百分比与已下载体积，解压/配置中显示阶段文案 */
 function DownloadProgressBar({
@@ -147,7 +148,7 @@ export const LocalEnginesModal: React.FC = () => {
               引擎与组件
             </span>
             <span className="cb-pill-accent px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
-              GFN2-xTB · ReactionT5v2 · OpenBabel
+              <CbDotText text="GFN2-xTB · ReactionT5v2 · OpenBabel" />
             </span>
           </div>
           <button
@@ -240,7 +241,7 @@ export const LocalEnginesModal: React.FC = () => {
                     <span className={pack.installed ? 'cb-text-success font-bold' : 'cb-text-danger font-bold'}>
                       {pack.installed ? '✓' : '✗'}
                     </span>
-                    {pack.label} · {pack.detail}
+                    <CbDotText text={`${pack.label} · ${pack.detail}`} />
                   </span>
                 ))}
               </div>
@@ -335,7 +336,7 @@ export const LocalEnginesModal: React.FC = () => {
                       className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      {downloadingSuiteTier === 'lite' ? '正在下载 Lite…' : `一键补齐 Lite · 缺 ${liteMissing}`}
+                      {downloadingSuiteTier === 'lite' ? '正在下载 Lite…' : <CbDotText text={`一键补齐 Lite · 缺 ${liteMissing}`} />}
                     </button>
                   )}
                   {stdMissing > 0 && (
@@ -346,7 +347,7 @@ export const LocalEnginesModal: React.FC = () => {
                       className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      {downloadingSuiteTier === 'standard' ? '正在下载 Standard…' : `一键补齐 Standard · 缺 ${stdMissing}`}
+                      {downloadingSuiteTier === 'standard' ? '正在下载 Standard…' : <CbDotText text={`一键补齐 Standard · 缺 ${stdMissing}`} />}
                     </button>
                   )}
                   {extGnnMissing > 0 && (
@@ -357,7 +358,7 @@ export const LocalEnginesModal: React.FC = () => {
                       className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      {downloadingSuiteTier === 'extended' ? '正在下载全部 GNN…' : `一键补齐全部 GNN · 缺 ${extGnnMissing}`}
+                      {downloadingSuiteTier === 'extended' ? '正在下载全部 GNN…' : <CbDotText text={`一键补齐全部 GNN · 缺 ${extGnnMissing}`} />}
                     </button>
                   )}
                 </div>
@@ -422,7 +423,7 @@ export const LocalEnginesModal: React.FC = () => {
                         </span>
                       </div>
                       <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 font-mono">
-                        {m.name}{m.key === 'reaction_t5' ? ' · 高级路径见下方' : ''}
+                        {m.name}{m.key === 'reaction_t5' ? <CbDotText text="高级路径见下方" className="ml-1" /> : null}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -504,7 +505,7 @@ export const LocalEnginesModal: React.FC = () => {
                 }`}
               >
                 {kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
-                  ? `${kbSqliteStats.dbKind === 'cloud_d1_tier1' ? '✓ 云端已启用' : '✓ 已安装'} · ${kbSqliteStats.totalCount.toLocaleString()} 条`
+                  ? <CbDotText text={`${kbSqliteStats.dbKind === 'cloud_d1_tier1' ? '✓ 云端已启用' : '✓ 已安装'} · ${kbSqliteStats.totalCount.toLocaleString()} 条`} />
                   : '✗ 未安装'}
               </span>
             </div>
@@ -533,7 +534,7 @@ export const LocalEnginesModal: React.FC = () => {
                   }}
                   className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                 >
-                  {isDownloadingKb ? '正在下载并解压核心库…' : '一键下载 56.7 万核心离线库 · 119 MB'}
+                  {isDownloadingKb ? '正在下载并解压核心库…' : <CbDotText text="一键下载 56.7 万核心离线库 · 119 MB" />}
                 </button>
               </div>
             )}

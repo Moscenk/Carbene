@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Atom, Check, Copy, Database, FlaskConical, Globe, Loader2, Plus, Search, ShieldAlert, Sparkles, Star, X } from 'lucide-react';
 import type { KbSqliteStats } from '../kernel/kernelBridge';
+import { CbChip, CbDotText } from './CbChip';
 import {
   ensureExtendedSubstancesLoaded,
   formulaToAsciiPlain,
@@ -512,7 +513,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           </div>
           <div className="flex flex-wrap items-center gap-1 mt-0.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
             <span className="truncate">{entry.cas ? `CAS ${entry.cas}` : 'CAS —'}</span>
-            <span>· MW {entry.mw > 0 ? entry.mw.toFixed(1) : '—'}</span>
+            <CbChip>MW {entry.mw > 0 ? entry.mw.toFixed(1) : '—'}</CbChip>
           </div>
           {isOnline && entry.smiles && (
             <div className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] cb-text-success truncate mt-0.5" title={entry.smiles}>
@@ -631,9 +632,13 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             </div>
             {modalTab === 'substances' && (
               <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0 hidden lg:inline">
-                {hasTier1Db
-                  ? `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats!.tier1Count.toLocaleString()} · PubChem`
-                  : `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · PubChem`}
+                <CbDotText
+                  text={
+                    hasTier1Db
+                      ? `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats!.tier1Count.toLocaleString()} · PubChem`
+                      : `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · PubChem`
+                  }
+                />
               </span>
             )}
           </div>
@@ -695,7 +700,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 <div key={tpl.id} className="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5 space-y-1.5 flex flex-col justify-between">
                   <div>
                     <div className="font-semibold text-slate-100 text-xs truncate">{tpl.nameZh}</div>
-                    <div className="text-[11px] text-slate-400 truncate">{tpl.nameEn} · {tpl.formulaHint}</div>
+                    <div className="text-[11px] text-slate-400 truncate"><CbDotText text={`${tpl.nameEn} · ${tpl.formulaHint}`} /></div>
                     <div className="text-[10px] font-mono cb-text-accent truncate mt-0.5">{tpl.smiles}</div>
                   </div>
                   <div className="flex gap-1.5 pt-1">
@@ -948,7 +953,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                     )}
                     {onlineLoading
                       ? `正在联网检索 PubChem / OPSIN 解析「${qTrim}」…`
-                      : `在线 / 结构解析候选（${onlineCandidates.length} 条 · 请核对后手动加入画布）`}
+                      : <CbDotText text={`在线 / 结构解析候选（${onlineCandidates.length} 条 · 请核对后手动加入画布）`} />}
                   </span>
                 </div>
                 {!onlineLoading && onlineCandidates.length > 0 && (
@@ -983,7 +988,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                         已检索离线全库：核心精选 {localList.length} 条
                         {extraTier1Items.length > 0
                           ? ` + 扩展全库新增 ${extraTier1Items.length} 条（已置顶显示）`
-                          : ' · 扩展全库无更多匹配'}
+                          : <CbChip className="ml-1">扩展全库无更多匹配</CbChip>}
                       </span>
                     </>
                   ) : (
@@ -1061,7 +1066,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                   onClick={() => setPagesLoaded((p) => p + 1)}
                   className="cb-btn-secondary px-3 py-1.5 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))]"
                 >
-                  加载更多（已显示 {visibleKbItems.length} / {mergedOfflineList.length.toLocaleString()} 条 · 每次 +{gridCols * ROWS_PER_PAGE} 条）
+                  <CbDotText text={`加载更多（已显示 ${visibleKbItems.length} / ${mergedOfflineList.length.toLocaleString()} 条 · 每次 +${gridCols * ROWS_PER_PAGE} 条）`} />
                 </button>
               </div>
             )}

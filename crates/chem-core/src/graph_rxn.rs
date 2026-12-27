@@ -384,7 +384,7 @@ fn expand_condensation_step2(
             let kin = estimate_kinetic_barrier_bep("substitution", delta_g, temp_k);
             out.push(GraphRxnCandidate {
                 kind: "condensation_elimination".to_string(),
-                label: format!("酰基亲核取代（{} + {}，加成→消除）", donor_g.id, acceptor_g.id),
+                label: format!("酰基亲核取代（{} + {}，加成→消除）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                 reactant_indices,
                 catalyst_indices: Vec::new(),
                 hazard_warning: None,
@@ -445,7 +445,7 @@ fn expand_condensation_step2(
                 let kin = estimate_kinetic_barrier_bep("condensation", delta_g, temp_k);
                 out.push(GraphRxnCandidate {
                     kind: "condensation_elimination".to_string(),
-                    label: format!("缩合脱水成亚胺（{} + {}，加成→脱水）", donor_g.id, acceptor_g.id),
+                    label: format!("缩合脱水成亚胺（{} + {}，加成→脱水）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                     reactant_indices,
                     catalyst_indices: Vec::new(),
                     hazard_warning: None,
@@ -790,7 +790,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
 
                             out.push(GraphRxnCandidate {
                                 kind: "proton_transfer".to_string(),
-                                label: format!("质子转移（{} → {}）", donor_g.id, acceptor_g.id),
+                                label: format!("质子转移（{} → {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                                 reactant_indices: [i, j],
                                 catalyst_indices: Vec::new(),
                                 hazard_warning: None,
@@ -896,7 +896,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
 
                             out.push(GraphRxnCandidate {
                                 kind: "lewis_adduct".to_string(),
-                                label: format!("路易斯酸碱配位加合（{} → {}）", donor_g.id, acceptor_g.id),
+                                label: format!("路易斯酸碱配位加合（{} → {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                                 reactant_indices: [i, j],
                                 catalyst_indices: Vec::new(),
                                 hazard_warning: None,
@@ -1061,7 +1061,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
 
                             out.push(GraphRxnCandidate {
                                 kind: "nucleophilic_addition".to_string(),
-                                label: format!("亲核加成（{} → {}）", donor_g.id, acceptor_g.id),
+                                label: format!("亲核加成（{} → {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                                 reactant_indices: [i, j],
                                 catalyst_indices: Vec::new(),
                                 hazard_warning: None,
@@ -1202,7 +1202,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
 
                             out.push(GraphRxnCandidate {
                                 kind: "sn2_substitution".to_string(),
-                                label: format!("SN2 亲核取代（{} → {}）", donor_g.id, acceptor_g.id),
+                                label: format!("SN2 亲核取代（{} → {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                                 reactant_indices: [i, j],
                                 catalyst_indices: Vec::new(),
                                 hazard_warning: None,
@@ -1370,7 +1370,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
 
                                 out.push(GraphRxnCandidate {
                                     kind: "e2_elimination".to_string(),
-                                    label: format!("E2 β-消除（{} + {}）", donor_g.id, acceptor_g.id),
+                                    label: format!("E2 β-消除（{} + {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                                     reactant_indices: [i, j],
                                     catalyst_indices: Vec::new(),
                                     hazard_warning: None,
@@ -1511,7 +1511,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
 
                         out.push(GraphRxnCandidate {
                             kind: "electrophilic_addition".to_string(),
-                            label: format!("亲电加成（{} + {}）", donor_g.id, acceptor_g.id),
+                            label: format!("亲电加成（{} + {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                             reactant_indices: [i, j],
                             catalyst_indices: Vec::new(),
                             hazard_warning: None,
@@ -1685,7 +1685,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
 
                             out.push(GraphRxnCandidate {
                                 kind: "diels_alder".to_string(),
-                                label: format!("Diels–Alder [4+2] 环加成（{} + {}）", donor_g.id, acceptor_g.id),
+                                label: format!("Diels–Alder [4+2] 环加成（{} + {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                                 reactant_indices: [i, j],
                                 catalyst_indices: Vec::new(),
                                 hazard_warning: None,
@@ -1866,7 +1866,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
 
                         out.push(GraphRxnCandidate {
                             kind: "redox_hydride_oxidant".to_string(),
-                            label: format!("强还原剂–强氧化剂不可逆氧化还原（{} + {}）", donor_g.id, acceptor_g.id),
+                            label: format!("强还原剂–强氧化剂不可逆氧化还原（{} + {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                             reactant_indices: [i, j],
                             catalyst_indices: Vec::new(),
                             hazard_warning: Some(
@@ -1952,7 +1952,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
                         let kin = estimate_kinetic_barrier_bep("inorganic_redox_fast", delta_g, temp_k);
                         out.push(GraphRxnCandidate {
                             kind: "redox_hydride_oxidant".to_string(),
-                            label: format!("强还原剂–过氧化物不可逆氧化还原（{} + {}）", donor_g.id, acceptor_g.id),
+                            label: format!("强还原剂–过氧化物不可逆氧化还原（{} + {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
                             reactant_indices: [i, j],
                             catalyst_indices: Vec::new(),
                             hazard_warning: Some(
@@ -2025,7 +2025,7 @@ pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCa
                             let smi = to_canonical_smiles(&oxide_g);
                             out.push(GraphRxnCandidate {
                                 kind: "thermal_oxidation".to_string(),
-                                label: format!("高温氧化燃烧（{} + O₂ → {}）", donor_g.id, oxide_lbl),
+                                label: format!("高温氧化燃烧（{} + O₂ → {}）", compute_summary(donor_g).formula, oxide_lbl),
                                 reactant_indices: [i, j],
                                 catalyst_indices: Vec::new(),
                                 hazard_warning: if temp_k >= 520.0 {

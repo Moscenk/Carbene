@@ -12022,10 +12022,10 @@ async function runAsyncArchitectureTests() {
       }
       return d;
     };
-    // 多解迁移六隅体：萘（1 圈 + 1 迁移箭头 + 0 双键）、蒽（1 圈 + 1 贯通 3 环箭头 + 0 双键）、
+    // 多解迁移六隅体：萘（1 圈 6π + 2 根局域双键 4π = 10π）、蒽（1 圈 6π + 4 根局域双键 8π = 14π）、
     // 六螺烯（26π = 3 圈 18e + 4 根外侧双键 8e + 3 迁移箭头）
-    checkClar('萘', 'c1ccc2ccccc2c1', 1, 0, 1);
-    const anth = checkClar('蒽', 'c1ccc2cc3ccccc3cc2c1', 1, 0, 1);
+    checkClar('萘', 'c1ccc2ccccc2c1', 1, 2, 1);
+    const anth = checkClar('蒽', 'c1ccc2cc3ccccc3cc2c1', 1, 4, 1);
     if (anth.clarMigrationArrows[0]?.ringAtomSeq.length !== 3) {
       throw new Error(`Anthracene migrating arrow should span 3 rings, got ${anth.clarMigrationArrows[0]?.ringAtomSeq.length}`);
     }
@@ -12072,7 +12072,7 @@ async function runAsyncArchitectureTests() {
     results.push({
       name: '回归测试 #158（Clar 多解迁移箭头 + 统一内切圆离域标准 + 六螺烯正六边形螺旋无畸变）',
       ok: true,
-      detail: `Clar(萘=1/1arr,蒽=1/3ringArr,六螺烯=3/3arr,菲=2/1db,三亚苯=3/0db,芘=2/2db) | WhelandArc=6/5 | [6]Heli maxDev=${(maxRelDev * 100).toFixed(1)}%`,
+      detail: `Clar(萘=1圈+2db,蒽=1圈+4db+3ringArr,六螺烯=3圈+4db+3arr,菲=2/1db,三亚苯=3/0db,芘=2/2db) | WhelandArc=6/5 | [6]Heli maxDev=${(maxRelDev * 100).toFixed(1)}%`,
     });
   } catch (err) {
     results.push({
@@ -13246,6 +13246,72 @@ async function runAsyncArchitectureTests() {
     if (rt.getTierStatus().cacheSize < 2) throw new Error('LRU cache not populated');
     results.push({ name: '回归测试 #182：v1.2.4 复合运行时 IChemRuntime + 纯 Rust v2 多保真度引擎（L0 物种分布 / L5 微动力学选择性 / L6 非拦截预警）', ok: true, detail: JSON.stringify({ engine: rep1.engineVersion, sumSel, mn2o7Hazard: rep2.candidates[0].hazard?.severity, cache: rt.getTierStatus().cacheSize }) });
   } catch (err) { results.push({ name: '回归测试 #182：v1.2.4 复合运行时 IChemRuntime + 纯 Rust v2 多保真度引擎（L0 物种分布 / L5 微动力学选择性 / L6 非拦截预警）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
+  // 回归测试 #183：Clar 六隅体 π 电子守恒全量审计（萘/蒽/并苯/菲/芘/三亚苯/苝/晕苯/六螺烯等）+ 亚毫秒半衰期自动写入
+  try {
+    const { buildKineticFromBarrier } = await import('../src/kernel/propertyReactivityEngine');
+    const pol = await import('../src/kernel/reactionTimePolicy');
+    const kin = buildKineticFromBarrier('rule_product', -45.1, 55.5, 298.15);
+    if (!(typeof kin.halfLifeSeconds === 'number' && kin.halfLifeSeconds > 0 && kin.halfLifeSeconds < 1e-3)) {
+      throw new Error(`55.5 kJ/mol @ 298.15K must keep positive sub-ms half-life, got ${kin.halfLifeSeconds}`);
+    }
+    const decision = pol.decideReactionAutoMaterialization(kin.halfLifeSeconds, 86400);
+    if (!decision.autoMaterialize) throw new Error(`sub-ms half-life must auto-materialize, got: ${decision.reason}`);
+    if (!/瞬时/.test(kin.halfLifeLabel) || !/ms/.test(kin.halfLifeLabel)) throw new Error(`unexpected half-life label: ${kin.halfLifeLabel}`);
+    if (pol.classifyReactionTimescale(0, 86400).zone !== 'reactive') throw new Error('0 s must mean instantaneous reactive, not unknown');
+
+    const pahAudit: Array<[string, string]> = [
+      ['萘', 'c1ccc2ccccc2c1'],
+      ['蒽', 'c1ccc2cc3ccccc3cc2c1'],
+      ['并四苯', 'c1ccc2cc3cc4ccccc4cc3cc2c1'],
+      ['并五苯', 'c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1'],
+      ['并六苯', 'c1ccc2cc3cc4cc5cc6ccccc6cc5cc4cc3cc2c1'],
+      ['菲', 'c1ccc2c(c1)ccc3ccccc23'],
+      ['芘', 'c1cc2ccc3cccc4ccc(c1)c2c34'],
+      ['三亚苯', 'c1ccc2c(c1)c3ccccc3c4ccccc24'],
+      ['苝', 'c1cc2cccc3c4cccc5cccc(c(c1)c23)c54'],
+      ['晕苯', 'c1cc2ccc3ccc4ccc5ccc6ccc1c1c2c3c4c5c61'],
+      ['六螺烯', 'C1=CC=C2C(=C1)C=CC3=C2C4=C5C(=CC=C4C=C3)C=CC6=CC=CC=C65'],
+    ];
+    const auditSummary: string[] = [];
+    for (const [label, smi] of pahAudit) {
+      const g = parseSmilesV08(smi);
+      const d = analyzeDelocalizedPiSystems(g);
+      const circles = d.aromaticRings.length;
+      const doubles = Array.from(d.clarBondOrderOverrides.values()).filter((v) => v === 2).length;
+      const totalPi = g.atoms.filter((a) => a.atomic_num === 6).length;
+      if (circles * 6 + doubles * 2 !== totalPi) {
+        throw new Error(`${label}: Clar π conservation failed (circles=${circles}, doubles=${doubles}, 6*c+2*d=${circles * 6 + doubles * 2}, totalC=${totalPi})`);
+      }
+      const circleAtoms = new Set<number>();
+      for (const r of d.aromaticRings) for (const aid of r.atomIds) circleAtoms.add(aid);
+      const doubleIncident = new Map<number, number>();
+      for (const b of g.bonds) {
+        if (d.clarBondOrderOverrides.get(b.id) !== 2) continue;
+        doubleIncident.set(b.from, (doubleIncident.get(b.from) ?? 0) + 1);
+        doubleIncident.set(b.to, (doubleIncident.get(b.to) ?? 0) + 1);
+      }
+      for (const a of g.atoms) {
+        if (a.atomic_num !== 6) continue;
+        const cnt = doubleIncident.get(a.id) ?? 0;
+        if (circleAtoms.has(a.id) ? cnt !== 0 : cnt !== 1) {
+          throw new Error(`${label}: atom ${a.id} Clar double-bond incidence=${cnt}, inCircle=${circleAtoms.has(a.id)}`);
+        }
+      }
+      auditSummary.push(`${label}:${circles}圈+${doubles}双键=${totalPi}π`);
+    }
+    results.push({
+      name: '回归测试 #183：Clar 六隅体 π 电子守恒全量审计（11 种稠环芳烃）+ 亚毫秒半衰期自动写入',
+      ok: true,
+      detail: `halfLife=${kin.halfLifeSeconds}s(${kin.halfLifeLabel}) autoWrite=${decision.autoMaterialize} | ${auditSummary.join(', ')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #183：Clar 六隅体 π 电子守恒全量审计（11 种稠环芳烃）+ 亚毫秒半衰期自动写入',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
 
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;

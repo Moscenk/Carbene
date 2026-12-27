@@ -1,0 +1,274 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: 'Sarasa'; src: url('/fonts/SarasaGothicSC-Regular.woff2') format('woff2'); font-weight: 400; }
+  @font-face { font-family: 'Sarasa'; src: url('/fonts/SarasaGothicSC-Bold.woff2') format('woff2'); font-weight: 700; }
+  html, body { margin: 0; padding: 0; background: #0f172a; overflow: hidden; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1080" height="1920"></canvas>
+<script>
+const W = 1080;
+const H = 1920;
+const IS_PORTRAIT = true;
+const BRAND = {"name":"Carbene","version":"v1.2.3","tagline":"把整座化学实验室，装进一个本地窗口","subtitle":"纯 Rust 图引擎 · 确定性 IUPAC · 2D/3D · 56.7 万离线库","url":"github.com/Moscenk/Carbene","webUrl":"carbene.pages.dev","platforms":"Windows · macOS · Linux · Android · Web","license":"开源免费 · 本地优先 · AGPL-3.0"};
+const SCENES = [{"kind":"intro","durationSec":2.8},{"kind":"live","clipId":"clip_01_predict","durationSec":7.5,"badge":"纯 RUST 图引擎","title":"多选反应物 · 一键自动推演","subtitle":"8 大守恒基元算子 + 2 步缩合涌现 · 自动生成产物与 ΔG / ΔG‡ 动力学评估","accent":"#C8231B"},{"kind":"live","clipId":"clip_02_2d_pi","durationSec":7,"badge":"出版级 2D + IUPAC","title":"薁精确大 Π 弧 · 桥环确定性命名","subtitle":"360°×k/N 精确内切圆弧（288° / 308.6°）· 纯 Rust Von Baeyer 桥环系统命名","accent":"#1446A0"},{"kind":"live","clipId":"clip_03_retro","durationSec":6.5,"badge":"逆合成规划","title":"多步逆合成树 · 一键铺开路线","subtitle":"支持最高 10 步递归断键分析，自动评估商业可购原料与正向合成路线","accent":"#0D9488"},{"kind":"live","clipId":"clip_04_labs","durationSec":6.5,"badge":"实验室矩阵","title":"宏观烧瓶仿真 · 交互元素周期表","subtitle":"Eyring ODE 实时温升/转化率曲线 · 118 元素多维电负性与轨道档案","accent":"#C25E00"},{"kind":"live","clipId":"clip_05_theme","durationSec":5,"badge":"双语 · 竖屏 · 主题","title":"中英双语瞬切 · 6 套包豪斯主题","subtitle":"竖屏紧凑布局原生适配 · 浅色暖白与暗夜模式实时切换","accent":"#6D28D9"},{"kind":"closing","durationSec":4.7}];
+const CLIPS_PREFIX = "/clips_portrait";
+const ctx = document.getElementById('stage').getContext('2d');
+const clipCache = new Map();
+
+async function loadImage(url) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = rej;
+    img.src = url;
+  });
+}
+
+async function preloadAll() {
+  try { await document.fonts.ready; } catch {}
+  for (const s of SCENES) {
+    if (s.clipId && !clipCache.has(s.clipId)) {
+      const mf = await (await fetch(CLIPS_PREFIX + '/' + s.clipId + '/manifest.json')).json();
+      const imgs = [];
+      for (const f of mf.files) {
+        imgs.push(await loadImage(CLIPS_PREFIX + '/' + s.clipId + '/' + f));
+      }
+      clipCache.set(s.clipId, imgs);
+    }
+  }
+  window.__ready = true;
+}
+
+function easeOutCubic(x) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3); }
+
+function drawCard(x, y, w, h, fill, border, lineW = 3) {
+  ctx.fillStyle = fill;
+  ctx.fillRect(x, y, w, h);
+  if (border) {
+    ctx.strokeStyle = border;
+    ctx.lineWidth = lineW;
+    ctx.strokeRect(x, y, w, h);
+  }
+}
+
+function drawWrappedText(text, x, y, maxW, lineH, align = 'left') {
+  ctx.textAlign = align;
+  const words = text.includes(' ') ? text.split(' ') : Array.from(text);
+  const sep = text.includes(' ') ? ' ' : '';
+  let line = '';
+  let cy = y;
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? line + sep + words[i] : words[i];
+    if (ctx.measureText(test).width > maxW && line) {
+      ctx.fillText(line, x, cy);
+      line = words[i];
+      cy += lineH;
+    } else {
+      line = test;
+    }
+  }
+  if (line) ctx.fillText(line, x, cy);
+}
+
+function renderIntro(p) {
+  ctx.fillStyle = '#F7F3EA';
+  ctx.fillRect(0, 0, W, H);
+  const e = easeOutCubic(Math.min(1, p * 2.2));
+  // Bauhaus geometric accents
+  ctx.fillStyle = '#C8231B';
+  ctx.fillRect(0, 0, IS_PORTRAIT ? W : 28, IS_PORTRAIT ? 24 : H);
+  ctx.fillStyle = '#1446A0';
+  ctx.fillRect(W - (IS_PORTRAIT ? 180 : 220) * e, IS_PORTRAIT ? 180 : 72, (IS_PORTRAIT ? 140 : 180) * e, 16);
+  ctx.fillStyle = '#EAB308';
+  ctx.fillRect(IS_PORTRAIT ? 72 : 120, H - (IS_PORTRAIT ? 280 : 140), 120 * e, 16);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#111827';
+  ctx.font = '700 ' + (IS_PORTRAIT ? 112 : 128) + 'px Sarasa, sans-serif';
+  ctx.fillText(BRAND.name, W / 2, H * (IS_PORTRAIT ? 0.40 : 0.44) + (1 - e) * 32);
+
+  // Version pill
+  const pillW = IS_PORTRAIT ? 220 : 200;
+  const pillH = 52;
+  drawCard(W / 2 - pillW / 2, H * (IS_PORTRAIT ? 0.44 : 0.49), pillW, pillH, '#C8231B', '#111827', 3);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 28px Sarasa, monospace';
+  ctx.fillText(BRAND.version, W / 2, H * (IS_PORTRAIT ? 0.44 : 0.49) + 36);
+
+  ctx.fillStyle = '#1E293B';
+  ctx.font = '700 ' + (IS_PORTRAIT ? 44 : 42) + 'px Sarasa, sans-serif';
+  drawWrappedText(BRAND.tagline, W / 2, H * (IS_PORTRAIT ? 0.54 : 0.62), W - 140, IS_PORTRAIT ? 60 : 56, 'center');
+
+  ctx.fillStyle = '#475569';
+  ctx.font = '400 ' + (IS_PORTRAIT ? 28 : 26) + 'px Sarasa, sans-serif';
+  drawWrappedText(BRAND.subtitle, W / 2, H * (IS_PORTRAIT ? 0.64 : 0.72), W - 160, 40, 'center');
+}
+
+function renderMetrics(s, p) {
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#C8231B';
+  ctx.fillRect(0, 0, W, 12);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '700 24px Sarasa, monospace';
+  ctx.fillText(s.badge || 'ARCHITECTURE', 96, 110);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '700 54px Sarasa, sans-serif';
+  ctx.fillText(s.title, 96, 178);
+
+  const items = s.items || [];
+  const cols = IS_PORTRAIT ? 1 : 2;
+  const cardW = IS_PORTRAIT ? W - 140 : (W - 240) / 2;
+  const cardH = IS_PORTRAIT ? 280 : 320;
+  items.forEach((it, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const x = (IS_PORTRAIT ? 70 : 96) + col * (cardW + 48);
+    const y = (IS_PORTRAIT ? 260 : 240) + row * (cardH + 36);
+    const e = easeOutCubic(Math.min(1, p * 2.5 - idx * 0.12));
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, e);
+    drawCard(x, y + (1 - e) * 20, cardW, cardH, it.dark ? '#1E293B' : '#F7F3EA', it.accent, 4);
+    ctx.fillStyle = it.accent;
+    ctx.fillRect(x, y + (1 - e) * 20, 14, cardH);
+    ctx.fillStyle = it.dark ? '#F8FAFC' : '#0F172A';
+    ctx.font = '700 56px Sarasa, monospace';
+    ctx.fillText(it.value, x + 40, y + (1 - e) * 20 + 96);
+    ctx.fillStyle = it.accent;
+    ctx.font = '700 28px Sarasa, sans-serif';
+    ctx.fillText(it.label, x + 40, y + (1 - e) * 20 + 148);
+    ctx.fillStyle = it.dark ? '#CBD5E1' : '#334155';
+    ctx.font = '400 24px Sarasa, sans-serif';
+    drawWrappedText(it.desc, x + 40, y + (1 - e) * 20 + 198, cardW - 72, 34, 'left');
+    ctx.restore();
+  });
+}
+
+function renderLiveClip(s, p) {
+  ctx.fillStyle = '#F7F3EA';
+  ctx.fillRect(0, 0, W, H);
+  const accent = s.accent || '#C8231B';
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, W, 10);
+
+  const imgs = clipCache.get(s.clipId) || [];
+  const img = imgs.length ? imgs[Math.min(imgs.length - 1, Math.floor(p * imgs.length))] : null;
+
+  if (IS_PORTRAIT) {
+    // Top safe header (Douyin/Xiaohongshu safe zone starts ~120px down)
+    ctx.textAlign = 'left';
+    drawCard(56, 118, 220, 40, accent, null);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 22px Sarasa, monospace';
+    ctx.fillText(s.badge || 'LIVE', 72, 146);
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '700 44px Sarasa, sans-serif';
+    drawWrappedText(s.title, 56, 214, W - 112, 54, 'left');
+
+    // Frame area
+    const fx = 54, fy = 296, fw = W - 108, fh = 1240;
+    drawCard(fx - 4, fy - 4, fw + 8, fh + 8, '#0F172A', '#1E293B', 4);
+    if (img) {
+      const scale = Math.min(fw / img.width, fh / img.height);
+      const dw = img.width * scale, dh = img.height * scale;
+      ctx.drawImage(img, fx + (fw - dw) / 2, fy + (fh - dh) / 2, dw, dh);
+    }
+
+    // Bottom caption bar (above Douyin bottom safe zone ~260px)
+    drawCard(54, 1564, W - 108, 128, '#111827', accent, 3);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '400 28px Sarasa, sans-serif';
+    drawWrappedText(s.subtitle, 80, 1612, W - 160, 40, 'left');
+  } else {
+    // 16:9 Studio Frame
+    ctx.textAlign = 'left';
+    drawCard(64, 28, 210, 34, accent, null);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 18px Sarasa, monospace';
+    ctx.fillText(s.badge || 'LIVE DEMO', 78, 51);
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '700 32px Sarasa, sans-serif';
+    ctx.fillText(s.title, 294, 56);
+
+    const fx = 64, fy = 82, fw = W - 128, fh = 884;
+    drawCard(fx - 3, fy - 3, fw + 6, fh + 6, '#0F172A', '#1E293B', 3);
+    if (img) {
+      const scale = Math.min(fw / img.width, fh / img.height);
+      const dw = img.width * scale, dh = img.height * scale;
+      ctx.drawImage(img, fx + (fw - dw) / 2, fy + (fh - dh) / 2, dw, dh);
+    }
+
+    // Subtitle bar
+    drawCard(64, 986, W - 128, 66, '#111827', accent, 2);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '400 24px Sarasa, sans-serif';
+    ctx.fillText(s.subtitle, 88, 1028);
+  }
+}
+
+function renderClosing(p) {
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, 0, W, H);
+  const e = easeOutCubic(Math.min(1, p * 2.2));
+  ctx.fillStyle = '#C8231B';
+  ctx.fillRect(0, 0, W, 16);
+  ctx.fillStyle = '#1446A0';
+  ctx.fillRect(0, H - 16, W, 16);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '700 ' + (IS_PORTRAIT ? 96 : 112) + 'px Sarasa, sans-serif';
+  ctx.fillText(BRAND.name + ' ' + BRAND.version, W / 2, H * (IS_PORTRAIT ? 0.38 : 0.40) + (1 - e) * 24);
+
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = '700 ' + (IS_PORTRAIT ? 38 : 38) + 'px Sarasa, sans-serif';
+  drawWrappedText(BRAND.tagline, W / 2, H * (IS_PORTRAIT ? 0.47 : 0.51), W - 140, 52, 'center');
+
+  const boxW = IS_PORTRAIT ? 760 : 720;
+  const boxH = IS_PORTRAIT ? 130 : 108;
+  const bx = W / 2 - boxW / 2;
+  const by = H * (IS_PORTRAIT ? 0.55 : 0.58);
+  drawCard(bx, by, boxW, boxH, '#1E293B', '#C8231B', 3);
+  ctx.fillStyle = '#38BDF8';
+  ctx.font = '700 ' + (IS_PORTRAIT ? 32 : 30) + 'px Sarasa, monospace';
+  ctx.fillText(BRAND.url + '   ·   ' + BRAND.webUrl, W / 2, by + (IS_PORTRAIT ? 56 : 46));
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = '400 ' + (IS_PORTRAIT ? 24 : 22) + 'px Sarasa, sans-serif';
+  ctx.fillText(BRAND.platforms, W / 2, by + (IS_PORTRAIT ? 102 : 84));
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '400 22px Sarasa, monospace';
+  ctx.fillText(BRAND.license, W / 2, H * (IS_PORTRAIT ? 0.72 : 0.80));
+}
+
+window.__renderAt = async (t) => {
+  let acc = 0;
+  let cur = SCENES[SCENES.length - 1];
+  let localP = 1;
+  for (const s of SCENES) {
+    if (t >= acc && t < acc + s.durationSec) {
+      cur = s;
+      localP = (t - acc) / Math.max(0.001, s.durationSec);
+      break;
+    }
+    acc += s.durationSec;
+  }
+  if (cur.kind === 'intro') renderIntro(localP);
+  else if (cur.kind === 'metrics') renderMetrics(cur, localP);
+  else if (cur.kind === 'closing') renderClosing(localP);
+  else renderLiveClip(cur, localP);
+};
+
+preloadAll();
+</script>
+</body>
+</html>

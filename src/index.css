@@ -1666,6 +1666,16 @@ html {
 .cb-text-warn     { color: var(--cb-sem-macro); }
 .cb-text-danger   { color: var(--cb-sem-danger); }
 .cb-text-kinetics { color: var(--cb-sem-kinetics); }
+/* 界面分隔符方框：替代界面文案中的 `·`（化学式/单位中的标准中点不使用） */
+.cb-sep-box {
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  border: 1px solid color-mix(in srgb, var(--cb-ink-muted) 55%, transparent);
+  border-radius: 2px;
+  vertical-align: middle;
+  flex: none;
+}
 /* 独立档位色阶工具类：图标/文字不跟随主题语义色，只使用 --cb-tier-* 固定色阶；浅/深主题仅做可读性亮度适配 */
 .cb-tier-temp0 { color: var(--cb-tier-temp0); }
 .cb-tier-temp0-soft { background-color: color-mix(in srgb, var(--cb-tier-temp0) 14%, var(--cb-surface)); }

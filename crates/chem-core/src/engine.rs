@@ -73,6 +73,8 @@ pub struct RankedEngineCandidate {
 #[serde(rename_all = "camelCase")]
 pub struct EngineReactionReport {
     pub engine_version: String,
+    #[serde(default)]
+    pub scorers_used: Vec<String>,
     pub speciation: SpeciationReport,
     pub candidates: Vec<RankedEngineCandidate>,
     /// Confidence score in [0.0, 1.0] based on barrier separation and conservation.
@@ -344,6 +346,7 @@ impl ReactionEnginePipeline {
 
         EngineReactionReport {
             engine_version: "chem-core-v1.2.4".to_string(),
+            scorers_used: self.scorers.iter().map(|s| s.name().to_string()).collect(),
             speciation,
             candidates: ranked,
             confidence_score: (confidence_score * 100.0).round() / 100.0,
