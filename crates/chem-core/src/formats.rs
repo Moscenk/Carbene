@@ -139,6 +139,37 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
         }
     }
 
+    // Normalize 2D covalent bond lengths to canonical editor BOND_LEN (64.0) around centroid,
+    // eliminating upstream MolfileCreator scale drift (e.g. OpenChemLib 1-ULP d < 1 boundary emitting 1.0 vs 1.5).
+    const TARGET_BOND_LEN: f64 = 64.0;
+    if !graph.bonds.is_empty() && graph.atoms.len() >= 2 {
+        let mut lens: Vec<f64> = Vec::with_capacity(graph.bonds.len());
+        for b in &graph.bonds {
+            if let (Some(u), Some(v)) = (
+                graph.atoms.iter().find(|a| a.id == b.from),
+                graph.atoms.iter().find(|a| a.id == b.to),
+            ) {
+                let d = (v.pos_2d[0] - u.pos_2d[0]).hypot(v.pos_2d[1] - u.pos_2d[1]);
+                if d > 1e-3 {
+                    lens.push(d);
+                }
+            }
+        }
+        if !lens.is_empty() {
+            lens.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let median = lens[lens.len() / 2];
+            if median > 1e-3 && (median - TARGET_BOND_LEN).abs() > 0.5 {
+                let scale = TARGET_BOND_LEN / median;
+                let cx = graph.atoms.iter().map(|a| a.pos_2d[0]).sum::<f64>() / (graph.atoms.len() as f64);
+                let cy = graph.atoms.iter().map(|a| a.pos_2d[1]).sum::<f64>() / (graph.atoms.len() as f64);
+                for a in &mut graph.atoms {
+                    a.pos_2d[0] = ((cx + (a.pos_2d[0] - cx) * scale) * 10.0).round() / 10.0;
+                    a.pos_2d[1] = ((cy + (a.pos_2d[1] - cy) * scale) * 10.0).round() / 10.0;
+                }
+            }
+        }
+    }
+
     graph.perceive_implicit_h_and_lone_pairs();
     refresh_l1_overlays(&mut graph);
     Ok((title, graph))

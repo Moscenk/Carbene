@@ -1377,6 +1377,36 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
     }
   }
 
+  // 将 2D 共价键中位键长统一归一化至标准 BOND_LEN = 64，消除上游 MolfileCreator 因浮点边界（如 OCL d < 1）
+  // 导致同类分子输出 1.0 vs 1.5（×46 后为 46 vs 69）的 1.5 倍坐标尺度漂移。
+  const TARGET_BOND_LEN = 64;
+  if (raw.bonds.length > 0 && raw.atoms.length >= 2) {
+    const posById = new Map(raw.atoms.map((a) => [a.id, a.pos_2d]));
+    const lens: number[] = [];
+    for (const b of raw.bonds) {
+      const p1 = posById.get(b.from);
+      const p2 = posById.get(b.to);
+      if (!p1 || !p2) continue;
+      const d = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+      if (d > 1e-3) lens.push(d);
+    }
+    if (lens.length > 0) {
+      lens.sort((a, b) => a - b);
+      const median = lens[Math.floor(lens.length / 2)];
+      if (median > 1e-3 && Math.abs(median - TARGET_BOND_LEN) > 0.5) {
+        const scale = TARGET_BOND_LEN / median;
+        const cx = raw.atoms.reduce((s, a) => s + a.pos_2d[0], 0) / raw.atoms.length;
+        const cy = raw.atoms.reduce((s, a) => s + a.pos_2d[1], 0) / raw.atoms.length;
+        for (const a of raw.atoms) {
+          a.pos_2d = [
+            Math.round((cx + (a.pos_2d[0] - cx) * scale) * 10) / 10,
+            Math.round((cy + (a.pos_2d[1] - cy) * scale) * 10) / 10,
+          ];
+        }
+      }
+    }
+  }
+
   const analyzed = analyzeGraphLocal(raw, true);
   return [title, analyzed.graph];
 }
