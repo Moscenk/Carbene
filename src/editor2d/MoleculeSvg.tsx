@@ -2527,29 +2527,32 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         activeHeatmapMode === 'none' &&
         delocalizedPi &&
         (() => {
-          // 统一子脚本比例 = tm.F_sub / tm.F（直接继承全局排版比例 9/14，零拍脑袋常数）
+          // 统一主字号 = tm.F，上下标比例 = tm.F_sub / tm.F（直接继承全局原子与下标排版比例，零拍脑袋常数）
           const idxRatio = tm.F_sub / tm.F;
           const minLegibleF = tm.F_sub * 0.5;
           const measureStackedPi = (centers: number, piElectrons: number, fontSize: number) => {
             const mStr = String(centers);
             const nStr = String(piElectrons);
             const idxF = fontSize * idxRatio;
+            const swMain = rawTextStroke * (fontSize / tm.F);
             const piW = measureArialTextWidth('H', fontSize);
+            const idxGap = swMain * 0.5;
             const idxW = Math.max(
               measureArialTextWidth(mStr, idxF),
               measureArialTextWidth(nStr, idxF)
             );
-            const w = piW + idxW;
-            const h = fontSize;
+            const inkW = piW + idxGap + idxW;
+            const w = inkW + swMain;
+            const h = fontSize + swMain;
             const circumR = 0.5 * Math.hypot(w, h);
-            return { mStr, nStr, idxF, piW, idxW, w, h, circumR };
+            return { mStr, nStr, idxF, piW, idxGap, idxW, inkW, w, h, circumR };
           };
           const fitRingPiFont = (centers: number, piElectrons: number, innerRadius: number): number | null => {
             const availR = innerRadius - baseStroke * 0.5 - tm.pad;
             if (availR <= 0) return null;
-            const baseM = measureStackedPi(centers, piElectrons, tm.F_sub);
+            const baseM = measureStackedPi(centers, piElectrons, tm.F);
             if (baseM.circumR <= 1e-3) return null;
-            const fitF = Math.min(tm.F_sub, tm.F_sub * (availR / baseM.circumR));
+            const fitF = Math.min(tm.F, tm.F * (availR / baseM.circumR));
             return fitF >= minLegibleF ? fitF : null;
           };
 
@@ -2765,7 +2768,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             const minX = Math.min(...refPts.map((p) => p[0]));
             const maxX = Math.max(...refPts.map((p) => p[0]));
 
-            const fontSize = tm.F_sub;
+            const fontSize = tm.F;
             const m = measureStackedPi(grp.centers, grp.piElectrons, fontSize);
             const padStep = tm.pad * 1.4;
             // 候选方位严格按：正下方(+y) → 正上方(-y) → 右侧(+x) → 左侧(-x)，遇障碍逐级外移或翻转
@@ -2806,14 +2809,13 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (items.length === 0) return null;
-          const piColor = isDark ? '#94a3b8' : '#475569';
-          const haloColor = 'var(--cb-bg-card, #ffffff)';
+          const piColor = 'var(--cb-bond)';
           return (
             <g className="pointer-events-none select-none">
               {items.map((it) => {
                 const m = measureStackedPi(it.centers, it.piElectrons, it.fontSize);
-                const leftX = it.x - m.w / 2;
-                const idxX = leftX + m.piW;
+                const leftX = it.x - m.inkW / 2;
+                const idxX = leftX + m.piW + m.idxGap;
                 const baseY = it.y + it.fontSize * 0.35;
                 return (
                   <g key={it.key}>
@@ -2823,37 +2825,31 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                       y={baseY}
                       textAnchor="start"
                       fill={piColor}
-                      stroke={haloColor}
-                      strokeWidth={Math.max(1.8, baseStroke * 1.1)}
-                      paintOrder="stroke"
                       fontSize={it.fontSize}
                       fontWeight={ATOM_FONT_WEIGHT}
+                      {...textThickStroke(piColor, it.fontSize)}
                     >
                       Π
                     </text>
                     <text
                       x={idxX}
-                      y={it.y - m.idxF * 0.12}
+                      y={it.y - it.fontSize * 0.06}
                       textAnchor="start"
                       fill={piColor}
-                      stroke={haloColor}
-                      strokeWidth={Math.max(1.5, baseStroke * 0.9)}
-                      paintOrder="stroke"
                       fontSize={m.idxF}
                       fontWeight={ATOM_FONT_WEIGHT}
+                      {...textThickStroke(piColor, m.idxF)}
                     >
                       {m.nStr}
                     </text>
                     <text
                       x={idxX}
-                      y={it.y + m.idxF * 0.72}
+                      y={it.y + it.fontSize * 0.50}
                       textAnchor="start"
                       fill={piColor}
-                      stroke={haloColor}
-                      strokeWidth={Math.max(1.5, baseStroke * 0.9)}
-                      paintOrder="stroke"
                       fontSize={m.idxF}
                       fontWeight={ATOM_FONT_WEIGHT}
+                      {...textThickStroke(piColor, m.idxF)}
                     >
                       {m.mStr}
                     </text>
