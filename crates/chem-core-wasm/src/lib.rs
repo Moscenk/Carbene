@@ -12,7 +12,7 @@ use chem_core::{
     AdcrExploreRequest, CanvasDocument, ChemGraph, Conformer3DReport, CurvedArrowOp,
     GemSolveRequest, GraphRxnRequest, GraphSummary, MolScreeningProfile, MolTopology, RingInfo,
     VbtSaltRequest, estimate_vbt_salt_thermo, generate_generic_graph_reactions,
-    generate_iupac_name,
+    generate_iupac_name, run_reaction_engine_v2, EngineReactionRequest,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -460,4 +460,12 @@ pub fn generate_iupac_name_json(graph_json: &str) -> Result<String, JsValue> {
     let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
     let res = generate_iupac_name(&graph);
     serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// 纯 Rust v1.2.4 多保真度六边形反应引擎（L0 物种分布 + L2/L3 图算子 + L4 打分 + L5 微动力学选择性 + L6 非拦截安全评估）。
+#[wasm_bindgen]
+pub fn run_reaction_engine_v2_json(req_json: &str) -> Result<String, JsValue> {
+    let req: EngineReactionRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let rep = run_reaction_engine_v2(&req);
+    serde_json::to_string(&rep).map_err(to_js_err)
 }

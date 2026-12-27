@@ -39,6 +39,7 @@ export const propose_curved_arrows_json: (a: number, b: number, c: number) => [n
 export const recompute_stoich_dag_json: (a: number, b: number) => [number, number, number, number];
 export const run_adcr_explore_json: (a: number, b: number) => [number, number, number, number];
 export const run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const run_reaction_engine_v2_json: (a: number, b: number) => [number, number, number, number];
 export const smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
 export const to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];

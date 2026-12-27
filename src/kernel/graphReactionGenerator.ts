@@ -5,7 +5,7 @@
  * 按连通分量拆分为独立产物，再用逐元素+电荷守恒与精确配对热力学/BEP 动力学筛选排序。
  */
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
-import { generateGraphReactionsWasmSync } from './chemCoreWasm';
+import { getChemRuntime } from './runtime/chemRuntime';
 import { estimateKineticBarrierBep, profileSpeciesLocal } from './propertyReactivityEngine';
 import { estimateReactionDeltaGLocal } from './thermoLite';
 import type { CanvasNode, ChemGraph } from './types';
@@ -153,7 +153,7 @@ export function generateGenericGraphCandidates(
   tempK = 298.15,
   solvent = 'water'
 ): GenericGraphCandidate[] {
-  const wasmRes = generateGraphReactionsWasmSync({
+  const wasmRes = getChemRuntime().generateGraphReactionsSync({
     reactants: reactantGraphs,
     tempK,
     solvent,

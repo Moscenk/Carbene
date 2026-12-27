@@ -13,6 +13,7 @@ pub mod conformer_3d;
 pub mod coordination;
 pub mod descriptors;
 pub mod elements;
+pub mod engine;
 pub mod export;
 pub mod fingerprint;
 pub mod formats;
@@ -28,6 +29,7 @@ pub mod rings;
 pub mod smarts;
 pub mod smirks;
 pub mod smiles;
+pub mod speciation;
 pub mod spectroscopy;
 pub mod stereo;
 pub mod stoich_dag;
@@ -59,6 +61,11 @@ pub use descriptors::{
     refresh_l1_overlays, ExtendedDescriptors, GraphSummary,
 };
 pub use elements::{element_by_num, element_by_symbol, ElementInfo};
+pub use engine::{
+    run_reaction_engine_v2, CoreGraphOperatorPool, DefaultHazardEvaluator, EnergyScorer,
+    EngineReactionReport, EngineReactionRequest, HazardAssessment, HazardEvaluator,
+    PhysicsBepScorer, RankedEngineCandidate, ReactionEnginePipeline, ReactionOperator,
+};
 pub use export::{
     embed_smart_png_metadata, export_acs_svg, export_latex_chemfig, extract_smart_png_metadata,
 };
@@ -82,6 +89,7 @@ pub use graph::{
     ValenceDiag,
 };
 pub use graph_rxn::{generate_generic_graph_reactions, GraphRxnCandidate, GraphRxnRequest};
+pub use speciation::{solve_speciation, SpeciationReport, SpeciesState};
 pub use iupac::{generate_iupac_name, IupacNameResult};
 pub use layout_2d::generate_2d_coords;
 pub use projections::{

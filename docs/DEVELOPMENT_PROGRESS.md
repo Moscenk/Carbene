@@ -1,11 +1,11 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-27 | 当前版本：**`v1.2.3`** | 回归测试：**`181 / 181 PASS`** | Rust `chem-core` 单测：**`51 / 51 PASS`**
+> 更新时间：2026-12-27 | 当前版本：**`v1.2.4`** | 回归测试：**`182 / 182 PASS`** | Rust `chem-core` 单测：**`53 / 53 PASS`** | Held-out 基准：**`18/18 (100%)` · `FPR 0%`**
 > 开发红线与规范约束见根目录 `AGENTS.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.2.3）
+## 一、当前已完成进度（v1.1.0 → v1.2.4）
 
 ### 1. 工作台 UI / 布局 / 双语国际化
 - **右侧双栏定稿**：
@@ -34,13 +34,22 @@
 - **2D/3D 视觉与交互细节打磨（v1.2.3）**：大分子 1.0× 键宽按平均键长上限约束防粗黑体；两处粗细倍率滑块下方标记统一为抗锯齿 SVG 等腰直角三角形；设置「界面语言」与「屏幕布局」置顶并全工作台打通英文切换；温/压/光预设补全 `.cb-tier-pressure6` 深红色、单行防折行、大数统一科学计数法与同色单线方框（`cb-keep-border`）；3D 视图初始角度采用 Horn 四元数保手性对齐 2D 卡片；框选期间全局禁止误选 UI/SVG 文字。
 - **xTB 性能与缓存修复（`src-tauri/src/sidecar_xtb.rs` & `useWorkspaceStore.ts`）**：修复 `xyz_override` 绕过缓存问题；重试/GFN-FF 兜底共享总 `deadline`；队列按总原子数升序执行，小分子秒出。
 
+### 4. `v1.2.4` 高内聚低耦合复合架构与多保真度纯 Rust v2 引擎落地
+- **六边形纯 Rust `chem-core` v2 引擎（`crates/chem-core/src/speciation.rs` & `engine.rs`）**：
+  - 新增 **L0 物种分布与介质求解器（`speciation.rs`）**：自动识别反应池中的水活度/浓稀酸脱水环境、介质类型与活性物种。
+  - 新增 **Trait 驱动的六边形管线（`engine.rs`）**：抽离 `ReactionOperator`、`EnergyScorer`（`PhysicsBepScorer`）与 `HazardEvaluator`（`DefaultHazardEvaluator`）三大独立 Trait，实现 L5 竞争路径微动力学选择性（Eyring Boltzmann 归一化，总和 100%）、自适应量子精修标记（`needs_quantum_refine`）与非拦截式高危评估。
+  - 双端暴露统一入口：WASM `run_reaction_engine_v2_json` 与 Tauri 原生命令 `chem_run_reaction_engine_v2`。
+- **复合运行时门面 `IChemRuntime`（`src/kernel/runtime/chemRuntime.ts`）**：
+  - 严格分层路由：**Tier 0 同步快路径**（主线程同源 `chem-core-wasm`）、**Tier 1 异步算力路径**（桌面端优先走原生 Tauri Rust IPC，Web 端回退 WASM）与 `(CanonicalReactionHash, ConditionFingerprint)` LRU 结果缓存，业务层与平台实现彻底解耦。
+  - 同步收紧 2D 过渡金属 `*`（外推 `0.2×pad`、基线 `+0.1×H_cap`）与孤对电子（`0.5×pad`）间距。
+- **Held-out 黄金反应基准测试（`scripts/benchmark-heldout.ts`）与回归 `#182`**：覆盖有机、无机、多组分/配位、高危非拦截、微动力学与阴性对照 6 大象限，实测 **Top-1 `18/18 (100%)`、阴性假阳性率 `0/4 (0%)`**，`182 / 182 PASS`、`53 / 53` Rust 单测全绿。
+
 ---
 
 ## 二、下一阶段重点路线图
 
-### 方向 A：宣传片制作（当前优先，复用 `scripts/promo_video/` 与 `scripts/tutorial_video/`）
-1. **中文竖屏宣传片（9:16，`1080×1920`，30–45s）**：复用竖屏布局 `data-cb-layout="portrait"`，适配抖音/小红书/短视频平台安全区。
-2. **YouTube 英文宣传片（16:9，`1920×1080`，60–90s）**：切 `English` 界面录制 + Edge TTS 英文神经旁白与英文字幕。
+### 方向 A：L4b/L4c 本地神经势与自适应量子精修（v1.3+）
+- 为 `EnergyScorer` 注入本地 ONNX 机器学习势（MLIP）与溶剂化模型适配器；当 Top-2 路径 $|\Delta\Delta G^\ddagger| < 12\text{ kJ/mol}$ 或 `needs_quantum_refine = true` 时，桌面端后台流式触发 `GFN2-xTB` 精修并动态刷新画布置信度与 3D 过渡态轨迹。
 
-### 方向 B：`v1.2.4` 混合定量打分深化
-- 将 L4 热力学/动力学打分从 BDE/pKa 升级为 `thermo_dgf_gnn.onnx` + `barrier_gnn.onnx`（桌面端 Top-2 竞争路径按需触发 `GFN2-xTB --path` 精修），并补充单电子自由基与氧化还原基元算子。
+### 方向 B：宣传片与多端生态
+- 已完成中文 2 分钟主宣传片、中文 9:16 竖屏短视频、YouTube 英文 1080p 三部成片并同步至 `D:\Carbene\`；后续按需接入 Edge TTS 神经旁白与英文字幕升级版。

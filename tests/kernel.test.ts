@@ -13227,6 +13227,26 @@ async function runAsyncArchitectureTests() {
     results.push({ name: '回归测试 #181：第一性原理自由基/氧化态通用引擎（DIBAL-H + NO₂ 不可逆氧化还原，零自指/零假阳性）', ok: true, detail: JSON.stringify({ title: res181.title, products: pForms, dG: res181.deltaGKjMol }) });
   } catch (err) { results.push({ name: '回归测试 #181：第一性原理自由基/氧化态通用引擎（DIBAL-H + NO₂ 不可逆氧化还原，零自指/零假阳性）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
 
+  // 回归测试 #182：v1.2.4 复合化学运行时 IChemRuntime（Tier 0/1 路由 + LRU 缓存）与纯 Rust v2 多保真度引擎（L0 物种分布 + L5 微动力学选择性 + L6 非拦截安全评估）
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { getChemRuntime } = await import('../src/kernel/runtime/chemRuntime');
+    const rt = getChemRuntime();
+    await rt.warmUp();
+    rt.clearCache();
+    const mk = (id: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return analyzeGraphLocal(raw as any, true).graph; };
+    const rep1 = await rt.runReactionEngineV2Async({ reactants: [mk('etbr182', 'CCBr'), mk('oh182', '[OH-]')], tempK: 298.15, solvent: 'water' });
+    const sumSel = rep1.candidates.reduce((s, c) => s + c.selectivityPct, 0);
+    if (rep1.candidates.length < 2 || Math.abs(sumSel - 100) > 1.5) throw new Error(`v2 selectivity mismatch: ${sumSel}`);
+    const rep2 = await rt.runReactionEngineV2Async({ reactants: [mk('km182', '[O-][Mn](=O)(=O)=O.[K+]'), mk('s182', 'OS(=O)(=O)O')], tempK: 298.15, solvent: 'neat' });
+    if (!rep2.speciation.isDehydratingMedium) throw new Error('expected dehydrating medium');
+    if (rep2.candidates.length === 0 || rep2.candidates[0].hazard?.severity !== 'extreme') throw new Error('expected non-blocking extreme hazard for Mn2O7');
+    if (rt.getTierStatus().cacheSize < 2) throw new Error('LRU cache not populated');
+    results.push({ name: '回归测试 #182：v1.2.4 复合运行时 IChemRuntime + 纯 Rust v2 多保真度引擎（L0 物种分布 / L5 微动力学选择性 / L6 非拦截预警）', ok: true, detail: JSON.stringify({ engine: rep1.engineVersion, sumSel, mn2o7Hazard: rep2.candidates[0].hazard?.severity, cache: rt.getTierStatus().cacheSize }) });
+  } catch (err) { results.push({ name: '回归测试 #182：v1.2.4 复合运行时 IChemRuntime + 纯 Rust v2 多保真度引擎（L0 物种分布 / L5 微动力学选择性 / L6 非拦截预警）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

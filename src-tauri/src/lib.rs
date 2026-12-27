@@ -170,6 +170,7 @@ pub fn run() {
             commands::chem_enumerate_fukui_candidates,
             commands::chem_generate_graph_reactions,
             commands::chem_generate_iupac_name,
+            commands::chem_run_reaction_engine_v2,
             commands::chem_build_aligned_complex_xyz,
             commands::solve_inorganic_equilibrium,
             commands::sweep_inorganic_equilibrium,

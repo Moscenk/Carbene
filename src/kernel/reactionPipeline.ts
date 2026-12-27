@@ -11,7 +11,7 @@ import {
   type MacroApparatusId,
   type MacroProcessSnapshot,
 } from './macroLabEngine';
-import { ensureChemCoreWasm } from './chemCoreWasm';
+import { getChemRuntime } from './runtime/chemRuntime';
 import { runStage2ReactionVerification } from './stage2Verification';
 import type { CanvasNode, EngineCapabilities } from './types';
 import {
@@ -124,7 +124,18 @@ export async function executeUnifiedReactionPipeline(
   const tStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const conditions = normalizeSandboxConditions(rawConditions);
 
-  await ensureChemCoreWasm();
+  const chemRt = getChemRuntime();
+  await chemRt.warmUp();
+  if (reactants.length >= 2) {
+    await chemRt
+      .generateGraphReactionsAsync({
+        reactants: reactants.map((n) => n.graph),
+        tempK: conditions.tempK,
+        solvent: conditions.solvent,
+        maxCandidates: 8,
+      })
+      .catch(() => undefined);
+  }
   const stage1 = deduceUniverseSandboxReaction(reactants, conditions);
   const tStage1End = typeof performance !== 'undefined' ? performance.now() : Date.now();
   options?.onStage1Complete?.(stage1);

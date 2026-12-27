@@ -1,5 +1,5 @@
 import { enrichRuleProductBarrier } from '../kernel/barrierEnrichment';
-import { ensureChemCoreWasm } from '../kernel/chemCoreWasm';
+import { getChemRuntime } from '../kernel/runtime/chemRuntime';
 import { clampReactionHalfLifeThresholdSec, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC, decideReactionAutoMaterialization, eyringHalfLifeSecondsFromBarrier } from '../kernel/reactionTimePolicy';
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import { resolveMediumState } from '../kernel/mediumState';
@@ -4480,8 +4480,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
       }
     }
-    // 确保纯 Rust chem-core WASM（Web 与 Tauri 桌面端统一引擎）在推演前已完成初始化
-    await ensureChemCoreWasm();
+    // Tier 1 异步预热：桌面端走原生 Tauri Rust IPC 并写入共享 LRU 缓存，Web 端走同源 WASM
+    const chemRt = getChemRuntime();
+    await chemRt.warmUp();
+    if (selectedNodes.length >= 2) {
+      await chemRt
+        .generateGraphReactionsAsync({
+          reactants: selectedNodes.map((n) => n.graph),
+          tempK: engineConditions.tempK,
+          solvent: engineConditions.solvent,
+          maxCandidates: 8,
+        })
+        .catch(() => undefined);
+    }
     let res = deduceUniverseSandboxReaction(selectedNodes, engineConditions);
     if (res.matched && res.newNodes.length > 0 && (res.barrierSource == null || res.barrierSource === 'BEP-Eyring')) {
       try {

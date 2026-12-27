@@ -50,6 +50,10 @@ export function evaluate_mixture_reactivity_json(graphs_json: string, solvent: s
  * Layer 1 conservation-guaranteed Top-K curved-arrow proposer.
  */
 export function propose_curved_arrows_json(graphs_json: string, top_k: number): string;
+/**
+ * 纯 Rust v1.2.4 多保真度六边形反应引擎（L0 物种分布 + L2/L3 图算子 + L4 打分 + L5 微动力学选择性 + L6 非拦截安全评估）。
+ */
+export function run_reaction_engine_v2_json(req_json: string): string;
 export function chem_core_version(): string;
 export function analyze_graph_json(graph_json: string, perceive_h: boolean): string;
 export function run_curved_arrows_json(reactant_json: string, arrows_json: string): string;
@@ -130,6 +134,7 @@ export interface InitOutput {
   readonly recompute_stoich_dag_json: (a: number, b: number) => [number, number, number, number];
   readonly run_adcr_explore_json: (a: number, b: number) => [number, number, number, number];
   readonly run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly run_reaction_engine_v2_json: (a: number, b: number) => [number, number, number, number];
   readonly smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
   readonly solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
   readonly to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];

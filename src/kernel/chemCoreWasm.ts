@@ -19,6 +19,7 @@ import initWasm, {
   run_adcr_explore_json,
   generate_graph_reactions_json,
   generate_iupac_name_json,
+  run_reaction_engine_v2_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -376,4 +377,87 @@ export function generateIupacNameWasmSync(graph: ChemGraph): WasmIupacNameResult
   } catch {
     return null;
   }
+}
+
+export interface WasmSpeciesState {
+  index: number;
+  id: string;
+  formula: string;
+  isDissociated: boolean;
+  isStrongAcid: boolean;
+  isStrongBase: boolean;
+  isDehydratingAcid: boolean;
+  isCatalystPrecursor: boolean;
+  isOxidizingRadical: boolean;
+  maxOxidationState: number;
+  roleSummary: string;
+}
+
+export interface WasmSpeciationReport {
+  solvent: string;
+  tempK: number;
+  waterActivity: number;
+  isProtic: boolean;
+  isNonpolarAprotic: boolean;
+  isAnhydrousOrNeat: boolean;
+  isDehydratingMedium: boolean;
+  estimatedPh: number | null;
+  species: WasmSpeciesState[];
+  notes: string[];
+}
+
+export interface WasmHazardAssessment {
+  severity: 'none' | 'caution' | 'high' | 'extreme';
+  category: string;
+  message: string;
+  estimatedExothermKjMol: number | null;
+}
+
+export interface WasmRankedEngineCandidate {
+  candidate: WasmGraphRxnCandidate;
+  rateConstantS: number;
+  selectivityPct: number;
+  conversionPct: number;
+  regime: 'kinetic_control' | 'thermodynamic_control' | 'blocked';
+  hazard: WasmHazardAssessment | null;
+}
+
+export interface WasmEngineReactionRequest {
+  reactants: ChemGraph[];
+  tempK?: number;
+  solvent?: string;
+  observationWindowS?: number;
+  maxCandidates?: number;
+}
+
+export interface WasmEngineReactionReport {
+  engineVersion: string;
+  speciation: WasmSpeciationReport;
+  candidates: WasmRankedEngineCandidate[];
+  confidenceScore: number;
+  needsQuantumRefinement: boolean;
+  refinementReason: string | null;
+}
+
+/** 纯 Rust v1.2.4 多保真度引擎（WASM 同步调用，Tier 0 快路径） */
+export function runReactionEngineV2WasmSync(
+  req: WasmEngineReactionRequest
+): WasmEngineReactionReport | null {
+  if (!wasmReady) return null;
+  try {
+    const out = run_reaction_engine_v2_json(JSON.stringify(req));
+    return JSON.parse(out) as WasmEngineReactionReport;
+  } catch {
+    return null;
+  }
+}
+
+/** 纯 Rust v1.2.4 多保真度引擎（WASM 异步调用） */
+export async function runReactionEngineV2Wasm(
+  req: WasmEngineReactionRequest
+): Promise<WasmEngineReactionReport> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = run_reaction_engine_v2_json(JSON.stringify(req));
+  return JSON.parse(out) as WasmEngineReactionReport;
 }
