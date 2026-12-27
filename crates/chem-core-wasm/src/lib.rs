@@ -10,8 +10,8 @@ use chem_core::{
     perceive_rings_and_aromaticity, predict_spectroscopy, recompute_stoich_dag,
     refresh_l1_overlays, run_adcr_explore, smarts_match, solve_inorganic_gem, to_canonical_smiles,
     AdcrExploreRequest, CanvasDocument, ChemGraph, Conformer3DReport, CurvedArrowOp,
-    GemSolveRequest, GraphSummary, MolScreeningProfile, MolTopology, RingInfo, VbtSaltRequest,
-    estimate_vbt_salt_thermo,
+    GemSolveRequest, GraphRxnRequest, GraphSummary, MolScreeningProfile, MolTopology, RingInfo,
+    VbtSaltRequest, estimate_vbt_salt_thermo, generate_generic_graph_reactions,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -442,5 +442,13 @@ pub fn estimate_vbt_salt_thermo_json(req_json: &str) -> Result<String, JsValue> 
 pub fn run_adcr_explore_json(req_json: &str) -> Result<String, JsValue> {
     let req: AdcrExploreRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
     let res = run_adcr_explore(&req);
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// 纯 Rust 通用图反应候选生成器（质子转移 / 路易斯酸碱配位 / 极性 π 键亲核加成），与桌面端同源。
+#[wasm_bindgen]
+pub fn generate_graph_reactions_json(req_json: &str) -> Result<String, JsValue> {
+    let req: GraphRxnRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let res = generate_generic_graph_reactions(&req);
     serde_json::to_string(&res).map_err(to_js_err)
 }

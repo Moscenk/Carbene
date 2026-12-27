@@ -17,6 +17,7 @@ import initWasm, {
   solve_inorganic_gem_json,
   estimate_vbt_salt_thermo_json,
   run_adcr_explore_json,
+  generate_graph_reactions_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -301,4 +302,47 @@ export async function runAdcrExploreWasm(
   if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
   const out = run_adcr_explore_json(JSON.stringify(req));
   return JSON.parse(out) as WasmAdcrExploreResult;
+}
+
+export interface WasmGraphRxnRequest {
+  reactants: ChemGraph[];
+  tempK?: number;
+  solvent?: string;
+  maxCandidates?: number;
+}
+
+export interface WasmGraphRxnCandidate {
+  kind: 'proton_transfer' | 'lewis_adduct' | 'nucleophilic_addition';
+  label: string;
+  reactantIndices: [number, number];
+  productGraph: ChemGraph;
+  productGraphs: ChemGraph[];
+  productFormulas: string[];
+  productSmiles: string[];
+  deltaGKjMol: number | null;
+  deltaGDaggerKjMol: number | null;
+  kinetic: 'instantaneous' | 'room_temp_feasible' | 'needs_heating_or_catalyst' | 'kinetically_blocked' | null;
+}
+
+/** 纯 Rust 通用图反应候选生成器（WASM 同步调用，已初始化时零延迟） */
+export function generateGraphReactionsWasmSync(
+  req: WasmGraphRxnRequest
+): WasmGraphRxnCandidate[] | null {
+  if (!wasmReady) return null;
+  try {
+    const out = generate_graph_reactions_json(JSON.stringify(req));
+    return JSON.parse(out) as WasmGraphRxnCandidate[];
+  } catch {
+    return null;
+  }
+}
+
+/** 纯 Rust 通用图反应候选生成器（异步确保 WASM 初始化后调用） */
+export async function generateGraphReactionsWasm(
+  req: WasmGraphRxnRequest
+): Promise<WasmGraphRxnCandidate[]> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = generate_graph_reactions_json(JSON.stringify(req));
+  return JSON.parse(out) as WasmGraphRxnCandidate[];
 }

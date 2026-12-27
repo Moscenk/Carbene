@@ -22,6 +22,8 @@ import {
   SLOT_SIZE_LIMITS,
   WIDGET_HOME_SLOT,
   WIDGET_LABEL_ZH,
+  getSlotLabel,
+  getWidgetLabel,
   getBottomSlotMaxHeight,
   getBottomSlotMinHeight,
   getInSlotTabs,
@@ -197,6 +199,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
   stackStyle,
 }) => {
   const layout = useWorkspaceStore((s) => s.workspaceLayout);
+  const locale = useWorkspaceStore((s) => s.locale);
   const draggingFloatWidgetId = useWorkspaceStore((s) => s.draggingFloatWidgetId);
   const openWidget = useWorkspaceStore((s) => s.openWidget);
   const setSlotOpen = useWorkspaceStore((s) => s.setSlotOpen);
@@ -529,7 +532,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
                 onDragEnd={() => setDragTabId(null)}
                 onClick={() => openWidget(id)}
                 onDoubleClick={() => tearOutWidget(id)}
-                title={`${WIDGET_LABEL_ZH[id]}（拖拽排序 · 拖出页签栏拆为独立浮窗 · 双击拆为浮窗）`}
+                title={`${getWidgetLabel(id, locale)}（拖拽排序 · 拖出页签栏拆为独立浮窗 · 双击拆为浮窗）`}
                 className={`group relative flex-1 min-w-[50px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] border-b-2 transition-colors ${
                   isActive
                     ? 'bg-[var(--cb-surface)] cb-text-accent font-semibold border-[color:var(--cb-accent)]'
@@ -537,7 +540,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
                 } ${dragTabId === id ? 'opacity-50' : ''}`}
               >
                 {getWidgetIcon(id, 'w-3.5 h-3.5 shrink-0')}
-                <span className="truncate leading-tight">{WIDGET_LABEL_ZH[id]}</span>
+                <span className="truncate leading-tight">{getWidgetLabel(id, locale)}</span>
               </button>
             );
           })}
@@ -555,7 +558,7 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
             type="button"
             onClick={() => setSlotMode(slot, 'floating')}
             className="cb-btn-ghost p-1 text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]"
-            title={`将「${SLOT_LABEL_ZH[slot]}」整栏切换为浮窗`}
+            title={`将「${getSlotLabel(slot, locale)}」整栏切换为浮窗`}
           >
             <PictureInPicture2 className="w-3.5 h-3.5" />
           </button>

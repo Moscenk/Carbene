@@ -40,6 +40,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
   const reorderEdges = useWorkspaceStore((s) => s.reorderEdges);
   const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
+  const locale = useWorkspaceStore((s) => s.locale);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
   const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const unitAmount = useWorkspaceStore((s) => s.unitAmount);
@@ -109,9 +110,13 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
     return (
       <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 text-center text-xs text-[var(--cb-ink-muted)] gap-2.5 bg-[var(--cb-surface)]">
         <Calculator className="w-6 h-6 opacity-60 cb-text-accent" />
-        <div className="font-medium text-[var(--cb-ink)]">暂无反应步骤可计算</div>
+        <div className="font-medium text-[var(--cb-ink)]">
+          {locale === 'en' ? 'No reaction steps yet' : '暂无反应步骤可计算'}
+        </div>
         <div className="text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed">
-          在画布中框选反应物推演或连接反应箭头后，这里将自动展开投料计量、当量比、绿色指标与 ELN 导出。
+          {locale === 'en'
+            ? 'Select reactants on the canvas or draw reaction arrows to compute stoichiometry, equivalents, green metrics, and ELN exports.'
+            : '在画布中框选反应物推演或连接反应箭头后，这里将自动展开投料计量、当量比、绿色指标与 ELN 导出。'}
         </div>
         <button
           type="button"
@@ -119,7 +124,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
           className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold"
         >
           <FlaskConical className="w-3.5 h-3.5" />
-          进入宏观实验模拟器
+          {locale === 'en' ? 'Open Macro Lab Simulator' : '进入宏观实验模拟器'}
         </button>
       </div>
     );
@@ -248,7 +253,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
               title="打开宏观实验过程模拟器（7 种装置 · 动力学/产气/温升/后处理）"
             >
               <FlaskConical className="w-3 h-3 text-amber-400" />
-              宏观实验
+              {locale === 'en' ? 'Macro Lab' : '宏观实验'}
             </button>
             <button
               type="button"

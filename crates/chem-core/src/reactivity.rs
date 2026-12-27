@@ -351,7 +351,21 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
             }
         }
         if a.atomic_num == 7 && a.formal_charge == 0 && !nbs.iter().any(|(_, ord)| *ord >= 2.0) {
-            pka_conj_acid = Some(pka_conj_acid.map_or(10.5, |v| v.max(10.5)));
+            // 排除与不饱和碳/芳环/羰基/磺酰基/吸电子杂原子共轭的非碱性氮（酰胺、吡啶酮、萘啶酸、苯胺、O-磺酰羟胺等）
+            let is_conjugated_or_deactivated = nbs.iter().any(|(nid, _)| {
+                let nb_z = amap.get(nid).map(|x| x.atomic_num).unwrap_or(0);
+                if matches!(nb_z, 7 | 8 | 15 | 16) {
+                    return true;
+                }
+                if nb_z == 6 {
+                    // 若邻接碳原子带有双键/三键/芳香键（如 C=O 酰胺、C=C 烯胺/吡啶酮、芳环苯胺），则孤对电子离域，不再是 pKa~10.5 脂肪胺
+                    return adj[nid].iter().any(|(_, ord2)| *ord2 >= 1.5);
+                }
+                false
+            });
+            if !is_conjugated_or_deactivated {
+                pka_conj_acid = Some(pka_conj_acid.map_or(10.5, |v| v.max(10.5)));
+            }
         }
     }
 

@@ -74,6 +74,16 @@ export const SLOT_LABEL_ZH: Record<DockSlotId, string> = {
   bottom1: '数据分析',
 };
 
+export const SLOT_LABEL_EN: Record<DockSlotId, string> = {
+  right1: 'Inspector',
+  right2: 'Tools',
+  bottom1: 'Data',
+};
+
+export function getSlotLabel(slot: DockSlotId, locale?: string | null): string {
+  return locale === 'en' ? SLOT_LABEL_EN[slot] : SLOT_LABEL_ZH[slot];
+}
+
 export const SLOT_WIDGET_IDS: Record<DockSlotId, WorkspaceWidgetId[]> = {
   right1: ['3d', 'reaction', 'tools', 'quantum', 'spec'],
   right2: ['copilot', 'compute_card', 'stoich', 'scratchpad'],
@@ -105,6 +115,23 @@ export const WIDGET_LABEL_ZH: Record<WorkspaceWidgetId, string> = {
   stoich: '实验',
   compute_card: '任务',
 };
+
+export const WIDGET_LABEL_EN: Record<WorkspaceWidgetId, string> = {
+  reaction: 'Rxn',
+  '3d': 'View',
+  tools: 'Props',
+  quantum: 'Stereo',
+  spec: 'Spec',
+  copilot: 'AI',
+  scratchpad: 'Pad',
+  geom_data: 'Geom',
+  stoich: 'Lab',
+  compute_card: 'Tasks',
+};
+
+export function getWidgetLabel(id: WorkspaceWidgetId, locale?: string | null): string {
+  return locale === 'en' ? WIDGET_LABEL_EN[id] : WIDGET_LABEL_ZH[id];
+}
 
 export const SLOT_DEFAULT_FLOAT_RECT: Record<DockSlotId, WidgetFloatRect> = {
   right1: { x: 760, y: 88, w: 430, h: 620 },

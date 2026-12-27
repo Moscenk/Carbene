@@ -28,6 +28,10 @@ export function estimate_vbt_salt_thermo_json(req_json: string): string;
  * 简化版 ADCR (MD/CD 反应路径与网络自动探索) WASM 导出，与桌面端同源。
  */
 export function run_adcr_explore_json(req_json: string): string;
+/**
+ * 纯 Rust 通用图反应候选生成器（质子转移 / 路易斯酸碱配位 / 极性 π 键亲核加成），与桌面端同源。
+ */
+export function generate_graph_reactions_json(req_json: string): string;
 export function expand_superatom_json(abbr: string): string;
 export function detect_contractible_groups_json(graph_json: string): string;
 export function export_latex_chemnum_json(figure_pdf_path: string, compound_keys_json: string, caption: string, label: string): string;
@@ -108,6 +112,7 @@ export interface InitOutput {
   readonly export_latex_chemnum_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
   readonly generate_3d_conformer_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly generate_3d_conformers_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+  readonly generate_graph_reactions_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_cdxml_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly parse_clipboard_svg_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_molfile_v2000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];

@@ -461,7 +461,7 @@ export const ThemeModal: React.FC = () => {
             <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">设置</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
-              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.1'}
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.2'}
             </span>
           </div>
           <button
@@ -811,7 +811,7 @@ export const ThemeModal: React.FC = () => {
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <Languages className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
-                默认语言
+                {nameDisplayLocale === 'en' ? 'Language (UI & Naming)' : '界面与命名语言'}
               </div>
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                 {nameDisplayLocale === 'en' ? 'English' : '中文'}
@@ -2117,7 +2117,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.1')}
+                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.2')}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">

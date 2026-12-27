@@ -5,12 +5,13 @@
  * 按连通分量拆分为独立产物，再用逐元素+电荷守恒与精确配对热力学/BEP 动力学筛选排序。
  */
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+import { generateGraphReactionsWasmSync } from './chemCoreWasm';
 import { estimateKineticBarrierBep, profileSpeciesLocal } from './propertyReactivityEngine';
 import { estimateReactionDeltaGLocal } from './thermoLite';
 import type { CanvasNode, ChemGraph } from './types';
 
 export interface GenericGraphCandidate {
-  kind: 'proton_transfer' | 'lewis_adduct';
+  kind: 'proton_transfer' | 'lewis_adduct' | 'nucleophilic_addition';
   label: string;
   /** 参与本次基元图变换的两个反应物在输入数组中的下标 */
   reactantIndices: [number, number];
@@ -130,10 +131,33 @@ function checkElementAndChargeConservation(reactants: ChemGraph[], products: Che
 
 /**
  * 从电子结构描述符出发生成通用图反应候选：
- * 1) 质子转移（显式 H 或隐式 H 供体 → 全部孤对电子碱性位点）；
- * 2) 路易斯酸碱配位加合（孤对电子供体 N/O/P/S → 缺电子 B/Al/Be 或碳正离子空轨道）。
+ * - 优先调用纯 Rust `chem-core` WASM 内核（`graph_rxn.rs`，支持质子转移 / 路易斯酸碱配位 / 极性 π 键亲核加成）；
+ * - 仅在 WASM 尚未初始化的同步早期路径回退轻量 TS 实现。
  */
-export function generateGenericGraphCandidates(reactantGraphs: ChemGraph[], tempK = 298.15): GenericGraphCandidate[] {
+export function generateGenericGraphCandidates(
+  reactantGraphs: ChemGraph[],
+  tempK = 298.15,
+  solvent = 'water'
+): GenericGraphCandidate[] {
+  const wasmRes = generateGraphReactionsWasmSync({
+    reactants: reactantGraphs,
+    tempK,
+    solvent,
+    maxCandidates: 8,
+  });
+  if (wasmRes !== null) {
+    return wasmRes.map((c) => ({
+      kind: c.kind,
+      label: c.label,
+      reactantIndices: c.reactantIndices,
+      productGraph: c.productGraph,
+      productGraphs: c.productGraphs,
+      deltaGKjMol: c.deltaGKjMol,
+      deltaGDaggerKjMol: c.deltaGDaggerKjMol,
+      kinetic: c.kinetic,
+    }));
+  }
+
   const out: GenericGraphCandidate[] = [];
   const seenKeys = new Set<string>();
 
@@ -149,10 +173,10 @@ export function generateGenericGraphCandidates(reactantGraphs: ChemGraph[], temp
       const basicSites = acceptorProfile.donorSites.filter((s) => [7, 8, 15, 16].includes(s.atomicNum));
       const donorPka = donorProfile.pkaAcid ?? null;
       const acceptorConjPka = acceptorProfile.pkaConjAcid ?? null;
-      // pKa 驱动门控：若双方 pKa 已知，要求 ΔpKa = pKa(BH+) - pKa(HA) >= 1.5，防止弱碱被羧酸假阳性质子化
-      const pkaBlocksProtonTransfer =
-        donorPka !== null && acceptorConjPka !== null && acceptorConjPka - donorPka < 1.5;
-      if (!pkaBlocksProtonTransfer) for (const acceptorSite of basicSites) {
+      // 严格 pKa 驱动门控：要求双方 pKa 均已识别且 ΔpKa = pKa(BH+) - pKa(HA) >= 1.5，防止弱碱/芳香氮/酯氧被羧酸假阳性质子化
+      const pkaAllowsProtonTransfer =
+        donorPka !== null && acceptorConjPka !== null && acceptorConjPka - donorPka >= 1.5;
+      if (pkaAllowsProtonTransfer) for (const acceptorSite of basicSites) {
         for (const donorAtom of donorG.atoms) {
           if (![7, 8, 15, 16, 17, 35, 53].includes(donorAtom.atomic_num)) continue;
           const explicitHBond = donorG.bonds.find((b) => {

@@ -1198,6 +1198,13 @@ pub fn get_network_proxy() -> crate::sidecar_onnx_suite::NetworkProxyStatus {
 }
 
 #[tauri::command]
+pub fn chem_generate_graph_reactions(
+    req: chem_core::GraphRxnRequest,
+) -> Vec<chem_core::GraphRxnCandidate> {
+    chem_core::generate_generic_graph_reactions(&req)
+}
+
+#[tauri::command]
 pub fn force_close_main_window(app: AppHandle) -> Result<(), String> {
     let _ = crate::storage::clear_crash_autosave_file(&app);
     #[cfg(desktop)]

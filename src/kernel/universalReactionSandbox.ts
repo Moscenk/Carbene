@@ -3677,7 +3677,8 @@ function deduceUniverseSandboxReactionInner(
   if (!hasTmComplex && selectedNodes.length >= 2 && layer0.warnings.length === 0) {
     const graphCands = generateGenericGraphCandidates(
       selectedNodes.map((n) => n.graph),
-      cond.tempK
+      cond.tempK,
+      cond.solvent
     );
     const bestGraphCand = graphCands.find(
       (c) =>

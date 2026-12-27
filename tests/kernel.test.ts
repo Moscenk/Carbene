@@ -13144,6 +13144,22 @@ async function runAsyncArchitectureTests() {
     results.push({ name: '回归测试 #177：通用图反应生成器（HCl+NH3 质子转移，图变换+守恒+热力学评分）', ok: true, detail: JSON.stringify({ formula, dG: c.deltaGKjMol, dGd: c.deltaGDaggerKjMol, candidates: cands.length }) });
   } catch (err) { results.push({ name: '回归测试 #177：通用图反应生成器（HCl+NH3 质子转移，图变换+守恒+热力学评分）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
 
+  // 回归测试 #178：纯 Rust chem-core WASM 通用图反应引擎（质子转移 / 路易斯酸碱配位 / 极性 π 键亲核加成）
+  try {
+    const OCLm = await import('openchemlib');
+    const { analyzeGraphLocal } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const { generateGraphReactionsWasm } = await import('../src/kernel/chemCoreWasm');
+    const mk = (id: string, smi: string) => { const m = OCLm.Molecule.fromSmiles(smi); m.inventCoordinates(); const [, raw] = parseV2000MolfileLocal(m.toMolfile(), id); return analyzeGraphLocal(raw as any, true).graph; };
+    const pt = await generateGraphReactionsWasm({ reactants: [mk('hcl', 'Cl'), mk('nh3', 'N')], tempK: 298.15, solvent: 'water' });
+    const la = await generateGraphReactionsWasm({ reactants: [mk('bf3', 'FB(F)F'), mk('nh3', 'N')], tempK: 298.15, solvent: 'neat' });
+    const na = await generateGraphReactionsWasm({ reactants: [mk('hcho', 'C=O'), mk('nh3', 'N')], tempK: 298.15, solvent: 'water' });
+    if (!pt.some((c) => c.kind === 'proton_transfer' && c.productGraphs.length === 2)) throw new Error(`WASM proton_transfer failed: ${JSON.stringify(pt.map((x) => x.kind))}`);
+    if (!la.some((c) => c.kind === 'lewis_adduct' && c.productGraphs.length === 1)) throw new Error(`WASM lewis_adduct failed: ${JSON.stringify(la.map((x) => x.kind))}`);
+    if (!na.some((c) => c.kind === 'nucleophilic_addition' && c.productGraphs.length === 1)) throw new Error(`WASM nucleophilic_addition failed: ${JSON.stringify(na.map((x) => x.kind))}`);
+    results.push({ name: '回归测试 #178：纯 Rust chem-core WASM 通用图反应引擎（质子转移 / 路易斯配位 / 亲核加成）', ok: true, detail: JSON.stringify({ pt: pt[0].productFormulas, la: la[0].productFormulas, na: na[0].productFormulas }) });
+  } catch (err) { results.push({ name: '回归测试 #178：纯 Rust chem-core WASM 通用图反应引擎（质子转移 / 路易斯配位 / 亲核加成）', ok: false, detail: err instanceof Error ? err.message : String(err) }); }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

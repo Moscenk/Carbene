@@ -168,6 +168,7 @@ pub fn run() {
             commands::run_xtb_reaction_path,
             commands::evaluate_mixture_reactivity_cmd,
             commands::chem_enumerate_fukui_candidates,
+            commands::chem_generate_graph_reactions,
             commands::chem_build_aligned_complex_xyz,
             commands::solve_inorganic_equilibrium,
             commands::sweep_inorganic_equilibrium,

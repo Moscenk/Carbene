@@ -38,7 +38,15 @@ import {
 } from 'lucide-react';
 import { isTauriRuntime, saveTextFile } from '../kernel/kernelBridge';
 import { useImeSearchQuery } from './useImeSearchQuery';
-import { TOOLBOX_GROUPS, type ToolboxIconName, type ToolboxToolId } from './toolboxRegistry';
+import { tr } from '../i18n/ui';
+import {
+  TOOLBOX_GROUPS,
+  getToolboxGroupLabel,
+  getToolboxToolDesc,
+  getToolboxToolLabel,
+  type ToolboxIconName,
+  type ToolboxToolId,
+} from './toolboxRegistry';
 import { HealthCheckPanel } from './HealthCheckPanel';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
 import {
@@ -63,13 +71,14 @@ import {
 } from '../store/useWorkspaceStore';
 import {
   DEFAULT_SLOT_DOCKED_SIZE,
-  SLOT_LABEL_ZH,
   SLOT_WIDGET_IDS,
-  WIDGET_LABEL_ZH,
+  getSlotLabel,
+  getWidgetLabel,
   type WorkspaceWidgetId,
 } from '../store/workspaceLayout';
 
 export const TopToolbar: React.FC = () => {
+  const locale = useWorkspaceStore((s) => s.locale);
   const doc = useWorkspaceStore((s) => s.doc);
   const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
   const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
@@ -541,16 +550,16 @@ export const TopToolbar: React.FC = () => {
                 title="新建节点（2D / 3D）、画布或项目"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>新建</span>
+                <span>{tr(locale, '新建', 'New')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => void handleOpenFile()}
                 className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium"
-                title="打开 .cproj 项目 / .r2c / .chemdoc / .mol / .sdf / Smart-PNG / Smart-SVG"
+                title={tr(locale, '打开 .cproj 项目 / .r2c / .chemdoc / .mol / .sdf / Smart-PNG / Smart-SVG', 'Open .cproj / .r2c / .mol / .sdf / Smart-PNG / Smart-SVG')}
               >
                 <FolderOpen className="w-3.5 h-3.5" />
-                <span className="cb-topbar-label">打开</span>
+                <span className="cb-topbar-label">{tr(locale, '打开', 'Open')}</span>
               </button>
               <button
                 ref={saveBtnRef}
@@ -561,7 +570,7 @@ export const TopToolbar: React.FC = () => {
                 }`}
               >
                 <Save className="w-3.5 h-3.5" />
-                保存
+                {tr(locale, '保存', 'Save')}
               </button>
               <button
                 ref={exportBtnRef}
@@ -572,7 +581,7 @@ export const TopToolbar: React.FC = () => {
                 }`}
               >
                 <Download className="w-3.5 h-3.5" />
-                导出
+                {tr(locale, '导出', 'Export')}
               </button>
             </div>
             {openMenu === 'new' &&
@@ -1086,7 +1095,7 @@ export const TopToolbar: React.FC = () => {
               className="w-3.5 h-3.5 shrink-0 cb-text-warn"
               fill={favoriteSubstances.length > 0 ? 'currentColor' : 'none'}
             />
-            <span className="cb-topbar-label">收藏夹</span>
+            <span className="cb-topbar-label">{tr(locale, '收藏夹', 'Favs')}</span>
             {favoriteSubstances.length > 0 && (
               <span className="cb-pill-accent px-1 py-0 text-[10px] font-mono">
                 {favoriteSubstances.length}
@@ -1185,7 +1194,7 @@ export const TopToolbar: React.FC = () => {
           title="外观、画布、导出、计算、网络与系统设置"
         >
           <Settings className="w-3.5 h-3.5 shrink-0" />
-          <span className="cb-topbar-label">设置</span>
+          <span className="cb-topbar-label">{tr(locale, '设置', 'Settings')}</span>
         </button>
 
         {/* 组件开关菜单（无可见下拉图标、无括号说明；支持整栏一键切换 + 子页签单独开关） */}
@@ -1197,10 +1206,10 @@ export const TopToolbar: React.FC = () => {
             className={`inline-flex items-center gap-1 h-8 px-1.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'components' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="整栏与子组件开关"
+            title={tr(locale, '整栏与子组件开关', 'Toggle docks & panels')}
           >
             <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-            <span className="cb-topbar-label">组件</span>
+            <span className="cb-topbar-label">{tr(locale, '组件', 'Panels')}</span>
           </button>
 
           {openMenu === 'components' &&
@@ -1223,15 +1232,15 @@ export const TopToolbar: React.FC = () => {
                       type="button"
                       onClick={() => toggleSlot(slot)}
                       className="w-full flex items-center justify-between px-1.5 py-1 hover:bg-[var(--cb-surface-alt)] text-left"
-                      title={slotOpen ? `点击收起「${SLOT_LABEL_ZH[slot]}」整栏` : `点击开启「${SLOT_LABEL_ZH[slot]}」整栏`}
+                      title={slotOpen ? tr(locale, `点击收起「${getSlotLabel(slot, locale)}」整栏`, `Hide ${getSlotLabel(slot, locale)} dock`) : tr(locale, `点击开启「${getSlotLabel(slot, locale)}」整栏`, `Show ${getSlotLabel(slot, locale)} dock`)}
                     >
                       <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-[var(--cb-ink)]">
-                        {SLOT_LABEL_ZH[slot]}
+                        {getSlotLabel(slot, locale)}
                       </span>
                       <span className="inline-flex items-center gap-1.5 shrink-0">
                         {isFloatingSlot && slotOpen && (
                           <span className="px-1 py-0 cb-bg-accent-soft cb-text-accent text-[10px]">
-                            整栏浮窗
+                            {tr(locale, '整栏浮窗', 'Float')}
                           </span>
                         )}
                         <span
@@ -1241,7 +1250,7 @@ export const TopToolbar: React.FC = () => {
                               : 'bg-[var(--cb-surface-alt)] border-[color:var(--cb-border)] text-[var(--cb-ink-muted)]'
                           }`}
                         >
-                          {slotOpen ? '开' : '关'}
+                          {slotOpen ? tr(locale, '开', 'ON') : tr(locale, '关', 'OFF')}
                         </span>
                       </span>
                     </button>
@@ -1255,7 +1264,7 @@ export const TopToolbar: React.FC = () => {
                           onClick={() => setWidgetEnabled(wid, !active)}
                           className="w-full flex items-center justify-between pl-4 pr-2 py-1 hover:bg-[var(--cb-surface-alt)] text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] text-left"
                         >
-                          <span className="truncate">{WIDGET_LABEL_ZH[wid]}</span>
+                          <span className="truncate">{getWidgetLabel(wid, locale)}</span>
                           <span className="inline-flex items-center gap-1.5 shrink-0">
                             {st === 'floating' && (
                               <span className="px-1 py-0 cb-bg-accent-soft cb-text-accent text-[10px] font-medium">
@@ -1324,7 +1333,7 @@ export const TopToolbar: React.FC = () => {
             title="化学工具箱（周期表 · 百科 · 批量筛选 · 实验模拟 · 量子计算 · 识图）"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span className="cb-topbar-label">工具箱</span>
+            <span className="cb-topbar-label">{tr(locale, '工具箱', 'Toolbox')}</span>
           </button>
 
           {openMenu === 'tools' &&
@@ -1360,7 +1369,7 @@ export const TopToolbar: React.FC = () => {
                     <React.Fragment key={grp.id}>
                       {gi > 0 && <div className="my-1 border-t border-slate-800" />}
                       <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                        {grp.label}
+                        {getToolboxGroupLabel(grp, locale)}
                       </div>
                       {grp.tools.map((tool) => {
                         const Icon = iconMap[tool.icon];
@@ -1369,12 +1378,12 @@ export const TopToolbar: React.FC = () => {
                             key={tool.id}
                             type="button"
                             onClick={() => launchTool(tool.id)}
-                            title={tool.shortDesc}
+                            title={getToolboxToolDesc(tool, locale)}
                             className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                           >
                             <span className="inline-flex items-center gap-2 min-w-0">
                               <Icon className={`w-3.5 h-3.5 shrink-0 ${tool.accentClass}`} />
-                              <span className="truncate">{tool.label}</span>
+                              <span className="truncate">{getToolboxToolLabel(tool, locale)}</span>
                             </span>
                             {tool.id === 'batch' && batchCount > 0 && (
                               <span className="text-[10px] font-mono px-1 py-0.25 border border-slate-700 text-slate-400 shrink-0">
@@ -1399,7 +1408,7 @@ export const TopToolbar: React.FC = () => {
           title="打开控制台 (Ctrl/Cmd + K)"
         >
           <Terminal className="w-3.5 h-3.5 shrink-0" />
-          控制台
+          {tr(locale, '控制台', 'Palette')}
         </button>
         </div>
 
@@ -1437,7 +1446,7 @@ export const TopToolbar: React.FC = () => {
           }
 
           const isWorking = liveWorkingItems.length > 0;
-          let label = '已就绪';
+          let label = tr(locale, '已就绪', 'Ready');
           // 空闲态使用中性墨色 LED（实心点 + 细环），不再与「进行中」共用强调蓝
           let ledColor = 'var(--cb-ink-muted)';
           let tooltip = '工作台就绪（点击查看最近 100 条任务状态）';
