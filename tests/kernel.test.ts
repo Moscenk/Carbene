@@ -20,6 +20,13 @@ import {
 import { deduceGeneralInorganicAndOrganicRules } from '../src/kernel/inorganicGeneralRules';
 import { runStage2ReactionVerification, validateMlCandidateSmilesHard, validateClosedShellGraphValence, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
 import {
+  deepCloneJson,
+  migrateV1ToV2Entries,
+  parseFavoritesImportJson,
+  serializeFavoritesExport,
+  type FavoriteEntry,
+} from '../src/store/favoritesVault';
+import {
   runWebLiteXtbEstimate,
   estimateWebLiteReactionDeltaG,
   predictWebLiteReactionT5,
@@ -14060,7 +14067,7 @@ async function runAsyncArchitectureTests() {
     if (!svgSrc.includes('React.memo(MoleculeSvgInner')) throw new Error('MoleculeSvg is not wrapped in React.memo');
     const canvasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/canvas/InfiniteCanvas.tsx'), 'utf8');
     if (!canvasSrc.includes('ReactionFmoDiagram')) throw new Error('ReactionFmoDiagram is not mounted in InfiniteCanvas.tsx');
-    if (!canvasSrc.includes("contain: 'layout style paint'")) throw new Error('CSS containment missing on canvas cards');
+    if (!canvasSrc.includes("contain: 'layout style'")) throw new Error('CSS containment missing on canvas cards');
 
     results.push({
       name: '回归测试 #191：v1.4.1 Klopman-Salem FMO 引擎 + BINAP 位阻展开 + 画布缓存优化 + 安全护栏',
@@ -14070,6 +14077,149 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #191：v1.4.1 Klopman-Salem FMO 引擎 + BINAP 位阻展开 + 画布缓存优化 + 安全护栏',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  try {
+    // 1. Static UI guards: zoom blur removed, Scheme A monochrome TopBar star, FavoritesPopover, Settings & Scratchpad buttons
+    const canvasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/canvas/InfiniteCanvas.tsx'), 'utf8');
+    if (canvasSrc.includes("willChange: 'transform'")) {
+      throw new Error("InfiniteCanvas still has willChange: 'transform' (causes zoom blur)");
+    }
+    if (canvasSrc.includes("contain: 'layout style paint'")) {
+      throw new Error("InfiniteCanvas cards still use contain: 'layout style paint' (causes zoom blur)");
+    }
+    const topbarSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/TopToolbar.tsx'), 'utf8');
+    if (!topbarSrc.includes('<FavoritesPopover')) {
+      throw new Error('TopToolbar does not render <FavoritesPopover>');
+    }
+    const starIdx = topbarSrc.indexOf('<Star');
+    const starSnippet = starIdx >= 0 ? topbarSrc.slice(starIdx, starIdx + 120) : '';
+    if (starSnippet.includes('cb-text-warn')) {
+      throw new Error('TopToolbar <Star> icon must be monochrome (Scheme A)');
+    }
+    const themeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8');
+    if (!themeSrc.includes('导出收藏夹') || !themeSrc.includes('清空全部收藏')) {
+      throw new Error('ThemeModal missing dedicated Favorites export / clear controls');
+    }
+    const padSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ScratchpadModal.tsx'), 'utf8');
+    if (!padSrc.includes('收藏草稿')) {
+      throw new Error('ScratchpadModal missing 收藏草稿 button');
+    }
+
+    // 2. 5-category Favorites Vault: deep-clone snapshot isolation, v1->v2 migration & JSON round-trip
+    const mig = migrateV1ToV2Entries([{ id: 'v1_1', nameZh: '苯', smiles: 'c1ccccc1', formula: 'C6H6' }]);
+    if (mig.length !== 1 || mig[0].kind !== 'substance') {
+      throw new Error('Favorites v1->v2 migration failed');
+    }
+    const origPad = { text: 'note-alpha', notes: [{ id: 'n1', text: 'note-alpha', x: 10, y: 10, w: 120, h: 60 }], images: [] };
+    const snapCopy = deepCloneJson(origPad);
+    origPad.text = 'deleted';
+    origPad.notes[0].text = 'deleted';
+    if (snapCopy.text !== 'note-alpha' || snapCopy.notes[0].text !== 'note-alpha') {
+      throw new Error('Favorites scratchpad snapshot was mutated by source deletion');
+    }
+    const sampleEntries: FavoriteEntry[] = [
+      ...mig,
+      {
+        id: 'fav_pad_1',
+        kind: 'scratchpad',
+        title: '草稿测试',
+        createdAt: Date.now(),
+        payload: { scratchpadSnapshot: snapCopy, previewText: 'note-alpha', noteCount: 1, cardCount: 0, imageCount: 0 },
+      },
+      {
+        id: 'fav_cond_1',
+        kind: 'condition',
+        title: 'THF -78°C',
+        createdAt: Date.now(),
+        payload: { solvent: 'anhydrous_thf', tempK: 195.15, pressureBar: 1, lightMode: 'none', wavelengthNm: null },
+      },
+      {
+        id: 'fav_atlas_1',
+        kind: 'atlas',
+        title: 'SN2',
+        createdAt: Date.now(),
+        payload: { atlasId: 'sn2_walden', nameZh: 'SN2' },
+      },
+    ];
+    const exportedJson = serializeFavoritesExport(sampleEntries);
+    const parsedBack = parseFavoritesImportJson(exportedJson);
+    if (!parsedBack.ok || parsedBack.entries.length !== 4) {
+      throw new Error(`Favorites export/import round-trip failed: ${parsedBack.message}`);
+    }
+
+    // 3. Mixture Reaction Engine checks
+    const mkN = (id: string, title: string, smi: string) => ({ id, title, x: 0, y: 0, graph: parseSmilesV08(smi) });
+    const arRes = deduceUniverseSandboxReaction(
+      [mkN('ar', '王水', 'O=[N+]([O-])O.Cl.Cl.Cl.O'), mkN('au', '金', '[Au]')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'water', tempK: 298.15 }
+    );
+    if (!arRes.matched || !arRes.newNodes.some((n) => computeSummary(n.graph).formula === 'AuCl4H')) {
+      throw new Error(`Aqua regia + Au failed: ${arRes.title}`);
+    }
+    const thCold = deduceUniverseSandboxReaction(
+      [mkN('th1', '铝热剂', '[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[Al].[Al]')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'neat', tempK: 298.15 }
+    );
+    const thHot = deduceUniverseSandboxReaction(
+      [mkN('th2', '铝热剂', '[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[Al].[Al]')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'neat', tempK: 1200 }
+    );
+    if (thCold.matched || !thHot.matched) {
+      throw new Error(`Thermite temperature gating failed: cold=${thCold.matched}, hot=${thHot.matched}`);
+    }
+    const pirRes = deduceUniverseSandboxReaction(
+      [mkN('pir', '食人鱼洗液', 'O=S(=O)(O)O.OO.O'), mkN('ac', '丙酮', 'CC(=O)C')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'water', tempK: 298.15 }
+    );
+    if (pirRes.matched || !pirRes.safetyWarning) {
+      throw new Error('Piranha + acetone must trigger explosion veto warning');
+    }
+    const slRes = deduceUniverseSandboxReaction(
+      [mkN('sl', '碱石灰', '[Ca+2].[O-2].[Na+].[OH-]'), mkN('co2', '二氧化碳', 'O=C=O')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'neat', tempK: 298.15 }
+    );
+    if (!slRes.matched || !slRes.newNodes.some((n) => computeSummary(n.graph).formula === 'CNa2O3')) {
+      throw new Error(`Soda lime + CO2 failed: ${slRes.title}`);
+    }
+    const fehAld = deduceUniverseSandboxReaction(
+      [mkN('f1', '斐林试剂', '[Cu+2].[O-]C(=O)C(O)C(O)C(=O)[O-].[OH-].O'), mkN('ald', '乙醛', 'CC=O')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'water', tempK: 340 }
+    );
+    const fehKet = deduceUniverseSandboxReaction(
+      [mkN('f2', '斐林试剂', '[Cu+2].[O-]C(=O)C(O)C(O)C(=O)[O-].[OH-].O'), mkN('ket', '丙酮', 'CC(=O)C')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'water', tempK: 340 }
+    );
+    if (!fehAld.matched || fehKet.matched) {
+      throw new Error(`Fehling selectivity failed: ald=${fehAld.matched}, ket=${fehKet.matched}`);
+    }
+    const airH2 = deduceUniverseSandboxReaction(
+      [mkN('da', '干燥空气', 'N#N.O=O'), mkN('h2', '氢气', '[H][H]')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'neat', tempK: 900 }
+    );
+    if (airH2.title.includes('常温动力学阻滞')) {
+      throw new Error(`Dry air + H2 at 900 K falsely reported room-temp blocked: ${airH2.title}`);
+    }
+
+    // 4. physchem: Benzene & Aniline predict (l) at 25 °C while Azulene stays (s)
+    const bzPs = resolvePhysicalState(parseSmilesV08('c1ccccc1'), 298.15, 'neat', 'unknown_bz');
+    const anPs = resolvePhysicalState(parseSmilesV08('Nc1ccccc1'), 298.15, 'neat', 'unknown_an');
+    const azPs = resolvePhysicalState(parseSmilesV08('c1ccc2cccc2cc1'), 298.15, 'neat', 'unknown_az');
+    if (bzPs.state !== 'l' || anPs.state !== 'l' || azPs.state !== 's') {
+      throw new Error(`physchem 25°C phase check failed: bz=${bzPs.state}(mp=${bzPs.mpC}), an=${anPs.state}(mp=${anPs.mpC}), az=${azPs.state}(mp=${azPs.mpC})`);
+    }
+
+    results.push({
+      name: '回归测试 #192：v1.4.2 零模糊缩放 + 方案A顶栏 + 五类收藏库 + 混合物引擎 + 苯/苯胺熔点修复',
+      ok: true,
+      detail: `Fav5=4/4 | Mixtures=OK | bz=${bzPs.state}(${bzPs.mpC}°C) an=${anPs.state}(${anPs.mpC}°C) az=${azPs.state}(${azPs.mpC}°C)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #192：v1.4.2 零模糊缩放 + 方案A顶栏 + 五类收藏库 + 混合物引擎 + 苯/苯胺熔点修复',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

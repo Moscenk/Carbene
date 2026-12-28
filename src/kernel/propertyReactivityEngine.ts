@@ -3190,7 +3190,7 @@ export function evaluateMixtureReactivityLocal(
       if (red.isFlammableHydrocarbon && !ox.isDioxygen) continue;
       const dE = ox.oxidantE0V - red.reductantE0V;
       if (dE <= 0.15) continue;
-      if (ox.isDioxygen && (red.isFlammableHydrocarbon || red.isDihydrogen)) {
+      if (ox.isDioxygen && (red.isFlammableHydrocarbon || red.isDihydrogen) && tempK < 750) {
         const dg = red.isDihydrogen ? -237 : -818;
         const kin = estimateKineticBarrierBep('combustion_alkane', dg, tempK);
         pathways.push({

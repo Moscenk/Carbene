@@ -271,7 +271,12 @@ export const ThemeModal: React.FC = () => {
   const [applyingUpdate, setApplyingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [updateNotice, setUpdateNotice] = useState<string>('');
-  const favoriteCount = useWorkspaceStore((s) => s.favoriteSubstances.length);
+  const favoriteCount = useWorkspaceStore((s) => s.favoriteEntries.length);
+  const exportFavoritesJson = useWorkspaceStore((s) => s.exportFavoritesJson);
+  const importFavoritesJson = useWorkspaceStore((s) => s.importFavoritesJson);
+  const clearAllFavorites = useWorkspaceStore((s) => s.clearAllFavorites);
+  const favImportInputRef = useRef<HTMLInputElement>(null);
+  const [confirmClearFavs, setConfirmClearFavs] = useState(false);
   const runtimePlatform = useWorkspaceStore((s) => s.runtimePlatform);
   const portableInfo = useWorkspaceStore((s) => s.portableInfo);
   const activatePortableMode = useWorkspaceStore((s) => s.activatePortableMode);
@@ -381,6 +386,25 @@ export const ThemeModal: React.FC = () => {
     setConfigNotice('已导出完整配置文件（含外观、计算加速、镜像、AI 模型源与收藏夹）。');
   };
 
+  const handleExportFavorites = async () => {
+    const json = exportFavoritesJson();
+    await saveTextFile('carbene-favorites.json', 'Carbene 收藏夹备份 (.json)', ['json'], json);
+    setConfigNotice(`已独立导出收藏夹（共 ${favoriteCount} 项，含物质/反应/条件/图谱/草稿）。`);
+  };
+
+  const handleImportFavoritesFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = importFavoritesJson(text);
+      setConfigNotice(res.message);
+    } catch {
+      setConfigNotice('读取收藏夹文件失败');
+    }
+  };
+
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
     setUpdateNotice('');
@@ -462,7 +486,7 @@ export const ThemeModal: React.FC = () => {
             <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">{isEn ? 'Settings' : '设置'}</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
-              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.1'}
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.2'}
             </span>
           </div>
           <button
@@ -2058,14 +2082,14 @@ export const ThemeModal: React.FC = () => {
               </span>
             </div>
             <div className="bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => void handleExportConfig()}
                   className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  导出配置
+                  导出设置
                 </button>
                 <button
                   type="button"
@@ -2073,7 +2097,40 @@ export const ThemeModal: React.FC = () => {
                   className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  导入配置
+                  导入设置
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportFavorites()}
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
+                >
+                  <Star className="w-3.5 h-3.5" />
+                  导出收藏夹
+                </button>
+                <button
+                  type="button"
+                  onClick={() => favImportInputRef.current?.click()}
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  导入收藏夹
+                </button>
+                <button
+                  type="button"
+                  disabled={favoriteCount === 0}
+                  onClick={() => {
+                    if (!confirmClearFavs) {
+                      setConfirmClearFavs(true);
+                      return;
+                    }
+                    clearAllFavorites();
+                    setConfirmClearFavs(false);
+                    setConfigNotice('已清空全部收藏记录（含本地 data/favorites.json 备份）。');
+                  }}
+                  onBlur={() => setConfirmClearFavs(false)}
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 hover:cb-text-danger"
+                >
+                  {confirmClearFavs ? `确定清空 ${favoriteCount} 项？` : '清空全部收藏'}
                 </button>
                 <input
                   ref={importInputRef}
@@ -2082,7 +2139,17 @@ export const ThemeModal: React.FC = () => {
                   className="hidden"
                   onChange={(e) => void handleImportConfigFile(e)}
                 />
+                <input
+                  ref={favImportInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={(e) => void handleImportFavoritesFile(e)}
+                />
               </div>
+              {configNotice && (
+                <div className="text-[11px] cb-text-accent w-full pt-1">{configNotice}</div>
+              )}
             </div>
           </section>
           {/* 数据与重置 */}
@@ -2140,7 +2207,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.1')}
+                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.2')}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">

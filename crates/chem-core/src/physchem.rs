@@ -1797,7 +1797,12 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
         crystal_cohesion_kj += (if n_aliph_oh >= 3 { 3.2 } else { 2.1 }) * n_aliph_oh as f64;
     }
     if n_ar_nh2 > 0 {
-        crystal_cohesion_kj += 3.6 * n_ar_nh2 as f64;
+        let ar_nh2_w = if n_ar_nh2 == 1 && n_ring_sp2_n == 0 && topo.ring_count == 1 {
+            1.8
+        } else {
+            3.6
+        };
+        crystal_cohesion_kj += ar_nh2_w * n_ar_nh2 as f64;
     }
 
     if n_ring_sp2_n > 0 {
@@ -1887,7 +1892,13 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
     } else {
         0.0
     };
-    let base_hm_factor = 0.0172 + 0.0160 * (rigid_frac * 0.88).max(conj_ring_frac);
+    // Monocyclic aromatic rings exhibit weaker herringbone π-π fusion enthalpy than planar fused PAHs.
+    let ring_hm_weight = if topo.ring_count == 1 && topo.conj_ring_atoms.len() <= 6 {
+        conj_ring_frac * 0.62
+    } else {
+        (rigid_frac * 0.88).max(conj_ring_frac)
+    };
+    let base_hm_factor = 0.0172 + 0.0160 * ring_hm_weight;
     let large_rigid_vdw_hm = if topo.in_ring_atoms.len() > 10 {
         0.52 * (topo.in_ring_atoms.len() - 10) as f64
     } else {

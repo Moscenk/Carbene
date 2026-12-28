@@ -1,3 +1,19 @@
+import {
+  deepCloneJson,
+  deriveLegacyFavoriteSubstances,
+  FAVORITES_V1_STORAGE_KEY,
+  FAVORITES_V2_STORAGE_KEY,
+  favoriteEntryDedupKey,
+  loadPersistedFavoriteEntries,
+  mergeFavoriteEntryLists,
+  migrateV1ToV2Entries,
+  parseFavoritesImportJson,
+  savePersistedFavoriteEntries,
+  serializeFavoritesExport,
+  type FavoriteEntry,
+  type LegacyFavoriteSubstanceItem,
+} from './favoritesVault';
+export type { FavoriteEntry, FavoriteEntryKind } from './favoritesVault';
 import { enrichRuleProductBarrier } from '../kernel/barrierEnrichment';
 import { getChemRuntime } from '../kernel/runtime/chemRuntime';
 import { clampReactionHalfLifeThresholdSec, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC, decideReactionAutoMaterialization, eyringHalfLifeSecondsFromBarrier } from '../kernel/reactionTimePolicy';
@@ -185,11 +201,13 @@ import {
   isReactionModelReady,
   isTauriRuntime,
   loadAppConfigJson,
+  loadFavoritesBackupFile,
   pickFolder,
   predictReactionOffline,
   runCurvedArrows,
   runXtbRefine,
   saveAppConfigJson,
+  saveFavoritesBackupFile,
   saveTextFile,
   writeTextFileToPath,
   type ComputeCacheStats,
@@ -1355,6 +1373,7 @@ export interface WorkspaceState {
   showThemeModal: boolean;
   showQuickAddModal: boolean;
   quickAddInitialTab: QuickAddTab;
+  favoriteEntries: FavoriteEntry[];
   favoriteSubstances: FavoriteSubstanceItem[];
   showEncyclopediaModal: boolean;
   encyclopediaModalTab: 'encyclopedia' | 'atlas';
@@ -1747,6 +1766,20 @@ export interface WorkspaceState {
   openQuickAddModal: (tab?: QuickAddTab) => void;
   toggleFavoriteSubstance: (item: FavoriteSubstanceItem) => void;
   removeFavoriteSubstance: (key: string) => void;
+  addFavoriteEntry: (entry: Omit<FavoriteEntry, 'id' | 'createdAt'>) => FavoriteEntry;
+  removeFavoriteEntry: (id: string) => void;
+  updateFavoriteEntryMeta: (
+    id: string,
+    patch: { title?: string; note?: string; folder?: string; pinned?: boolean }
+  ) => void;
+  clearAllFavorites: () => void;
+  exportFavoritesJson: () => string;
+  importFavoritesJson: (rawJson: string) => { ok: boolean; count: number; message: string };
+  favoriteActiveSelection: () => { ok: boolean; message: string };
+  favoriteNodeById: (nodeId: string) => { ok: boolean; message: string };
+  favoriteEdgeById: (edgeId: string) => { ok: boolean; message: string };
+  favoriteCurrentScratchpad: (customTitle?: string) => { ok: boolean; message: string };
+  restoreFavoriteEntry: (id: string) => Promise<void>;
   exportUserConfigJson: () => string;
   importUserConfigJson: (rawJson: string) => { ok: boolean; message: string };
   setShowEncyclopediaModal: (open: boolean) => void;
@@ -1984,42 +2017,13 @@ function scheduleNodeNameEnrichment(
     .catch(() => undefined);
 }
 
-export interface FavoriteSubstanceItem {
-  id: string;
-  nameZh: string;
-  nameEn?: string;
-  smiles: string;
-  formula?: string;
-  cas?: string;
-  mw?: number;
-  category?: string;
-}
+export type FavoriteSubstanceItem = LegacyFavoriteSubstanceItem;
 
-const FAVORITES_STORAGE_KEY = 'carbene.favorites.v1';
+const INITIAL_FAVORITE_ENTRIES: FavoriteEntry[] = loadPersistedFavoriteEntries();
 
-function loadPersistedFavorites(): FavoriteSubstanceItem[] {
-  if (typeof window === 'undefined' || !window.localStorage) return [];
-  try {
-    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (x): x is FavoriteSubstanceItem =>
-        Boolean(x && typeof x.nameZh === 'string' && typeof x.smiles === 'string' && x.smiles.trim())
-    );
-  } catch {
-    return [];
-  }
-}
-
-function savePersistedFavorites(items: FavoriteSubstanceItem[]): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(items));
-  } catch {
-    // ignore
-  }
+function persistAndMirrorFavorites(entries: FavoriteEntry[]): void {
+  savePersistedFavoriteEntries(entries);
+  void saveFavoritesBackupFile(serializeFavoritesExport(entries));
 }
 
 export const favoriteSubstanceKey = (item: Pick<FavoriteSubstanceItem, 'smiles' | 'nameZh'>): string =>
@@ -2757,7 +2761,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showThemeModal: false,
   showQuickAddModal: false,
   quickAddInitialTab: 'substances',
-  favoriteSubstances: loadPersistedFavorites(),
+  favoriteEntries: INITIAL_FAVORITE_ENTRIES,
+  favoriteSubstances: deriveLegacyFavoriteSubstances(INITIAL_FAVORITE_ENTRIES),
   showEncyclopediaModal: false,
   encyclopediaModalTab: 'encyclopedia',
   encyclopediaInitialQuery: '',
@@ -8933,21 +8938,385 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }),
   toggleFavoriteSubstance: (item) => {
     const key = favoriteSubstanceKey(item);
-    const cur = get().favoriteSubstances;
-    const exists = cur.some((x) => favoriteSubstanceKey(x) === key);
-    const next = exists
-      ? cur.filter((x) => favoriteSubstanceKey(x) !== key)
-      : [item, ...cur];
-    savePersistedFavorites(next);
+    const curEntries = get().favoriteEntries;
+    const existing = curEntries.find(
+      (e) => e.kind === 'substance' && favoriteSubstanceKey(e.payload) === key
+    );
+    const nextEntries: FavoriteEntry[] = existing
+      ? curEntries.filter((e) => e.id !== existing.id)
+      : [
+          {
+            id: item.id || `fav-sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            kind: 'substance',
+            title: item.nameZh,
+            subtitle: item.formula || item.nameEn || undefined,
+            folder: item.category || undefined,
+            createdAt: Date.now(),
+            payload: deepCloneJson({
+              nameZh: item.nameZh,
+              nameEn: item.nameEn,
+              smiles: item.smiles,
+              formula: item.formula,
+              cas: item.cas,
+              mw: item.mw,
+              category: item.category,
+            }),
+          },
+          ...curEntries,
+        ];
+    persistAndMirrorFavorites(nextEntries);
     set({
-      favoriteSubstances: next,
-      statusMessage: exists ? `已从收藏夹移除「${item.nameZh}」` : `已收藏常用物质「${item.nameZh}」`,
+      favoriteEntries: nextEntries,
+      favoriteSubstances: deriveLegacyFavoriteSubstances(nextEntries),
+      statusMessage: existing ? `已从收藏夹移除「${item.nameZh}」` : `已收藏常用物质「${item.nameZh}」`,
     });
   },
   removeFavoriteSubstance: (key) => {
-    const next = get().favoriteSubstances.filter((x) => favoriteSubstanceKey(x) !== key);
-    savePersistedFavorites(next);
-    set({ favoriteSubstances: next });
+    const nextEntries = get().favoriteEntries.filter(
+      (e) => !(e.kind === 'substance' && favoriteSubstanceKey(e.payload) === key)
+    );
+    persistAndMirrorFavorites(nextEntries);
+    set({
+      favoriteEntries: nextEntries,
+      favoriteSubstances: deriveLegacyFavoriteSubstances(nextEntries),
+    });
+  },
+  addFavoriteEntry: (rawEntry) => {
+    const entry: FavoriteEntry = {
+      ...deepCloneJson(rawEntry),
+      id: `fav-${rawEntry.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: Date.now(),
+    } as FavoriteEntry;
+    const dedupKey = favoriteEntryDedupKey(entry);
+    const cur = get().favoriteEntries;
+    const existsIdx = cur.findIndex((e) => favoriteEntryDedupKey(e) === dedupKey);
+    let nextEntries: FavoriteEntry[];
+    if (existsIdx >= 0 && rawEntry.kind !== 'scratchpad') {
+      const kept = { ...cur[existsIdx], ...entry, id: cur[existsIdx].id, pinned: cur[existsIdx].pinned };
+      nextEntries = [kept, ...cur.filter((_, i) => i !== existsIdx)];
+    } else {
+      nextEntries = [entry, ...cur];
+    }
+    persistAndMirrorFavorites(nextEntries);
+    set({
+      favoriteEntries: nextEntries,
+      favoriteSubstances: deriveLegacyFavoriteSubstances(nextEntries),
+      statusMessage: `已收藏「${entry.title}」（已同步保存至 data/favorites.json）`,
+    });
+    return nextEntries[0];
+  },
+  removeFavoriteEntry: (id) => {
+    const nextEntries = get().favoriteEntries.filter((e) => e.id !== id);
+    persistAndMirrorFavorites(nextEntries);
+    set({
+      favoriteEntries: nextEntries,
+      favoriteSubstances: deriveLegacyFavoriteSubstances(nextEntries),
+    });
+  },
+  updateFavoriteEntryMeta: (id, patch) => {
+    const nextEntries = get().favoriteEntries.map((e) => {
+      if (e.id !== id) return e;
+      return {
+        ...e,
+        ...(patch.title !== undefined ? { title: patch.title.trim() || e.title } : {}),
+        ...(patch.note !== undefined ? { note: patch.note } : {}),
+        ...(patch.folder !== undefined ? { folder: patch.folder } : {}),
+        ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+      };
+    });
+    persistAndMirrorFavorites(nextEntries);
+    set({
+      favoriteEntries: nextEntries,
+      favoriteSubstances: deriveLegacyFavoriteSubstances(nextEntries),
+    });
+  },
+  clearAllFavorites: () => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(FAVORITES_V2_STORAGE_KEY);
+        window.localStorage.removeItem(FAVORITES_V1_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    void saveFavoritesBackupFile(serializeFavoritesExport([]));
+    set({
+      favoriteEntries: [],
+      favoriteSubstances: [],
+      statusMessage: '已清空全部收藏记录（含本地 data/favorites.json 备份）',
+    });
+  },
+  exportFavoritesJson: () => serializeFavoritesExport(get().favoriteEntries),
+  importFavoritesJson: (rawJson) => {
+    const parsed = parseFavoritesImportJson(rawJson);
+    if (!parsed.ok) {
+      return { ok: false, count: 0, message: parsed.message };
+    }
+    const merged = mergeFavoriteEntryLists(parsed.entries, get().favoriteEntries);
+    persistAndMirrorFavorites(merged);
+    set({
+      favoriteEntries: merged,
+      favoriteSubstances: deriveLegacyFavoriteSubstances(merged),
+      statusMessage: `已导入收藏夹，当前共 ${merged.length} 项`,
+    });
+    return { ok: true, count: parsed.entries.length, message: `成功导入 ${parsed.entries.length} 项，当前共 ${merged.length} 项收藏` };
+  },
+  favoriteNodeById: (nodeId) => {
+    const s = get();
+    const node = s.doc.nodes.find((n) => n.id === nodeId);
+    if (!node) return { ok: false, message: '未找到指定物质卡片' };
+    const summary = computeSummary(node.graph);
+    const saved = s.addFavoriteEntry({
+      kind: 'substance',
+      title: node.title || summary.formula || '未命名物质',
+      subtitle: summary.formula || node.iupac_en || undefined,
+      folder: '画布收藏',
+      payload: {
+        nameZh: node.title || summary.formula || '未命名物质',
+        nameEn: node.iupac_en,
+        smiles: summary.formula || node.title || 'snapshot',
+        formula: summary.formula,
+        mw: summary.mol_weight,
+        graphSnapshot: deepCloneJson(node.graph),
+      },
+    });
+    void graphToSmilesWorker(node.graph)
+      .then((smi) => {
+        if (!smi) return;
+        const cur = get().favoriteEntries;
+        const next = cur.map((e) =>
+          e.id === saved.id && e.kind === 'substance'
+            ? { ...e, payload: { ...e.payload, smiles: smi } }
+            : e
+        );
+        persistAndMirrorFavorites(next);
+        set({
+          favoriteEntries: next,
+          favoriteSubstances: deriveLegacyFavoriteSubstances(next),
+        });
+      })
+      .catch(() => {});
+    return { ok: true, message: `已收藏物质「${node.title}」（含完整结构快照）` };
+  },
+  favoriteEdgeById: (edgeId) => {
+    const s = get();
+    const edge = s.doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return { ok: false, message: '未找到指定反应箭头' };
+    const ids = new Set<string>();
+    for (const r of edge.reactants) ids.add(r.node_id);
+    for (const p of edge.products) ids.add(p.node_id);
+    if (edge.catalysts) for (const c of edge.catalysts) ids.add(c.node_id);
+    const nodesSnapshot = s.doc.nodes.filter((n) => ids.has(n.id)).map((n) => deepCloneJson(n));
+    const rNames = edge.reactants.map((r) => nodesSnapshot.find((n) => n.id === r.node_id)?.title || '?').join(' + ');
+    const pNames = edge.products.map((p) => nodesSnapshot.find((n) => n.id === p.node_id)?.title || '?').join(' + ');
+    const eqText = `${rNames} → ${pNames}`;
+    const title = edge.step_label?.trim() || eqText;
+    s.addFavoriteEntry({
+      kind: 'reaction',
+      title,
+      subtitle: eqText,
+      folder: '反应收藏',
+      payload: {
+        equationText: eqText,
+        solvent: s.sandboxConditions.solvent,
+        tempK: s.sandboxConditions.tempK,
+        nodesSnapshot,
+        edgesSnapshot: [deepCloneJson(edge)],
+      },
+    });
+    return { ok: true, message: `已收藏反应「${title}」（独立快照，删除原画布不丢失）` };
+  },
+  favoriteActiveSelection: () => {
+    const s = get();
+    if (s.selectedNodeIds.length >= 2) {
+      const selSet = new Set(s.selectedNodeIds);
+      const subEdges = s.doc.edges.filter(
+        (e) =>
+          e.reactants.some((r) => selSet.has(r.node_id)) &&
+          e.products.some((p) => selSet.has(p.node_id))
+      );
+      if (subEdges.length > 0) {
+        const nodesSnapshot = s.doc.nodes.filter((n) => selSet.has(n.id)).map((n) => deepCloneJson(n));
+        const eqText = `${nodesSnapshot.length} 物质 · ${subEdges.length} 步反应`;
+        s.addFavoriteEntry({
+          kind: 'reaction',
+          title: subEdges[0].step_label?.trim() || eqText,
+          subtitle: eqText,
+          folder: '反应路线',
+          payload: {
+            equationText: eqText,
+            solvent: s.sandboxConditions.solvent,
+            tempK: s.sandboxConditions.tempK,
+            nodesSnapshot,
+            edgesSnapshot: subEdges.map((e) => deepCloneJson(e)),
+          },
+        });
+        return { ok: true, message: `已收藏选中反应片段（${nodesSnapshot.length} 物质 / ${subEdges.length} 步）` };
+      }
+    }
+    const targetNodeId = s.activeNodeId || s.selectedNodeIds[0];
+    if (targetNodeId) {
+      return s.favoriteNodeById(targetNodeId);
+    }
+    const c = s.sandboxConditions;
+    const tempC = (c.tempK - 273.15).toFixed(0);
+    s.addFavoriteEntry({
+      kind: 'condition',
+      title: `${c.solvent} · ${tempC} °C · ${c.pressureBar ?? 1} bar`,
+      subtitle: c.lightMode && c.lightMode !== 'dark' ? `光照 ${c.wavelengthNm ?? c.lightMode}` : '热反应条件',
+      folder: '常用条件',
+      payload: {
+        solvent: c.solvent,
+        tempK: c.tempK,
+        pressureBar: c.pressureBar ?? 1,
+        lightMode: c.lightMode ?? 'dark',
+        wavelengthNm: c.wavelengthNm ?? null,
+        catalyst: c.catalyst,
+        equiv: c.equiv,
+      },
+    });
+    return { ok: true, message: '已收藏当前反应条件预设' };
+  },
+  favoriteCurrentScratchpad: (customTitle) => {
+    const s = get();
+    const pad = s.doc.scratchpad;
+    const notes = pad?.notes ?? [];
+    const cards = pad?.cards ?? [];
+    const images = pad?.images ?? [];
+    const text = (pad?.text ?? '').trim();
+    if (notes.length === 0 && cards.length === 0 && images.length === 0 && !text) {
+      return { ok: false, message: '当前草稿纸为空，无需收藏' };
+    }
+    const firstText = (notes.find((n) => n.text?.trim())?.text ?? text).replace(/\s+/g, ' ').trim();
+    const previewText = firstText.slice(0, 72) || `${cards.length} 张结构卡 / ${images.length} 张图片`;
+    const title = customTitle?.trim() || `${s.doc.title || '草稿'} · ${previewText.slice(0, 18)}`;
+    s.addFavoriteEntry({
+      kind: 'scratchpad',
+      title,
+      subtitle: previewText,
+      folder: '草稿收藏',
+      payload: {
+        scratchpadSnapshot: deepCloneJson(pad ?? { text: '', images: [] }),
+        previewText,
+        noteCount: notes.length,
+        cardCount: cards.length,
+        imageCount: images.length,
+      },
+    });
+    return { ok: true, message: `已独立收藏草稿「${title}」（删除原项目也不丢失）` };
+  },
+  restoreFavoriteEntry: async (id) => {
+    const s = get();
+    const entry = s.favoriteEntries.find((e) => e.id === id);
+    if (!entry) return;
+    if (entry.kind === 'substance') {
+      if (entry.payload.graphSnapshot) {
+        const g = deepCloneJson(entry.payload.graphSnapshot);
+        const nid = `node-fav-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+        g.id = nid;
+        const baseX = s.doc.nodes.length > 0 ? Math.max(...s.doc.nodes.map((n) => n.x)) + 340 : 120;
+        const baseY = s.doc.nodes.length > 0 ? s.doc.nodes[0].y : 160;
+        const newNode: CanvasNode = {
+          id: nid,
+          title: entry.payload.nameZh,
+          notes: entry.note ?? '',
+          iupac_en: entry.payload.nameEn,
+          x: baseX,
+          y: baseY,
+          graph: g,
+        };
+        set((st) => ({
+          doc: { ...st.doc, nodes: [...st.doc.nodes, newNode] },
+          activeNodeId: nid,
+          selectedNodeIds: [nid],
+          statusMessage: `已从收藏夹恢复「${entry.payload.nameZh}」至画布`,
+        }));
+        return;
+      }
+      await s.insertTemplateSmiles(
+        entry.payload.nameZh,
+        entry.payload.smiles,
+        `CAS ${entry.payload.cas || '—'} | ${entry.payload.formula || '—'}`
+      );
+      return;
+    }
+    if (entry.kind === 'reaction') {
+      const ts = Date.now();
+      const idMap = new Map<string, string>();
+      const minX = Math.min(...entry.payload.nodesSnapshot.map((n) => n.x), 0);
+      const minY = Math.min(...entry.payload.nodesSnapshot.map((n) => n.y), 0);
+      const shiftX = (s.doc.nodes.length > 0 ? Math.max(...s.doc.nodes.map((n) => n.x)) + 360 : 120) - minX;
+      const shiftY = (s.doc.nodes.length > 0 ? s.doc.nodes[0].y : 160) - minY;
+      const newNodes = entry.payload.nodesSnapshot.map((n, idx) => {
+        const cloned = deepCloneJson(n);
+        const nid = `node-favr-${ts}-${idx}`;
+        idMap.set(n.id, nid);
+        cloned.id = nid;
+        cloned.graph.id = nid;
+        cloned.x = Math.round(n.x + shiftX);
+        cloned.y = Math.round(n.y + shiftY);
+        return cloned;
+      });
+      const newEdges = entry.payload.edgesSnapshot.map((e, idx) => {
+        const cloned = deepCloneJson(e);
+        cloned.id = `edge-favr-${ts}-${idx}`;
+        cloned.reactants = cloned.reactants.map((r) => ({ ...r, node_id: idMap.get(r.node_id) ?? r.node_id }));
+        cloned.products = cloned.products.map((p) => ({ ...p, node_id: idMap.get(p.node_id) ?? p.node_id }));
+        if (cloned.catalysts) {
+          cloned.catalysts = cloned.catalysts.map((c) => ({ ...c, node_id: idMap.get(c.node_id) ?? c.node_id }));
+        }
+        return cloned;
+      });
+      set((st) => ({
+        doc: {
+          ...st.doc,
+          nodes: [...st.doc.nodes, ...newNodes],
+          edges: [...st.doc.edges, ...newEdges],
+        },
+        selectedNodeIds: newNodes.map((n) => n.id),
+        statusMessage: `已从收藏夹铺开反应「${entry.title}」（${newNodes.length} 物质 / ${newEdges.length} 箭头）`,
+      }));
+      return;
+    }
+    if (entry.kind === 'condition') {
+      const lm = entry.payload.lightMode;
+      s.setSandboxConditions({
+        solvent: entry.payload.solvent as SandboxSolvent,
+        tempK: entry.payload.tempK,
+        pressureBar: entry.payload.pressureBar,
+        lightMode:
+          lm === 'none'
+            ? 'dark'
+            : lm === 'visible'
+              ? 'vis'
+              : lm,
+        wavelengthNm: entry.payload.wavelengthNm,
+        ...(entry.payload.catalyst !== undefined ? { catalyst: entry.payload.catalyst } : {}),
+        ...(entry.payload.equiv !== undefined ? { equiv: entry.payload.equiv } : {}),
+      });
+      set({ statusMessage: `已应用收藏条件：${entry.title}` });
+      return;
+    }
+    if (entry.kind === 'atlas') {
+      s.openEncyclopediaAtlasModal({ tab: 'atlas', atlasId: entry.payload.atlasId });
+      return;
+    }
+    if (entry.kind === 'scratchpad') {
+      const snap = deepCloneJson(entry.payload.scratchpadSnapshot);
+      const cur = s.doc.scratchpad ?? { text: '', images: [] };
+      const mergedNotes = [...(cur.notes ?? []), ...(snap.notes ?? [])];
+      const mergedCards = [...(cur.cards ?? []), ...(snap.cards ?? [])];
+      const mergedImages = [...(cur.images ?? []), ...(snap.images ?? [])];
+      const mergedText = [cur.text?.trim(), snap.text?.trim()].filter(Boolean).join('\n\n---\n\n');
+      s.updateDocScratchpad({
+        text: mergedText,
+        notes: mergedNotes,
+        cards: mergedCards,
+        images: mergedImages,
+      });
+      s.setShowScratchpad(true);
+      set({ statusMessage: `已从收藏夹恢复草稿「${entry.title}」至当前草稿纸` });
+    }
   },
   exportUserConfigJson: () => {
     const s = get();
@@ -9028,6 +9397,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       showCipLabels: s.showCipLabels,
       showHbdHbaBadges: s.showHbdHbaBadges,
       heatmapMode: s.heatmapMode,
+      favoriteEntries: s.favoriteEntries,
       favoriteSubstances: s.favoriteSubstances,
       computeSettings: s.computeSettings,
       xtbCustomPath: s.xtbCustomPath,
@@ -9236,13 +9606,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           // ignore
         }
       }
-      if (Array.isArray(parsed.favoriteSubstances)) {
-        const validFavs = parsed.favoriteSubstances.filter(
-          (x): x is FavoriteSubstanceItem =>
-            Boolean(x && typeof x.nameZh === 'string' && typeof x.smiles === 'string' && x.smiles.trim())
-        );
-        savePersistedFavorites(validFavs);
-        patch.favoriteSubstances = validFavs;
+      if (Array.isArray(parsed.favoriteEntries)) {
+        const res = parseFavoritesImportJson(JSON.stringify({ entries: parsed.favoriteEntries }));
+        if (res.ok) {
+          const merged = mergeFavoriteEntryLists(res.entries, get().favoriteEntries);
+          persistAndMirrorFavorites(merged);
+          patch.favoriteEntries = merged;
+          patch.favoriteSubstances = deriveLegacyFavoriteSubstances(merged);
+        }
+      } else if (Array.isArray(parsed.favoriteSubstances)) {
+        const mig = migrateV1ToV2Entries(parsed.favoriteSubstances as LegacyFavoriteSubstanceItem[]);
+        const merged = mergeFavoriteEntryLists(mig, get().favoriteEntries);
+        persistAndMirrorFavorites(merged);
+        patch.favoriteEntries = merged;
+        patch.favoriteSubstances = deriveLegacyFavoriteSubstances(merged);
       }
       set({
         ...patch,
@@ -9765,6 +10142,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       set({ portableInfo: pInfo });
     } catch {
       // ignore
+    }
+    try {
+      const favBackupRaw = await loadFavoritesBackupFile();
+      if (favBackupRaw) {
+        const parsedFav = parseFavoritesImportJson(favBackupRaw);
+        if (parsedFav.ok && parsedFav.entries.length > 0) {
+          const mergedFav = mergeFavoriteEntryLists(get().favoriteEntries, parsedFav.entries);
+          if (mergedFav.length !== get().favoriteEntries.length) {
+            savePersistedFavoriteEntries(mergedFav);
+            set({
+              favoriteEntries: mergedFav,
+              favoriteSubstances: deriveLegacyFavoriteSubstances(mergedFav),
+            });
+          }
+        }
+      }
+    } catch {
+      // ignore favorites backup load errors
     }
     try {
       const raw = await loadAppConfigJson();

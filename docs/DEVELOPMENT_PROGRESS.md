@@ -1,11 +1,17 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-28 | 当前版本：**`v1.4.1`** | 回归测试：**`191 / 191 PASS`** | Rust `chem-core` 单测：**`80 / 80 PASS`** | `bench:v140` 多轨基准：**`97.8% (90/92)`** | `TS:Rust = 2.56:1` | Rust 生产 `.unwrap()`：**`0`**
+> 更新时间：2026-12-29 | 当前版本：**`v1.4.2`** | 回归测试：**`192 / 192 PASS`** | Rust `chem-core` 单测：**`80 / 80 PASS`** | `bench:v140` 多轨基准：**`100.0% (92/92)`** | Rust 生产 `.unwrap()`：**`0`**
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.4.1）
+## 一、当前已完成进度（v1.1.0 → v1.4.2）
+
+### 0a. `v1.4.2` 零模糊缩放、方案 A 顶栏、五类独立收藏库、混合物引擎与 `bench:v140` 满分闭环
+- **零模糊矢量缩放与方案 A 顶栏**：移除 `InfiniteCanvas.tsx` 世界容器 `willChange: 'transform'` 并将卡片容器改为 `contain: 'layout style'`；顶栏 `<Star />` 恢复中性 `currentColor`。
+- **五类独立收藏库**：新增 `src/store/favoritesVault.ts` 与 `src/ui/FavoritesPopover.tsx`（物质/反应/条件/图谱/草稿五类快照，置顶/分组/备注/搜索/导出/导入），桌面端原子备份 `data/favorites.json`（仅设置中手动清空），`ThemeModal` 新增独立 `导出收藏夹 / 导入收藏夹 / 清空全部收藏`。
+- **多组分混合物反应引擎（`src/kernel/mixtureEngine.ts`）**：四角色拆分 + 9 类协同反应（王水/铝热剂/食人鱼/碱石灰/斐林与银氨/钯碳/干燥空气/溴水），并修复高温 `H₂ + O₂` 误报常温动力学阻滞。
+- **`physchem.rs` 单环芳烃熔点修正**：修正苯与苯胺 25 °C 相态为液态 `(l)`，`bench:v140` 达 **`100.0% (92/92)`**；TS 回归 **`192 / 192 PASS`**。
 
 ### 0. `v1.4.1` 教材级 MO/FMO 能级图、纯 Rust Klopman–Salem 引擎、BINAP 2D 位阻展开与多卡片性能优化
 - **教材级 MO / FMO 图形化与纯 Rust 前线轨道评分器**：`MoEnergyLadderPanel.tsx` 升级为单分子 SVG 轨道能级图（简并能级横排、自旋箭头、HOMO–LUMO 间隔标尺与列表切换）；新增 `ReactionFmoDiagram.tsx` 三栏式双分子 Klopman–Salem FMO 交互图并接入反应详情；`crates/chem-core/src/engine.rs` 集成 `FmoKlopmanSalemScorer` (`"fmo-klopman-salem-l4b"`) 与 `EngineReactionReport.fmo_analysis`；`graph_rxn.rs` 为 Diels–Alder 增加 FMO 能隙调制并新增通用兜底 `Channel S`（`fmo_polar_bond_formation`，含强轨道控制与非羧酸/非强酸物理门控），同时退役 `universalReactionSandbox.ts` 硬编码分支 `6/7/8`。

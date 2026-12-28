@@ -1095,9 +1095,33 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
               {activeEntry.equationSummary}
             </div>
           </div>
-          <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-warn shrink-0">
-            {activeEntry.electronKindLabel}
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                useWorkspaceStore.getState().addFavoriteEntry({
+                  kind: 'atlas',
+                  title: activeEntry.titleZh,
+                  subtitle: activeEntry.equationSummary,
+                  folder: '机理图谱',
+                  payload: {
+                    atlasId: activeEntry.id,
+                    nameZh: activeEntry.titleZh,
+                    nameEn: activeEntry.titleEn,
+                    category: activeEntry.domain,
+                    reactionFormula: activeEntry.equationSummary,
+                  },
+                });
+              }}
+              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200"
+              title="收藏此机理图谱（独立保存至收藏夹）"
+            >
+              收藏图谱
+            </button>
+            <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-warn shrink-0">
+              {activeEntry.electronKindLabel}
+            </span>
+          </div>
         </div>
 
         {/* 步骤切换条 */}

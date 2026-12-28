@@ -402,6 +402,16 @@ pub fn save_app_config(app: AppHandle, config_json: String) -> Result<String, St
 }
 
 #[tauri::command]
+pub fn load_favorites_backup(app: AppHandle) -> Result<Option<String>, String> {
+    crate::storage::load_favorites_backup_json(&app)
+}
+
+#[tauri::command]
+pub fn save_favorites_backup(app: AppHandle, favorites_json: String) -> Result<String, String> {
+    crate::storage::save_favorites_backup_json(&app, &favorites_json)
+}
+
+#[tauri::command]
 pub async fn import_config_file(app: AppHandle) -> Result<Option<String>, String> {
     import_config_dialog(&app).await
 }

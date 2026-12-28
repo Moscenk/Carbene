@@ -27,6 +27,10 @@ import { analyzeGraphLocal, computeSummary, cloneGraph, elementByNum } from './l
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
 import {
+  evaluateSynergisticMixtureReaction,
+  preprocessMixtureNodes,
+} from './mixtureEngine';
+import {
   evaluateMixtureReactivityLocal,
   hasTransitionMetalCoordinationComplex,
   inspectSolventReagentConflicts,
@@ -1381,80 +1385,27 @@ function deduceMultiReactantMixture(
   return best;
 }
 
-/**
- * 若多组分物质节点同时包含活性溶质（含金属/杂原子/多重键）与纯饱和烷烃载液（如正己烷 C₆H₁₄），
- * 则剥离惰性烷烃溶剂碎片，避免把 `n-BuLi in hexane` 误作 `C₁₀H₂₃Li` 投喂给模型。
- */
-function stripInertAlkaneCarrier(node: CanvasNode): CanvasNode {
-  const g = node.graph;
-  if (g.atoms.length < 5) return node;
-  const adj = new Map<number, number[]>();
-  for (const a of g.atoms) adj.set(a.id, []);
-  for (const b of g.bonds) {
-    adj.get(b.from)?.push(b.to);
-    adj.get(b.to)?.push(b.from);
-  }
-  const visited = new Set<number>();
-  const comps: number[][] = [];
-  for (const a of g.atoms) {
-    if (visited.has(a.id)) continue;
-    const comp: number[] = [];
-    const stack = [a.id];
-    visited.add(a.id);
-    while (stack.length > 0) {
-      const u = stack.pop()!;
-      comp.push(u);
-      for (const v of adj.get(u) ?? []) {
-        if (!visited.has(v)) {
-          visited.add(v);
-          stack.push(v);
-        }
-      }
-    }
-    comps.push(comp);
-  }
-  if (comps.length < 2) return node;
-  const atomById = new Map(g.atoms.map((a) => [a.id, a]));
-  const isInertAlkane = (ids: number[]) => {
-    const idSet = new Set(ids);
-    const cCount = ids.filter((id) => atomById.get(id)?.atomic_num === 6).length;
-    if (cCount < 4) return false;
-    if (ids.some((id) => {
-      const z = atomById.get(id)?.atomic_num ?? 0;
-      const q = atomById.get(id)?.formal_charge ?? 0;
-      const r = atomById.get(id)?.radical_electrons ?? 0;
-      return (z !== 6 && z !== 1) || q !== 0 || r !== 0;
-    })) return false;
-    return g.bonds.every((b) => !(idSet.has(b.from) && idSet.has(b.to)) || b.order === 1);
-  };
-  const keptAtomIds = new Set<number>();
-  let strippedAny = false;
-  for (const comp of comps) {
-    if (isInertAlkane(comp)) {
-      strippedAny = true;
-    } else {
-      for (const id of comp) keptAtomIds.add(id);
-    }
-  }
-  if (!strippedAny || keptAtomIds.size === 0) return node;
-  return {
-    ...node,
-    graph: {
-      ...g,
-      atoms: g.atoms.filter((a) => keptAtomIds.has(a.id)),
-      bonds: g.bonds.filter((b) => keptAtomIds.has(b.from) && keptAtomIds.has(b.to)),
-    },
-  };
-}
-
 export function deduceUniverseSandboxReaction(
   rawSelectedNodes: CanvasNode[],
   rawConditions?: Partial<SandboxReactionConditions>
 ): SandboxDeductionResult {
-  const selectedNodes = rawSelectedNodes.map(stripInertAlkaneCarrier);
+  const condNorm = normalizeSandboxConditions(rawConditions);
+  const mixPrep = preprocessMixtureNodes(rawSelectedNodes, condNorm);
+  const effectiveCond: SandboxReactionConditions = {
+    ...condNorm,
+    solvent: mixPrep.effectiveSolvent,
+  };
+  const synMix = evaluateSynergisticMixtureReaction(mixPrep, rawSelectedNodes, effectiveCond);
+  if (synMix) {
+    if (mixPrep.mixtureNotes.length > 0 && !synMix.summary.includes(mixPrep.mixtureNotes[0])) {
+      synMix.summary = `${synMix.summary}（${mixPrep.mixtureNotes.join('；')}）`;
+    }
+    return synMix;
+  }
+  const selectedNodes = mixPrep.nodes;
   let gated = enforceGlobalConservationGate(
     selectedNodes,
-    deduceUniverseSandboxReactionInner(selectedNodes, rawConditions)
+    deduceUniverseSandboxReactionInner(selectedNodes, effectiveCond)
   );
   // 若常规路径未命中、或被守恒门控拦截、或三组分仅触发了局部双分子副反应、或碳酸盐/亚硫酸盐+强酸仅停留在单步酸式盐阶段，则尝试通用无机/有机通则并再次过守恒门控
   const isPartialMultiMatch =
@@ -1485,8 +1436,7 @@ export function deduceUniverseSandboxReaction(
       selectedNodes.some((n) => computeSummary(n.graph).formula === 'Fe') &&
       selectedNodes.some((n) => computeSummary(n.graph).formula === 'Cl2'));
   if (shouldTryGeneral && selectedNodes.length >= 2) {
-    const condNorm = normalizeSandboxConditions(rawConditions);
-    const generalRes = deduceGeneralInorganicAndOrganicRules(selectedNodes, condNorm);
+    const generalRes = deduceGeneralInorganicAndOrganicRules(selectedNodes, effectiveCond);
     if (generalRes) {
       const checked = enforceGlobalConservationGate(selectedNodes, generalRes);
       if (
@@ -1499,6 +1449,9 @@ export function deduceUniverseSandboxReaction(
     }
   }
   if (selectedNodes.length >= 2) {
+    if (mixPrep.mixtureNotes.length > 0 && !gated.summary.includes(mixPrep.mixtureNotes[0])) {
+      gated.summary = `${gated.summary}（${mixPrep.mixtureNotes.join('；')}）`;
+    }
     // 始终按顶层全部选中节点刷新计量比说明，避免子反应对残留「未指定分子比例」与顶部条件栏矛盾
     const stoich = buildStoichNotice(selectedNodes, gated.catalystNodeIds);
     gated.stoichNotice = stoich.notice;

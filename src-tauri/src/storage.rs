@@ -213,6 +213,31 @@ pub fn save_app_config_json(app: &AppHandle, config_json: &str) -> Result<String
     Ok(cfg_path.to_string_lossy().to_string())
 }
 
+pub fn load_favorites_backup_json(app: &AppHandle) -> Result<Option<String>, String> {
+    let (root, _) = resolve_data_root(app)?;
+    let fav_path = root.join("favorites.json");
+    if !fav_path.exists() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&fav_path)
+        .map_err(|e| format!("读取收藏夹备份失败: {e}"))?;
+    Ok(Some(text))
+}
+
+pub fn save_favorites_backup_json(app: &AppHandle, favorites_json: &str) -> Result<String, String> {
+    let (root, _) = resolve_data_root(app)?;
+    let fav_path = root.join("favorites.json");
+    let tmp_path = root.join("favorites.json.tmp");
+    std::fs::write(&tmp_path, favorites_json)
+        .map_err(|e| format!("写入收藏夹备份失败: {e}"))?;
+    if std::fs::rename(&tmp_path, &fav_path).is_err() {
+        std::fs::write(&fav_path, favorites_json)
+            .map_err(|e| format!("写入收藏夹备份失败: {e}"))?;
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    Ok(fav_path.to_string_lossy().to_string())
+}
+
 pub async fn import_config_dialog(app: &AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()

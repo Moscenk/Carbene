@@ -352,6 +352,7 @@ export const ScratchpadModal: React.FC<{ embedded?: boolean }> = ({ embedded = f
   const docNodes = useWorkspaceStore((s) => s.doc.nodes);
   const scratchpad = useWorkspaceStore((s) => s.doc.scratchpad) ?? EMPTY_SCRATCHPAD;
   const updateDocScratchpad = useWorkspaceStore((s) => s.updateDocScratchpad);
+  const favoriteCurrentScratchpad = useWorkspaceStore((s) => s.favoriteCurrentScratchpad);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const duplicateNodes = useWorkspaceStore((s) => s.duplicateNodes);
 
@@ -1245,6 +1246,17 @@ export const ScratchpadModal: React.FC<{ embedded?: boolean }> = ({ embedded = f
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
+            onClick={() => {
+              const res = favoriteCurrentScratchpad();
+              setFeedback(res.message);
+            }}
+            className="px-2 py-0.5 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1 transition-colors"
+            title="独立收藏当前草稿（写入 data/favorites.json，移除原项目不丢失）"
+          >
+            收藏草稿
+          </button>
+          <button
+            type="button"
             onClick={() => void handleExportHtml()}
             className="px-2 py-0.5 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1 transition-colors"
             title="导出为独立 HTML"
@@ -1287,6 +1299,17 @@ export const ScratchpadModal: React.FC<{ embedded?: boolean }> = ({ embedded = f
             </span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const res = favoriteCurrentScratchpad();
+                setFeedback(res.message);
+              }}
+              className="px-1.5 py-0.5 bg-[var(--cb-surface)] border border-[color:var(--cb-border)] hover:border-[color:var(--cb-accent)]"
+              title="独立收藏当前草稿（写入 data/favorites.json，移除原项目不丢失）"
+            >
+              收藏草稿
+            </button>
             <button
               type="button"
               onClick={() => void handleExportHtml()}

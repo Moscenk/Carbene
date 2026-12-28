@@ -34,9 +34,9 @@ import {
   Terminal,
   TrendingUp,
   Wrench,
-  X,
 } from 'lucide-react';
 import { isTauriRuntime, saveTextFile } from '../kernel/kernelBridge';
+import { FavoritesPopover } from './FavoritesPopover';
 import { useImeSearchQuery } from './useImeSearchQuery';
 import { tr } from '../i18n/ui';
 import {
@@ -118,9 +118,9 @@ export const TopToolbar: React.FC = () => {
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const editorViewMode = useWorkspaceStore((s) => s.editorViewMode);
   const batchCount = useWorkspaceStore((s) => s.batchRows.length);
+  const favoriteEntries = useWorkspaceStore((s) => s.favoriteEntries);
   const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
   const toggleFavoriteSubstance = useWorkspaceStore((s) => s.toggleFavoriteSubstance);
-  const removeFavoriteSubstance = useWorkspaceStore((s) => s.removeFavoriteSubstance);
   const setShowQuickAddModal = useWorkspaceStore((s) => s.setShowQuickAddModal);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
@@ -1124,14 +1124,11 @@ export const TopToolbar: React.FC = () => {
             }`}
             title="常用物质收藏夹（随配置文件保存）"
           >
-            <Star
-              className="w-3.5 h-3.5 shrink-0 cb-text-warn"
-              fill={favoriteSubstances.length > 0 ? 'currentColor' : 'none'}
-            />
+            <Star className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">{tr(locale, '收藏夹', 'Favs')}</span>
-            {favoriteSubstances.length > 0 && (
+            {favoriteEntries.length > 0 && (
               <span className="cb-pill-accent px-1 py-0 text-[10px] font-mono">
-                {favoriteSubstances.length}
+                {favoriteEntries.length}
               </span>
             )}
           </button>
@@ -1142,75 +1139,11 @@ export const TopToolbar: React.FC = () => {
               <div
                 ref={portalMenuRef}
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
-                className="cb-bauhaus-card w-72 max-h-[70vh] flex flex-col bg-slate-900 border border-slate-700 p-1.5 text-xs font-sans shadow-2xl"
               >
-                <div className="px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
-                  <span>常用物质收藏夹</span>
-                  <span className="font-mono text-[10px]">{favoriteSubstances.length} 项</span>
-                </div>
-                <div className="overflow-y-auto flex-1 space-y-0.5">
-                  {favoriteSubstances.length === 0 ? (
-                    <div className="px-2.5 py-4 text-center text-slate-400 text-[11px] space-y-1">
-                      <div>暂无收藏物质</div>
-                      <div className="text-[10px] text-slate-500">
-                        在「添加物质」或搜索下拉框中点击星标 ★ 即可收藏
-                      </div>
-                    </div>
-                  ) : (
-                    favoriteSubstances.map((fav) => {
-                      const fkey = favoriteSubstanceKey(fav);
-                      return (
-                        <div
-                          key={fkey}
-                          className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 group"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMenu(null);
-                              void insertTemplateSmiles(
-                                fav.nameZh,
-                                fav.smiles,
-                                `CAS ${fav.cas || '—'} | ${fav.formula || '—'}`
-                              );
-                            }}
-                            className="flex-1 min-w-0 text-left flex items-center justify-between gap-2"
-                          >
-                            <span className="truncate font-medium">{fav.nameZh}</span>
-                            {fav.formula && (
-                              <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                                {fav.formula}
-                              </span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              removeFavoriteSubstance(fkey);
-                            }}
-                            title="移出收藏夹"
-                            className="p-0.5 rounded text-slate-500 hover:cb-text-danger opacity-70 group-hover:opacity-100 shrink-0"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-                <div className="mt-1 pt-1 border-t border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      setShowQuickAddModal(true);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-800 cb-text-accent text-left text-[11px] font-medium"
-                  >
-                    打开「添加物质」管理更多收藏…
-                  </button>
-                </div>
+                <FavoritesPopover
+                  onClose={() => setOpenMenu(null)}
+                  onOpenSubstanceLibrary={() => setShowQuickAddModal(true)}
+                />
               </div>,
               document.body
             )}

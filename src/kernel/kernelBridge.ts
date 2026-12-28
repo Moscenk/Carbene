@@ -85,7 +85,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.1',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.2',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -705,6 +705,24 @@ export async function clearCrashAutosave(): Promise<void> {
 export async function openDataDirectory(subdir?: 'autosave'): Promise<string | null> {
   if (!isTauriRuntime()) return null;
   return invoke<string>('open_data_dir', { subdir: subdir ?? null });
+}
+
+export async function loadFavoritesBackupFile(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>('load_favorites_backup');
+  } catch {
+    return null;
+  }
+}
+
+export async function saveFavoritesBackupFile(favoritesJson: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string>('save_favorites_backup', { favoritesJson });
+  } catch {
+    return null;
+  }
 }
 
 export async function forceCloseMainWindow(): Promise<void> {
@@ -2403,7 +2421,7 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
     return invoke<AppUpdateInfo>('check_app_update');
   }
   const currentVersion =
-    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.1';
+    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.2';
   const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   });

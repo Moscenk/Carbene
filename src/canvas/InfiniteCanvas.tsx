@@ -4278,7 +4278,6 @@ export const InfiniteCanvas: React.FC = () => {
         className="absolute inset-0 origin-top-left"
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-          willChange: 'transform',
         }}
       >
         {/* 多反应物/多产物超边（A + B ⟶ C + D）反应箭头与 "+" 徽标层 */}
@@ -5807,7 +5806,7 @@ export const InfiniteCanvas: React.FC = () => {
                 top: node.y,
                 width: CARD_W,
                 height: CARD_H,
-                contain: 'layout style paint',
+                contain: 'layout style',
                 zIndex: isDraggingThis ? 40 : cardDrop ? 30 : 10,
                 // 选中色对任何卡片类型都优先于语义边框色（催化剂/中间体/TS/溶剂冲突/核素均适用）
                 borderColor: cardDrop
@@ -7125,6 +7124,16 @@ export const InfiniteCanvas: React.FC = () => {
                     复制分子式 ({sum.formula})
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    useWorkspaceStore.getState().favoriteNodeById(canvasCtxMenu.nodeId!);
+                    setCanvasCtxMenu(null);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                >
+                  收藏此物质（独立快照）
+                </button>
                 <button
                   type="button"
                   onClick={() => duplicateNodes([canvasCtxMenu.nodeId!])}

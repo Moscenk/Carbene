@@ -110,6 +110,8 @@ pub fn run() {
             commands::enable_portable_mode,
             commands::load_app_config,
             commands::save_app_config,
+            commands::load_favorites_backup,
+            commands::save_favorites_backup,
             commands::import_config_file,
             commands::get_reaction_model_status,
             commands::install_reaction_deps_cmd,
