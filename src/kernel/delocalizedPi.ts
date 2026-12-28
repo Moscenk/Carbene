@@ -1605,6 +1605,36 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
       }
     }
 
+    // 若未落在单个 5–8 元环内（!ringAtomIds），禁止把跨稠环体系的残余环键当作开放锯齿链绘制
+    if (!ringAtomIds) {
+      let ringEdgeCount = 0;
+      const bondById = new Map(graph.bonds.map((b) => [b.id, b]));
+      for (const bid of bondIds) {
+        const b = bondById.get(bid);
+        if (!b) continue;
+        const seen = new Set<number>([b.from]);
+        const q: number[] = [b.from];
+        let inCycle = false;
+        while (q.length > 0 && !inCycle) {
+          const cur = q.shift()!;
+          for (const e of adj.get(cur) ?? []) {
+            if (e.bond.id === bid) continue;
+            if ((atomMap.get(e.to)?.atomic_num ?? 0) <= 1) continue;
+            if (e.to === b.to) {
+              inCycle = true;
+              break;
+            }
+            if (!seen.has(e.to)) {
+              seen.add(e.to);
+              q.push(e.to);
+            }
+          }
+        }
+        if (inCycle) ringEdgeCount += 1;
+      }
+      if (ringEdgeCount >= 2) continue;
+    }
+
     const group: AcyclicDelocalizedGroup = {
       centerAtomId,
       atomIds,

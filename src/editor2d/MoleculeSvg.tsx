@@ -1230,11 +1230,11 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     let lo = 0.02;
     let hi = 2 * Math.PI - 0.08;
     const evalRatio = (phi: number) => Math.sin(phi / (2 * m)) / Math.sin(phi * 0.5);
-    // phi 增大时 ratio 单调减小
-    if (evalRatio(lo) < targetRatio) return [];
+    // phi ∈ (0, 2π) 增大时 ratio = sin(phi/(2m))/sin(phi/2) 严格单调递增（由 1/m 增至 +∞）
+    if (evalRatio(lo) > targetRatio || evalRatio(hi) < targetRatio) return [];
     for (let it = 0; it < 42; it++) {
       const mid = (lo + hi) * 0.5;
-      if (evalRatio(mid) > targetRatio) lo = mid;
+      if (evalRatio(mid) < targetRatio) lo = mid;
       else hi = mid;
     }
     const phi = (lo + hi) * 0.5;
