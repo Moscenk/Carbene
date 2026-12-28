@@ -1,5 +1,6 @@
 import type { AtomNode, BondEdge, ChemGraph, CustomPiSystem } from './types';
 import { classifyHuckelRings } from './bimolecularCoupling';
+import { isCovalentStructuralBond } from './localKernel';
 
 export interface AromaticRingVisual {
   atomIds: number[];
@@ -1836,8 +1837,42 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
       const sysAtomIds = Array.from(sysAtomSet);
       const sysBondIds = Array.from(sysBondSet);
 
-      // 若该连通分量仅由 1 个非 Clar 的独立闭合环（苯/环丙烯正离子/薁 10π）或 1 个环内奇元/Wheland 片段组成 → 圈内标注
+      // 严格基于诱导共价子图的独立环数（Euler 公式 R = E - V + C）区分真正单环与双环/多环融合体系：
+      // 例如薁（5+7 双环，10 原子 11 键 → R = 2）虽为单个 10π 外周圈，但本质是非单环结构，
+      // 必须与萘、蒽、五并苯等所有多环体系一致，统一将 Πₘⁿ 标在体系正下方（below-system），仅真单环（R === 1）才进环心。
+      let inducedCovBondCount = 0;
+      const indAdj = new Map<number, number[]>();
+      for (const id of sysAtomSet) indAdj.set(id, []);
+      for (const b of graph.bonds) {
+        if (!isCovalentStructuralBond(b)) continue;
+        if (sysAtomSet.has(b.from) && sysAtomSet.has(b.to)) {
+          inducedCovBondCount += 1;
+          indAdj.get(b.from)?.push(b.to);
+          indAdj.get(b.to)?.push(b.from);
+        }
+      }
+      const indVis = new Set<number>();
+      let inducedComps = 0;
+      for (const id of sysAtomSet) {
+        if (indVis.has(id)) continue;
+        inducedComps += 1;
+        const st = [id];
+        indVis.add(id);
+        while (st.length > 0) {
+          const u = st.pop()!;
+          for (const v of indAdj.get(u) ?? []) {
+            if (!indVis.has(v)) {
+              indVis.add(v);
+              st.push(v);
+            }
+          }
+        }
+      }
+      const topoRingCount = Math.max(0, inducedCovBondCount - sysAtomSet.size + inducedComps);
+
+      // 若该连通分量严格为单环（topoRingCount === 1，无内部共有键/桥键，如苯/吡啶/环丙烯正离子/Cp⁻/单环 Wheland）→ 圈内标注
       const isSingleStandaloneRing =
+        topoRingCount === 1 &&
         memberIdxs.length === 1 &&
         (unitMeta[memberIdxs[0]].kind === 'ring' ||
           (unitMeta[memberIdxs[0]].kind === 'acyclic' &&

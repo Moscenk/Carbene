@@ -280,24 +280,69 @@ export function computeMoleculeVisualBounds(
     }
   }
 
-  // Approximate outer charge / HBA / HBD badge padding around heteroatoms / charged atoms
+  const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
+  const deloc = showDelocalizedPi && !hasSubatomic ? analyzeDelocalizedPiSystems(displayGraph) : null;
+  const delocSharedChargeIds = new Set<number>();
+  if (deloc) {
+    for (const grp of deloc.acyclicGroups) {
+      if (grp.chargeAtomIds && grp.chargeAtomIds.length >= 2) {
+        const netQ = grp.chargeAtomIds.reduce((s, id) => s + (atomMap.get(id)?.formal_charge ?? 0), 0);
+        if (netQ !== 0) {
+          for (const id of grp.chargeAtomIds) delocSharedChargeIds.add(id);
+        }
+      }
+    }
+  }
+
+  // Approximate outer charge / HBA / HBD badge padding along each terminal atom's true outward vector
+  // so radial stacks (lone pair + ½⁻/⅔⁻ charge + HBA on SO₄²⁻ / Na₂SO₄ / Na₂S₂O₃) never clip at card edges.
   if (showFormalCharges || showHbdHbaBadges) {
     const hbdSet = new Set(displayGraph.overlays?.hbd_atoms ?? []);
-    const hbaSet = new Set(displayGraph.overlays?.hba_atoms ?? []);
+    const hbaSet = new Set(
+      (displayGraph.overlays?.hba_atoms ?? []).filter((id) => {
+        const a = atomMap.get(id);
+        return Boolean(a && [7, 8, 9].includes(a.atomic_num) && (a.formal_charge ?? 0) <= 0 && (a.lone_pairs ?? 0) > 0);
+      })
+    );
     for (const a of displayGraph.atoms) {
       if (a.atomic_num <= 0) continue;
       const [ax, ay] = a.pos_2d;
-      const hasQ = showFormalCharges && (a.formal_charge || 0) !== 0;
+      const hasQ = showFormalCharges && ((a.formal_charge || 0) !== 0 || delocSharedChargeIds.has(a.id));
       const hasH = showHbdHbaBadges && (hbdSet.has(a.id) || hbaSet.has(a.id));
+      if (!hasQ && !hasH) continue;
+      const nb = neighborMap.get(a.id);
+      let ox = 0;
+      let oy = -1;
+      if (nb && nb.coords.length > 0) {
+        const mx = nb.coords.reduce((s, p) => s + p[0], 0) / nb.coords.length;
+        const my = nb.coords.reduce((s, p) => s + p[1], 0) / nb.coords.length;
+        const dx = ax - mx;
+        const dy = ay - my;
+        const len = Math.hypot(dx, dy);
+        if (len > 1e-3) {
+          ox = dx / len;
+          oy = dy / len;
+        }
+      }
+      const lbl = labelLayouts.get(a.id);
+      const baseOff = Math.max(lbl?.boxHalfW ?? tm.H_cap * 0.5, lbl?.boxHalfH ?? tm.H_cap * 0.5);
+      const lpExtra = showLonePairs && (lonePairsByAtom.get(a.id)?.length ?? 0) > 0 ? tm.lpDotRadius * 2.4 + tm.pad * 0.6 : 0;
+      let cursor = baseOff + lpExtra + tm.pad * 0.6;
       if (hasQ) {
-        const bw = tm.F_sub * 1.4;
-        const bh = tm.F_sub * 1.1;
-        expand(ax, ay - tm.H_cap * 0.65 - bh * 0.4, bw * 0.5, bh * 0.5);
+        const qr = tm.F_sub * 0.85;
+        const qx = ax + ox * (cursor + qr);
+        const qy = ay + oy * (cursor + qr);
+        expand(qx, qy, qr, qr);
+        obstacles.push({ minX: qx - qr, minY: qy - qr, maxX: qx + qr, maxY: qy + qr });
+        cursor += qr * 2 + tm.pad * 0.55;
       }
       if (hasH) {
-        const bw = tm.F_sub * 2.1;
-        const bh = tm.F_sub * 1.1;
-        expand(ax, ay + tm.H_cap * 0.65 + bh * 0.45, bw * 0.5, bh * 0.5);
+        const hw = measureArialTextWidth('HBA', tm.F_sub) * 0.55 + tm.pad * 0.35;
+        const hh = tm.F_sub * 0.65;
+        const hx = ax + ox * (cursor + Math.max(hw * Math.abs(ox), hh * Math.abs(oy)));
+        const hy = ay + oy * (cursor + Math.max(hw * Math.abs(ox), hh * Math.abs(oy)));
+        expand(hx, hy, hw, hh);
+        obstacles.push({ minX: hx - hw, minY: hy - hh, maxX: hx + hw, maxY: hy + hh });
       }
     }
   }
@@ -307,7 +352,6 @@ export function computeMoleculeVisualBounds(
   const totalAtoms =
     displayGraph.atoms.length +
     displayGraph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
-  const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
   const isBracketed =
     !hasSubatomic &&
     bracketMode !== 'none' &&
@@ -318,15 +362,31 @@ export function computeMoleculeVisualBounds(
   if (isBracketed) {
     const padX = tm.pad * 2.5;
     const padY = tm.pad * 2;
+    let chargeLabel = '';
+    if (netCharge !== 0) {
+      const absQ = Math.abs(Math.round(netCharge));
+      const sign = netCharge > 0 ? '+' : '−';
+      chargeLabel = absQ === 1 ? sign : `${absQ}${sign}`;
+    }
+    const topRightLabel =
+      bracketMode === 'transition_state'
+        ? chargeLabel
+          ? `${chargeLabel}‡`
+          : '‡'
+        : bracketMode === 'polymer'
+          ? 'n'
+          : chargeLabel;
+    const rightLabelW = topRightLabel
+      ? tm.pad + measureArialTextWidth(topRightLabel, tm.F) + rawTextStroke + tm.pad * 0.6
+      : 0;
     minX -= padX;
-    maxX += padX + (netCharge !== 0 || bracketMode === 'transition_state' ? tm.F * 1.1 : 0);
-    minY -= padY;
+    maxX += padX + rightLabelW;
+    minY -= padY + (topRightLabel ? tm.H_cap * 0.55 : 0);
     maxY += padY;
   }
 
   // External ('below-system') Πₘⁿ labels
-  if (showDelocalizedPi && !hasSubatomic) {
-    const deloc = analyzeDelocalizedPiSystems(displayGraph);
+  if (deloc) {
     const belowLabels = deloc.piSystemLabels.filter((x) => x.placement === 'below-system');
     if (belowLabels.length > 0) {
       const idxRatio = tm.F_sub / tm.F;

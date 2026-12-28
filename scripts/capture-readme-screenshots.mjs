@@ -227,6 +227,12 @@ async function main() {
         const cs = getComputedStyle(document.documentElement);
         const vars = ['--cb-mol-bg', '--cb-bond', '--cb-ink', '--cb-accent', '--cb-danger', '--cb-warn', '--cb-success'];
         const stylePairs = vars.map((v) => v + ':' + (cs.getPropertyValue(v).trim() || '#181715')).join(';');
+        const sr = svg.getBoundingClientRect();
+        const vb = (svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+        const srcScale = vb.length >= 4 && vb[2] > 0 && vb[3] > 0
+          ? Math.min((sr.width || 297) / vb[2], (sr.height || 168) / vb[3])
+          : 1;
+        clone.setAttribute('data-src-scale', String(srcScale));
         clone.setAttribute('style', 'width:100%;height:100%;display:block;' + stylePairs + ';');
         // 去重可能存在的 SVG mask id 冲突（cb-deloc-cut-*）
         const uid = 'm' + Math.random().toString(36).slice(2, 8);
@@ -253,10 +259,10 @@ async function main() {
             <div style="font-size:20px;font-weight:700;letter-spacing:-0.2px;">\${cfg.title}</div>
             <div style="font-size:12px;font-family:monospace;color:#6E685C;">\${cfg.subtitle}</div>
           </div>
-          <div style="flex:1;display:grid;grid-template-columns:repeat(\${cfg.cols},1fr);grid-template-rows:repeat(\${cfg.rows},1fr);gap:14px;min-height:0;">
+          <div style="flex:1;display:grid;grid-template-columns:repeat(\${cfg.cols},minmax(0,1fr));grid-template-rows:repeat(\${cfg.rows},minmax(0,1fr));gap:14px;min-height:0;">
             \${cfg.cards.map((c) => \`
-              <div style="border:1.5px solid #181715;background:#FFFFFF;display:flex;flex-direction:column;overflow:hidden;min-height:0;">
-                <div style="background:#F3F0E8;border-bottom:1px solid #DDD6C7;padding:7px 11px;display:flex;flex-direction:column;gap:2px;shrink:0;">
+              <div style="border:1.5px solid #181715;background:#FFFFFF;display:flex;flex-direction:column;overflow:hidden;min-height:0;min-width:0;">
+                <div style="background:#F3F0E8;border-bottom:1px solid #DDD6C7;padding:7px 11px;display:flex;flex-direction:column;gap:2px;flex-shrink:0;">
                   <div style="font-size:13.5px;font-weight:700;color:#181715;">\${c.title}</div>
                   <div style="font-size:11px;color:#6E685C;">\${c.sub}</div>
                 </div>
@@ -266,6 +272,23 @@ async function main() {
           </div>
         \`;
         document.body.appendChild(overlay);
+        // 展板格子比 297×168 小卡片更大，按每个 SVG 在展板里的真实渲染缩放比重新归一化 stroke-width，防止大分子线宽变粗
+        for (const svg of overlay.querySelectorAll('svg[data-src-scale]')) {
+          const srcScale = parseFloat(svg.getAttribute('data-src-scale') || '0');
+          const vb = (svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+          const rect = svg.getBoundingClientRect();
+          if (!(srcScale > 0 && vb.length >= 4 && vb[2] > 0 && vb[3] > 0 && rect.width > 0 && rect.height > 0)) continue;
+          const dstScale = Math.min(rect.width / vb[2], rect.height / vb[3]);
+          const ratio = srcScale / dstScale;
+          if (!Number.isFinite(ratio) || Math.abs(ratio - 1) < 0.03) continue;
+          for (const el of svg.querySelectorAll('line, path, circle, ellipse, rect, polyline')) {
+            if (el.getAttribute('stroke') === 'transparent') continue;
+            const sw = parseFloat(el.getAttribute('stroke-width') || '');
+            if (Number.isFinite(sw) && sw > 0) {
+              el.setAttribute('stroke-width', (sw * ratio).toFixed(2));
+            }
+          }
+        }
       })(${JSON.stringify({ title, subtitle, cols, rows, cards })})`);
       await sleep(400);
       await cdp.screenshot(path.join(assetsDir, outName));

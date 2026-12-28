@@ -13522,10 +13522,11 @@ async function runAsyncArchitectureTests() {
 
     checkPi('benzene', 'c1ccccc1', 'inside-ring', 6, 6);
     checkPi('cyclopropenyl+', '[cH+]1cc1', 'inside-ring', 3, 2);
-    checkPi('azulene', 'c1ccc2cccc2cc1', 'inside-ring', 10, 10);
+    checkPi('azulene', 'c1ccc2cccc2cc1', 'below-system', 10, 10);
     checkPi('naphthalene', 'c1ccc2ccccc2c1', 'below-system', 10, 10);
     checkPi('anthracene', 'c1ccc2cc3ccccc3cc2c1', 'below-system', 14, 14);
     checkPi('phenanthrene', 'c1ccc2c(c1)ccc3ccccc23', 'below-system', 14, 14);
+    checkPi('pentacene', 'c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1', 'below-system', 22, 22);
     checkPi('6-helicene', 'c1ccc2c(c1)ccc3c2ccc4c3ccc5c4ccc6ccccc56', 'below-system', 26, 26);
     checkPi('7-acene', 'c1ccc2cc3cc4cc5cc6cc7ccccc7cc6cc5cc4cc3cc2c1', 'below-system', 30, 30);
 

@@ -6,9 +6,11 @@ import {
   ALL_SLOT_IDS,
   ALL_WIDGET_IDS,
   SLOT_LABEL_ZH,
+  SLOT_WIDGET_IDS,
   WIDGET_HOME_SLOT,
   WIDGET_LABEL_ZH,
   getInSlotTabs,
+  getSlotLabel,
   type DockSlotId,
   type WidgetFloatRect,
   type WorkspaceWidgetId,
@@ -253,9 +255,13 @@ const PortraitMobileDrawer: React.FC<{ renderWidget: (id: WorkspaceWidgetId) => 
   const setSlotOpen = useWorkspaceStore((s) => s.setSlotOpen);
   const openWidget = useWorkspaceStore((s) => s.openWidget);
   const dockWidgetBack = useWorkspaceStore((s) => s.dockWidgetBack);
+  const locale = useWorkspaceStore((s) => s.nameDisplayLocale);
   const [heightVh, setHeightVh] = useState(64);
 
-  const openSlots = ALL_SLOT_IDS.filter((s) => layout.slots[s].open && layout.layoutMode !== 'fullscreen');
+  const visibleSlotIds = ALL_SLOT_IDS.filter(
+    (s) => SLOT_WIDGET_IDS[s].length > 0 || layout.slots[s].tabOrder.length > 0
+  );
+  const openSlots = visibleSlotIds.filter((s) => layout.slots[s].open && layout.layoutMode !== 'fullscreen');
   const floatingWidgets = ALL_WIDGET_IDS.filter((id) => layout.widgets[id].status === 'floating');
   const activeSlot: DockSlotId | null =
     openSlots[0] ?? (floatingWidgets[0] ? WIDGET_HOME_SLOT[floatingWidgets[0]] : null);
@@ -331,13 +337,13 @@ const PortraitMobileDrawer: React.FC<{ renderWidget: (id: WorkspaceWidgetId) => 
         </div>
       </div>
 
-      {/* 3 栏一键切换条 + 关闭 */}
+      {/* 有效栏位一键切换条 + 关闭（自动过滤已隐藏空槽位如 bottom1/数据分析） */}
       <div
         style={{ backgroundColor: 'var(--cb-surface-alt)', borderColor: 'var(--cb-border)' }}
         className="flex items-center justify-between gap-1 px-2 py-1 border-b shrink-0"
       >
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-          {ALL_SLOT_IDS.map((s) => (
+          {visibleSlotIds.map((s) => (
             <button
               key={s}
               type="button"
@@ -352,7 +358,7 @@ const PortraitMobileDrawer: React.FC<{ renderWidget: (id: WorkspaceWidgetId) => 
                   : 'bg-[var(--cb-surface)] border-[color:var(--cb-border)] text-[var(--cb-ink)]'
               }`}
             >
-              {SLOT_LABEL_ZH[s]}
+              {getSlotLabel(s, locale)}
             </button>
           ))}
         </div>

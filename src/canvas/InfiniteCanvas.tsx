@@ -1665,11 +1665,17 @@ export const InfiniteCanvas: React.FC = () => {
     if (!el || bounds.maxX <= bounds.minX) return;
     const vw = el.clientWidth;
     const vh = el.clientHeight;
+    // 若顶部存在「已框选/条件」悬浮操作栏，自动在视口上沿预留其高度，避免居中后挡住顶部卡片
+    const topBarH = conditionBarRef.current ? conditionBarRef.current.offsetHeight : 0;
+    const topReserve = topBarH > 0 ? Math.min(128, topBarH + 20) : 0;
+    const availH = Math.max(180, vh - topReserve);
     const bw = bounds.maxX - bounds.minX + 120;
     const bh = bounds.maxY - bounds.minY + 120;
-    const nextZoom = Math.max(0.38, Math.min(0.96, Math.min(vw / bw, vh / bh)));
+    const nextZoom = Math.max(0.38, Math.min(0.96, Math.min(vw / bw, availH / bh)));
     const nextPanX = Math.round((vw - (bounds.maxX - bounds.minX) * nextZoom) / 2 - bounds.minX * nextZoom);
-    const nextPanY = Math.round((vh - (bounds.maxY - bounds.minY) * nextZoom) / 2 - bounds.minY * nextZoom);
+    const nextPanY = Math.round(
+      topReserve + (availH - (bounds.maxY - bounds.minY) * nextZoom) / 2 - bounds.minY * nextZoom
+    );
     setZoom(Number(nextZoom.toFixed(2)));
     setPan({ x: nextPanX, y: nextPanY });
   };
