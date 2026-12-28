@@ -283,12 +283,37 @@ export function computeMoleculeVisualBounds(
   const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
   const deloc = showDelocalizedPi && !hasSubatomic ? analyzeDelocalizedPiSystems(displayGraph) : null;
   const delocSharedChargeIds = new Set<number>();
+  const delocAromaticSuppressedBoundsIds = new Set<number>();
+  const netChargeForBounds = displayGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+  const totalAtomsForBounds =
+    displayGraph.atoms.length +
+    displayGraph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
+  const isBracketedForBounds =
+    !hasSubatomic &&
+    bracketMode !== 'none' &&
+    (bracketMode === 'intermediate' ||
+      bracketMode === 'transition_state' ||
+      bracketMode === 'polymer' ||
+      (netChargeForBounds !== 0 && totalAtomsForBounds >= 2));
   if (deloc) {
     for (const grp of deloc.acyclicGroups) {
       if (grp.chargeAtomIds && grp.chargeAtomIds.length >= 2) {
         const netQ = grp.chargeAtomIds.reduce((s, id) => s + (atomMap.get(id)?.formal_charge ?? 0), 0);
         if (netQ !== 0) {
           for (const id of grp.chargeAtomIds) delocSharedChargeIds.add(id);
+        }
+      }
+    }
+    if (isBracketedForBounds && netChargeForBounds !== 0) {
+      for (const ring of deloc.aromaticRings) {
+        const ringAtoms = ring.atomIds.map((id) => atomMap.get(id)).filter((x): x is AtomNode => Boolean(x));
+        if (ringAtoms.length !== ring.atomIds.length) continue;
+        if (!ringAtoms.every((a) => a.atomic_num === 6 && a.radical_electrons === 0 && !(a.isotope != null && a.isotope > 0))) continue;
+        const ringQ = ringAtoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
+        if (ringQ !== 0 && Math.sign(ringQ) === Math.sign(netChargeForBounds)) {
+          for (const a of ringAtoms) {
+            if ((a.formal_charge ?? 0) !== 0) delocAromaticSuppressedBoundsIds.add(a.id);
+          }
         }
       }
     }
@@ -307,7 +332,10 @@ export function computeMoleculeVisualBounds(
     for (const a of displayGraph.atoms) {
       if (a.atomic_num <= 0) continue;
       const [ax, ay] = a.pos_2d;
-      const hasQ = showFormalCharges && ((a.formal_charge || 0) !== 0 || delocSharedChargeIds.has(a.id));
+      const hasQ =
+        showFormalCharges &&
+        !delocAromaticSuppressedBoundsIds.has(a.id) &&
+        ((a.formal_charge || 0) !== 0 || delocSharedChargeIds.has(a.id));
       const hasH = showHbdHbaBadges && (hbdSet.has(a.id) || hbaSet.has(a.id));
       if (!hasQ && !hasH) continue;
       const nb = neighborMap.get(a.id);
@@ -775,6 +803,49 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     }
   }
 
+  // 全碳芳香环离子（如 Cp⁻、C₃H₃⁺、C₇H₇⁺）开启大 π 键且外框括号已标净电荷时，
+  // 按教材惯例隐藏单个环碳上的局域 HC 标签、局域孤对电子与单原子 ± 电荷徽章，避免破坏环对称性或遮挡环内 Πₘⁿ
+  const delocAromaticSuppressedIds = new Set<number>();
+  if (showDelocalizedPi && delocalizedPi) {
+    const hasSubatomicInGraph = graph.atoms.some((a) => a.atomic_num <= 0);
+    const graphNetCharge = graph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+    const graphTotalAtoms =
+      graph.atoms.length +
+      graph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
+    const graphIsBracketed =
+      !hasSubatomicInGraph &&
+      bracketMode !== 'none' &&
+      (bracketMode === 'intermediate' ||
+        bracketMode === 'transition_state' ||
+        bracketMode === 'polymer' ||
+        (graphNetCharge !== 0 && graphTotalAtoms >= 2));
+    if (graphIsBracketed && graphNetCharge !== 0) {
+      for (const ring of delocalizedPi.aromaticRings) {
+        const ringAtoms = ring.atomIds.map((id) => atomMap.get(id)).filter((x): x is AtomNode => Boolean(x));
+        if (ringAtoms.length !== ring.atomIds.length) continue;
+        if (
+          !ringAtoms.every(
+            (a) =>
+              a.atomic_num === 6 &&
+              a.radical_electrons === 0 &&
+              !(a.isotope != null && a.isotope > 0)
+          )
+        ) {
+          continue;
+        }
+        const ringNetQ = ringAtoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
+        if (ringNetQ === 0 || Math.sign(ringNetQ) !== Math.sign(graphNetCharge)) continue;
+        const sameSignOnly = ringAtoms.every(
+          (a) => (a.formal_charge ?? 0) === 0 || Math.sign(a.formal_charge) === Math.sign(ringNetQ)
+        );
+        if (!sameSignOnly) continue;
+        for (const a of ringAtoms) {
+          if ((a.formal_charge ?? 0) !== 0) delocAromaticSuppressedIds.add(a.id);
+        }
+      }
+    }
+  }
+
   const forceCarbonIds = buildForceShowCarbonSet(graph);
   const carbonConnectedIds = new Set<number>();
   for (const b of graph.bonds) {
@@ -789,13 +860,14 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     const a = graph.atoms[atomIdx];
     const nb = neighborMap.get(a.id)!;
     const isMetalloceneMember = metalloceneSuppressedIds.has(a.id);
-    // 开启大 π 键显示时，有机碳骨架上已被均分至 delocSharedChargeMap 的离域电荷碳按键线式隐藏 C/HC；
-    // 关闭大 π 键显示时，delocSharedChargeMap 为空，自动恢复显式 HC/CH₂。
+    const isDelocAromaticIonCarbon = delocAromaticSuppressedIds.has(a.id);
+    // 开启大 π 键显示时，有机碳骨架上已被均分至 delocSharedChargeMap 或全碳芳香环离域的电荷碳按键线式隐藏 C/HC；
+    // 关闭大 π 键显示时，自动恢复显式 HC/CH₂。
     const isDelocChargedCarbon =
       showDelocalizedPi &&
       a.atomic_num === 6 &&
       a.formal_charge !== 0 &&
-      delocSharedChargeMap.has(a.id) &&
+      (delocSharedChargeMap.has(a.id) || isDelocAromaticIonCarbon) &&
       carbonConnectedIds.has(a.id) &&
       a.radical_electrons === 0 &&
       !(a.isotope != null && a.isotope > 0);
@@ -816,7 +888,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     );
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
-      if (a.atomic_num <= 0 || (isMetalloceneMember && a.atomic_num === 6)) {
+      if (a.atomic_num <= 0 || ((isMetalloceneMember || isDelocAromaticIonCarbon) && a.atomic_num === 6)) {
         lonePairsByAtom.set(a.id, []);
       } else {
         const equalizedLp = delocEqualLpMap.get(a.id);
@@ -839,6 +911,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     if (
       a.atomic_num > 0 &&
       !isMetalloceneMember &&
+      !isDelocAromaticIonCarbon &&
       (a.formal_charge !== 0 || delocSharedChargeMap.has(a.id))
     ) {
       const sharedInfo = delocSharedChargeMap.get(a.id);
@@ -1434,7 +1507,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     ];
 
     interface ConcaveArcSeg {
-      vertIdx: number;
+      startIdx: number;
+      endIdx: number;
       inX: number;
       inY: number;
       outX: number;
@@ -1444,21 +1518,64 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       sweepFlag: number;
       arcLen: number;
     }
-    const concaveArcs: ConcaveArcSeg[] = [];
+
+    // 1. 收集所有同侧凹顶点并合并连续凹顶点段（例如 cis-trans acac⁻ 中 C3 与 C4 连续同侧左转，
+    // 合并为单条连续等边多边形内切圆弧，彻底消除重叠圆弧与反向回切弦线）
+    const concaveIndices: number[] = [];
     for (let i = 1; i < chainPts.length - 1; i++) {
-      const [vx, vy] = chainPts[i];
-      const [px, py] = chainPts[i - 1];
-      const [nxp, nyp] = chainPts[i + 1];
       const uPrev = segUnits[i - 1];
       const uNext = segUnits[i];
       const turn = uPrev[0] * uNext[1] - uPrev[1] * uNext[0];
       if (Math.abs(turn) < 1e-3) continue;
       if (turn * sideSign > 0) {
-        // 凹拐点：按完整等边多边形补齐，取覆盖相邻两键的完整内切圆弧（r = a - 0.10L̄）
-        const e1x = -uPrev[0];
-        const e1y = -uPrev[1];
-        const e2x = uNext[0];
-        const e2y = uNext[1];
+        concaveIndices.push(i);
+      }
+    }
+    const concaveRuns: Array<{ startIdx: number; endIdx: number }> = [];
+    for (const idx of concaveIndices) {
+      const last = concaveRuns[concaveRuns.length - 1];
+      if (last && idx === last.endIdx + 1) {
+        last.endIdx = idx;
+      } else {
+        concaveRuns.push({ startIdx: idx, endIdx: idx });
+      }
+    }
+
+    const concaveArcs: ConcaveArcSeg[] = [];
+    for (const run of concaveRuns) {
+      const { startIdx, endIdx } = run;
+      const uPrev0 = segUnits[startIdx - 1];
+      const uNext0 = segUnits[startIdx];
+      const turn0 = uPrev0[0] * uNext0[1] - uPrev0[1] * uNext0[0];
+      const sweepDir = turn0 > 0 ? 1 : -1;
+
+      let ocx: number;
+      let ocy: number;
+      let rArc: number;
+
+      if (endIdx > startIdx) {
+        // 连续多个同侧凹顶点：整体补齐为单一等边凸多边形，取单一内切圆弧
+        const subPts = chainPts.slice(startIdx - 1, endIdx + 2);
+        const completed = completeOpenChainToEquilateralPolygon(subPts);
+        if (
+          !completed ||
+          completed.cx === undefined ||
+          completed.cy === undefined ||
+          completed.apothem === undefined
+        ) {
+          continue;
+        }
+        ocx = completed.cx;
+        ocy = completed.cy;
+        rArc = Math.max(3.5, completed.apothem - dOff);
+      } else {
+        // 单个凹顶点：按局部等边多边形内切圆求解（r = a - dOff）
+        const i = startIdx;
+        const [vx, vy] = chainPts[i];
+        const e1x = -segUnits[i - 1][0];
+        const e1y = -segUnits[i - 1][1];
+        const e2x = segUnits[i][0];
+        const e2y = segUnits[i][1];
         const alpha = Math.acos(Math.max(-1, Math.min(1, e1x * e2x + e1y * e2y)));
         const halfA = Math.min(Math.max(alpha * 0.5, (35 * Math.PI) / 180), (82 * Math.PI) / 180);
         const bxRaw = e1x + e2x;
@@ -1470,46 +1587,80 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const localL = (segLens[i - 1] + segLens[i]) * 0.5;
         const circumR = localL / Math.max(0.2, 2 * Math.cos(halfA));
         const apothem = circumR * Math.sin(halfA);
-        const rArc = Math.max(3.5, apothem - dOff);
-        const ocx = vx + bx * circumR;
-        const ocy = vy + by * circumR;
+        rArc = Math.max(3.5, apothem - dOff);
+        ocx = vx + bx * circumR;
+        ocy = vy + by * circumR;
+      }
 
-        let aIn = Math.atan2(py - ocy, px - ocx);
-        let aOut = Math.atan2(nyp - ocy, nxp - ocx);
-        // 若端点原子存在可见元素标签，仅向内微缩弧端以免压字
-        const sweepDir = turn > 0 ? 1 : -1;
-        if (i === 1 && labelLayouts.get(chainIds[0])?.visible) {
+      // 起止角：若弧段在链端则延伸至端原子（有元素标签时微缩避字）；
+      // 若弧段紧邻链内凸顶点，则精确停在相邻键中点切点，保证与平行偏移直线 G¹ 相切衔接、无尖钩
+      let aIn: number;
+      if (startIdx === 1) {
+        const [px, py] = chainPts[0];
+        aIn = Math.atan2(py - ocy, px - ocx);
+        if (labelLayouts.get(chainIds[0])?.visible) {
           aIn += sweepDir * (12.5 / Math.max(10, rArc));
         }
-        if (i === chainPts.length - 2 && labelLayouts.get(chainIds[chainIds.length - 1])?.visible) {
+      } else {
+        const mx = (chainPts[startIdx - 1][0] + chainPts[startIdx][0]) * 0.5;
+        const my = (chainPts[startIdx - 1][1] + chainPts[startIdx][1]) * 0.5;
+        aIn = Math.atan2(my - ocy, mx - ocx);
+      }
+
+      let aOut: number;
+      if (endIdx === chainPts.length - 2) {
+        const [nxp, nyp] = chainPts[chainPts.length - 1];
+        aOut = Math.atan2(nyp - ocy, nxp - ocx);
+        if (labelLayouts.get(chainIds[chainIds.length - 1])?.visible) {
           aOut -= sweepDir * (12.5 / Math.max(10, rArc));
         }
-        let sweep = aOut - aIn;
-        if (sweepDir > 0) {
-          while (sweep < 0) sweep += 2 * Math.PI;
-          while (sweep > 2 * Math.PI) sweep -= 2 * Math.PI;
-        } else {
-          while (sweep > 0) sweep -= 2 * Math.PI;
-          while (sweep < -2 * Math.PI) sweep += 2 * Math.PI;
-        }
-        const arcAngle = Math.abs(sweep);
-        const inX = ocx + rArc * Math.cos(aIn);
-        const inY = ocy + rArc * Math.sin(aIn);
-        const outX = ocx + rArc * Math.cos(aOut);
-        const outY = ocy + rArc * Math.sin(aOut);
-        concaveArcs.push({
-          vertIdx: i,
-          inX,
-          inY,
-          outX,
-          outY,
-          rArc,
-          largeArcFlag: arcAngle > Math.PI ? 1 : 0,
-          sweepFlag: sweepDir > 0 ? 1 : 0,
-          arcLen: rArc * arcAngle,
-        });
+      } else {
+        const mx = (chainPts[endIdx][0] + chainPts[endIdx + 1][0]) * 0.5;
+        const my = (chainPts[endIdx][1] + chainPts[endIdx + 1][1]) * 0.5;
+        aOut = Math.atan2(my - ocy, mx - ocx);
       }
+
+      let sweep = aOut - aIn;
+      if (sweepDir > 0) {
+        while (sweep < 0) sweep += 2 * Math.PI;
+        while (sweep > 2 * Math.PI) sweep -= 2 * Math.PI;
+      } else {
+        while (sweep > 0) sweep -= 2 * Math.PI;
+        while (sweep < -2 * Math.PI) sweep += 2 * Math.PI;
+      }
+      const arcAngle = Math.abs(sweep);
+      const inX = ocx + rArc * Math.cos(aIn);
+      const inY = ocy + rArc * Math.sin(aIn);
+      const outX = ocx + rArc * Math.cos(aOut);
+      const outY = ocy + rArc * Math.sin(aOut);
+      concaveArcs.push({
+        startIdx,
+        endIdx,
+        inX,
+        inY,
+        outX,
+        outY,
+        rArc,
+        largeArcFlag: arcAngle > Math.PI ? 1 : 0,
+        sweepFlag: sweepDir > 0 ? 1 : 0,
+        arcLen: rArc * arcAngle,
+      });
     }
+
+    const getConvexMiter = (vIdx: number): [number, number] => {
+      const [vx, vy] = chainPts[vIdx];
+      const n0 = segNormals[vIdx - 1];
+      const n1 = segNormals[vIdx];
+      const bx = n0[0] + n1[0];
+      const by = n0[1] + n1[1];
+      const bLen = Math.hypot(bx, by);
+      const denom = bx * n0[0] + by * n0[1];
+      if (bLen < 1e-4 || denom < 0.25) {
+        return [vx + n0[0] * dOff, vy + n0[1] * dOff];
+      }
+      const scale = Math.min(dOff / denom, (2.2 * dOff) / bLen);
+      return [vx + bx * scale, vy + by * scale];
+    };
 
     let d = '';
     let curX = pStart[0];
@@ -1523,25 +1674,35 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       curY = ty;
     };
 
+    const pushConvexVertices = (fromV: number, toV: number) => {
+      for (let v = fromV; v <= toV; v++) {
+        const [mx, my] = getConvexMiter(v);
+        pushLine(mx, my);
+      }
+    };
+
     if (concaveArcs.length === 0) {
       d = `M ${pStart[0].toFixed(2)} ${pStart[1].toFixed(2)}`;
+      pushConvexVertices(1, chainPts.length - 2);
       pushLine(pEnd[0], pEnd[1]);
     } else {
       const firstArc = concaveArcs[0];
-      if (firstArc.vertIdx === 1) {
+      if (firstArc.startIdx === 1) {
         // 首段键已由首个完整圆弧覆盖，直接从圆弧起点起笔
         d = `M ${firstArc.inX.toFixed(2)} ${firstArc.inY.toFixed(2)}`;
         curX = firstArc.inX;
         curY = firstArc.inY;
       } else {
         d = `M ${pStart[0].toFixed(2)} ${pStart[1].toFixed(2)}`;
+        pushConvexVertices(1, firstArc.startIdx - 1);
         pushLine(firstArc.inX, firstArc.inY);
       }
 
       for (let k = 0; k < concaveArcs.length; k++) {
         const arc = concaveArcs[k];
         if (k > 0) {
-          // 相邻完整圆弧的端点之间直接用直线段连接
+          const prevArc = concaveArcs[k - 1];
+          pushConvexVertices(prevArc.endIdx + 1, arc.startIdx - 1);
           pushLine(arc.inX, arc.inY);
         }
         totalLength += arc.arcLen;
@@ -1551,7 +1712,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       }
 
       const lastArc = concaveArcs[concaveArcs.length - 1];
-      if (lastArc.vertIdx < chainPts.length - 2) {
+      if (lastArc.endIdx < chainPts.length - 2) {
+        pushConvexVertices(lastArc.endIdx + 1, chainPts.length - 2);
         pushLine(pEnd[0], pEnd[1]);
       }
     }
@@ -4045,9 +4207,13 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               );
             })}
 
-            {/* 形式电荷徽章（统一 2D 避碰布局；开启离域大 π 键时等价端基自动显示均分电荷如 ½⁻；亚原子粒子与中性茂金属内部分离电荷不画圆标） */}
+            {/* 形式电荷徽章（统一 2D 避碰布局；开启离域大 π 键时等价端基自动显示均分电荷如 ½⁻；亚原子粒子、中性茂金属与全碳芳香环离子内部分离电荷不画圆标） */}
             {showFormalCharges && (() => {
-              if (atom.atomic_num <= 0 || metalloceneSuppressedIds.has(atom.id)) {
+              if (
+                atom.atomic_num <= 0 ||
+                metalloceneSuppressedIds.has(atom.id) ||
+                delocAromaticSuppressedIds.has(atom.id)
+              ) {
                 return null;
               }
               const sharedInfo = delocSharedChargeMap.get(atom.id);
