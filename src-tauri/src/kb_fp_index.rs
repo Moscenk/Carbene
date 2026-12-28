@@ -65,7 +65,9 @@ pub fn run_kb_similarity_search(
         *guard = Some((index_path, idx));
     }
 
-    let (_, index) = guard.as_ref().unwrap();
+    let (_, index) = guard
+        .as_ref()
+        .ok_or_else(|| "指纹索引缓存未初始化".to_string())?;
     let hits = index.search_top_k(&q_fp, min_tanimoto, top_k.clamp(1, 200));
     Ok(hits
         .into_iter()

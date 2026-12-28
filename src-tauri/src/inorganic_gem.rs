@@ -895,7 +895,9 @@ fn estimate_inorganic_third_law_thermo(
 
         for cat in &cations {
             if cat.elements.len() == 1 && !cat.elements.contains_key("H") {
-                let (el, _) = cat.elements.iter().next().unwrap();
+                let Some((el, _)) = cat.elements.iter().next() else {
+                    continue;
+                };
                 let cnt = rem.get(el).copied().unwrap_or(0.0).round() as i32;
                 if cnt > 0 {
                     rem.remove(el);
@@ -1481,17 +1483,21 @@ fn try_solve_aqueous_equilibrium(
     // 1. 金属与盐置换 / 金属与强酸反应（electrochemistry_e0）
     let metal_sp = parsed.iter().find(|p| p.metal.is_some());
     if let Some(m_sp) = metal_sp {
-        let m_sym = m_sp.metal.as_ref().unwrap();
+        let m_sym = m_sp.metal.as_deref()?;
         let (e0_m, z_m) = metal_aqueous_e0(m_sym, conn)?;
 
         // 1a. 金属 + 铜/银盐溶液（如 Fe + CuSO4 -> FeSO4 + Cu）
-        if let Some(salt_sp) = parsed.iter().find(|p| {
-            p.metal.is_none()
+        if let Some((salt_sp, (cat2, z2))) = parsed.iter().find_map(|p| {
+            if p.metal.is_none()
                 && !p.is_acid
                 && !p.is_base
                 && p.cation.as_ref().map(|c| c.0.as_str()) != Some("H")
+            {
+                p.cation.as_ref().map(|c| (p, c))
+            } else {
+                None
+            }
         }) {
-            let (cat2, z2) = salt_sp.cation.as_ref().unwrap();
             let (an2, a_chg) = salt_sp.anion.as_ref()?;
             let (e0_c2, _) = metal_aqueous_e0(cat2, conn)?;
             let delta_e0 = e0_c2 - e0_m;

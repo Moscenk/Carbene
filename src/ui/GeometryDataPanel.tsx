@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { Check, Copy, Download, RefreshCw, Table2 } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
@@ -7,7 +7,11 @@ import {
   elementByNum,
 } from '../kernel/localKernel';
 import { analyzeHybridizationVsepr } from '../kernel/quantumEngine';
-import { resolvePhysicalState } from '../kernel/physicalStateEngine';
+import {
+  getPhyschemGnnVersion,
+  resolvePhysicalState,
+  subscribePhyschemGnnUpdates,
+} from '../kernel/physicalStateEngine';
 import type { ChemGraph } from '../kernel/types';
 
 type GeomSubTab = 'atoms' | 'bonds' | 'conformers' | 'compare';
@@ -85,6 +89,11 @@ function computeDrugMetrics(graph: ChemGraph) {
 }
 
 export const GeometryDataPanel: React.FC = () => {
+  const physchemGnnVersion = useSyncExternalStore(
+    subscribePhyschemGnnUpdates,
+    getPhyschemGnnVersion,
+    getPhyschemGnnVersion
+  );
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
@@ -215,7 +224,7 @@ export const GeometryDataPanel: React.FC = () => {
         lipinski: m.violations === 0 ? '通过' : `违背 ${m.violations}`,
       };
     });
-  }, [doc.nodes, sandboxConditions.tempK, sandboxConditions.solvent]);
+  }, [doc.nodes, sandboxConditions.tempK, sandboxConditions.solvent, physchemGnnVersion]);
 
   const activeFooterStats = useMemo(() => {
     if (!activeNode) return null;

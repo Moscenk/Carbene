@@ -48,6 +48,21 @@ export interface OpenShellClarInfo {
   tooltip: string;
 }
 
+export interface PiSystemLabelSpec {
+  id: string;
+  placement: 'inside-ring' | 'below-system';
+  centers: number;
+  piElectrons: number;
+  atomIds: number[];
+  bondIds: number[];
+  /** 当 placement === 'inside-ring' 时，用于计算圆心/最大凸瓣中心的环顶点序 */
+  ringAtomIds?: number[];
+  /** 是否为非环/部分环离域体系（影响默认偏移与提示语） */
+  isAcyclic?: boolean;
+  formula: string;
+  tooltip: string;
+}
+
 export interface DelocalizedPiAnalysis {
   aromaticRings: AromaticRingVisual[];
   aromaticBondIds: Set<number>;
@@ -60,6 +75,8 @@ export interface DelocalizedPiAnalysis {
   acyclicGroups: AcyclicDelocalizedGroup[];
   acyclicBondMap: Map<number, AcyclicDelocalizedGroup>;
   bondTooltipMap: Map<number, string>;
+  /** 方案一：按「整个连通共轭体系」统一口径生成的 Πₘⁿ 标注列表（单环/单外周圈内，多环 Clar 与非环正下方，零隐藏阈值） */
+  piSystemLabels: PiSystemLabelSpec[];
 }
 
 const SUB_DIGITS = ['₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉'];
@@ -1530,6 +1547,9 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
   }
 
+  // 快照纯 Clar 多环覆盖键（在合并用户自定义单个大 π 环之前），确保单个自定义环仍保持 inside-ring
+  const clarMultiRingBondIds = new Set(clarBondOrderOverrides.keys());
+
   // 3. 合并用户在 2D/3D 编辑器中手动创建的自定义大 π 键 / 一键芳香化体系
   for (const cp of graph.custom_pi_systems ?? []) {
     const validBonds = cp.bond_ids.filter((bid) => graph.bonds.some((b) => b.id === bid));
@@ -1609,6 +1629,294 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
   }
 
+  // 4. 方案一：统一 Πₘⁿ 统计口径为「整个连通共轭体系」（保留 Clar 图形，不隐藏任何 Πₘⁿ）
+  const piSystemLabels: PiSystemLabelSpec[] = [];
+  {
+    const bondById = new Map<number, BondEdge>(graph.bonds.map((b) => [b.id, b]));
+    const unitAtoms: number[][] = [];
+    const unitBonds: number[][] = [];
+    const unitMeta: Array<{
+      kind: 'ring' | 'clar-arrow' | 'clar-override' | 'open-shell' | 'acyclic';
+      centers: number;
+      piElectrons: number;
+      ringAtomIds?: number[];
+      tooltip: string;
+    }> = [];
+
+    for (const r of aromaticRings) {
+      unitAtoms.push([...r.atomIds]);
+      unitBonds.push([...r.bondIds]);
+      unitMeta.push({
+        kind: 'ring',
+        centers: r.size,
+        piElectrons: r.piElectrons,
+        ringAtomIds: [...r.atomIds],
+        tooltip: r.tooltip,
+      });
+    }
+    for (const arr of clarMigrationArrows) {
+      const aSet = new Set<number>();
+      for (const seq of arr.ringAtomSeq) for (const id of seq) aSet.add(id);
+      if (aSet.size >= 3) {
+        const bIds: number[] = [];
+        for (const b of graph.bonds) {
+          if (aSet.has(b.from) && aSet.has(b.to)) bIds.push(b.id);
+        }
+        unitAtoms.push(Array.from(aSet));
+        unitBonds.push(bIds);
+        unitMeta.push({
+          kind: 'clar-arrow',
+          centers: aSet.size,
+          piElectrons: aSet.size,
+          tooltip: arr.tooltip,
+        });
+      }
+    }
+    if (clarMultiRingBondIds.size > 0) {
+      // 按纯 Clar 多环覆盖键分成连通分量（避免把两张不相连的稠环分子合并，也不误吞单个自定义大 π 环）
+      const overrideAtomSet = new Set<number>();
+      const overrideAdj = new Map<number, number[]>();
+      const overrideBondIds = Array.from(clarMultiRingBondIds);
+      for (const bid of overrideBondIds) {
+        const b = bondById.get(bid);
+        if (!b) continue;
+        overrideAtomSet.add(b.from);
+        overrideAtomSet.add(b.to);
+        if (!overrideAdj.has(b.from)) overrideAdj.set(b.from, []);
+        if (!overrideAdj.has(b.to)) overrideAdj.set(b.to, []);
+        overrideAdj.get(b.from)!.push(b.to);
+        overrideAdj.get(b.to)!.push(b.from);
+      }
+      const seenO = new Set<number>();
+      for (const start of overrideAtomSet) {
+        if (seenO.has(start)) continue;
+        const cAtoms: number[] = [];
+        const stack = [start];
+        seenO.add(start);
+        while (stack.length > 0) {
+          const u = stack.pop()!;
+          cAtoms.push(u);
+          for (const v of overrideAdj.get(u) ?? []) {
+            if (!seenO.has(v)) {
+              seenO.add(v);
+              stack.push(v);
+            }
+          }
+        }
+        const cSet = new Set(cAtoms);
+        const cBonds = overrideBondIds.filter((bid) => {
+          const b = bondById.get(bid);
+          return Boolean(b && cSet.has(b.from) && cSet.has(b.to));
+        });
+        if (cAtoms.length >= 3) {
+          unitAtoms.push(cAtoms);
+          unitBonds.push(cBonds);
+          unitMeta.push({
+            kind: 'clar-override',
+            centers: cAtoms.length,
+            piElectrons: cAtoms.length,
+            tooltip: `连通共轭多环体系（${cAtoms.length} 中心）`,
+          });
+        }
+      }
+    }
+    if (openShellClar && openShellClar.radicalAtomIds.length > 0) {
+      // 将开壳双自由基位点与所连接的芳香/共轭单元通过图连通并入同一体系（如 Chichibabin Π₃₈³⁸）
+      const conjAtomsAll = new Set<number>();
+      for (const arr of unitAtoms) for (const id of arr) conjAtomsAll.add(id);
+      for (const id of openShellClar.radicalAtomIds) conjAtomsAll.add(id);
+      // 广度优先沿共轭原子收集整条开壳共轭链
+      const seed = openShellClar.radicalAtomIds[0];
+      const radComp = new Set<number>([seed]);
+      const q = [seed];
+      while (q.length > 0) {
+        const u = q.pop()!;
+        for (const e of adj.get(u) ?? []) {
+          if (conjAtomsAll.has(e.to) && !radComp.has(e.to)) {
+            radComp.add(e.to);
+            q.push(e.to);
+          }
+        }
+      }
+      // 保证所有 radicalAtomIds 均纳入
+      for (const id of openShellClar.radicalAtomIds) radComp.add(id);
+      const bIds: number[] = [];
+      for (const b of graph.bonds) {
+        if (radComp.has(b.from) && radComp.has(b.to)) bIds.push(b.id);
+      }
+      unitAtoms.push(Array.from(radComp));
+      unitBonds.push(bIds);
+      unitMeta.push({
+        kind: 'open-shell',
+        centers: radComp.size,
+        piElectrons: radComp.size,
+        tooltip: openShellClar.tooltip,
+      });
+    }
+    for (const grp of acyclicGroups) {
+      unitAtoms.push([...grp.atomIds]);
+      unitBonds.push([...grp.bondIds]);
+      unitMeta.push({
+        kind: 'acyclic',
+        centers: grp.centers,
+        piElectrons: grp.piElectrons,
+        ringAtomIds: grp.ringAtomIds ? [...grp.ringAtomIds] : undefined,
+        tooltip: grp.tooltip,
+      });
+    }
+
+    // 并查集合并共享原子的所有单元（如 Clar 多环体系、交叉共轭环系、开壳多环体系）
+    const nU = unitAtoms.length;
+    const parent = Array.from({ length: nU }, (_, i) => i);
+    const find = (x: number): number => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    };
+    const unite = (a: number, b: number) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    const atomOwner = new Map<number, number>();
+    for (let i = 0; i < nU; i++) {
+      for (const aid of unitAtoms[i]) {
+        const prev = atomOwner.get(aid);
+        if (prev !== undefined) unite(prev, i);
+        else atomOwner.set(aid, i);
+      }
+    }
+    // 合并通过双键/芳香键直接相连的非环/自由基单元（不合并仅通过单键相连的两个独立苯环，除非属于同一 openShellClar）
+    for (const b of graph.bonds) {
+      const u1 = atomOwner.get(b.from);
+      const u2 = atomOwner.get(b.to);
+      if (u1 === undefined || u2 === undefined || find(u1) === find(u2)) continue;
+      if (b.order >= 2) {
+        unite(u1, u2);
+      }
+    }
+
+    const compMap = new Map<number, number[]>();
+    for (let i = 0; i < nU; i++) {
+      const r = find(i);
+      if (!compMap.has(r)) compMap.set(r, []);
+      compMap.get(r)!.push(i);
+    }
+
+    let lblIdx = 0;
+    for (const memberIdxs of compMap.values()) {
+      const sysAtomSet = new Set<number>();
+      const sysBondSet = new Set<number>();
+      let hasClarOrMultiRing = false;
+      let hasOpenShell = false;
+      let hasAcyclic = false;
+      let ringUnitCount = 0;
+      let singleRingAtomIds: number[] | undefined;
+
+      for (const mi of memberIdxs) {
+        const meta = unitMeta[mi];
+        if (meta.kind === 'clar-arrow' || meta.kind === 'clar-override') {
+          hasClarOrMultiRing = true;
+        }
+        if (meta.kind === 'open-shell') hasOpenShell = true;
+        if (meta.kind === 'acyclic') hasAcyclic = true;
+        if (meta.kind === 'ring') {
+          ringUnitCount += 1;
+          singleRingAtomIds = meta.ringAtomIds;
+        } else if (meta.kind === 'acyclic' && meta.ringAtomIds && meta.ringAtomIds.length >= 5) {
+          singleRingAtomIds = meta.ringAtomIds;
+        }
+        for (const aid of unitAtoms[mi]) sysAtomSet.add(aid);
+        for (const bid of unitBonds[mi]) sysBondSet.add(bid);
+      }
+
+      const sysAtomIds = Array.from(sysAtomSet);
+      const sysBondIds = Array.from(sysBondSet);
+
+      // 若该连通分量仅由 1 个非 Clar 的独立闭合环（苯/环丙烯正离子/薁 10π）或 1 个环内奇元/Wheland 片段组成 → 圈内标注
+      const isSingleStandaloneRing =
+        memberIdxs.length === 1 &&
+        (unitMeta[memberIdxs[0]].kind === 'ring' ||
+          (unitMeta[memberIdxs[0]].kind === 'acyclic' &&
+            Boolean(unitMeta[memberIdxs[0]].ringAtomIds && unitMeta[memberIdxs[0]].ringAtomIds!.length >= 5)));
+
+      // 计算连通体系的总中心数 m 与总 π 电子数 n
+      let centers = sysAtomIds.length;
+      let piElectrons = 0;
+      let tooltip = '';
+      if (memberIdxs.length === 1 && !hasClarOrMultiRing && !hasOpenShell) {
+        const m0 = unitMeta[memberIdxs[0]];
+        centers = m0.centers;
+        piElectrons = m0.piElectrons;
+        tooltip = m0.tooltip;
+      } else {
+        // 多环 Clar 体系 / 开壳体系 / 混合共轭体系：从原始图精确核算 π 电子总量（杜绝重复或遗漏）
+        const doubleBondedAtoms = new Set<number>();
+        let piFromBonds = 0;
+        for (const b of graph.bonds) {
+          if (!sysAtomSet.has(b.from) || !sysAtomSet.has(b.to)) continue;
+          if (b.order >= 2) {
+            piFromBonds += 2;
+            doubleBondedAtoms.add(b.from);
+            doubleBondedAtoms.add(b.to);
+          }
+        }
+        let piFromLoneOrRad = 0;
+        for (const aid of sysAtomIds) {
+          const a = atomMap.get(aid);
+          if (!a) continue;
+          if ((a.radical_electrons || 0) > 0) {
+            piFromLoneOrRad += a.radical_electrons || 0;
+          } else if (!doubleBondedAtoms.has(aid)) {
+            if (a.atomic_num === 7 || a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 15 || a.atomic_num === 34) {
+              if ((a.formal_charge || 0) <= 0) piFromLoneOrRad += 2;
+            } else if (a.atomic_num === 6 && (a.formal_charge || 0) < 0) {
+              piFromLoneOrRad += 2;
+            } else if (hasOpenShell && openShellClar?.radicalAtomIds.includes(aid)) {
+              piFromLoneOrRad += 1;
+            }
+          }
+        }
+        // 对于闭合双自由基/闭壳芳烃（如 Chichibabin / 并七苯），确保计入闭壳 Kekulé 等价电子总数
+        piElectrons = Math.max(2, piFromBonds + piFromLoneOrRad);
+        if (hasOpenShell && openShellClar && piElectrons === sysAtomIds.length - openShellClar.unpairedElectrons) {
+          piElectrons = sysAtomIds.length;
+        }
+        const formulaTmp = formatPiNotation(centers, piElectrons);
+        const sysKindLabel = hasOpenShell
+          ? '开壳共轭多环体系'
+          : hasClarOrMultiRing || ringUnitCount > 1
+            ? '连通稠环共轭体系（Clar 规则 + 全局 π 统计）'
+            : '非环/部分环离域共轭体系';
+        tooltip = `${sysKindLabel}：总计 ${formulaTmp}（${centers} 个共轭中心，${piElectrons} 个 π 电子）`;
+      }
+
+      // 判定是否为多环 Clar 体系：单环且无 clar-arrow/clar-override/open-shell/额外环才进圈内；
+      // 萘（单 Clar 圈 + 1 迁移箭头/override 覆盖 10 碳）、蒽、菲、[6]helicene、[7]acene、Chichibabin、C60 全部置正下方！
+      const placement: 'inside-ring' | 'below-system' =
+        isSingleStandaloneRing && !hasClarOrMultiRing && !hasOpenShell && ringUnitCount <= 1
+          ? 'inside-ring'
+          : 'below-system';
+
+      const formula = formatPiNotation(centers, piElectrons);
+      piSystemLabels.push({
+        id: `pi-sys-${lblIdx++}`,
+        placement,
+        centers,
+        piElectrons,
+        atomIds: sysAtomIds,
+        bondIds: sysBondIds,
+        ringAtomIds: placement === 'inside-ring' ? singleRingAtomIds : undefined,
+        isAcyclic: hasAcyclic && ringUnitCount === 0 && !hasClarOrMultiRing,
+        formula,
+        tooltip,
+      });
+    }
+  }
+
   return {
     aromaticRings,
     aromaticBondIds,
@@ -1618,6 +1926,7 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     acyclicGroups,
     acyclicBondMap,
     bondTooltipMap,
+    piSystemLabels,
   };
 }
 

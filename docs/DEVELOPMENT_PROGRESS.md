@@ -1,6 +1,6 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-27 | 当前版本：**`v1.3.0`** | 回归测试：**`186 / 186 PASS`** | Rust `chem-core` 单测：**`56 / 56 PASS`** | Held-out 100 例冻结基准：**Pipeline `100/100 (100%)` · PureRust-v2 `76/76 (100%)` · `FPR 0%`**
+> 更新时间：2026-12-28 | 当前版本：**`v1.3.1`** | 回归测试：**`187 / 187 PASS`** | Rust `chem-core` 单测：**`61 / 61 PASS`** | Held-out 100 例冻结基准：**Pipeline `100/100 (100%)` · PureRust-v2 `76/76 (100%)` · `FPR 0%` · `p50=4.01ms`**
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
 
 ---
@@ -59,6 +59,19 @@
   - 新增 `isPureAdjacentDativeDipole` 区分相邻成键配位键偶极（`D⁺–A⁻`）与分离离子对/两性离子盐，消除中性路易斯配合物误判高熔点离子盐。
   - 改进 WL 共轭环对称数 $\sigma$（消除 Kekulé 假破缺、支持 $C_{2v}$ 轴上固定原子）、稠环桥头共轭碳 `ΔHf`、Coulson–Rushbrooke 二分图检验非交替偶极内聚修正与 Chickos–Acree 多稠环熵项：薁从误判 `(l) 24 °C` 精准修正为 **`(s) 96 °C`**（实测 `99.5 °C`）。
 - **100 例 Held-out 黄金基准冻结（`docs/BENCHMARK_v1.3.0.md`）**：总管线 **`100/100 (100%)`**、纯 Rust 独立基线从 **`28.9%` 跃升至 `76/76 (100%)`**、阴性 FPR 双双 **`0/20 (0.0%)`**，端到端 `p50 = 5.28 ms`、`p95 = 17.72 ms`；回归测试推进至 **`186 / 186 PASS`**、Rust 单测 **`56 / 56 PASS`**。
+
+### 6. `v1.3.1` 方案一连通体系 $\Pi_m^n$、纯 Rust `physchem.rs` 单一事实源与 `ReactionSession` 落地
+- **方案一连通共轭体系 $\Pi_m^n$ 与零隐藏落位（`delocalizedPi.ts` / `MoleculeSvg.tsx` / `InfiniteCanvas.tsx`）**：
+  - 保留 Clar 六隅体迁移箭头与局域双键精度，统一按「整个连通共轭体系」输出 `piSystemLabels: PiSystemLabelSpec[]`（单环/单外周圈内，二茂铁 η-配位线自动外移；多环 Clar 如萘 $\Pi_{10}^{10}$、蒽/菲 $\Pi_{14}^{14}$、`[6]helicene` $\Pi_{26}^{26}$、`[7]acene` $\Pi_{30}^{30}$、齐齐巴宾烃 $\Pi_{38}^{38}$ 及非环/星型阴离子 `Na₂SO₄`/`Na₂S₂O₃` 统一正下方优先）。
+  - 取消隐藏阈值、统一 `tm.F` 字号比例，升级 Liang–Barsky 精确 AABB-线段避碰（覆盖共价/配位/多中心键与离子方括号）、中央列 `visualBottomY` 避让 `½⁻`/`⅔⁻`/`HBA`/LP 与最小惩罚兜底，并导出 `computeMoleculeVisualBounds` 外扩卡片 `viewBox`。
+- **纯 Rust `chem-core::physchem` 单一事实源（`crates/chem-core/src/physchem.rs`）**：
+  - 完整下沉重原子拓扑、对称数 `σ`、柔性度 `Φ`、Eyring 热分解 `Td`、Joback–Stein–Brown 沸点、Yalkowsky UPPER 熔点、Coulson–Rushbrooke 非交替碳环检验与 Kapustinskii 晶格能（移除 `physicalStateEngine.ts` 中约 1,100 行重复 TS 代码），过滤非共价虚线键并采用 3-round Weisfeiler–Lehman 异构体安全缓存键；画布/物化/几何面板通过 `useSyncExternalStore` 实时响应异步 GNN 更新。
+  - 236 例零查表基准达成 `MpMAE = 61.3 °C`、`BpMAE = 32.8 °C`、25 °C 相态准确率 `92.8% (219/236)`。
+- **`ReactionSession` 渐进会话、零生产 `.unwrap()` 与 CI 自动重试修复**：
+  - `ReactionSession` 派生 `Serialize/Deserialize`，新增 `step_reaction_session` 并经 WASM 与 `runReactionSessionAsync` 接入主流程；
+  - 清零 Rust 生产路径全部 6 处 `.unwrap()`（`graph_rxn.rs`、`kb_fp_index.rs`、`inorganic_gem.rs`）；
+  - 修复 `.github/workflows/release-retry.yml` 对 GitHub hosted runner 获取超时的自动重试判定；
+  - 刷新 `v1.3.1` 架构图与全部 15 张实机截图（修复 `README.md` UTF-8 BOM/NUL/Tab 损坏与 `¹⁹²Pt` 遮挡）；回归测试推进至 **`187 / 187 PASS`**、Rust 单测 **`61 / 61 PASS`**。
 
 ---
 

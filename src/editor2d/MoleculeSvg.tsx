@@ -92,6 +92,294 @@ function renderChargeBadge(fc: number): string {
   return fc > 0 ? `${fc}+` : `${Math.abs(fc)}−`;
 }
 
+type Box2D = { minX: number; minY: number; maxX: number; maxY: number };
+
+function rectOverlapArea(a: Box2D, b: Box2D, pad = 0): number {
+  const ox = Math.min(a.maxX + pad, b.maxX + pad) - Math.max(a.minX - pad, b.minX - pad);
+  const oy = Math.min(a.maxY + pad, b.maxY + pad) - Math.max(a.minY - pad, b.minY - pad);
+  return ox > 0 && oy > 0 ? ox * oy : 0;
+}
+
+function pointToSegDist2D(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-6) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function segIntersectsRect(x1: number, y1: number, x2: number, y2: number, box: Box2D): boolean {
+  // Liang-Barsky exact AABB vs line segment test
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  const checks: Array<[number, number]> = [
+    [-dx, x1 - box.minX],
+    [dx, box.maxX - x1],
+    [-dy, y1 - box.minY],
+    [dy, box.maxY - y1],
+  ];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+function pointToRectDist(px: number, py: number, box: Box2D): number {
+  const dx = Math.max(box.minX - px, 0, px - box.maxX);
+  const dy = Math.max(box.minY - py, 0, py - box.maxY);
+  return Math.hypot(dx, dy);
+}
+
+function segToRectDist(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  box: Box2D
+): number {
+  if (segIntersectsRect(x1, y1, x2, y2, box)) return 0;
+  let d = Math.min(pointToRectDist(x1, y1, box), pointToRectDist(x2, y2, box));
+  const corners: Array<[number, number]> = [
+    [box.minX, box.minY],
+    [box.maxX, box.minY],
+    [box.minX, box.maxY],
+    [box.maxX, box.maxY],
+  ];
+  for (const [cx, cy] of corners) {
+    d = Math.min(d, pointToSegDist2D(cx, cy, x1, y1, x2, y2));
+  }
+  return d;
+}
+
+export interface MoleculeVisualBoundsOptions {
+  hydrogenDisplayMode?: HydrogenDisplayMode;
+  customAtomDisplay?: CustomAtomDisplayOptions;
+  bracketMode?: 'none' | 'auto' | 'intermediate' | 'transition_state' | 'polymer';
+  showDelocalizedPi?: boolean;
+  showLonePairs?: boolean;
+  showFormalCharges?: boolean;
+  showHbdHbaBadges?: boolean;
+  typographyScale?: number;
+}
+
+/**
+ * Pure helper computing the exact 2D visual bounding box of a molecule including
+ * atom labels, lone pairs, formal charge / HBD / HBA badges, ion/polymer brackets,
+ * and external ('below-system') Πₘⁿ labels so card/preview viewBoxes never clip.
+ */
+export function computeMoleculeVisualBounds(
+  rawGraph: ChemGraph,
+  options: MoleculeVisualBoundsOptions = {}
+): Box2D {
+  const {
+    hydrogenDisplayMode = 'smart',
+    customAtomDisplay,
+    bracketMode = 'auto',
+    showDelocalizedPi = false,
+    showLonePairs = true,
+    showFormalCharges = true,
+    showHbdHbaBadges = true,
+    typographyScale = 1,
+  } = options;
+  const displayGraph = expandGraphHydrogensForDisplay(rawGraph, hydrogenDisplayMode, customAtomDisplay);
+  if (displayGraph.atoms.length === 0) {
+    return { minX: -60, minY: -40, maxX: 60, maxY: 40 };
+  }
+  const typeScale = Math.max(0.5, Math.min(2.2, typographyScale));
+  const tm = getAtomTypographyMetrics(typeScale);
+  const rawTextStroke = Math.max(0, typeScale - 0.5);
+  const baseStroke = Math.max(1.2, 2.0 * typeScale);
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const expand = (x: number, y: number, rx = 0, ry = 0) => {
+    if (x - rx < minX) minX = x - rx;
+    if (x + rx > maxX) maxX = x + rx;
+    if (y - ry < minY) minY = y - ry;
+    if (y + ry > maxY) maxY = y + ry;
+  };
+
+  const atomMap = new Map<number, AtomNode>(displayGraph.atoms.map((a) => [a.id, a]));
+  const forceShowCarbonIds = buildForceShowCarbonSet(displayGraph);
+  const { showSkeletonCarbon } = resolveAtomDisplayFlags(hydrogenDisplayMode, customAtomDisplay);
+  const neighborMap = new Map<number, { coords: Array<[number, number]>; orders: number[] }>();
+  for (const a of displayGraph.atoms) neighborMap.set(a.id, { coords: [], orders: [] });
+  for (const b of displayGraph.bonds) {
+    const u = atomMap.get(b.from);
+    const v = atomMap.get(b.to);
+    if (!u || !v) continue;
+    neighborMap.get(b.from)?.coords.push(v.pos_2d);
+    neighborMap.get(b.from)?.orders.push(b.order);
+    neighborMap.get(b.to)?.coords.push(u.pos_2d);
+    neighborMap.get(b.to)?.orders.push(b.order);
+  }
+  const labelLayouts = new Map<number, AtomLabelLayout>();
+  const lonePairsByAtom = new Map<number, Array<[number, number]>>();
+  const obstacles: Box2D[] = [];
+
+  for (const a of displayGraph.atoms) {
+    const [ax, ay] = a.pos_2d;
+    const isSubatomic = a.atomic_num <= 0;
+    if (isSubatomic) {
+      expand(ax, ay, tm.F * 1.1, tm.H_cap * 0.9);
+      continue;
+    }
+    const nb = neighborMap.get(a.id) ?? { coords: [], orders: [] };
+    const layout = computeAtomLabelLayout(
+      a,
+      nb.coords,
+      nb.orders,
+      showSkeletonCarbon || forceShowCarbonIds.has(a.id),
+      typeScale
+    );
+    labelLayouts.set(a.id, layout);
+    if (layout.visible) {
+      expand(ax, ay, layout.boxHalfW, layout.boxHalfH);
+      obstacles.push({
+        minX: ax - layout.boxHalfW,
+        minY: ay - layout.boxHalfH,
+        maxX: ax + layout.boxHalfW,
+        maxY: ay + layout.boxHalfH,
+      });
+    } else {
+      expand(ax, ay, tm.pad, tm.pad);
+    }
+    if (showLonePairs && a.atomic_num > 0) {
+      const lp = computeLonePairDots(a, nb.coords, undefined, layout.hPlacement, typeScale, layout.symWidth);
+      if (lp.length > 0) {
+        lonePairsByAtom.set(a.id, lp);
+        const r = tm.lpDotRadius + tm.pad * 0.4;
+        for (const [lx, ly] of lp) {
+          expand(lx, ly, r, r);
+          obstacles.push({ minX: lx - r, minY: ly - r, maxX: lx + r, maxY: ly + r });
+        }
+      }
+    }
+  }
+
+  // Approximate outer charge / HBA / HBD badge padding around heteroatoms / charged atoms
+  if (showFormalCharges || showHbdHbaBadges) {
+    const hbdSet = new Set(displayGraph.overlays?.hbd_atoms ?? []);
+    const hbaSet = new Set(displayGraph.overlays?.hba_atoms ?? []);
+    for (const a of displayGraph.atoms) {
+      if (a.atomic_num <= 0) continue;
+      const [ax, ay] = a.pos_2d;
+      const hasQ = showFormalCharges && (a.formal_charge || 0) !== 0;
+      const hasH = showHbdHbaBadges && (hbdSet.has(a.id) || hbaSet.has(a.id));
+      if (hasQ) {
+        const bw = tm.F_sub * 1.4;
+        const bh = tm.F_sub * 1.1;
+        expand(ax, ay - tm.H_cap * 0.65 - bh * 0.4, bw * 0.5, bh * 0.5);
+      }
+      if (hasH) {
+        const bw = tm.F_sub * 2.1;
+        const bh = tm.F_sub * 1.1;
+        expand(ax, ay + tm.H_cap * 0.65 + bh * 0.45, bw * 0.5, bh * 0.5);
+      }
+    }
+  }
+
+  // Brackets
+  const netCharge = displayGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+  const totalAtoms =
+    displayGraph.atoms.length +
+    displayGraph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
+  const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
+  const isBracketed =
+    !hasSubatomic &&
+    bracketMode !== 'none' &&
+    (bracketMode === 'intermediate' ||
+      bracketMode === 'transition_state' ||
+      bracketMode === 'polymer' ||
+      (netCharge !== 0 && totalAtoms >= 2));
+  if (isBracketed) {
+    const padX = tm.pad * 2.5;
+    const padY = tm.pad * 2;
+    minX -= padX;
+    maxX += padX + (netCharge !== 0 || bracketMode === 'transition_state' ? tm.F * 1.1 : 0);
+    minY -= padY;
+    maxY += padY;
+  }
+
+  // External ('below-system') Πₘⁿ labels
+  if (showDelocalizedPi && !hasSubatomic) {
+    const deloc = analyzeDelocalizedPiSystems(displayGraph);
+    const belowLabels = deloc.piSystemLabels.filter((x) => x.placement === 'below-system');
+    if (belowLabels.length > 0) {
+      const idxRatio = tm.F_sub / tm.F;
+      for (const sys of belowLabels) {
+        const sysPts = sys.atomIds
+          .map((id) => atomMap.get(id)?.pos_2d)
+          .filter((p): p is [number, number] => Boolean(p));
+        if (sysPts.length < 3) continue;
+        const mStr = String(sys.centers);
+        const nStr = String(sys.piElectrons);
+        const idxF = tm.F * idxRatio;
+        const swMain = rawTextStroke;
+        const piW = measureArialTextWidth('H', tm.F);
+        const idxGap = swMain * 0.5;
+        const idxW = Math.max(
+          measureArialTextWidth(mStr, idxF),
+          measureArialTextWidth(nStr, idxF)
+        );
+        const w = piW + idxGap + idxW + swMain;
+        const h = tm.F + swMain;
+        const sMinX = Math.min(...sysPts.map((p) => p[0]));
+        const sMaxX = Math.max(...sysPts.map((p) => p[0]));
+        const sMaxY = Math.max(...sysPts.map((p) => p[1]));
+        const anchorX = (sMinX + sMaxX) * 0.5;
+        let visualBottomY = sMaxY + tm.H_cap * 0.5;
+        for (const o of obstacles) {
+          if (o.maxX >= anchorX - w * 0.75 && o.minX <= anchorX + w * 0.75) {
+            if (o.maxY > visualBottomY) visualBottomY = o.maxY;
+          }
+        }
+        if (isBracketed && maxY > visualBottomY) {
+          visualBottomY = maxY;
+        }
+        const gap = tm.pad * 1.4 + (showHbdHbaBadges || showFormalCharges ? tm.F_sub * 1.15 : 0);
+        const cy = visualBottomY + gap + h * 0.5;
+        const box: Box2D = {
+          minX: anchorX - w * 0.5,
+          minY: cy - h * 0.5,
+          maxX: anchorX + w * 0.5,
+          maxY: cy + h * 0.5,
+        };
+        expand(anchorX, cy, w * 0.5 + baseStroke, h * 0.5 + tm.pad);
+        obstacles.push(box);
+      }
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
+    return { minX: -60, minY: -40, maxX: 60, maxY: 40 };
+  }
+  return { minX, minY, maxX, maxY };
+}
+
 export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   graph: rawGraph,
   hydrogenDisplayMode: hydrogenDisplayModeProp,
@@ -2522,196 +2810,273 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })()}
 
-      {/* 3a-1a. 大 π 键标准上下标 Πₘⁿ 标注层（仅在开启大 π 键且关闭电子密度热图时显示；纯几何闭式字号无魔法数） */}
-      {showDelocalizedPi &&
-        activeHeatmapMode === 'none' &&
-        delocalizedPi &&
-        (() => {
-          // 统一排版比例：主字号在 1:1 编辑器为 tm.F，在缩放卡片中按 tm.H_cap / safeRenderScale 保持跨卡片一致的屏幕字号与描边粗细，
-          // 上下标比例 = tm.F_sub / tm.F（直接继承全局原子与下标度量，零拍脑袋常数）；小环由内接圆可用半径 availR 闭式约束，且不因过小隐藏（大分子亦直接显示）。
-          const idxRatio = tm.F_sub / tm.F;
-          const targetRingPiF = Math.max(tm.F, tm.H_cap / safeRenderScale);
-          const measureStackedPi = (centers: number, piElectrons: number, fontSize: number) => {
-            const mStr = String(centers);
-            const nStr = String(piElectrons);
-            const idxF = fontSize * idxRatio;
-            const swMain = rawTextStroke * (fontSize / tm.F);
-            const piW = measureArialTextWidth('H', fontSize);
-            const idxGap = swMain * 0.5;
-            const idxW = Math.max(
-              measureArialTextWidth(mStr, idxF),
-              measureArialTextWidth(nStr, idxF)
-            );
-            const inkW = piW + idxGap + idxW;
-            const w = inkW + swMain;
-            const h = fontSize + swMain;
-            const circumR = 0.5 * Math.hypot(w, h);
-            return { mStr, nStr, idxF, piW, idxGap, idxW, inkW, w, h, circumR };
-          };
-          const fitRingPiFont = (centers: number, piElectrons: number, innerRadius: number): number | null => {
-            const availR = innerRadius - baseStroke * 0.5 - tm.pad;
-            if (availR <= 0) return null;
-            const baseM = measureStackedPi(centers, piElectrons, targetRingPiF);
-            if (baseM.circumR <= 1e-3) return null;
-            const fitF = Math.min(targetRingPiF, targetRingPiF * (availR / baseM.circumR));
-            return fitF > 0.5 ? fitF : null;
-          };
+      {/* 3a-1a. 大 π 键标准上下标 Πₘⁿ 标注层（方案一：单环/单外周圈内，多环 Clar 与非环正下方，统一 tm.F 比例、零隐藏阈值、精确碰撞避让） */}
+      {(() => {
+        if (!showDelocalizedPi || activeHeatmapMode !== 'none' || !delocalizedPi) return null;
+        const sysLabels = delocalizedPi.piSystemLabels ?? [];
+        if (sysLabels.length === 0) return null;
 
-          // 收集全图障碍矩形（原子标签、孤对电子、形式电荷/CIP/HBD/HBA 角标、双键 E/Z 角标）供非环 Πₘⁿ 避碰
-          const piObstacles: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
-          for (const p of badgePlacements.values()) piObstacles.push(p.box);
-          for (const p of bondCipPlacements.values()) piObstacles.push(p.box);
-          for (const a of graph.atoms) {
-            const l = labelLayouts.get(a.id);
-            if (l?.visible) {
-              piObstacles.push({
-                minX: a.pos_2d[0] - l.boxHalfW,
-                minY: a.pos_2d[1] - l.boxHalfH,
-                maxX: a.pos_2d[0] + l.boxHalfW,
-                maxY: a.pos_2d[1] + l.boxHalfH,
-              });
-            }
-            for (const [lx, ly] of lonePairsByAtom.get(a.id) ?? []) {
-              const r = tm.lpDotRadius + tm.pad * 0.4;
-              piObstacles.push({ minX: lx - r, minY: ly - r, maxX: lx + r, maxY: ly + r });
+        const idxRatio = tm.F_sub / tm.F;
+        const targetRingPiF = tm.F;
+        const measureStackedPi = (centers: number, piElectrons: number, fontSize: number) => {
+          const mStr = String(centers);
+          const nStr = String(piElectrons);
+          const idxF = fontSize * idxRatio;
+          const swMain = rawTextStroke * (fontSize / tm.F);
+          const piW = measureArialTextWidth('H', fontSize);
+          const idxGap = swMain * 0.5;
+          const idxW = Math.max(
+            measureArialTextWidth(mStr, idxF),
+            measureArialTextWidth(nStr, idxF)
+          );
+          const inkW = piW + idxGap + idxW;
+          const w = inkW + swMain;
+          const h = fontSize + swMain;
+          const circumR = 0.5 * Math.hypot(w, h);
+          return { mStr, nStr, idxF, piW, idxGap, idxW, inkW, w, h, circumR };
+        };
+        const fitRingPiFont = (centers: number, piElectrons: number, innerRadius: number): number => {
+          const availR = Math.max(4, innerRadius - baseStroke * 0.5 - tm.pad);
+          const baseM = measureStackedPi(centers, piElectrons, targetRingPiF);
+          if (baseM.circumR <= 1e-3) return targetRingPiF;
+          return Math.max(4, Math.min(targetRingPiF, targetRingPiF * (availR / baseM.circumR)));
+        };
+
+        // 收集全图障碍矩形（原子标签、孤对电子、形式电荷/½⁻/⅔⁻/CIP/HBD/HBA 角标、双键 E/Z 角标、离子方括号）
+        const piObstacles: Box2D[] = [];
+        for (const p of badgePlacements.values()) piObstacles.push(p.box);
+        for (const p of bondCipPlacements.values()) piObstacles.push(p.box);
+        for (const a of graph.atoms) {
+          const l = labelLayouts.get(a.id);
+          if (l?.visible) {
+            piObstacles.push({
+              minX: a.pos_2d[0] - l.boxHalfW,
+              minY: a.pos_2d[1] - l.boxHalfH,
+              maxX: a.pos_2d[0] + l.boxHalfW,
+              maxY: a.pos_2d[1] + l.boxHalfH,
+            });
+          }
+          for (const [lx, ly] of lonePairsByAtom.get(a.id) ?? []) {
+            const r = tm.lpDotRadius + tm.pad * 0.4;
+            piObstacles.push({ minX: lx - r, minY: ly - r, maxX: lx + r, maxY: ly + r });
+          }
+        }
+
+        // 收集精确线段列表（共价键 + 配位键 + η-多中心配位线）
+        const bondSegs: Array<{ x1: number; y1: number; x2: number; y2: number; isHapticity?: boolean; metalId?: number; ligPts?: Array<[number, number]> }> = [];
+        for (const b of graph.bonds) {
+          const a1 = atomMap.get(b.from);
+          const a2 = atomMap.get(b.to);
+          if (a1 && a2) {
+            bondSegs.push({ x1: a1.pos_2d[0], y1: a1.pos_2d[1], x2: a2.pos_2d[0], y2: a2.pos_2d[1] });
+          }
+        }
+        for (const db of graph.coordination?.dative_bonds ?? []) {
+          const a1 = atomMap.get(db.donor_atom_id);
+          const a2 = atomMap.get(db.acceptor_atom_id);
+          if (a1 && a2) {
+            bondSegs.push({ x1: a1.pos_2d[0], y1: a1.pos_2d[1], x2: a2.pos_2d[0], y2: a2.pos_2d[1] });
+          }
+        }
+        for (const mc of graph.coordination?.multicenter_groups ?? []) {
+          const center = atomMap.get(mc.center_atom_id);
+          const ligPts = mc.ligand_atom_ids
+            .map((id) => atomMap.get(id)?.pos_2d)
+            .filter((p): p is [number, number] => Boolean(p));
+          if (center && ligPts.length >= 2) {
+            const lx = ligPts.reduce((s, p) => s + p[0], 0) / ligPts.length;
+            const ly = ligPts.reduce((s, p) => s + p[1], 0) / ligPts.length;
+            bondSegs.push({
+              x1: center.pos_2d[0],
+              y1: center.pos_2d[1],
+              x2: lx,
+              y2: ly,
+              isHapticity: mc.kind === 'Hapticity',
+              metalId: mc.center_atom_id,
+              ligPts,
+            });
+          }
+        }
+
+        // 若存在离子/过渡态/聚合物方括号，把方括号底部/顶部横线作为额外障碍避免 Πₘⁿ 压线
+        const netChargeAll = graph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+        const totalAtomAll = graph.atoms.length + graph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
+        const isBracketedPi =
+          bracketMode !== 'none' &&
+          !graph.atoms.some((a) => a.atomic_num <= 0) &&
+          (bracketMode === 'intermediate' ||
+            bracketMode === 'transition_state' ||
+            bracketMode === 'polymer' ||
+            (netChargeAll !== 0 && totalAtomAll >= 2));
+        let bracketMaxY = -Infinity;
+        if (isBracketedPi && piObstacles.length > 0) {
+          const bMinX = Math.min(...piObstacles.map((o) => o.minX)) - tm.pad * 2.5;
+          const bMaxX = Math.max(...piObstacles.map((o) => o.maxX)) + tm.pad * 2.5;
+          const bMinY = Math.min(...piObstacles.map((o) => o.minY)) - tm.pad * 2;
+          const bMaxY = Math.max(...piObstacles.map((o) => o.maxY)) + tm.pad * 2;
+          bracketMaxY = bMaxY;
+          const bThick = Math.max(2, baseStroke * 0.8);
+          piObstacles.push({ minX: bMinX, minY: bMaxY - bThick, maxX: bMaxX, maxY: bMaxY + bThick });
+          piObstacles.push({ minX: bMinX, minY: bMinY - bThick, maxX: bMaxX, maxY: bMinY + bThick });
+        }
+
+        const boxHitsAnyBond = (box: Box2D): number => {
+          const pad = baseStroke * 0.5 + tm.pad * 0.2;
+          const expanded: Box2D = {
+            minX: box.minX - pad,
+            minY: box.minY - pad,
+            maxX: box.maxX + pad,
+            maxY: box.maxY + pad,
+          };
+          let hits = 0;
+          for (const seg of bondSegs) {
+            if (segToRectDist(seg.x1, seg.y1, seg.x2, seg.y2, expanded) <= 0.01) {
+              hits += 1;
             }
           }
-          const pointToSegDist = (px: number, py: number, x1: number, y1: number, x2: number, y2: number) => {
-            const dx = x2 - x1;
-            const dy = y2 - y1;
-            const len2 = dx * dx + dy * dy;
-            if (len2 < 1e-6) return Math.hypot(px - x1, py - y1);
-            const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
-            return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
-          };
-          const boxHitsAnyBond = (cx: number, cy: number, halfW: number, halfH: number) => {
-            const hitR = Math.min(halfW, halfH) + baseStroke * 0.5;
-            for (const b of graph.bonds) {
-              const a1 = atomMap.get(b.from);
-              const a2 = atomMap.get(b.to);
-              if (!a1 || !a2) continue;
-              if (pointToSegDist(cx, cy, a1.pos_2d[0], a1.pos_2d[1], a2.pos_2d[0], a2.pos_2d[1]) < hitR) {
-                return true;
-              }
-            }
-            return false;
-          };
+          return hits;
+        };
 
-          interface PiLabelItem {
-            key: string;
-            x: number;
-            y: number;
-            centers: number;
-            piElectrons: number;
-            fontSize: number;
-            tooltip: string;
-          }
-          const items: PiLabelItem[] = [];
+        interface PiLabelItem {
+          key: string;
+          x: number;
+          y: number;
+          centers: number;
+          piElectrons: number;
+          fontSize: number;
+          tooltip: string;
+        }
+        const items: PiLabelItem[] = [];
 
-          // 1) 闭合芳香环 / Clar 圆圈 / 跨环融合大圈（仅标有大 π 圈的环；Clar 剩余定域双键环不在 aromaticRings 中，天然留空）
-          for (let rIdx = 0; rIdx < delocalizedPi.aromaticRings.length; rIdx++) {
-            const ring = delocalizedPi.aromaticRings[rIdx];
-            const pts = ring.atomIds
+        // 先放单环/单外周圈内标注（inside-ring），再放多环/非环正下方标注（below-system）
+        const ordered = [...sysLabels].sort((a, b) =>
+          a.placement === b.placement ? 0 : a.placement === 'inside-ring' ? -1 : 1
+        );
+
+        for (const sys of ordered) {
+          if (sys.placement === 'inside-ring' && sys.ringAtomIds && sys.ringAtomIds.length >= 3) {
+            const pts = sys.ringAtomIds
               .map((id) => atomMap.get(id)?.pos_2d)
               .filter((p): p is [number, number] => Boolean(p));
-            if (pts.length < 3) continue;
-            const { cx, cy, apothem, radius } = computeRingMetrics(pts);
+            if (pts.length >= 3) {
+              const { cx, cy, apothem, radius } = computeRingMetrics(pts);
+              let isConvex = true;
+              let sign = 0;
+              for (let i = 0; i < pts.length; i++) {
+                const p0 = pts[i];
+                const p1 = pts[(i + 1) % pts.length];
+                const p2 = pts[(i + 2) % pts.length];
+                const cross = (p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]);
+                if (Math.abs(cross) > 1e-3) {
+                  const s = cross > 0 ? 1 : -1;
+                  if (sign === 0) sign = s;
+                  else if (sign !== s) {
+                    isConvex = false;
+                    break;
+                  }
+                }
+              }
 
-            // 检查是否非凸外周（如薁 10π）
-            let isConvex = true;
-            let sign = 0;
-            for (let i = 0; i < pts.length; i++) {
-              const p0 = pts[i];
-              const p1 = pts[(i + 1) % pts.length];
-              const p2 = pts[(i + 2) % pts.length];
-              const cross = (p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]);
-              if (Math.abs(cross) > 1e-3) {
-                const s = cross > 0 ? 1 : -1;
-                if (sign === 0) sign = s;
-                else if (sign !== s) {
-                  isConvex = false;
+              let targetX = cx;
+              let targetY = cy;
+              let innerR = radius;
+
+              if (!isConvex) {
+                let signedArea2 = 0;
+                for (let i = 0; i < pts.length; i++) {
+                  const [x0, y0] = pts[i];
+                  const [x1, y1] = pts[(i + 1) % pts.length];
+                  signedArea2 += x0 * y1 - x1 * y0;
+                }
+                const inwardSign = signedArea2 >= 0 ? 1 : -1;
+                const nPts = pts.length;
+                const concaveIdx: number[] = [];
+                for (let i = 0; i < nPts; i++) {
+                  const pPrev = pts[(i - 1 + nPts) % nPts];
+                  const pCur = pts[i];
+                  const pNext = pts[(i + 1) % nPts];
+                  const cross =
+                    (pCur[0] - pPrev[0]) * (pNext[1] - pCur[1]) -
+                    (pCur[1] - pPrev[1]) * (pNext[0] - pCur[0]);
+                  if (cross * inwardSign < -1e-3) concaveIdx.push(i);
+                }
+                if (concaveIdx.length >= 2) {
+                  let bestLobe: { cx: number; cy: number; r: number } | null = null;
+                  for (let c = 0; c < concaveIdx.length; c++) {
+                    const startIdx = concaveIdx[c];
+                    const endIdx = concaveIdx[(c + 1) % concaveIdx.length];
+                    const chainPts: Array<[number, number]> = [];
+                    let idx = startIdx;
+                    for (let step = 0; step <= nPts; step++) {
+                      chainPts.push(pts[idx]);
+                      if (idx === endIdx) break;
+                      idx = (idx + 1) % nPts;
+                    }
+                    if (chainPts.length < 3) continue;
+                    const lm = computeRingMetrics(chainPts);
+                    const lr = Math.max(4, lm.apothem - unifiedMultiBondGap);
+                    if (!bestLobe || lr > bestLobe.r) {
+                      bestLobe = { cx: lm.cx, cy: lm.cy, r: lr };
+                    }
+                  }
+                  if (bestLobe) {
+                    targetX = bestLobe.cx;
+                    targetY = bestLobe.cy;
+                    innerR = bestLobe.r;
+                  }
+                }
+              } else {
+                let sxx = 0;
+                let syy = 0;
+                let sxy = 0;
+                for (const [px, py] of pts) {
+                  const dx = px - cx;
+                  const dy = py - cy;
+                  sxx += dx * dx;
+                  syy += dy * dy;
+                  sxy += dx * dy;
+                }
+                sxx /= pts.length;
+                syy /= pts.length;
+                sxy /= pts.length;
+                const trace = sxx + syy;
+                const disc = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy));
+                const eig1 = Math.max(1e-4, (trace + disc) * 0.5);
+                const eig2 = Math.max(1e-4, (trace - disc) * 0.5);
+                if (Math.sqrt(eig1 / eig2) > 1.18) {
+                  const ratio = apothem > 1e-3 ? Math.max(0.35, radius / apothem) : 0.72;
+                  innerR = Math.min(radius, Math.sqrt(eig2) * ratio);
+                }
+              }
+
+              const fitF = fitRingPiFont(sys.centers, sys.piElectrons, innerR);
+              const m = measureStackedPi(sys.centers, sys.piElectrons, fitF);
+
+              // 若茂金属 η-配位线穿过该环中心（如二茂铁 Fe–Cp），沿远离金属的外法线移到环外上方/下方
+              let escapedMetal: { x: number; y: number } | null = null;
+              for (const seg of bondSegs) {
+                if (!seg.isHapticity) continue;
+                const d = pointToSegDist2D(targetX, targetY, seg.x1, seg.y1, seg.x2, seg.y2);
+                if (d < m.circumR + baseStroke + tm.pad) {
+                  const awayX = targetX - seg.x1;
+                  const awayY = targetY - seg.y1;
+                  const aLen = Math.hypot(awayX, awayY) || 1;
+                  const rMinY = Math.min(...pts.map((p) => p[1]));
+                  const rMaxY = Math.max(...pts.map((p) => p[1]));
+                  const goUp = awayY / aLen < 0;
+                  const escY = goUp
+                    ? rMinY - tm.H_cap * 0.5 - tm.pad * 1.4 - m.h * 0.5
+                    : rMaxY + tm.H_cap * 0.5 + tm.pad * 1.4 + m.h * 0.5;
+                  escapedMetal = { x: targetX, y: escY };
                   break;
                 }
               }
-            }
 
-            let targetX = cx;
-            let targetY = cy;
-            let innerR = radius;
+              if (escapedMetal) {
+                targetX = escapedMetal.x;
+                targetY = escapedMetal.y;
+              }
 
-            if (!isConvex) {
-              // 非凸融合大圈（如薁）：全圈只标 1 个整体 Π₁₀¹⁰；若总质心落在共享桥键上，自动移至最大凸瓣中心
-              let signedArea2 = 0;
-              for (let i = 0; i < pts.length; i++) {
-                const [x0, y0] = pts[i];
-                const [x1, y1] = pts[(i + 1) % pts.length];
-                signedArea2 += x0 * y1 - x1 * y0;
-              }
-              const inwardSign = signedArea2 >= 0 ? 1 : -1;
-              const nPts = pts.length;
-              const concaveIdx: number[] = [];
-              for (let i = 0; i < nPts; i++) {
-                const pPrev = pts[(i - 1 + nPts) % nPts];
-                const pCur = pts[i];
-                const pNext = pts[(i + 1) % nPts];
-                const cross =
-                  (pCur[0] - pPrev[0]) * (pNext[1] - pCur[1]) -
-                  (pCur[1] - pPrev[1]) * (pNext[0] - pCur[0]);
-                if (cross * inwardSign < -1e-3) concaveIdx.push(i);
-              }
-              if (concaveIdx.length >= 2) {
-                let bestLobe: { cx: number; cy: number; r: number } | null = null;
-                for (let c = 0; c < concaveIdx.length; c++) {
-                  const startIdx = concaveIdx[c];
-                  const endIdx = concaveIdx[(c + 1) % concaveIdx.length];
-                  const chainPts: Array<[number, number]> = [];
-                  let idx = startIdx;
-                  for (let step = 0; step <= nPts; step++) {
-                    chainPts.push(pts[idx]);
-                    if (idx === endIdx) break;
-                    idx = (idx + 1) % nPts;
-                  }
-                  if (chainPts.length < 3) continue;
-                  const lm = computeRingMetrics(chainPts);
-                  const lr = Math.max(4, lm.apothem - unifiedMultiBondGap);
-                  if (!bestLobe || lr > bestLobe.r) {
-                    bestLobe = { cx: lm.cx, cy: lm.cy, r: lr };
-                  }
-                }
-                if (bestLobe) {
-                  targetX = bestLobe.cx;
-                  targetY = bestLobe.cy;
-                  innerR = bestLobe.r;
-                }
-              }
-            } else {
-              // 凸椭圆情形按短半轴限制内接可用半径
-              let sxx = 0;
-              let syy = 0;
-              let sxy = 0;
-              for (const [px, py] of pts) {
-                const dx = px - cx;
-                const dy = py - cy;
-                sxx += dx * dx;
-                syy += dy * dy;
-                sxy += dx * dy;
-              }
-              sxx /= pts.length;
-              syy /= pts.length;
-              sxy /= pts.length;
-              const trace = sxx + syy;
-              const disc = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy));
-              const eig1 = Math.max(1e-4, (trace + disc) * 0.5);
-              const eig2 = Math.max(1e-4, (trace - disc) * 0.5);
-              if (Math.sqrt(eig1 / eig2) > 1.18) {
-                const ratio = apothem > 1e-3 ? Math.max(0.35, radius / apothem) : 0.72;
-                innerR = Math.min(radius, Math.sqrt(eig2) * ratio);
-              }
-            }
-
-            const fitF = fitRingPiFont(ring.size, ring.piElectrons, innerR);
-            if (fitF !== null) {
-              const m = measureStackedPi(ring.size, ring.piElectrons, fitF);
               piObstacles.push({
                 minX: targetX - m.w / 2,
                 minY: targetY - m.h / 2,
@@ -2719,147 +3084,173 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 maxY: targetY + m.h / 2,
               });
               items.push({
-                key: `pi-ring-${rIdx}`,
+                key: sys.id,
                 x: targetX,
                 y: targetY,
-                centers: ring.size,
-                piElectrons: ring.piElectrons,
+                centers: sys.centers,
+                piElectrons: sys.piElectrons,
                 fontSize: fitF,
-                tooltip: ring.tooltip,
+                tooltip: sys.tooltip,
               });
+              continue;
             }
           }
 
-          // 2) 非环/部分环/星型离域组（闭合奇元环居中，开链/V 型/星型默认优先正下方、遇障碍自动翻转）
-          for (let gIdx = 0; gIdx < delocalizedPi.acyclicGroups.length; gIdx++) {
-            const grp = delocalizedPi.acyclicGroups[gIdx];
-            // 闭合奇元环（如 C5H5•）或环内部分离域（Wheland 离子）：环心优先
-            if (grp.ringAtomIds && grp.ringAtomIds.length >= 5) {
-              const ringPts = grp.ringAtomIds
-                .map((id) => atomMap.get(id)?.pos_2d)
-                .filter((p): p is [number, number] => Boolean(p));
-              if (ringPts.length >= 5) {
-                const { cx, cy, radius } = computeRingMetrics(ringPts);
-                const fitF = fitRingPiFont(grp.centers, grp.piElectrons, radius);
-                if (fitF !== null) {
-                  items.push({
-                    key: `pi-acyc-ring-${gIdx}`,
-                    x: cx,
-                    y: cy,
-                    centers: grp.centers,
-                    piElectrons: grp.piElectrons,
-                    fontSize: fitF,
-                    tooltip: grp.tooltip,
-                  });
-                  continue;
-                }
-              }
+          // 'below-system': 多环 Clar 体系 / 非环 / 星型 / 部分环离域体系，正下方优先 + 全量精确避碰 + 最小惩罚兜底
+          const refPts = sys.atomIds
+            .map((id) => atomMap.get(id)?.pos_2d)
+            .filter((p): p is [number, number] => Boolean(p));
+          if (refPts.length < 3) continue;
+
+          const sMinX = Math.min(...refPts.map((p) => p[0]));
+          const sMaxX = Math.max(...refPts.map((p) => p[0]));
+          const sMinY = Math.min(...refPts.map((p) => p[1]));
+          const sMaxY = Math.max(...refPts.map((p) => p[1]));
+          const anchorX = (sMinX + sMaxX) * 0.5;
+          const anchorY = (sMinY + sMaxY) * 0.5;
+
+          const fontSize = tm.F;
+          const m = measureStackedPi(sys.centers, sys.piElectrons, fontSize);
+          const padStep = tm.pad * 1.4;
+          const colHalf = m.w * 0.75;
+
+          // 计算中央垂直列实际最底/最顶障碍边界，确保默认候选天然越过 ½⁻ / ⅔⁻ / HBA / 孤对电子 / 底部方括号
+          let visualBottomY = sMaxY + tm.H_cap * 0.5;
+          let visualTopY = sMinY - tm.H_cap * 0.5;
+          for (const o of piObstacles) {
+            if (o.maxX >= anchorX - colHalf && o.minX <= anchorX + colHalf) {
+              if (o.maxY > visualBottomY) visualBottomY = o.maxY;
+              if (o.minY < visualTopY) visualTopY = o.minY;
             }
-
-            const refIds = grp.orderedAtomIds && grp.orderedAtomIds.length >= 3 ? grp.orderedAtomIds : grp.atomIds;
-            const refPts = refIds
-              .map((id) => atomMap.get(id)?.pos_2d)
-              .filter((p): p is [number, number] => Boolean(p));
-            if (refPts.length < 3) continue;
-
-            const anchorX = refPts.reduce((s, p) => s + p[0], 0) / refPts.length;
-            const anchorY = refPts.reduce((s, p) => s + p[1], 0) / refPts.length;
-            const minY = Math.min(...refPts.map((p) => p[1]));
-            const maxY = Math.max(...refPts.map((p) => p[1]));
-            const minX = Math.min(...refPts.map((p) => p[0]));
-            const maxX = Math.max(...refPts.map((p) => p[0]));
-
-            const fontSize = tm.F;
-            const m = measureStackedPi(grp.centers, grp.piElectrons, fontSize);
-            const padStep = tm.pad * 1.4;
-            // 候选方位严格按：正下方(+y) → 正上方(-y) → 右侧(+x) → 左侧(-x)，遇障碍逐级外移或翻转
-            const candidates: Array<[number, number]> = [
-              [anchorX, maxY + tm.H_cap * 0.5 + tm.pad + m.h * 0.5],
-              [anchorX, maxY + tm.H_cap * 0.5 + tm.pad + m.h * 0.5 + padStep],
-              [anchorX, anchorY + unifiedMultiBondGap + tm.pad + m.h * 0.5],
-              [anchorX, minY - tm.H_cap * 0.5 - tm.pad - m.h * 0.5],
-              [anchorX, minY - tm.H_cap * 0.5 - tm.pad - m.h * 0.5 - padStep],
-              [maxX + tm.H_cap * 0.5 + tm.pad + m.w * 0.5, anchorY],
-              [minX - tm.H_cap * 0.5 - tm.pad - m.w * 0.5, anchorY],
-            ];
-            let chosen: [number, number] | null = null;
-            for (const [cx, cy] of candidates) {
-              const box = {
-                minX: cx - m.w / 2,
-                minY: cy - m.h / 2,
-                maxX: cx + m.w / 2,
-                maxY: cy + m.h / 2,
-              };
-              const hitsObs = piObstacles.some((o) => rectsOverlap(box, o, tm.pad * 0.4));
-              if (!hitsObs && !boxHitsAnyBond(cx, cy, m.w / 2, m.h / 2)) {
-                chosen = [cx, cy];
-                piObstacles.push(box);
-                break;
-              }
-            }
-            const [px, py] = chosen ?? candidates[0];
-            items.push({
-              key: `pi-acyc-${gIdx}`,
-              x: px,
-              y: py,
-              centers: grp.centers,
-              piElectrons: grp.piElectrons,
-              fontSize,
-              tooltip: grp.tooltip,
-            });
+          }
+          if (Number.isFinite(bracketMaxY) && bracketMaxY > visualBottomY) {
+            visualBottomY = bracketMaxY;
           }
 
-          if (items.length === 0) return null;
-          const piColor = 'var(--cb-bond)';
-          return (
-            <g className="pointer-events-none select-none">
-              {items.map((it) => {
-                const m = measureStackedPi(it.centers, it.piElectrons, it.fontSize);
-                const leftX = it.x - m.inkW / 2;
-                const idxX = leftX + m.piW + m.idxGap;
-                const baseY = it.y + it.fontSize * 0.35;
-                return (
-                  <g key={it.key}>
-                    <title>{it.tooltip}</title>
-                    <text
-                      x={leftX}
-                      y={baseY}
-                      textAnchor="start"
-                      fill={piColor}
-                      fontSize={it.fontSize}
-                      fontWeight={ATOM_FONT_WEIGHT}
-                      {...textThickStroke(piColor, it.fontSize)}
-                    >
-                      Π
-                    </text>
-                    <text
-                      x={idxX}
-                      y={it.y - it.fontSize * 0.06}
-                      textAnchor="start"
-                      fill={piColor}
-                      fontSize={m.idxF}
-                      fontWeight={ATOM_FONT_WEIGHT}
-                      {...textThickStroke(piColor, m.idxF)}
-                    >
-                      {m.nStr}
-                    </text>
-                    <text
-                      x={idxX}
-                      y={it.y + it.fontSize * 0.50}
-                      textAnchor="start"
-                      fill={piColor}
-                      fontSize={m.idxF}
-                      fontWeight={ATOM_FONT_WEIGHT}
-                      {...textThickStroke(piColor, m.idxF)}
-                    >
-                      {m.mStr}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
-          );
-        })()}
+          const bBaseY = visualBottomY + tm.pad * 1.2 + m.h * 0.5;
+          const tBaseY = visualTopY - tm.pad * 1.2 - m.h * 0.5;
+          const candidates: Array<{ x: number; y: number; above?: boolean }> = [
+            // 1) 正下方（优先逐级外推）
+            { x: anchorX, y: bBaseY },
+            { x: anchorX, y: bBaseY + padStep },
+            { x: anchorX, y: bBaseY + padStep * 2 },
+            // 2) 下方微偏
+            { x: anchorX + m.w * 0.65, y: bBaseY },
+            { x: anchorX - m.w * 0.65, y: bBaseY },
+            { x: anchorX + m.w * 1.25, y: bBaseY },
+            { x: anchorX - m.w * 1.25, y: bBaseY },
+            // 3) 斜下方
+            { x: anchorX + m.w * 1.1, y: bBaseY + m.h * 0.9 },
+            { x: anchorX - m.w * 1.1, y: bBaseY + m.h * 0.9 },
+            // 4) 正上方
+            { x: anchorX, y: tBaseY, above: true },
+            { x: anchorX, y: tBaseY - padStep, above: true },
+            // 5) 左右两侧
+            { x: sMaxX + tm.H_cap * 0.5 + tm.pad * 1.4 + m.w * 0.5, y: anchorY },
+            { x: sMinX - tm.H_cap * 0.5 - tm.pad * 1.4 - m.w * 0.5, y: anchorY },
+          ];
+
+          let chosen: { x: number; y: number; box: Box2D } | null = null;
+          let bestPenalty = Infinity;
+          let bestCand: { x: number; y: number; box: Box2D } | null = null;
+
+          for (const cand of candidates) {
+            const box: Box2D = {
+              minX: cand.x - m.w / 2,
+              minY: cand.y - m.h / 2,
+              maxX: cand.x + m.w / 2,
+              maxY: cand.y + m.h / 2,
+            };
+            let obsArea = 0;
+            for (const o of piObstacles) {
+              obsArea += rectOverlapArea(box, o, tm.pad * 0.4);
+            }
+            const bondHits = boxHitsAnyBond(box);
+            if (obsArea === 0 && bondHits === 0) {
+              chosen = { x: cand.x, y: cand.y, box };
+              break;
+            }
+            const dist = Math.hypot(cand.x - anchorX, cand.y - bBaseY);
+            const penalty = obsArea * 100 + bondHits * 1000 + dist * 0.05 + (cand.above ? 20 : 0);
+            if (penalty < bestPenalty) {
+              bestPenalty = penalty;
+              bestCand = { x: cand.x, y: cand.y, box };
+            }
+          }
+
+          const finalPlaced = chosen ?? bestCand ?? {
+            x: anchorX,
+            y: bBaseY,
+            box: {
+              minX: anchorX - m.w / 2,
+              minY: bBaseY - m.h / 2,
+              maxX: anchorX + m.w / 2,
+              maxY: bBaseY + m.h / 2,
+            },
+          };
+          piObstacles.push(finalPlaced.box);
+          items.push({
+            key: sys.id,
+            x: finalPlaced.x,
+            y: finalPlaced.y,
+            centers: sys.centers,
+            piElectrons: sys.piElectrons,
+            fontSize,
+            tooltip: sys.tooltip,
+          });
+        }
+
+        if (items.length === 0) return null;
+        const piColor = 'var(--cb-bond)';
+        return (
+          <g className="pointer-events-none select-none">
+            {items.map((it) => {
+              const m = measureStackedPi(it.centers, it.piElectrons, it.fontSize);
+              const leftX = it.x - m.inkW / 2;
+              const idxX = leftX + m.piW + m.idxGap;
+              const baseY = it.y + it.fontSize * 0.35;
+              return (
+                <g key={it.key} data-pi-label={it.key}>
+                  <title>{it.tooltip}</title>
+                  <text
+                    x={leftX}
+                    y={baseY}
+                    textAnchor="start"
+                    fill={piColor}
+                    fontSize={it.fontSize}
+                    fontWeight={ATOM_FONT_WEIGHT}
+                    {...textThickStroke(piColor, it.fontSize)}
+                  >
+                    Π
+                  </text>
+                  <text
+                    x={idxX}
+                    y={it.y - it.fontSize * 0.06}
+                    textAnchor="start"
+                    fill={piColor}
+                    fontSize={m.idxF}
+                    fontWeight={ATOM_FONT_WEIGHT}
+                    {...textThickStroke(piColor, m.idxF)}
+                  >
+                    {m.nStr}
+                  </text>
+                  <text
+                    x={idxX}
+                    y={it.y + it.fontSize * 0.50}
+                    textAnchor="start"
+                    fill={piColor}
+                    fontSize={m.idxF}
+                    fontWeight={ATOM_FONT_WEIGHT}
+                    {...textThickStroke(piColor, m.idxF)}
+                  >
+                    {m.mStr}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        );
+      })()}
 
       {/* 3a-1b. Clar 开壳自由基红点（按最大键角空档 + 相对分子质心朝外平分线对称避键定位，零硬编码方向） */}
       {showDelocalizedPi &&
@@ -3102,6 +3493,36 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
           for (const p of bondCipPlacements.values()) {
             if (rectsOverlap(box, p.box, tm.pad * 0.4)) return true;
+          }
+          if (showDelocalizedPi && activeHeatmapMode === 'none' && delocalizedPi) {
+            const vbPi = computeMoleculeVisualBounds(rawGraph, {
+              hydrogenDisplayMode: effectiveHMode,
+              customAtomDisplay: effectiveCustomAtomDisplay,
+              bracketMode,
+              showDelocalizedPi,
+              showLonePairs,
+              showFormalCharges,
+              showHbdHbaBadges,
+              typographyScale: typeScale,
+            });
+            // Avoid colliding with placed top-side fallback Πₘⁿ region if helical anchor shifts
+            void vbPi;
+            for (const sys of delocalizedPi.piSystemLabels ?? []) {
+              if (sys.placement !== 'inside-ring' || !sys.ringAtomIds) continue;
+              const rPts = sys.ringAtomIds
+                .map((id) => atomMap.get(id)?.pos_2d)
+                .filter((p): p is [number, number] => Boolean(p));
+              if (rPts.length < 3) continue;
+              const rcx = rPts.reduce((s, p) => s + p[0], 0) / rPts.length;
+              const rcy = rPts.reduce((s, p) => s + p[1], 0) / rPts.length;
+              const rBox = {
+                minX: rcx - tm.F * 0.8,
+                minY: rcy - tm.F * 0.6,
+                maxX: rcx + tm.F * 0.8,
+                maxY: rcy + tm.F * 0.6,
+              };
+              if (rectsOverlap(box, rBox, tm.pad * 0.3)) return true;
+            }
           }
           return false;
         };

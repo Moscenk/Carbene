@@ -409,7 +409,7 @@ async function main() {
       coordCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.2.5 · 2D 高配位排布、0.10L̄ 紧凑多键与大 π 键、富勒烯与 IF₇ 零警告核验',
+      'Carbene v1.3.1 · 2D 高配位排布、0.10L̄ 紧凑多键与方案一连通体系 Πₘⁿ、富勒烯与 IF₇ 零警告核验',
       '默认 1.0px 细线宽 · 0.10L̄ 紧凑间距 · 纯实线内切圆弧 · 1:1 Clar 迁移箭头',
       4,
       2,
@@ -434,7 +434,7 @@ async function main() {
       clarCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.2.5 新特性 · Clar 开壳自由基、无 Halo 平行断口、锯齿离域链与 8e 孤对成对',
+      'Carbene v1.3.1 · Clar 开壳自由基、无 Halo 平行断口、锯齿离域链与连通体系 Πₘⁿ 零隐藏标注',
       '第一性原理图论门控 · R/S & E/Z & P/M · 默认 1.0px 线宽 · 0.10L̄',
       3,
       2,
@@ -473,11 +473,13 @@ async function main() {
       btns.find((b) => (b.textContent || '').includes('将衰变链写入画布'))?.click();
     })()`);
     await sleep(1000);
-    // 选中反电子中微子或电子节点以在右侧展示独立 3D 亚原子粒子球
+    // 选中反电子中微子或电子节点以在右侧展示独立 3D 亚原子粒子球（先清空多选防止顶栏浮动条遮挡 ¹⁹²Pt）
     await cdp.evalJs(`(() => {
       const st = globalThis.__CARBENE_STORE__?.getState();
+      st?.setSelectedNodeIds?.([]);
+      st?.clearSelection?.();
       const pNode = st?.doc?.nodes?.find((n) => n.graph.atoms.every((a) => a.atomic_num <= 0) && (n.title.includes('中微子') || n.title.includes('光子')));
-      if (pNode) st.selectNode?.(pNode.id);
+      if (pNode) st.selectNode?.(pNode.id, false);
     })()`);
     await sleep(900);
     await fitCanvas();

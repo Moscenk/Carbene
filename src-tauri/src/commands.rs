@@ -1210,6 +1210,11 @@ pub fn chem_generate_iupac_name(graph: chem_core::ChemGraph) -> chem_core::Iupac
 }
 
 #[tauri::command]
+pub fn chem_estimate_physchem(graph: chem_core::ChemGraph) -> chem_core::PhyschemEstimateResult {
+    chem_core::estimate_physchem(&graph)
+}
+
+#[tauri::command]
 pub fn chem_run_reaction_engine_v2(
     app: AppHandle,
     req: chem_core::EngineReactionRequest,

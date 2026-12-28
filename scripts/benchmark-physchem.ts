@@ -6,12 +6,14 @@ import { DatabaseSync } from 'node:sqlite';
 import OCL from 'openchemlib';
 import { parseV2000MolfileLocal } from '../src/kernel/dagAndExport';
 import { analyzeGraphLocal } from '../src/kernel/localKernel';
+import { ensureChemCoreWasm } from '../src/kernel/chemCoreWasm';
 import {
   clearPhyschemGnnCache,
   resolvePhysicalState,
 } from '../src/kernel/physicalStateEngine';
 import type { ChemGraph } from '../src/kernel/types';
 
+await ensureChemCoreWasm();
 clearPhyschemGnnCache();
 
 function parseTemp(s: string | null | undefined, isBp = false): number | null {

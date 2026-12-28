@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 const KB_OVER_H: f64 = 2.083661912e10; // s^-1 K^-1
 const R_KJ_MOL_K: f64 = 0.008314462618;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineReactionRequest {
     pub reactants: Vec<ChemGraph>,
@@ -489,10 +489,27 @@ pub struct EvidencePatch {
     pub delta_g_kj_mol: Option<f64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReactionSession {
     req: EngineReactionRequest,
     phase: SessionPhase,
     report: Option<EngineReactionReport>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReactionSessionStepResult {
+    pub session: ReactionSession,
+    pub directive: StepDirective,
+}
+
+pub fn step_reaction_session(
+    mut session: ReactionSession,
+    patches: &[EvidencePatch],
+) -> ReactionSessionStepResult {
+    let directive = session.advance(patches);
+    ReactionSessionStepResult { session, directive }
 }
 
 impl ReactionSession {

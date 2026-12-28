@@ -202,7 +202,18 @@ import {
   resolvePhysicalState,
   stripFormulaSuffixFromTitle,
 } from '../src/kernel/physicalStateEngine';
-import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
+import {
+  ensureChemCoreWasm,
+  getChemCoreWasmVersion,
+  estimatePhyschemWasmSync,
+  createReactionSessionWasmSync,
+  stepReactionSessionWasmSync,
+} from '../src/kernel/chemCoreWasm';
+import {
+  getPhyschemGnnCacheKey,
+  isWithinPhyschemGnnAD,
+} from '../src/kernel/physicalStateEngine';
+import { computeMoleculeVisualBounds } from '../src/editor2d/MoleculeSvg';
 import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
 import { setUserOverrideName, _resetUserOverridesForTest } from '../src/kernel/userOverrides';
@@ -13480,6 +13491,136 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #186：v1.3.0 薁第一性原理熔点 + 配位键相态修正 + P4S3/DIBAL-H 开笼与 AD 门控 + 异构体缓存隔离 + P2 不确定度区间',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #187：v1.3.1 方案一连通体系 Πₘⁿ 统计与零隐藏落位 + 纯 Rust physchem / WL-3 异构体隔离 / Dashed 过滤 + ReactionSession 渐进会话
+  try {
+    const checkPi = (
+      name: string,
+      smi: string,
+      expectPlacement: 'inside-ring' | 'below-system',
+      expectCenters: number,
+      expectPiE: number
+    ) => {
+      const g = parseSmilesV08(smi);
+      analyzeGraphLocal(g, true);
+      const pi = analyzeDelocalizedPiSystems(g);
+      const hit = pi.piSystemLabels.find(
+        (x) => x.placement === expectPlacement && x.centers === expectCenters && x.piElectrons === expectPiE
+      );
+      if (!hit) {
+        throw new Error(
+          `${name}: expected (${expectPlacement}, Π_${expectCenters}^${expectPiE}), got ${JSON.stringify(
+            pi.piSystemLabels.map((x) => ({ p: x.placement, c: x.centers, e: x.piElectrons, f: x.formula }))
+          )}`
+        );
+      }
+    };
+
+    checkPi('benzene', 'c1ccccc1', 'inside-ring', 6, 6);
+    checkPi('cyclopropenyl+', '[cH+]1cc1', 'inside-ring', 3, 2);
+    checkPi('azulene', 'c1ccc2cccc2cc1', 'inside-ring', 10, 10);
+    checkPi('naphthalene', 'c1ccc2ccccc2c1', 'below-system', 10, 10);
+    checkPi('anthracene', 'c1ccc2cc3ccccc3cc2c1', 'below-system', 14, 14);
+    checkPi('phenanthrene', 'c1ccc2c(c1)ccc3ccccc23', 'below-system', 14, 14);
+    checkPi('6-helicene', 'c1ccc2c(c1)ccc3c2ccc4c3ccc5c4ccc6ccccc56', 'below-system', 26, 26);
+    checkPi('7-acene', 'c1ccc2cc3cc4cc5cc6cc7ccccc7cc6cc5cc4cc3cc2c1', 'below-system', 30, 30);
+
+    // Chichibabin 烃（38 中心 38 π 电子）
+    const chichibabin = 'c1ccc(cc1)C(=C2C=CC(=C3C=CC(=C(c4ccccc4)c5ccccc5)C=C3)C=C2)c6ccccc6';
+    checkPi('chichibabin', chichibabin, 'below-system', 38, 38);
+
+    // Na2SO4 & Na2S2O3 均应在正下方且 visualBounds 向下扩展覆盖外挂 Πₘⁿ
+    const na2so4 = parseSmilesV08('[O-]S(=O)(=O)[O-].[Na+].[Na+]');
+    analyzeGraphLocal(na2so4, true);
+    const piSo4 = analyzeDelocalizedPiSystems(na2so4);
+    const so4Lbl = piSo4.piSystemLabels.find((x) => x.placement === 'below-system');
+    if (!so4Lbl) {
+      throw new Error(`Na2SO4 missing below-system Π label: ${JSON.stringify(piSo4.piSystemLabels)}`);
+    }
+    const vbNoPi = computeMoleculeVisualBounds(na2so4, { showDelocalizedPi: false });
+    const vbWithPi = computeMoleculeVisualBounds(na2so4, { showDelocalizedPi: true });
+    if (!(vbWithPi.maxY > vbNoPi.maxY + 8)) {
+      throw new Error(`Na2SO4 visualBounds did not expand for external Π label: noPi=${vbNoPi.maxY} withPi=${vbWithPi.maxY}`);
+    }
+
+    const na2s2o3 = parseSmilesV08('[O-]S(=O)(=S)[O-].[Na+].[Na+]');
+    analyzeGraphLocal(na2s2o3, true);
+    const piS2o3 = analyzeDelocalizedPiSystems(na2s2o3);
+    if (!piS2o3.piSystemLabels.some((x) => x.placement === 'below-system')) {
+      throw new Error(`Na2S2O3 missing below-system Π label: ${JSON.stringify(piS2o3.piSystemLabels)}`);
+    }
+
+    // 纯 Rust physchem & WL-3 异构体键隔离 + Dashed 键过滤
+    const oDcb = parseSmilesV08('Clc1ccccc1Cl');
+    const pDcb = parseSmilesV08('Clc1ccc(Cl)cc1');
+    analyzeGraphLocal(oDcb, true);
+    analyzeGraphLocal(pDcb, true);
+    if (getPhyschemGnnCacheKey(oDcb) === getPhyschemGnnCacheKey(pDcb)) {
+      throw new Error('WL-3 cache key collided for o-/p-dichlorobenzene');
+    }
+    const pent2 = parseSmilesV08('CCCC(=O)C');
+    const pent3 = parseSmilesV08('CCC(=O)CC');
+    analyzeGraphLocal(pent2, true);
+    analyzeGraphLocal(pent3, true);
+    if (getPhyschemGnnCacheKey(pent2) === getPhyschemGnnCacheKey(pent3)) {
+      throw new Error('WL-3 cache key collided for 2-/3-pentanone');
+    }
+    if (!isWithinPhyschemGnnAD(pent2)) {
+      throw new Error('2-pentanone should be inside Physchem-GNN AD');
+    }
+    // 非共价 Dashed 键不得改变 WL-3 键与 AD 判定
+    const pent2WithDashed = {
+      ...pent2,
+      bonds: [
+        ...pent2.bonds,
+        { id: 999, from: pent2.atoms[0].id, to: pent2.atoms[pent2.atoms.length - 1].id, order: 1 as const, stereo: 'None' as const, bond_style: 'Dashed' as const },
+      ],
+    };
+    if (getPhyschemGnnCacheKey(pent2WithDashed) !== getPhyschemGnnCacheKey(pent2)) {
+      throw new Error('Dashed non-covalent bond polluted WL-3 cache key');
+    }
+    if (!isWithinPhyschemGnnAD(pent2WithDashed)) {
+      throw new Error('Dashed non-covalent bond polluted GNN AD');
+    }
+    const azRust = estimatePhyschemWasmSync(parseSmilesV08('c1ccc2cccc2cc1'));
+    if (!azRust || azRust.withinGnnAd || (azRust.mpC ?? 0) < 60) {
+      throw new Error(`Rust physchem azulene mismatch: ${JSON.stringify(azRust)}`);
+    }
+
+    // ReactionSession WASM 渐进状态机往返
+    const s0 = createReactionSessionWasmSync({
+      reactants: [parseSmilesV08('CCBr'), parseSmilesV08('[OH-]')],
+      tempK: 298.15,
+      solvent: 'water',
+      observationWindowS: 3600,
+      maxCandidates: 6,
+    });
+    if (!s0 || s0.phase !== 'init') {
+      throw new Error(`ReactionSession init failed: ${JSON.stringify(s0)}`);
+    }
+    const s1 = stepReactionSessionWasmSync(s0, []);
+    if (!s1 || s1.session.phase !== 'fastReady' || !s1.session.report || s1.session.report.candidates.length === 0) {
+      throw new Error(`ReactionSession step 1 failed: ${JSON.stringify(s1)}`);
+    }
+    const s2 = stepReactionSessionWasmSync(s1.session, [
+      { sourceName: 'test-gnn', candidateIndex: 0, deltaGDaggerKjMol: 71.5, sigmaKjMol: 9.0 },
+    ]);
+    if (!s2 || !s2.session.report?.scorersUsed?.includes('test-gnn')) {
+      throw new Error(`ReactionSession step 2 patch failed: ${JSON.stringify(s2?.session.report?.scorersUsed)}`);
+    }
+
+    results.push({
+      name: '回归测试 #187：v1.3.1 方案一连通体系 Πₘⁿ + 零隐藏外扩 viewBox + 纯 Rust physchem/WL-3 + ReactionSession',
+      ok: true,
+      detail: `version=${getChemCoreWasmVersion()} | Na2SO4=${so4Lbl.formula}(ΔmaxY=+${(vbWithPi.maxY - vbNoPi.maxY).toFixed(1)}) | azMp=${azRust.mpC}°C | session=${s2.session.phase}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #187：v1.3.1 方案一连通体系 Πₘⁿ + 零隐藏外扩 viewBox + 纯 Rust physchem/WL-3 + ReactionSession',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

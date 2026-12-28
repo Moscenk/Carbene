@@ -1,6 +1,6 @@
 import { setUserOverrideName } from '../kernel/userOverrides';
 import { CbDotText } from './CbChip';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Activity,
   Box,
@@ -29,7 +29,11 @@ import { generateOfflineIupacName, translateIupacEnToZh } from '../kernel/iupacE
 import { formatDistinctCommonName } from '../services/structureNamingService';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from '../kernel/pkaMicrospeciesEngine';
 import { computeGasteigerCharges, computeSummary, elementByNum } from '../kernel/localKernel';
-import { resolvePhysicalState } from '../kernel/physicalStateEngine';
+import {
+  getPhyschemGnnVersion,
+  resolvePhysicalState,
+  subscribePhyschemGnnUpdates,
+} from '../kernel/physicalStateEngine';
 import {
   analyzeHybridizationVsepr,
   solveHuckelMO,
@@ -64,6 +68,12 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
   forcedTab,
   embeddedInSlot = false,
 }) => {
+  const physchemGnnVersion = useSyncExternalStore(
+    subscribePhyschemGnnUpdates,
+    getPhyschemGnnVersion,
+    getPhyschemGnnVersion
+  );
+  void physchemGnnVersion;
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);

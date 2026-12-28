@@ -10,9 +10,10 @@ use chem_core::{
     perceive_rings_and_aromaticity, predict_spectroscopy, recompute_stoich_dag,
     refresh_l1_overlays, run_adcr_explore, smarts_match, solve_inorganic_gem, to_canonical_smiles,
     AdcrExploreRequest, CanvasDocument, ChemGraph, Conformer3DReport, CurvedArrowOp,
-    GemSolveRequest, GraphRxnRequest, GraphSummary, MolScreeningProfile, MolTopology, RingInfo,
-    VbtSaltRequest, estimate_vbt_salt_thermo, generate_generic_graph_reactions,
-    generate_iupac_name, run_reaction_engine_v2, EngineReactionRequest,
+    EvidencePatch, GemSolveRequest, GraphRxnRequest, GraphSummary, MolScreeningProfile,
+    MolTopology, ReactionSession, RingInfo, VbtSaltRequest, estimate_physchem,
+    estimate_vbt_salt_thermo, generate_generic_graph_reactions, generate_iupac_name,
+    run_reaction_engine_v2, step_reaction_session, EngineReactionRequest,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -468,4 +469,29 @@ pub fn run_reaction_engine_v2_json(req_json: &str) -> Result<String, JsValue> {
     let req: EngineReactionRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
     let rep = run_reaction_engine_v2(&req);
     serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 纯 Rust 第一性原理熔沸点/相态估算器（含 3-round WL 缓存键与严格 GNN AD 判定）。
+#[wasm_bindgen]
+pub fn estimate_physchem_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let res = estimate_physchem(&graph);
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
+#[wasm_bindgen]
+pub fn create_reaction_session_json(req_json: &str) -> Result<String, JsValue> {
+    let req: EngineReactionRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let session = ReactionSession::new(req);
+    serde_json::to_string(&session).map_err(to_js_err)
+}
+
+/// P3 Sans-I/O `ReactionSession` 单步推进导出（输入会话状态 + 可选证据补丁，返回新状态与下一步指令）。
+#[wasm_bindgen]
+pub fn step_reaction_session_json(session_json: &str, patches_json: &str) -> Result<String, JsValue> {
+    let session: ReactionSession = serde_json::from_str(session_json).map_err(to_js_err)?;
+    let patches: Vec<EvidencePatch> = serde_json::from_str(patches_json).map_err(to_js_err)?;
+    let res = step_reaction_session(session, &patches);
+    serde_json::to_string(&res).map_err(to_js_err)
 }

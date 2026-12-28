@@ -3030,8 +3030,8 @@ pub fn generate_generic_graph_reactions_with_speciation(
                 // M1) Precipitation: Ag+ + X- (Cl-/Br-/I-), Ba2+ + SO4^2-, Cu2+/Fe3+ + OH-
                 let ag_ion = donor_g.atoms.iter().any(|a| a.atomic_num == 47 && a.formal_charge > 0);
                 let hal_anion = acceptor_g.atoms.iter().find(|a| matches!(a.atomic_num, 17 | 35 | 53) && a.formal_charge < 0 && bond_degree(acceptor_g, a.id) == 0);
-                if ag_ion && hal_anion.is_some() {
-                    let hz = hal_anion.unwrap().atomic_num;
+                if let (true, Some(hal_atom)) = (ag_ion, hal_anion) {
+                    let hz = hal_atom.atomic_num;
                     let dedup_key = format!("ppt_agx:{}", hz);
                     if seen_keys.insert(dedup_key) {
                         let agx = mk_simple_graph("prod_agx", &[(1, 47, 1, 0, 0, -26.0, 0.0), (2, hz, -1, 0, 0, 26.0, 0.0)], &[]);
@@ -3242,8 +3242,12 @@ pub fn generate_generic_graph_reactions_with_speciation(
                     }
                     // N3) Metal-ion displacement in water: E°(M1) < E°(M2)
                     if speciation.is_protic {
-                        if let Some(m2) = acceptor_g.atoms.iter().find(|a| a.formal_charge > 0 && std_e0_metal(a.atomic_num).is_some()) {
-                            let e0_m2 = std_e0_metal(m2.atomic_num).unwrap();
+                        if let Some((m2, e0_m2)) = acceptor_g
+                            .atoms
+                            .iter()
+                            .filter(|a| a.formal_charge > 0)
+                            .find_map(|a| std_e0_metal(a.atomic_num).map(|e0| (a, e0)))
+                        {
                             if e0_m2 - e0_m >= 0.15 && seen_keys.insert(format!("m_disp:{}:{}", mz, m2.atomic_num)) {
                                 let m2_metal = mk_simple_graph("prod_m2", &[(1, m2.atomic_num, 0, 0, 0, 0.0, 0.0)], &[]);
                                 let formulas = vec![compute_summary(&m2_metal).formula];

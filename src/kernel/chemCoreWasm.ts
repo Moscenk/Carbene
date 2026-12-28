@@ -20,6 +20,9 @@ import initWasm, {
   generate_graph_reactions_json,
   generate_iupac_name_json,
   run_reaction_engine_v2_json,
+  estimate_physchem_json,
+  create_reaction_session_json,
+  step_reaction_session_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -500,4 +503,94 @@ export async function runReactionEngineV2Wasm(
   if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
   const out = run_reaction_engine_v2_json(JSON.stringify(req));
   return JSON.parse(out) as WasmEngineReactionReport;
+}
+
+export interface WasmPhyschemEstimateResult {
+  withinGnnAd: boolean;
+  wlCacheKey: string;
+  kind: 'bare_carbocation' | 'ion_pair' | 'ionic_salt' | 'covalent';
+  isTrueIonicSalt: boolean;
+  isOrganoAlkaliHydrocarbon: boolean;
+  isPureAdjacentDativeDipole: boolean;
+  hasSeparatedOppositeIonPair: boolean;
+  isBareCarbocation: boolean;
+  covalentLatticeScale: number;
+  waterSolEst: boolean;
+  mpC: number | null;
+  bpC: number | null;
+  tdC: number | null;
+  decompC: number | null;
+  decompMotif: string | null;
+  uLatticeKj: number | null;
+  groups: number;
+  phi: number;
+  sigma: number;
+  heavyCount: number;
+  ringCount: number;
+  components: number;
+  mw: number;
+  hbdCount: number;
+  netCharge: number;
+  reasonMethod: string;
+}
+
+/** 纯 Rust 第一性原理熔沸点/相态与 WL-3 缓存键估算器（WASM 同步调用） */
+export function estimatePhyschemWasmSync(graph: ChemGraph): WasmPhyschemEstimateResult | null {
+  if (!wasmReady) return null;
+  try {
+    const out = estimate_physchem_json(JSON.stringify(graph));
+    return JSON.parse(out) as WasmPhyschemEstimateResult;
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmEvidencePatch {
+  sourceName: string;
+  candidateIndex: number;
+  deltaGDaggerKjMol?: number | null;
+  sigmaKjMol?: number | null;
+  deltaGKjMol?: number | null;
+}
+
+export type WasmStepDirective =
+  | { kind: 'runFastEngine' }
+  | { kind: 'runNeuralBarrier'; candidateIndices: number[]; reason: string }
+  | { kind: 'offerExternalDft'; candidateIndices: number[]; reason: string }
+  | { kind: 'complete' };
+
+export interface WasmReactionSession {
+  req: WasmEngineReactionRequest;
+  phase: 'init' | 'fastReady' | 'neuralRefined' | 'quantumRefined' | 'done';
+  report: WasmEngineReactionReport | null;
+}
+
+export interface WasmReactionSessionStepResult {
+  session: WasmReactionSession;
+  directive: WasmStepDirective;
+}
+
+export function createReactionSessionWasmSync(
+  req: WasmEngineReactionRequest
+): WasmReactionSession | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(create_reaction_session_json(JSON.stringify(req))) as WasmReactionSession;
+  } catch {
+    return null;
+  }
+}
+
+export function stepReactionSessionWasmSync(
+  session: WasmReactionSession,
+  patches: WasmEvidencePatch[] = []
+): WasmReactionSessionStepResult | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      step_reaction_session_json(JSON.stringify(session), JSON.stringify(patches))
+    ) as WasmReactionSessionStepResult;
+  } catch {
+    return null;
+  }
 }

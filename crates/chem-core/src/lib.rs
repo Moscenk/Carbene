@@ -23,6 +23,7 @@ pub mod graph;
 pub mod graph_rxn;
 pub mod iupac;
 pub mod layout_2d;
+pub mod physchem;
 pub mod projections;
 pub mod pub_tools;
 pub mod rings;
@@ -65,7 +66,8 @@ pub use engine::{
     run_reaction_engine_v2, CoreGraphOperatorPool, DefaultHazardEvaluator, EnergyScorer,
     EngineReactionReport, EngineReactionRequest, EvidencePatch, HazardAssessment, HazardEvaluator,
     PhysicsBepScorer, RankedEngineCandidate, ReactionEnginePipeline, ReactionOperator,
-    ReactionSession, SessionPhase, StepDirective,
+    ReactionSession, ReactionSessionStepResult, SessionPhase, StepDirective,
+    step_reaction_session,
 };
 pub use export::{
     embed_smart_png_metadata, export_acs_svg, export_latex_chemfig, extract_smart_png_metadata,
@@ -96,6 +98,7 @@ pub use graph_rxn::{
 pub use speciation::{solve_speciation, CatalystActivationEvent, SpeciationReport, SpeciesState};
 pub use iupac::{generate_iupac_name, IupacNameResult};
 pub use layout_2d::generate_2d_coords;
+pub use physchem::{estimate_physchem, PhyschemEstimateResult};
 pub use projections::{
     convert_projection, project_3d_to_2d_with_wedges, Projection2DReport, ProjectionKind,
 };

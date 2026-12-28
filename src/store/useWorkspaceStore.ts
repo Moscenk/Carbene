@@ -4498,7 +4498,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         })
         .catch(() => undefined);
       v2Report = await chemRt
-        .runReactionEngineV2Async({
+        .runReactionSessionAsync({
           reactants: selectedNodes.map((n) => n.graph),
           tempK: engineConditions.tempK,
           solvent: engineConditions.solvent,

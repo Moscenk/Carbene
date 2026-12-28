@@ -54,7 +54,19 @@ export function propose_curved_arrows_json(graphs_json: string, top_k: number): 
  * 纯 Rust v1.2.4 多保真度六边形反应引擎（L0 物种分布 + L2/L3 图算子 + L4 打分 + L5 微动力学选择性 + L6 非拦截安全评估）。
  */
 export function run_reaction_engine_v2_json(req_json: string): string;
+/**
+ * 纯 Rust 第一性原理熔沸点/相态估算器（含 3-round WL 缓存键与严格 GNN AD 判定）。
+ */
+export function estimate_physchem_json(graph_json: string): string;
+/**
+ * P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
+ */
+export function create_reaction_session_json(req_json: string): string;
 export function chem_core_version(): string;
+/**
+ * P3 Sans-I/O `ReactionSession` 单步推进导出（输入会话状态 + 可选证据补丁，返回新状态与下一步指令）。
+ */
+export function step_reaction_session_json(session_json: string, patches_json: string): string;
 export function analyze_graph_json(graph_json: string, perceive_h: boolean): string;
 export function run_curved_arrows_json(reactant_json: string, arrows_json: string): string;
 export function assign_cip_json(graph_json: string): string;
@@ -107,8 +119,10 @@ export interface InitOutput {
   readonly compute_ecfp4_tanimoto_json: (a: number, b: number, c: number, d: number) => [number, number, number];
   readonly compute_extended_descriptors_json: (a: number, b: number) => [number, number, number, number];
   readonly convert_projection_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+  readonly create_reaction_session_json: (a: number, b: number) => [number, number, number, number];
   readonly detect_contractible_groups_json: (a: number, b: number) => [number, number, number, number];
   readonly detect_functional_groups_json: (a: number, b: number) => [number, number, number, number];
+  readonly estimate_physchem_json: (a: number, b: number) => [number, number, number, number];
   readonly estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];
   readonly evaluate_18e_rule_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly evaluate_mixture_reactivity_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
@@ -137,6 +151,7 @@ export interface InitOutput {
   readonly run_reaction_engine_v2_json: (a: number, b: number) => [number, number, number, number];
   readonly smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
   readonly solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
+  readonly step_reaction_session_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
   readonly wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly wasmmolcontext_atom_count: (a: number) => number;

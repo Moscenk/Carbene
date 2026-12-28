@@ -11,12 +11,14 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import {
+  createReactionSessionWasmSync,
   ensureChemCoreWasm,
   generateGraphReactionsWasm,
   generateGraphReactionsWasmSync,
   generateIupacNameWasmSync,
   runReactionEngineV2Wasm,
   runReactionEngineV2WasmSync,
+  stepReactionSessionWasmSync,
   type WasmEngineReactionReport,
   type WasmEngineReactionRequest,
   type WasmGraphRxnCandidate,
@@ -47,6 +49,11 @@ export interface IChemRuntime {
   // Tier 1: AsyncCompute (Desktop -> Native Tauri Rust IPC; Web -> WASM; unified LRU cache)
   generateGraphReactionsAsync(req: WasmGraphRxnRequest): Promise<WasmGraphRxnCandidate[]>;
   runReactionEngineV2Async(req: WasmEngineReactionRequest): Promise<WasmEngineReactionReport>;
+  /** P3 Sans-I/O progressive session: emits fast frame immediately, then resolves refined report */
+  runReactionSessionAsync(
+    req: WasmEngineReactionRequest,
+    onFastFrame?: (report: WasmEngineReactionReport) => void
+  ): Promise<WasmEngineReactionReport>;
 }
 
 function isTauriDesktop(): boolean {
@@ -288,6 +295,57 @@ class CompositeChemRuntime implements IChemRuntime {
       res = await runReactionEngineV2Wasm(slimReq);
     }
     this.v2Cache.set(key, res);
+    return res;
+  }
+
+  async runReactionSessionAsync(
+    req: WasmEngineReactionRequest,
+    onFastFrame?: (report: WasmEngineReactionReport) => void
+  ): Promise<WasmEngineReactionReport> {
+    const key = buildReactionCacheKey(
+      'v2',
+      req.reactants,
+      req.tempK ?? 298.15,
+      req.solvent ?? 'water',
+      `${req.observationWindowS ?? 3600}:${req.maxCandidates ?? 8}`
+    );
+    const cached = this.v2Cache.get(key);
+    if (cached) {
+      if (onFastFrame) onFastFrame(cached);
+      return cached;
+    }
+
+    const slimReq: WasmEngineReactionRequest = {
+      ...req,
+      reactants: req.reactants.map(stripUiPayload),
+    };
+
+    const ok = await ensureChemCoreWasm();
+    if (ok) {
+      const s0 = createReactionSessionWasmSync(slimReq);
+      if (s0) {
+        const step1 = stepReactionSessionWasmSync(s0, []);
+        if (step1?.session.report) {
+          if (onFastFrame) onFastFrame(step1.session.report);
+          if (step1.directive.kind === 'runNeuralBarrier' && this.desktop) {
+            try {
+              const refined = await invoke<WasmEngineReactionReport>('chem_run_reaction_engine_v2', {
+                req: slimReq,
+              });
+              this.v2Cache.set(key, refined);
+              return refined;
+            } catch {
+              // Fall back to fast WASM frame
+            }
+          }
+          this.v2Cache.set(key, step1.session.report);
+          return step1.session.report;
+        }
+      }
+    }
+
+    const res = await this.runReactionEngineV2Async(req);
+    if (onFastFrame) onFastFrame(res);
     return res;
   }
 }

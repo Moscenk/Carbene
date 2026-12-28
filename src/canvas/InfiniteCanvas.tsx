@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlignCenterHorizontal,
@@ -47,7 +47,11 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
+import {
+  MoleculeSvg,
+  computeMoleculeVisualBounds,
+  computeViewBoxRenderScale,
+} from '../editor2d/MoleculeSvg';
 import { ReactionDetailFrame } from '../ui/ReactionDetailFrame';
 import { CbChip, CbDotText } from '../ui/CbChip';
 import { subscribeWidgetPortalHost } from '../ui/widgetPortalHost';
@@ -76,10 +80,12 @@ import { formatCardFormulaSubscript, type CardFormulaMode } from '../kernel/cond
 import {
   formatDisplayFormulaSubscript,
   getPhyschemGnnCacheKey,
+  getPhyschemGnnVersion,
   isWithinPhyschemGnnAD,
   registerPhyschemGnnEstimate,
   resolvePhysicalState,
   stripFormulaSuffixFromTitle,
+  subscribePhyschemGnnUpdates,
   sanitizeNodeSpinLabel,
 } from '../kernel/physicalStateEngine';
 import {
@@ -127,7 +133,13 @@ function computeGraphViewBox(
   node: CanvasNode,
   hMode: HydrogenDisplayMode = 'smart',
   customAtomDisplay?: CustomAtomDisplayOptions,
-  spacingScale = 1
+  spacingScale = 1,
+  piOpts?: {
+    showDelocalizedPi?: boolean;
+    showLonePairs?: boolean;
+    showFormalCharges?: boolean;
+    showHbdHbaBadges?: boolean;
+  }
 ): string {
   const displayGraph = expandGraphHydrogensForDisplay(node.graph, hMode, customAtomDisplay);
   if (displayGraph.atoms.length === 0) return '0 0 300 200';
@@ -141,11 +153,6 @@ function computeGraphViewBox(
     minY = Math.min(minY, a.pos_2d[1]);
     maxY = Math.max(maxY, a.pos_2d[1]);
   }
-  // 骨架与元素大小恒定不变（粗细倍率仅调整键宽与文字描边粗细），viewBox 留白保持稳定。
-  void spacingScale;
-
-  // 原子坐标之外，元素符号标签、隐式氢、电荷与多原子离子/中间体方括号会溢出边界，留足内边距避免被裁；
-  // 大分子额外预留底部余量，避免与卡片右下角「已优化/优化中」角标重叠。
   const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
   const netCharge = displayGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
   const totalAtoms =
@@ -157,12 +164,37 @@ function computeGraphViewBox(
       node.kind === 'transition_state' ||
       node.structure_kind === 'polymer' ||
       (netCharge !== 0 && totalAtoms >= 2));
-  const pad = hasBrackets ? 64 : 56;
+
+  // Union exact visual bounds (including external 'below-system' Πₘⁿ, badges, lone pairs, and brackets)
+  const visBracketMode =
+    node.kind === 'transition_state'
+      ? 'transition_state'
+      : node.kind === 'intermediate'
+        ? 'intermediate'
+        : node.structure_kind === 'polymer'
+          ? 'polymer'
+          : 'auto';
+  const vBounds = computeMoleculeVisualBounds(node.graph, {
+    hydrogenDisplayMode: hMode,
+    customAtomDisplay,
+    bracketMode: visBracketMode,
+    showDelocalizedPi: Boolean(piOpts?.showDelocalizedPi),
+    showLonePairs: piOpts?.showLonePairs ?? true,
+    showFormalCharges: piOpts?.showFormalCharges ?? true,
+    showHbdHbaBadges: piOpts?.showHbdHbaBadges ?? true,
+    typographyScale: spacingScale,
+  });
+  minX = Math.min(minX, vBounds.minX);
+  maxX = Math.max(maxX, vBounds.maxX);
+  minY = Math.min(minY, vBounds.minY);
+  maxY = Math.max(maxY, vBounds.maxY);
+
+  const pad = hasBrackets ? 40 : 34;
   const rightExtra =
     hasBrackets && (netCharge !== 0 || node.kind === 'transition_state' || node.structure_kind === 'polymer')
-      ? 22
+      ? 14
       : 0;
-  const bottomPad = displayGraph.atoms.length >= 40 ? 22 : 0;
+  const bottomPad = displayGraph.atoms.length >= 40 ? 22 : piOpts?.showDelocalizedPi ? 12 : 0;
   const contentW = Math.max(120, maxX - minX + pad * 2 + rightExtra);
   const contentH = Math.max(90, maxY - minY + pad * 2 + bottomPad);
 
@@ -250,7 +282,11 @@ export const InfiniteCanvas: React.FC = () => {
   const cardShowMw = useWorkspaceStore((s) => s.cardShowMw);
   const [expandedFormulaNodeId, setExpandedFormulaNodeId] = useState<string | null>(null);
   const [nodeFormulaModes, setNodeFormulaModes] = useState<Record<string, CardFormulaMode>>({});
-  const [physchemGnnVersion, setPhyschemGnnVersion] = useState(0);
+  const physchemGnnVersion = useSyncExternalStore(
+    subscribePhyschemGnnUpdates,
+    getPhyschemGnnVersion,
+    getPhyschemGnnVersion
+  );
   const physchemQueriedRef = useRef<Set<string>>(new Set());
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
   const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
@@ -340,7 +376,7 @@ export const InfiniteCanvas: React.FC = () => {
           }
         }
         if (updated && !cancelled) {
-          setPhyschemGnnVersion((v) => v + 1);
+          // Store notification via registerPhyschemGnnEstimate already triggers subscribers
         }
       })();
     }, 250);
@@ -5936,7 +5972,13 @@ export const InfiniteCanvas: React.FC = () => {
                       node,
                       hydrogenDisplayMode,
                       customAtomDisplay,
-                      canvasSpacingScale
+                      canvasSpacingScale,
+                      {
+                        showDelocalizedPi: showDelocalizedPi && heatmapMode === 'none',
+                        showLonePairs,
+                        showFormalCharges,
+                        showHbdHbaBadges,
+                      }
                     );
                     return (
                       <svg
