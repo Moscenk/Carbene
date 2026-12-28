@@ -49,11 +49,19 @@ export interface OpenShellClarInfo {
   tooltip: string;
 }
 
+export interface PiFormulaTerm {
+  count: number;
+  centers: number;
+  piElectrons: number;
+}
+
 export interface PiSystemLabelSpec {
   id: string;
   placement: 'inside-ring' | 'below-system';
   centers: number;
   piElectrons: number;
+  /** 合并汇总表达式项（按 centers 降序、piElectrons 降序排列；同类合并为 count·Πₘⁿ） */
+  terms?: PiFormulaTerm[];
   atomIds: number[];
   bondIds: number[];
   /** 当 placement === 'inside-ring' 时，用于计算圆心/最大凸瓣中心的环顶点序 */
@@ -99,6 +107,12 @@ function toSup(n: number): string {
 
 export function formatPiNotation(centers: number, piElectrons: number): string {
   return `Π${toSub(centers)}${toSup(piElectrons)}`;
+}
+
+export function formatPiTerms(terms: PiFormulaTerm[]): string {
+  return terms
+    .map((t) => `${t.count > 1 ? String(t.count) : ''}${formatPiNotation(t.centers, t.piElectrons)}`)
+    .join(' + ');
 }
 
 /**
@@ -1361,48 +1375,81 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
   }
 
-  // 2b. 通用连续奇数中心共轭碳离子 / 自由基（3 中心烯丙基、5 中心 Wheland σ-络合物 / 戊二烯基、7 中心庚三烯基及交叉共轭体系）
+  // 2b. 通用连续奇数中心共轭体系（严谨档：碳及杂原子混合等价/奇数中心离子与自由基，如烯丙基、戊二烯基、氮杂烯丙基、acac⁻、Wheland σ-络合物）
   const hasTripleBond = (atomId: number): boolean =>
     (adj.get(atomId) ?? []).some((e) => e.bond.order === 3);
-  const isNeutralSp2Carbon = (atom: AtomNode | undefined): atom is AtomNode => {
+  const isNeutralSp2Carbon = (atom: AtomNode | undefined): boolean => {
     if (!atom || atom.atomic_num !== 6) return false;
     if (atom.formal_charge !== 0 || (atom.radical_electrons ?? 0) !== 0) return false;
     if (hasTripleBond(atom.id)) return false;
     return true;
   };
+  const isAllowedConjugatedHetero = (atom: AtomNode | undefined): boolean => {
+    if (!atom) return false;
+    const z = atom.atomic_num;
+    if (z !== 7 && z !== 8 && z !== 16 && z !== 34) return false;
+    if ((atom.radical_electrons ?? 0) !== 0 || hasTripleBond(atom.id)) return false;
+    return atom.formal_charge === 0 || atom.formal_charge === -1;
+  };
+  // 若已有真实 3D 坐标，检验连续四原子共轭二面角是否偏离平面 > 40°
+  const isTorsionCoplanar3D = (id0: number, id1: number, id2: number, id3: number): boolean => {
+    const p0 = atomMap.get(id0)?.pos_3d;
+    const p1 = atomMap.get(id1)?.pos_3d;
+    const p2 = atomMap.get(id2)?.pos_3d;
+    const p3 = atomMap.get(id3)?.pos_3d;
+    if (!p0 || !p1 || !p2 || !p3) return true;
+    if (p0.length < 3 || p1.length < 3 || p2.length < 3 || p3.length < 3) return true;
+    const b1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+    const b2 = [p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]];
+    const b3 = [p3[0] - p2[0], p3[1] - p2[1], p3[2] - p2[2]];
+    const c1 = [b1[1] * b2[2] - b1[2] * b2[1], b1[2] * b2[0] - b1[0] * b2[2], b1[0] * b2[1] - b1[1] * b2[0]];
+    const c2 = [b2[1] * b3[2] - b2[2] * b3[1], b2[2] * b3[0] - b2[0] * b3[2], b2[0] * b3[1] - b2[1] * b3[0]];
+    const l1 = Math.hypot(c1[0], c1[1], c1[2]);
+    const l2 = Math.hypot(c2[0], c2[1], c2[2]);
+    if (l1 < 1e-4 || l2 < 1e-4) return true;
+    const cosPhi = Math.max(-1, Math.min(1, (c1[0] * c2[0] + c1[1] * c2[1] + c1[2] * c2[2]) / (l1 * l2)));
+    const phiDeg = (Math.acos(cosPhi) * 180) / Math.PI;
+    return Math.min(phiDeg, 180 - phiDeg) <= 40;
+  };
   const isAvailableConjugatedEdge = (bond: BondEdge): boolean =>
     !aromaticBondIds.has(bond.id) && !acyclicBondMap.has(bond.id);
 
   for (const seed of graph.atoms) {
-    if (seed.atomic_num !== 6) continue;
+    const isSeedCarbon = seed.atomic_num === 6;
+    const isSeedHeteroAnion = (seed.atomic_num === 7 || seed.atomic_num === 8 || seed.atomic_num === 16) && seed.formal_charge === -1;
+    if (!isSeedCarbon && !isSeedHeteroAnion) continue;
     const isChargedOrRad =
       seed.formal_charge === 1 || seed.formal_charge === -1 || (seed.radical_electrons ?? 0) > 0;
     if (!isChargedOrRad || hasTripleBond(seed.id)) continue;
-    // 若种子碳已处于芳环或已有离域组中则跳过
+    // 若种子原子已处于芳环或已有离域组中则跳过
     const seedEdges = (adj.get(seed.id) ?? []).filter(
       (e) => (atomMap.get(e.to)?.atomic_num ?? 0) > 1
     );
     if (seedEdges.some((e) => aromaticBondIds.has(e.bond.id) || acyclicBondMap.has(e.bond.id))) {
       continue;
     }
-    // 活性碳本身带双键（如乙烯基阳离子）不按 sp2 p-轨道单/双交替共轭处理
+    // 活性原子本身带双键（如乙烯基阳离子）不按 sp2 p-轨道单/双交替共轭处理
     if (seedEdges.some((e) => e.bond.order === 2)) continue;
 
-    // 严格交替扩展：parity 0（承载电荷/自旋的奇位碳） --单键--> parity 1（桥接偶位碳） ==双键==> parity 0（下一共振碳）
+    // 严格交替扩展：parity 0（承载电荷/自旋的奇位原子） --单键--> parity 1（桥接偶位原子） ==双键==> parity 0（下一共振原子）
     const atomParity = new Map<number, 0 | 1>([[seed.id, 0]]);
+    const parentAtom = new Map<number, number>();
     const bondSet = new Set<number>();
     const doubleBondSet = new Set<number>();
     const queue: number[] = [seed.id];
 
     while (queue.length > 0) {
       const uId = queue.shift()!;
+      const uAtom = atomMap.get(uId);
+      const uPrev = parentAtom.get(uId);
       for (const e1 of adj.get(uId) ?? []) {
         if (e1.bond.order !== 1 || !isAvailableConjugatedEdge(e1.bond) || bondSet.has(e1.bond.id)) {
           continue;
         }
         const v = atomMap.get(e1.to);
-        if (!isNeutralSp2Carbon(v) || atomParity.has(v.id)) continue;
-        // 桥接碳 v 必须恰有一条未占用的 C=C 双键（排除累积二烯 C=C=C）
+        const vOk = isNeutralSp2Carbon(v) || (isSeedHeteroAnion && v?.atomic_num === 6 && v.formal_charge === 0 && !hasTripleBond(v.id));
+        if (!vOk || !v || atomParity.has(v.id)) continue;
+        // 桥接原子 v 必须恰有一条未占用的双键（排除累积二烯 C=C=C）
         const vDoubleEdges = (adj.get(v.id) ?? []).filter(
           (e2) =>
             e2.bond.order === 2 &&
@@ -1413,10 +1460,27 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
         if (vDoubleEdges.length !== 1) continue;
         const e2 = vDoubleEdges[0];
         const w = atomMap.get(e2.to);
-        if (!isNeutralSp2Carbon(w) || atomParity.has(w.id)) continue;
+        if (!w) continue;
+        // 严谨档：
+        // - 碳负离子/碳正离子/碳自由基种子：允许连接中性 C，或允许形成等价杂原子端基（例如 acac⁻：O=C-CH⁻-C=O 中两翼 C=O）
+        // - 杂原子负离子种子（如 N⁻、O⁻）：仅允许与同元素双键端基对称共轭（如 O⁻-CH=CH-CH=O 等价共振），拒绝不对称单步烯醇（O⁻-CH=CH₂）
+        const wIsSameHetero =
+          uAtom && isSeedHeteroAnion && w && w.atomic_num === seed.atomic_num && w.formal_charge === 0 && !hasTripleBond(w.id);
+        const wOk =
+          isNeutralSp2Carbon(w) ||
+          wIsSameHetero ||
+          (!isSeedHeteroAnion &&
+            isAllowedConjugatedHetero(w) &&
+            w.atomic_num === 8 &&
+            w.formal_charge === 0 &&
+            (seed.formal_charge === -1));
+        if (!wOk || !w || atomParity.has(w.id)) continue;
+        if (uPrev !== undefined && !isTorsionCoplanar3D(uPrev, uId, v.id, w.id)) continue;
 
         atomParity.set(v.id, 1);
         atomParity.set(w.id, 0);
+        parentAtom.set(v.id, uId);
+        parentAtom.set(w.id, v.id);
         bondSet.add(e1.bond.id);
         bondSet.add(e2.bond.id);
         doubleBondSet.add(e2.bond.id);
@@ -1425,6 +1489,18 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
 
     if (doubleBondSet.size === 0) continue;
+
+    // 严谨档：若从碳负离子出发仅连到 1 个 C=O（即普通不对称烯醇负离子 C=C-O⁻），则剔除该不对称假阳性，仅保留对称 β-二酮 (acac⁻) 等价共振
+    const parity0Atoms = Array.from(atomParity.keys()).filter((id) => atomParity.get(id) === 0);
+    const hasHeteroTerminal = parity0Atoms.some((id) => id !== seed.id && (atomMap.get(id)?.atomic_num ?? 6) !== 6);
+    if (!isSeedHeteroAnion && hasHeteroTerminal) {
+      const heteroTermCount = parity0Atoms.filter((id) => (atomMap.get(id)?.atomic_num ?? 6) !== 6).length;
+      if (heteroTermCount < 2) continue;
+    }
+    if (isSeedHeteroAnion) {
+      const otherSameHetero = parity0Atoms.filter((id) => id !== seed.id && atomMap.get(id)?.atomic_num === seed.atomic_num);
+      if (otherSameHetero.length === 0) continue;
+    }
 
     const atomIds = Array.from(atomParity.keys());
     const chargeAtomIds = atomIds.filter((id) => atomParity.get(id) === 0);
@@ -1948,6 +2024,86 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
         isAcyclic: hasAcyclic && ringUnitCount === 0 && !hasClarOrMultiRing,
         formula,
         tooltip,
+      });
+    }
+  }
+
+  // 4b. 统一汇总规则（v1.3.2）：
+  // 唯一例外：全分子重原子共价拓扑环数 R_mol === 1 且全分子仅 1 个离域体系（真单环如苯/吡啶/吡咯/Cp⁻/䓬⁺）→ 放环心（inside-ring）。
+  // 其余全部体系（多环、多组分离子对、单环+环外共轭、开链体系、二茂铁等）→ 统一合并为 1 条底部汇总标注（below-system），
+  // 按 (centers 降序, piElectrons 降序) 排列，同类项合并系数，如 `3Π₁₀¹⁰ + 4Π₆⁶`、`Π₁₀¹⁰ + Π₆⁶`、`2Π₆⁶`、`2Π₅⁶`。
+  if (piSystemLabels.length > 0) {
+    const heavyAtomSet = new Set(
+      graph.atoms.filter((a) => a.atomic_num > 1).map((a) => a.id)
+    );
+    let molCovBonds = 0;
+    const molAdj = new Map<number, number[]>();
+    for (const id of heavyAtomSet) molAdj.set(id, []);
+    for (const b of graph.bonds) {
+      if (!isCovalentStructuralBond(b)) continue;
+      if (heavyAtomSet.has(b.from) && heavyAtomSet.has(b.to)) {
+        molCovBonds += 1;
+        molAdj.get(b.from)?.push(b.to);
+        molAdj.get(b.to)?.push(b.from);
+      }
+    }
+    const molVis = new Set<number>();
+    let molComps = 0;
+    for (const id of heavyAtomSet) {
+      if (molVis.has(id)) continue;
+      molComps += 1;
+      const st = [id];
+      molVis.add(id);
+      while (st.length > 0) {
+        const u = st.pop()!;
+        for (const v of molAdj.get(u) ?? []) {
+          if (!molVis.has(v)) {
+            molVis.add(v);
+            st.push(v);
+          }
+        }
+      }
+    }
+    const molRingCount = Math.max(0, molCovBonds - heavyAtomSet.size + molComps);
+    const keepSingleInsideRing =
+      molRingCount === 1 &&
+      piSystemLabels.length === 1 &&
+      piSystemLabels[0].placement === 'inside-ring';
+
+    if (!keepSingleInsideRing) {
+      const termMap = new Map<string, PiFormulaTerm>();
+      const allAtomIds = new Set<number>();
+      const allBondIds = new Set<number>();
+      let allAcyclic = true;
+      for (const lbl of piSystemLabels) {
+        const k = `${lbl.centers}:${lbl.piElectrons}`;
+        const prev = termMap.get(k);
+        if (prev) prev.count += 1;
+        else termMap.set(k, { count: 1, centers: lbl.centers, piElectrons: lbl.piElectrons });
+        for (const aid of lbl.atomIds) allAtomIds.add(aid);
+        for (const bid of lbl.bondIds) allBondIds.add(bid);
+        if (!lbl.isAcyclic) allAcyclic = false;
+      }
+      const terms = Array.from(termMap.values()).sort(
+        (a, b) => b.centers - a.centers || b.piElectrons - a.piElectrons
+      );
+      const mergedFormula = formatPiTerms(terms);
+      const primary = terms[0];
+      const mergedTooltip =
+        terms.length === 1 && primary.count === 1
+          ? piSystemLabels[0].tooltip
+          : `全分子离域 π 体系汇总：${mergedFormula}（按中心数降序合并，共 ${piSystemLabels.length} 个离域单元）`;
+      piSystemLabels.splice(0, piSystemLabels.length, {
+        id: 'pi-sys-0',
+        placement: 'below-system',
+        centers: primary.centers,
+        piElectrons: primary.piElectrons,
+        terms,
+        atomIds: Array.from(allAtomIds),
+        bondIds: Array.from(allBondIds),
+        isAcyclic: allAcyclic,
+        formula: mergedFormula,
+        tooltip: mergedTooltip,
       });
     }
   }

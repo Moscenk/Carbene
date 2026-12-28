@@ -395,17 +395,25 @@ export function computeMoleculeVisualBounds(
           .map((id) => atomMap.get(id)?.pos_2d)
           .filter((p): p is [number, number] => Boolean(p));
         if (sysPts.length < 3) continue;
-        const mStr = String(sys.centers);
-        const nStr = String(sys.piElectrons);
+        const terms = sys.terms && sys.terms.length > 0
+          ? sys.terms
+          : [{ count: 1, centers: sys.centers, piElectrons: sys.piElectrons }];
         const idxF = tm.F * idxRatio;
         const swMain = rawTextStroke;
         const piW = measureArialTextWidth('H', tm.F);
         const idxGap = swMain * 0.5;
-        const idxW = Math.max(
-          measureArialTextWidth(mStr, idxF),
-          measureArialTextWidth(nStr, idxF)
-        );
-        const w = piW + idxGap + idxW + swMain;
+        const plusW = measureArialTextWidth(' + ', tm.F);
+        let inkW = 0;
+        terms.forEach((t, ti) => {
+          if (ti > 0) inkW += plusW;
+          if (t.count > 1) inkW += measureArialTextWidth(String(t.count), tm.F);
+          const idxW = Math.max(
+            measureArialTextWidth(String(t.centers), idxF),
+            measureArialTextWidth(String(t.piElectrons), idxF)
+          );
+          inkW += piW + idxGap + idxW;
+        });
+        const w = inkW + swMain;
         const h = tm.F + swMain;
         const sMinX = Math.min(...sysPts.map((p) => p[0]));
         const sMaxX = Math.max(...sysPts.map((p) => p[0]));
@@ -2878,23 +2886,44 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
         const idxRatio = tm.F_sub / tm.F;
         const targetRingPiF = tm.F;
-        const measureStackedPi = (centers: number, piElectrons: number, fontSize: number) => {
-          const mStr = String(centers);
-          const nStr = String(piElectrons);
+        const measurePiTerms = (
+          terms: Array<{ count: number; centers: number; piElectrons: number }>,
+          fontSize: number
+        ) => {
           const idxF = fontSize * idxRatio;
           const swMain = rawTextStroke * (fontSize / tm.F);
           const piW = measureArialTextWidth('H', fontSize);
           const idxGap = swMain * 0.5;
-          const idxW = Math.max(
-            measureArialTextWidth(mStr, idxF),
-            measureArialTextWidth(nStr, idxF)
-          );
-          const inkW = piW + idxGap + idxW;
+          const plusW = measureArialTextWidth(' + ', fontSize);
+          const parts: Array<{
+            countStr: string;
+            countW: number;
+            mStr: string;
+            nStr: string;
+            idxW: number;
+            offsetX: number;
+          }> = [];
+          let inkW = 0;
+          terms.forEach((t, ti) => {
+            if (ti > 0) inkW += plusW;
+            const countStr = t.count > 1 ? String(t.count) : '';
+            const countW = countStr ? measureArialTextWidth(countStr, fontSize) : 0;
+            const mStr = String(t.centers);
+            const nStr = String(t.piElectrons);
+            const idxW = Math.max(
+              measureArialTextWidth(mStr, idxF),
+              measureArialTextWidth(nStr, idxF)
+            );
+            parts.push({ countStr, countW, mStr, nStr, idxW, offsetX: inkW });
+            inkW += countW + piW + idxGap + idxW;
+          });
           const w = inkW + swMain;
           const h = fontSize + swMain;
           const circumR = 0.5 * Math.hypot(w, h);
-          return { mStr, nStr, idxF, piW, idxGap, idxW, inkW, w, h, circumR };
+          return { parts, idxF, piW, idxGap, plusW, inkW, w, h, circumR };
         };
+        const measureStackedPi = (centers: number, piElectrons: number, fontSize: number) =>
+          measurePiTerms([{ count: 1, centers, piElectrons }], fontSize);
         const fitRingPiFont = (centers: number, piElectrons: number, innerRadius: number): number => {
           const availR = Math.max(4, innerRadius - baseStroke * 0.5 - tm.pad);
           const baseM = measureStackedPi(centers, piElectrons, targetRingPiF);
@@ -3001,8 +3030,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           key: string;
           x: number;
           y: number;
-          centers: number;
-          piElectrons: number;
+          terms: Array<{ count: number; centers: number; piElectrons: number }>;
           fontSize: number;
           tooltip: string;
         }
@@ -3147,8 +3175,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 key: sys.id,
                 x: targetX,
                 y: targetY,
-                centers: sys.centers,
-                piElectrons: sys.piElectrons,
+                terms: [{ count: 1, centers: sys.centers, piElectrons: sys.piElectrons }],
                 fontSize: fitF,
                 tooltip: sys.tooltip,
               });
@@ -3170,7 +3197,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           const anchorY = (sMinY + sMaxY) * 0.5;
 
           const fontSize = tm.F;
-          const m = measureStackedPi(sys.centers, sys.piElectrons, fontSize);
+          const terms = sys.terms && sys.terms.length > 0
+            ? sys.terms
+            : [{ count: 1, centers: sys.centers, piElectrons: sys.piElectrons }];
+          const m = measurePiTerms(terms, fontSize);
           const padStep = tm.pad * 1.4;
           const colHalf = m.w * 0.75;
 
@@ -3253,8 +3283,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             key: sys.id,
             x: finalPlaced.x,
             y: finalPlaced.y,
-            centers: sys.centers,
-            piElectrons: sys.piElectrons,
+            terms,
             fontSize,
             tooltip: sys.tooltip,
           });
@@ -3265,46 +3294,80 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         return (
           <g className="pointer-events-none select-none">
             {items.map((it) => {
-              const m = measureStackedPi(it.centers, it.piElectrons, it.fontSize);
-              const leftX = it.x - m.inkW / 2;
-              const idxX = leftX + m.piW + m.idxGap;
+              const m = measurePiTerms(it.terms, it.fontSize);
+              const startX = it.x - m.inkW / 2;
               const baseY = it.y + it.fontSize * 0.35;
               return (
                 <g key={it.key} data-pi-label={it.key}>
                   <title>{it.tooltip}</title>
-                  <text
-                    x={leftX}
-                    y={baseY}
-                    textAnchor="start"
-                    fill={piColor}
-                    fontSize={it.fontSize}
-                    fontWeight={ATOM_FONT_WEIGHT}
-                    {...textThickStroke(piColor, it.fontSize)}
-                  >
-                    Π
-                  </text>
-                  <text
-                    x={idxX}
-                    y={it.y - it.fontSize * 0.06}
-                    textAnchor="start"
-                    fill={piColor}
-                    fontSize={m.idxF}
-                    fontWeight={ATOM_FONT_WEIGHT}
-                    {...textThickStroke(piColor, m.idxF)}
-                  >
-                    {m.nStr}
-                  </text>
-                  <text
-                    x={idxX}
-                    y={it.y + it.fontSize * 0.50}
-                    textAnchor="start"
-                    fill={piColor}
-                    fontSize={m.idxF}
-                    fontWeight={ATOM_FONT_WEIGHT}
-                    {...textThickStroke(piColor, m.idxF)}
-                  >
-                    {m.mStr}
-                  </text>
+                  {m.parts.map((part, pIdx) => {
+                    const partX = startX + part.offsetX;
+                    const piX = partX + part.countW;
+                    const idxX = piX + m.piW + m.idxGap;
+                    return (
+                      <React.Fragment key={pIdx}>
+                        {pIdx > 0 && (
+                          <text
+                            x={partX - m.plusW * 0.5}
+                            y={baseY}
+                            textAnchor="middle"
+                            fill={piColor}
+                            fontSize={it.fontSize}
+                            fontWeight={ATOM_FONT_WEIGHT}
+                            {...textThickStroke(piColor, it.fontSize)}
+                          >
+                            +
+                          </text>
+                        )}
+                        {part.countStr && (
+                          <text
+                            x={partX}
+                            y={baseY}
+                            textAnchor="start"
+                            fill={piColor}
+                            fontSize={it.fontSize}
+                            fontWeight={ATOM_FONT_WEIGHT}
+                            {...textThickStroke(piColor, it.fontSize)}
+                          >
+                            {part.countStr}
+                          </text>
+                        )}
+                        <text
+                          x={piX}
+                          y={baseY}
+                          textAnchor="start"
+                          fill={piColor}
+                          fontSize={it.fontSize}
+                          fontWeight={ATOM_FONT_WEIGHT}
+                          {...textThickStroke(piColor, it.fontSize)}
+                        >
+                          Π
+                        </text>
+                        <text
+                          x={idxX}
+                          y={it.y - it.fontSize * 0.06}
+                          textAnchor="start"
+                          fill={piColor}
+                          fontSize={m.idxF}
+                          fontWeight={ATOM_FONT_WEIGHT}
+                          {...textThickStroke(piColor, m.idxF)}
+                        >
+                          {part.nStr}
+                        </text>
+                        <text
+                          x={idxX}
+                          y={it.y + it.fontSize * 0.50}
+                          textAnchor="start"
+                          fill={piColor}
+                          fontSize={m.idxF}
+                          fontWeight={ATOM_FONT_WEIGHT}
+                          {...textThickStroke(piColor, m.idxF)}
+                        >
+                          {part.mStr}
+                        </text>
+                      </React.Fragment>
+                    );
+                  })}
                 </g>
               );
             })}
