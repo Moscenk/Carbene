@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" role="img" aria-labelledby="archTitle archDesc">
   <!-- Regenerate PNG with bundled Sarasa Gothic fonts via: pnpm docs:arch -->
-  <title id="archTitle">Carbene v1.3.1 architecture</title>
+  <title id="archTitle">Carbene v1.3.2 architecture</title>
   <desc id="archDesc">Carbene local-first chemistry workbench: 2-layer slot+tab workspace with mobile portrait/landscape drawers, first-principles physical state &amp; thermodynamics engine, AI ChemMarkdown &amp; 50-atlas joint search, 31+1 ONNX matrix, 567,468 substance KB with 97 mixtures, and cross-platform editions.</desc>
   <defs>
     <style>
@@ -41,7 +41,7 @@
   <text x="94" y="48" class="brand">Carbene</text>
   <text x="94" y="70" class="tagline">本地优先的化学工作台 · 纯 Rust 六边形 chem-core (L0a/L0b–L5) 内核、二层整栏页签工作区与 56.7 万库</text>
   <rect x="938" y="24" width="150" height="30" fill="#181715" />
-  <text x="1013" y="43" text-anchor="middle" class="ver">v1.3.1</text>
+  <text x="1013" y="43" text-anchor="middle" class="ver">v1.3.2</text>
   <text x="1088" y="72" text-anchor="end" class="tiny">AGPL-3.0 · carbene.pages.dev · github.com/Moscenk/Carbene</text>
   <line x1="32" y1="92" x2="1088" y2="92" stroke="#DDD6C7" />
 

@@ -38,44 +38,64 @@
 
 ---
 
-## v1.3.1 更新摘要
+## v1.3.2 更新摘要
 
-- **方案一连通共轭体系 `Πₘⁿ` 统计与零隐藏落位**：保留 Clar 六隅体迁移箭头与局域双键精度，统一按「整个连通共轭体系」核算 `Πₘⁿ`——单环/单外周（苯 `Π₆⁶`、环丙烯正离子 `Π₃²`、薁 `Π₁₀¹⁰`）标注于圈内（二茂铁遇 η-配位线自动外移），多环 Clar（萘 `Π₁₀¹⁰`、蒽/菲 `Π₁₄¹⁴`、`[6]螺烯` `Π₂₆²⁶`、`[7]并苯` `Π₃₀³⁰`、齐齐巴宾烃 `Π₃₈³⁸`）与非环/星型体系（`Na₂SO₄`、`Na₂S₂O₃` 等）统一置正下方并取消隐藏阈值；采用精确 AABB-线段避碰、最小惩罚兜底与外扩 `viewBox`，杜绝压徽章或贴边裁切。
-- **纯 Rust `chem-core::physchem` 单一事实源**：将拓扑分析、对称数、柔性度、Eyring 热分解、Joback–Stein–Brown 沸点、Yalkowsky UPPER 熔点与 Kapustinskii 晶格能完整下沉至纯 Rust，过滤非共价虚线键并升级 **3 轮 Weisfeiler–Lehman** 异构体安全缓存键（杜绝邻/对二氯苯、2-/3-戊酮碰撞）；236 例零查表基准保持 `MpMAE = 61.3 °C`、`BpMAE = 32.8 °C`、25 °C 相态准确率 `92.8% (219/236)`；前端画布/物化/几何面板接入 `useSyncExternalStore` 实时响应异步 GNN 更新。
+- **统一底部合并标注 `kΠₘⁿ + ...` 与严格全分子单环门控**：基于全分子重原子共价拓扑独立环数 $R = E - V + C$ 严格判定落位——仅当整个分子/离子有且仅有 1 个环（`molRingCount === 1`）且仅含单个环内 $\pi$ 体系（如苯/吡啶/氯苯 `Π₆⁶`、吡咯/呋喃/噻吩/`Cp⁻` `Π₅⁶`、环丙烯正离子 `Π₃²`、䓬正离子 `Π₇⁶`）时才标注于环心；其余所有多环、稠环、桥环、单键连接多环、茂金属、取代芳烃（如苯甲酸根、硝基苯）、开链离域体系及多组分体系统一合并为体系正下方的一行表达式，按 `(centers DESC, piElectrons DESC)` 排序并将相同项合并为 `kΠₘⁿ`（`k === 1` 省略系数），以 ` + ` 连接（如荧蒽 `Π₁₀¹⁰ + Π₆⁶`、联苯/联苯烯/芴 `2Π₆⁶`、三联苯 `3Π₆⁶`、二茂铁 `2Π₅⁶`、苯甲酸根/硝基苯 `Π₆⁶ + Π₃⁴`、苯并芘 `2Π₁₀¹⁰`）；`MoleculeSvg` 包围盒测宽与渲染管线同步支持多术语逐项上下标垂直对齐。
+- **广义 Clar 规则统一非六元芳环**：在顶点不相交最大 $6\pi$ 六隅体覆盖中引入「六元碳环 > 六元杂芳环 > 五元杂芳环」权重优先级（如吲哚/苯并呋喃/苯并噻吩/嘌呤 `Π₉¹⁰` 仅在六元环画圆、五元环保留定域双键；咔唑 `Π₁₃¹⁴` 两侧苯环画圆、中间吡咯留空），同时保留非 $6\pi$ 的 $4n+2$ 外周连续离域弧（如薁 `Π₁₀¹⁰`）。
+- **严谨档非环共轭扩展与三维共面门控**：支持对称杂原子混合奇数中心离域体系（如乙酰丙酮负离子 `acac⁻` 标注 `Π₅⁶`），同时依 IUPAC GR-6.5 严格保持不对称单羰基烯醇负离子（`C=C-O⁻`）、酰胺（`CH₃CONH₂`）及中性偶数中心多烯（丁二烯、己三烯）为定域双键；存在有效 3D 坐标且四原子扭转角偏离平面 $> 40^\circ$ 时自动断开共轭。
+- **54 分子全覆盖核验与实机截图刷新**：通过 54 类 $\pi$ 体系分子全量审计（**`54 / 54 PASS`**）与 3 张 6×3 高清展板图（单环/离子、稠环/广义 Clar、多环合并/非环与阴性对照）逐项目检，刷新 `v1.3.2` 架构图与全部 README 实机截图；TS 回归 **`187 / 187 PASS`** 与 Rust `chem-core` **`61 / 61 PASS`** 全绿。
+
+<details>
+<summary><strong>v1.3.1 更新摘要</strong></summary>
+
+- **方案一连通共轭体系 `Πₘⁿ` 统计与零隐藏落位**：保留 Clar 六隅体迁移箭头与局域双键精度，统一按「整个连通共轭体系」核算 `Πₘⁿ`，取消隐藏阈值；采用精确 AABB-线段避碰、最小惩罚兜底与外扩 `viewBox`，杜绝压徽章或贴边裁切。
+- **纯 Rust `chem-core::physchem` 单一事实源**：将拓扑分析、对称数、柔性度、Eyring 热分解、Joback–Stein–Brown 沸点、Yalkowsky UPPER 熔点与 Kapustinskii 晶格能完整下沉至纯 Rust，过滤非共价虚线键并升级 **3 轮 Weisfeiler–Lehman** 异构体安全缓存键；236 例零查表基准保持 `MpMAE = 61.3 °C`、`BpMAE = 32.8 °C`、25 °C 相态准确率 `92.8% (219/236)`；前端画布/物化/几何面板接入 `useSyncExternalStore` 实时响应异步 GNN 更新。
 - **`ReactionSession` 渐进会话与零生产 `.unwrap()`**：为 `ReactionSession` 派生 `Serialize/Deserialize` 并经 WASM/前端 `runReactionSessionAsync` 串联；清零 Rust 生产路径全部 6 处 `.unwrap()`；修复 `release-retry.yml` 对 GitHub hosted runner 获取超时的自动重试判定。
-- **基准、图文与门禁**：刷新 `v1.3.1` 架构图与全部 15 张实机截图（修复 `¹⁹²Pt` 多选栏遮挡与移动端旧页签）；100 例 Held-out 反应基准正例 Top-1 `100%`、阴性 FPR `0%`（纯 Rust `p50 = 4.01 ms`）；TS 回归 **`187 / 187 PASS`** 与 Rust 单测 **`61 / 61 PASS`** 全绿。
+
+</details>
 
 ---
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.3.1 现代简洁架构：二层整栏页签工作区、chem-core L-BFGS/SMIRKS 内核、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.3.2 现代简洁架构：二层整栏页签工作区、chem-core L-BFGS/SMIRKS 内核、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
-![Carbene v1.3.1 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
+![Carbene v1.3.2 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
-![Carbene v1.3.1 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.3.2 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.3.1 2D 高配位排布、0.10L̄ 紧凑多键与纯实线内切圆弧大 π 键、1.0 px 默认线宽、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.3.2 2D 高配位排布、0.10L̄ 紧凑多键与纯实线内切圆弧大 π 键、1.0 px 默认线宽、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
 
-![Carbene v1.3.1 新特性展板：Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、六螺烯前景 3 粗键与无 Halo 平行断口 (M)、开放锯齿离域链完整圆弧直连 CH₂CH=CHCH=CHCH=CH₂⁺、二茂铁 η⁵ 透视夹心与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
+![Carbene v1.3.2 新特性展板：广义 Clar、统一底部 kΠₘⁿ 合并标注（二茂铁 2Π₅⁶ / 六螺烯 Π₂₆²⁶）、Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、开放锯齿离域链 Π₇⁶ 与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
 
-![Carbene v1.3.1 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
+<details>
+<summary><strong>展开查看 v1.3.2 全量 54 分子大 π 体系核验组图（3 张 6×3 高清展板，54 / 54 PASS）</strong></summary>
 
-![Carbene v1.3.1 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
+![v1.3.2 展板 1/3：单环、杂芳单环、芳香离子与取代苯（18 个分子，严格全分子 R=1 环内 Πₘⁿ）](docs/assets/pi-v132-board-1-mono-and-ions.png)
 
-![Carbene v1.3.1 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 绘图参数」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
+![v1.3.2 展板 2/3：稠环、广义 Clar 杂芳环与大稠环（18 个分子，薁 Π₁₀¹⁰ / 荧蒽 Π₁₀¹⁰ + Π₆⁶ / 吲哚 Π₉¹⁰ / 咔唑 Π₁₃¹⁴ / 晕苯 Π₂₄²⁴）](docs/assets/pi-v132-board-2-fused-clar.png)
 
-![Carbene v1.3.1 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 绘图参数」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
+![v1.3.2 展板 3/3：单键连接多环 kΠₘⁿ 合并、茂金属、严谨档非环离域（含 acac⁻ Π₅⁶）与 4 例阴性对照（18 个分子）](docs/assets/pi-v132-board-3-merged-acyclic.png)
 
-![Carbene v1.3.1 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5×–2.0× 粗细倍率滑块与默认语言设置）](docs/assets/screenshot-settings.png)
+</details>
 
-![Carbene v1.3.1 6 标签页浅色图文说明文档：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
+![Carbene v1.3.2 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
+
+![Carbene v1.3.2 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
+
+![Carbene v1.3.2 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 绘图参数」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
+
+![Carbene v1.3.2 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 绘图参数」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
+
+![Carbene v1.3.2 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5×–2.0× 粗细倍率滑块与默认语言设置）](docs/assets/screenshot-settings.png)
+
+![Carbene v1.3.2 6 标签页浅色图文说明文档：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.3.1 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.3.2 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
 </p>
 
-![Carbene v1.3.1 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
+![Carbene v1.3.2 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
 
 ---
 
@@ -476,9 +496,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **Tier 1 离线核心数据库（v2.0.0，`carbene_core.sqlite`）**：桌面端支持读取 `<data_dir>/kb/carbene_core.sqlite`（内置在 Release 全量便携包/安装包中，或可在百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip` 安装），收录 **567,468 条去重物质**（Tier 0 + 557,468 PubChemLite `2026-05-29` Tier 1，含结构化 `GHS 码` 与 `XLogP`）及 **12 张开源化学参考表**（NASA Glenn CEA 无机热力学 2,030 条、标准电极电势 E° 98 条、K<sub>sp</sub>、pK<sub>a</sub>、溶剂 NMR 残留峰、IR/NMR 参考等）。经 256 MB mmap 与严格索引改造，预热检索仅 **`0.46–0.99 ms`**。
 - **PubChem 在线兜底**：离线未收录的极冷门物质自动联网检索 PubChem（覆盖 1.19 亿化合物 + GHS 安全摘要，中文名经 Wikidata 自动映射）。
 
-![Carbene v1.3.1「添加物质到画布」：5×20 网格展示三维分类（单质/无机物/有机物/混合物 · 用途角色 · 气态/液态/固态/水溶液）、97 项常用溶液与 GHS 标签](docs/assets/screenshot-quick-add.png)
+![Carbene v1.3.2「添加物质到画布」：5×20 网格展示三维分类（单质/无机物/有机物/混合物 · 用途角色 · 气态/液态/固态/水溶液）、97 项常用溶液与 GHS 标签](docs/assets/screenshot-quick-add.png)
 
-![Carbene v1.3.1 统一「百科图谱」（物质百科 + 50 套精绘机理 + 189 条反应机理库），并与「添加物质」双向联动](docs/assets/screenshot-encyclopedia.png)
+![Carbene v1.3.2 统一「百科图谱」（物质百科 + 50 套精绘机理 + 189 条反应机理库），并与「添加物质」双向联动](docs/assets/screenshot-encyclopedia.png)
 
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
 - 不内置任何私有 Key；所有密钥仅保存于本机 `data/config.json`。
@@ -548,12 +568,21 @@ Carbene is an open-source, **local-first desktop chemistry workbench** built wit
 
 Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
 
-### What's New in v1.3.1
+### What's New in v1.3.2
 
-- **Scheme 1 Connected-System `Πₘⁿ` Accounting & Zero-Hide Placement**: Keeps Clar sextets, migration arrows, and localized double bonds intact while unifying `Πₘⁿ` accounting to the entire connected conjugated system—single closed rings/perimeters (benzene `Π₆⁶`, cyclopropenyl cation `Π₃²`, azulene `Π₁₀¹⁰`) render inside (escaping metallocene η-coordination lines when needed), whereas multi-ring Clar systems (naphthalene `Π₁₀¹⁰`, anthracene/phenanthrene `Π₁₄¹⁴`, `[6]helicene` `Π₂₆²⁶`, `[7]acene` `Π₃₀³⁰`, Chichibabin `Π₃₈³⁸`) and acyclic/star anions (`Na₂SO₄`, `Na₂S₂O₃`) render directly below with **zero hide threshold**, exact AABB-segment bond/bracket collision avoidance, minimum-penalty fallback, and expanded card `viewBox` bounds.
-- **Pure-Rust `chem-core::physchem` Single Source of Truth**: Ported the complete first-principles topology/symmetry/flexibility/Eyring `Td`/Joback–Stein–Brown/Yalkowsky-UPPER/Kapustinskii estimator to pure Rust, stripping duplicated TS code (~1,100 lines removed), filtering non-covalent dashed bonds, and upgrading to a **3-round Weisfeiler–Lehman** cache key (eliminating positional isomer collisions). Benchmarks match `MpMAE = 61.3 °C`, `BpMAE = 32.8 °C`, and `92.8% (219/236)` 25 °C phase accuracy. UI panels now subscribe cleanly via `useSyncExternalStore`.
+- **Unified Bottom `kΠₘⁿ + ...` Summary & Strict Whole-Molecule Monocyclic Gate**: Uses the whole-molecule heavy-atom covalent Euler ring count $R = E - V + C$ (`molRingCount`) to govern label placement—only strictly monocyclic molecules/ions (`molRingCount === 1`) with a single inside-ring $\pi$ system (benzene/pyridine/chlorobenzene `Π₆⁶`, pyrrole/furan/thiophene/`Cp⁻` `Π₅⁶`, cyclopropenyl `Π₃²`, tropylium `Π₇⁶`) render inside the ring. All other multi-ring, fused, bridged, single-bond-linked, metallocene, substituted-aromatic (`benzoate`, `nitrobenzene`), acyclic, and multi-component species merge into a single `below-system` expression sorted by `(centers DESC, piElectrons DESC)` with identical terms folded as `kΠₘⁿ` (omitting `k` when `k === 1`) and joined by ` + ` (e.g. fluoranthene `Π₁₀¹⁰ + Π₆⁶`, biphenyl/biphenylene/fluorene `2Π₆⁶`, terphenyl `3Π₆⁶`, ferrocene `2Π₅⁶`, benzoate/nitrobenzene `Π₆⁶ + Π₃⁴`, benzopyrene `2Π₁₀¹⁰`). `MoleculeSvg` bounding-box measurement and SVG layout now render vertically stacked superscripts/subscripts on every term.
+- **Generalized Clar Rule Across Heterocycles**: Prioritizes vertex-disjoint 6π sextet coverage by `6-membered carbocycle > 6-membered heterocycle > 5-membered heterocycle` (e.g. indole/benzofuran/benzothiophene/purine `Π₉¹⁰` draw the circle in the 6-ring and keep localized double bonds in the 5-ring; carbazole `Π₁₃¹⁴` places circles on the two outer benzene rings), while retaining continuous outer perimeter arcs for non-6π `4n+2` perimeters such as azulene (`Π₁₀¹⁰`).
+- **Rigorous Acyclic Conjugation & 3D Coplanarity Gate**: Supports symmetric heteroatom-mixed odd-center delocalization (such as `acac⁻` `Π₅⁶`) while keeping asymmetric single-carbonyl enolates (`C=C-O⁻`), amides (`CH₃CONH₂`), and neutral even-center polyenes (butadiene, hexatriene) strictly localized per IUPAC GR-6.5; breaks conjugation whenever valid 3D coordinates exhibit a four-atom torsion deviation `> 40°` from planarity.
+- **54-Molecule Audit & Refreshed v1.3.2 Visuals**: Verified **`54 / 54 PASS`** across all $\pi$-system categories with three 6×3 showcase boards embedded in `docs/assets/`, regenerated the `v1.3.2` architecture diagram and all 15 README screenshots, and confirmed **`187 / 187` TS** and **`61 / 61` Rust `chem-core`** tests passing.
+
+<details>
+<summary><strong>What's New in v1.3.1</strong></summary>
+
+- **Scheme 1 Connected-System `Πₘⁿ` Accounting & Zero-Hide Placement**: Keeps Clar sextets, migration arrows, and localized double bonds intact while unifying `Πₘⁿ` accounting to the entire connected conjugated system with zero hide threshold, exact AABB-segment bond/bracket collision avoidance, minimum-penalty fallback, and expanded card `viewBox` bounds.
+- **Pure-Rust `chem-core::physchem` Single Source of Truth**: Ported the complete first-principles topology/symmetry/flexibility/Eyring `Td`/Joback–Stein–Brown/Yalkowsky-UPPER/Kapustinskii estimator to pure Rust, filtering non-covalent dashed bonds and upgrading to a **3-round Weisfeiler–Lehman** cache key. Benchmarks match `MpMAE = 61.3 °C`, `BpMAE = 32.8 °C`, and `92.8% (219/236)` 25 °C phase accuracy. UI panels now subscribe cleanly via `useSyncExternalStore`.
 - **Progressive `ReactionSession`, Zero Production `.unwrap()` & CI Hardening**: Wired serializable `ReactionSession` through WASM and `runReactionSessionAsync`, removed all 6 remaining production Rust `.unwrap()` sites, and fixed `release-retry.yml` to detect unacquired hosted runner timeouts.
-- **Refreshed Docs & Verification**: Regenerated the `v1.3.1` architecture diagram and all 15 screenshots; **`187 / 187` TS regression tests**, **`61 / 61` Rust unit tests**, and **`100 / 100` held-out reaction benchmark (`0% FPR`, `p50 = 4.01 ms`)** pass.
+
+</details>
 
 ### What's New in v1.0.1
 

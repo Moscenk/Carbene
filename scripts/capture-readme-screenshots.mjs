@@ -9,9 +9,9 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..');
 const distDir = path.join(repoRoot, 'dist');
 const assetsDir = path.join(repoRoot, 'docs', 'assets');
-const HOST = 'localhost';
-const PORT = 4194;
-const CDP_PORT = 9244;
+const HOST = '127.0.0.1';
+const PORT = 0;
+const CDP_PORT = 19244;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -57,7 +57,7 @@ function startStaticServer() {
       fs.createReadStream(fullPath).pipe(res);
     });
     server.on('error', reject);
-    server.listen(PORT, HOST, () => resolve(server));
+    server.listen(PORT, HOST, () => resolve({ server, port: server.address().port }));
   });
 }
 
@@ -130,7 +130,7 @@ async function waitForCdp(port, timeoutMs = 15000) {
 async function main() {
   const browser = findBrowser();
   if (!browser) throw new Error('No Edge/Chrome found');
-  const server = await startStaticServer();
+  const { server, port } = await startStaticServer();
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbene-shot2-'));
   const proc = spawn(
     browser,
@@ -161,7 +161,7 @@ async function main() {
       mobile: false,
     });
 
-    await cdp.send('Page.navigate', { url: `http://${HOST}:${PORT}/` });
+    await cdp.send('Page.navigate', { url: `http://${HOST}:${port}/` });
     await sleep(3200);
     await cdp.evalJs(`document.fonts?.ready`);
 
@@ -432,7 +432,7 @@ async function main() {
       coordCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.3.1 · 2D 高配位排布、0.10L̄ 紧凑多键与方案一连通体系 Πₘⁿ、富勒烯与 IF₇ 零警告核验',
+      'Carbene v1.3.2 · 2D 高配位排布、0.10L̄ 紧凑多键、统一底部 Πₘⁿ 汇总与富勒烯 / IF₇ 零警告核验',
       '默认 1.0px 细线宽 · 0.10L̄ 紧凑间距 · 纯实线内切圆弧 · 1:1 Clar 迁移箭头',
       4,
       2,
@@ -441,14 +441,14 @@ async function main() {
     );
 
     // =========================================================================
-    // 12. 【新增】Clar 开壳自由基、大 π 键与结构简式直译新功能 2×3 展板
+    // 12. 【新增】Clar 开壳自由基、广义 Clar、统一底部 kΠₘⁿ 合并与结构简式直译 2×3 展板
     // =========================================================================
     const clarSpecs = [
       { title: '齐齐巴宾烃 (Chichibabin)', sub: 'Tarjan 桥边门控 · 开壳双自由基 (4→6 六隅体)', query: 'C(=C1C=CC(=C2C=CC(=C(c3ccccc3)c3ccccc3)C=C2)C=C1)(c1ccccc1)c1ccccc1', lp: false },
       { title: '并七苯 ([7]Acene)', sub: '线性并苯 n ≥ 7 · Clar 开壳双自由基 (1→2 六隅体)', query: 'c1ccc2cc3cc4cc5cc6cc7ccccc7cc6cc5cc4cc3cc2c1', lp: false },
-      { title: '六螺烯 ([6]Helicene)', sub: '螺旋手性 (M) · 无 Halo 交叉断口 · Clar 26π', query: 'c1ccc2c(c1)ccc3c2c4c(cc3)ccc5c4c6ccccc6cc5', lp: false, cip: true },
-      { title: 'CH₂CH=CHCH=CHCH=CH₂⁺', sub: '结构简式直译 · 开放 7c-6π 锯齿离域弧', query: 'CH₂CH=CHCH=CHCH=CH₂⁺', lp: false },
-      { title: '二茂铁 Fe(η⁵-C₅H₅)₂', sub: '茂金属 η⁵ 透视夹心 · 纯实线椭圆离域', query: '[Fe+2].[cH-]1cccc1.[cH-]1cccc1', lp: false },
+      { title: '六螺烯 ([6]Helicene)', sub: '螺旋手性 (M) · 无 Halo 交叉断口 · 底部汇总 Π₂₆²⁶', query: 'c1ccc2c(c1)ccc3c2c4c(cc3)ccc5c4c6ccccc6cc5', lp: false, cip: true },
+      { title: 'CH₂CH=CHCH=CHCH=CH₂⁺', sub: '结构简式直译 · 开放 7c-6π 锯齿离域弧 Π₇⁶', query: 'CH₂CH=CHCH=CHCH=CH₂⁺', lp: false },
+      { title: '二茂铁 Fe(η⁵-C₅H₅)₂', sub: '茂金属 η⁵ 透视夹心 · 统一底部合并 2Π₅⁶', query: '[Fe+2].[cH-]1cccc1.[cH-]1cccc1', lp: false },
       { title: '氯离子 ³⁵Cl⁻ (8e)', sub: '8e 紧凑成对孤对电子 · 自动避让左上质量数角标', query: '[35Cl-]', lp: true },
     ];
     const clarCards = [];
@@ -457,8 +457,8 @@ async function main() {
       clarCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.3.1 · Clar 开壳自由基、无 Halo 平行断口、锯齿离域链与连通体系 Πₘⁿ 零隐藏标注',
-      '第一性原理图论门控 · R/S & E/Z & P/M · 默认 1.0px 线宽 · 0.10L̄',
+      'Carbene v1.3.2 · 广义 Clar、统一底部 kΠₘⁿ 合并标注、无 Halo 平行断口与严谨档非环离域',
+      '全分子 R=1 严格单环环心 · 其余统一底部 kΠₘⁿ + … · 默认 1.0px 线宽 · 0.10L̄',
       3,
       2,
       clarCards,
