@@ -51,7 +51,8 @@ import {
 } from '../src/kernel/physicalStateEngine';
 import { compareSemverStrings } from '../src/kernel/kernelBridge';
 import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
-import { BOND_LEN, buildForceShowCarbonSet, clean2DCoordinatesWithOcl, expandGraphHydrogensForDisplay, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { BOND_LEN, buildForceShowCarbonSet, canonicalizeOddZigzagOrientation, clean2DCoordinatesWithOcl, computeAtomLabelLayout, expandGraphHydrogensForDisplay, getAtomTypographyMetrics, getStandardDrawingMetrics, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { resolveMoleculeBadgePlacements } from '../src/editor2d/labelCollisionResolver';
 import { smilesTo2DMolfileWorker } from '../src/services/oclWorkerClient';
 import {
   classifySubstance,
@@ -13622,6 +13623,184 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #187：v1.3.1 方案一连通体系 Πₘⁿ + 零隐藏外扩 viewBox + 纯 Rust physchem/WL-3 + ReactionSession',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #188：标准化 0.1/1/n 2D 参数 + 杂芳环 CH 隐藏 + 广义大 Clar（Glidewell-Lloyd / EzReson / 线性累积三原子 N₃⁻）+ 环外分摊电荷
+  try {
+    const tm1 = getAtomTypographyMetrics(1);
+    const dm1 = getStandardDrawingMetrics(tm1, BOND_LEN, 1);
+    if (
+      Math.abs(tm1.H_cap - 0.7 * tm1.F) > 1e-6 ||
+      Math.abs(tm1.pad - 0.2 * tm1.F) > 1e-6 ||
+      Math.abs(tm1.lpDotRadius - 0.1 * tm1.F) > 1e-6 ||
+      Math.abs(dm1.chargeRadiusSingle - 0.5 * tm1.F) > 1e-6 ||
+      Math.abs(dm1.chargeRadiusMulti - 0.6 * tm1.F) > 1e-6 ||
+      Math.abs(dm1.delocGap - 0.1 * BOND_LEN) > 1e-6
+    ) {
+      throw new Error(`Standardized 2D metrics mismatch: tm=${JSON.stringify(tm1)}, dm=${JSON.stringify(dm1)}`);
+    }
+
+    // 杂芳环碳原子不得强制显 C/CH；含碳无机物 CO₂ / CO₃²⁻ / HCOO⁻ 仍必须显 C
+    for (const smi of ['c1c[nH]cn1', 'c1cocn1', 'c1cscn1', 'c1cncnc1', 'c1ncncn1', 'c1ncc2[nH]cnc2n1']) {
+      const g = parseSmilesV08(smi);
+      const forced = buildForceShowCarbonSet(g);
+      const forcedC = Array.from(forced).filter((id) => g.atoms.find((a) => a.id === id)?.atomic_num === 6);
+      if (forcedC.length > 0) {
+        throw new Error(`Heterocycle ${smi} forced carbon label(s): ${forcedC.join(',')}`);
+      }
+    }
+    for (const smi of ['O=C=O', '[O-]C(=O)[O-]', 'O=C[O-]']) {
+      const g = parseSmilesV08(smi);
+      const forced = buildForceShowCarbonSet(g);
+      if (forced.size === 0) {
+        throw new Error(`Inorganic carbon species ${smi} failed to force C label`);
+      }
+    }
+
+    // 广义大 Clar 规则检查
+    const tt = analyzeDelocalizedPiSystems(parseSmilesV08('c1csc2ccsc12'));
+    const ttLbl = tt.piSystemLabels[0];
+    if (tt.aromaticRings.length < 1 || !ttLbl || ttLbl.centers !== 8 || ttLbl.piElectrons !== 10) {
+      throw new Error(`thieno[3,2-b]thiophene mismatch: rings=${tt.aromaticRings.length}, lbl=${JSON.stringify(ttLbl)}`);
+    }
+
+    const bphReal = analyzeDelocalizedPiSystems(parseSmilesV08('c1ccc2c(c1)c3ccccc32'));
+    const bphSizes = bphReal.aromaticRings.map((r) => r.size).sort((a, b) => a - b);
+    if (bphSizes.join(',') !== '6,6') {
+      throw new Error(`biphenylene Clar should select two 6-rings (avoiding central 4-ring): got [${bphSizes.join(',')}]`);
+    }
+
+    const az = analyzeDelocalizedPiSystems(parseSmilesV08('c1ccc2cccc2cc1'));
+    const azLbl = az.piSystemLabels[0];
+    if (!azLbl || azLbl.centers !== 10 || azLbl.piElectrons !== 10) {
+      throw new Error(`azulene mismatch: ${JSON.stringify(azLbl)}`);
+    }
+
+    // Unified Grand Clar: benzo[a]azulene (6-5-7) picks 6-ring Clar sextet (not giant 14-ring)
+    const baG = parseSmilesV08('c1ccc2c(c1)cc3cccccc23');
+    const baRes = analyzeDelocalizedPiSystems(baG);
+    const baHas6 = baRes.aromaticRings.some((r) => r.size === 6);
+    const baHas14 = baRes.aromaticRings.some((r) => r.size >= 14);
+    if (!baHas6 || baHas14) {
+      throw new Error(`benzo[a]azulene Clar mismatch: rings=${JSON.stringify(baRes.aromaticRings.map((r) => r.size))}`);
+    }
+
+    // E-acac⁻ keeps Π₅⁶ even when unoptimized/twisted 3D coordinates are attached
+    const eAcacG = parseSmilesV08('C/C(=C\\C(=O)C)/[O-]');
+    eAcacG.atoms.forEach((a, idx) => {
+      a.pos_3d = idx <= 2 ? [idx * 1.4, 0, 0] : [idx * 1.4, 1.0, (idx % 2 === 0 ? 1.5 : -1.5)];
+    });
+    const eAcacRes = analyzeDelocalizedPiSystems(eAcacG);
+    const eAcacLbl = eAcacRes.piSystemLabels[0];
+    if (!eAcacLbl || eAcacLbl.centers !== 5 || eAcacLbl.piElectrons !== 6) {
+      throw new Error(`E-acac- with twisted 3D lost delocalization: ${JSON.stringify(eAcacLbl)}`);
+    }
+
+    const bnG = parseSmilesV08('B1NC2=CC=CC=C2C=C1');
+    const bnOk = analyzeDelocalizedPiSystems(bnG);
+    if (bnOk.aromaticRings.length < 1) {
+      throw new Error('BN-naphthalene should detect at least 1 aromatic ring (all-C 6-ring)');
+    }
+    const hasAllC = bnOk.aromaticRings.some((r) =>
+      r.atomIds.every((id) => bnG.atoms.find((a) => a.id === id)?.atomic_num === 6)
+    );
+    if (!hasAllC) {
+      throw new Error('BN-naphthalene should prefer all-C 6-ring over BN ring');
+    }
+
+    // Triangulene (exact C22H12, 6 fused 6-rings, non-Kekule frustrated diradical)
+    const triG = parseSmilesV08('[CH](C=CC1=C2)C([CH]3)=C1C1=C4C2=CC=CC4=CC2=CC=CC3=C12');
+    const triRes = analyzeDelocalizedPiSystems(triG);
+    const triLbl = triRes.piSystemLabels[0];
+    if (
+      (triRes.openShellClar?.radicalAtomIds.length ?? 0) !== 2 ||
+      !triLbl ||
+      triLbl.centers !== 22 ||
+      triLbl.piElectrons !== 22
+    ) {
+      throw new Error(
+        `triangulene mismatch: rad=${triRes.openShellClar?.radicalAtomIds.length ?? 0}, lbl=${JSON.stringify(triLbl)}`
+      );
+    }
+
+    // N₃⁻ linear cumulene (both [N-]=[N+]=[N-] and asymmetric [N-2][N+]#N emit 2Π₃⁴)
+    const n3G = parseSmilesV08('[N-]=[N+]=[N-]');
+    const n3Res = analyzeDelocalizedPiSystems(n3G);
+    const n3Grp = n3Res.acyclicGroups.find((g) => g.isLinearCumulene);
+    const n3Lbl = n3Res.piSystemLabels[0];
+    if (!n3Grp || n3Grp.centers !== 3 || n3Grp.piElectrons !== 4 || n3Lbl?.formula !== '2Π₃⁴') {
+      throw new Error(`N3- linear cumulene mismatch: grp=${JSON.stringify(n3Grp)}, lbl=${JSON.stringify(n3Lbl)}`);
+    }
+    const n3Asym = analyzeDelocalizedPiSystems(parseSmilesV08('[N-2][N+]#N'));
+    if (n3Asym.piSystemLabels[0]?.formula !== '2Π₃⁴') {
+      throw new Error(`Asymmetric N3- mismatch: ${JSON.stringify(n3Asym.piSystemLabels[0])}`);
+    }
+
+    // Odd-length alternating zigzag orientation: flips W-shape to M-shape, refuses top-heavy substituent flip
+    const pentW = parseSmilesV08('[CH2-]C=CC=C');
+    const pentCoords: Record<number, [number, number]> = {};
+    pentW.atoms.forEach((a, i) => {
+      pentCoords[a.id] = [i * 55, i % 2 === 0 ? 0 : 32]; // ends UP (W-shape)
+    });
+    const flippedPent = canonicalizeOddZigzagOrientation(pentW.atoms, pentW.bonds, pentCoords);
+    if (!flippedPent || pentCoords[pentW.atoms[0].id][1] <= pentCoords[pentW.atoms[1].id][1]) {
+      throw new Error(`Expected W-shaped pentadienyl to flip to M-shape (flipped=${flippedPent})`);
+    }
+    const pentSubst = parseSmilesV08('[CH2-]C=C(c1ccccc1)C=C');
+    const pentSubCoords: Record<number, [number, number]> = {};
+    const chainAtomIds = pentSubst.atoms.slice(0, 3).map((a) => a.id);
+    // Build explicit W-shape coordinates for the 5-atom chain with bulky substituents BELOW axis
+    pentSubst.atoms.forEach((a, i) => {
+      pentSubCoords[a.id] = [i * 55, i < 5 ? (i % 2 === 0 ? 0 : 32) : 120];
+    });
+    const flippedHeavy = canonicalizeOddZigzagOrientation(pentSubst.atoms, pentSubst.bonds, pentSubCoords);
+    if (flippedHeavy) {
+      throw new Error(`Expected bulky downward substituents to prevent top-heavy flip (chain=${chainAtomIds.length})`);
+    }
+
+    // 全碳芳香环离子 (C₃H₃⁺, Cp⁻, C₇H₇⁺) 环外分摊电荷徽章不得落入环内
+    for (const smi of ['c1[cH+]c1', '[cH-]1cccc1', 'c1ccc[cH+]cc1']) {
+      const g = parseSmilesV08(smi);
+      const r = analyzeDelocalizedPiSystems(g);
+      const ring = r.aromaticRings[0];
+      if (!ring) throw new Error(`${smi}: missing aromatic ring`);
+      const ringPts = ring.atomIds.map((id) => g.atoms.find((a) => a.id === id)!.pos_2d);
+      const rcx = ringPts.reduce((s, p) => s + p[0], 0) / ringPts.length;
+      const rcy = ringPts.reduce((s, p) => s + p[1], 0) / ringPts.length;
+      const layouts = new Map(g.atoms.map((a) => [a.id, computeAtomLabelLayout(a, [], [], false, 1)]));
+      const reqs = ring.atomIds.map((id) => {
+        const pos = g.atoms.find((a) => a.id === id)!.pos_2d;
+        return {
+          atomId: id,
+          kind: 'charge' as const,
+          width: dm1.chargeRadiusMulti * 2,
+          height: dm1.chargeRadiusMulti * 2,
+          baseRadius: tm1.pad + dm1.badgeClearance + dm1.chargeRadiusMulti,
+          preferAngle: Math.atan2(pos[1] - rcy, pos[0] - rcx),
+        };
+      });
+      const placed = resolveMoleculeBadgePlacements(g, layouts, new Map(), reqs, 1, { ringPolygons: [ringPts] });
+      for (const id of ring.atomIds) {
+        const p = placed.get(`${id}:charge`);
+        if (!p) throw new Error(`${smi}: badge missing for atom ${id}`);
+        const atomPos = g.atoms.find((a) => a.id === id)!.pos_2d;
+        if (Math.hypot(p.x - rcx, p.y - rcy) <= Math.hypot(atomPos[0] - rcx, atomPos[1] - rcy)) {
+          throw new Error(`${smi}: charge badge fell inside ring for atom ${id}`);
+        }
+      }
+    }
+
+    results.push({
+      name: '回归测试 #188：标准化 0.1/1/n 参数 + 杂芳环 CH 隐藏 + 广义大 Clar + N₃⁻ + 环外分摊电荷',
+      ok: true,
+      detail: `H_cap=${tm1.H_cap.toFixed(2)} | pad=${tm1.pad.toFixed(2)} | tt=${ttLbl.formula} | bph=[${bphSizes.join(',')}] | az=${azLbl.formula} | bnRings=${bnOk.aromaticRings.length} | triRad=${triRes.openShellClar?.radicalAtomIds.length ?? 0} | N3-=${n3Grp.formula}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #188：标准化 0.1/1/n 参数 + 杂芳环 CH 隐藏 + 广义大 Clar + N₃⁻ + 环外分摊电荷',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

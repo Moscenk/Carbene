@@ -10,10 +10,10 @@ export const BOND_LEN = 64;
 export const ARIAL_FONT_FAMILY = "var(--cb-font-sans, 'Sarasa UI SC', sans-serif)";
 export const BASE_ATOM_FONT_SIZE = 14;
 export const BASE_SUB_FONT_SIZE = 9;
-/** Arial Regular CapHeight / unitsPerEm = 1467 / 2048 ≈ 0.72 */
-export const ARIAL_CAP_HEIGHT_RATIO = 0.72;
-/** 文字外缘呼吸间隙 p = 0.24 F */
-export const LABEL_PAD_RATIO = 0.24;
+/** Arial/Sarasa CapHeight ratio (standardized to 0.7 = 7/10 F) */
+export const ARIAL_CAP_HEIGHT_RATIO = 0.7;
+/** 文字外缘呼吸间隙 p = 0.2 F (standardized to 1/5 F) */
+export const LABEL_PAD_RATIO = 0.2;
 
 const ARIAL_CHAR_WIDTH_RATIO: Record<string, number> = {
   A: 0.67, B: 0.67, C: 0.72, D: 0.72, E: 0.67, F: 0.61, G: 0.78, H: 0.72, I: 0.28,
@@ -40,9 +40,52 @@ export function getAtomTypographyMetrics(scale = 1) {
   const F_sub = BASE_SUB_FONT_SIZE * s;
   const H_cap = ARIAL_CAP_HEIGHT_RATIO * F;
   const pad = LABEL_PAD_RATIO * F;
-  const lpDotRadius = 0.12 * F;
+  const lpDotRadius = 0.1 * F;
   const lpPairHalfSep = 1.5 * lpDotRadius;
   return { scale: s, F, F_sub, H_cap, pad, lpDotRadius, lpPairHalfSep };
+}
+
+export interface StandardDrawingMetrics {
+  delocGap: number;
+  lpClearance: number;
+  metalStarOutOffset: number;
+  metalStarBaseShift: number;
+  chargeRadiusSingle: number;
+  chargeRadiusMulti: number;
+  badgeClearance: number;
+  pillHeight: number;
+  pillPadX: number;
+  bracketPad: number;
+  bracketArmMin: number;
+  bracketArmMax: number;
+  bracketChargeGap: number;
+  piGap: number;
+}
+
+/**
+ * 全站唯一标准化 2D 画布显示参数（仅使用 0.1 倍数与 1/n 整数分之一系数，零拍脑袋组合常数）。
+ */
+export function getStandardDrawingMetrics(
+  tm: ReturnType<typeof getAtomTypographyMetrics>,
+  avgBondLen = BOND_LEN,
+  targetStrokePx = 1
+): StandardDrawingMetrics {
+  return {
+    delocGap: 0.1 * avgBondLen * targetStrokePx,
+    lpClearance: 0.5 * tm.pad,
+    metalStarOutOffset: 0.2 * tm.pad,
+    metalStarBaseShift: 0.1 * tm.H_cap,
+    chargeRadiusSingle: 0.5 * tm.F,
+    chargeRadiusMulti: 0.6 * tm.F,
+    badgeClearance: 0.5 * tm.pad,
+    pillHeight: tm.F_sub + tm.pad,
+    pillPadX: 0.5 * tm.pad,
+    bracketPad: 2.0 * tm.pad,
+    bracketArmMin: 0.5 * tm.F,
+    bracketArmMax: 1.0 * tm.F,
+    bracketChargeGap: 0.5 * tm.pad,
+    piGap: 1.0 * tm.pad,
+  };
 }
 
 export function snapToStepDeg(
@@ -163,11 +206,19 @@ export function buildForceShowCarbonSet(graph: ChemGraph): Set<number> {
   const hasCC = new Set<number>();
   const nbrCoordsByAtom = new Map<number, Array<[number, number]>>();
   const nbrOrdersByAtom = new Map<number, number[]>();
+  const heavyAdj = new Map<number, number[]>();
+  for (const a of graph.atoms) {
+    if (a.atomic_num > 1) heavyAdj.set(a.id, []);
+  }
 
   for (const b of graph.bonds) {
     const u = atomById.get(b.from);
     const v = atomById.get(b.to);
     if (!u || !v) continue;
+    if (isCovalentStructuralBond(b) && u.atomic_num > 1 && v.atomic_num > 1) {
+      heavyAdj.get(u.id)?.push(v.id);
+      heavyAdj.get(v.id)?.push(u.id);
+    }
     if ((u.atomic_num === 6 && v.atomic_num === 1) || (v.atomic_num === 6 && u.atomic_num === 1)) {
       hasAnyCH = true;
     }
@@ -193,6 +244,30 @@ export function buildForceShowCarbonSet(graph: ChemGraph): Set<number> {
     }
   }
 
+  // 2-core pruning to find all atoms belonging to at least one covalent cycle
+  const degRem = new Map<number, number>();
+  const queue: number[] = [];
+  for (const [id, nbs] of heavyAdj.entries()) {
+    degRem.set(id, nbs.length);
+    if (nbs.length <= 1) queue.push(id);
+  }
+  const pruned = new Set<number>();
+  while (queue.length > 0) {
+    const u = queue.pop()!;
+    if (pruned.has(u)) continue;
+    pruned.add(u);
+    for (const v of heavyAdj.get(u) ?? []) {
+      if (pruned.has(v)) continue;
+      const nd = (degRem.get(v) ?? 0) - 1;
+      degRem.set(v, nd);
+      if (nd <= 1) queue.push(v);
+    }
+  }
+  const inCycle = new Set<number>();
+  for (const id of heavyAdj.keys()) {
+    if (!pruned.has(id)) inCycle.add(id);
+  }
+
   const isPureTwoCarbonHydrocarbon =
     carbonCount === 2 && graph.atoms.every((x) => x.atomic_num === 6 || x.atomic_num === 1);
   for (const a of graph.atoms) {
@@ -212,7 +287,8 @@ export function buildForceShowCarbonSet(graph: ChemGraph): Set<number> {
       result.add(a.id);
       continue;
     }
-    if (!hasCC.has(a.id)) {
+    // 环内碳（如咪唑/噁唑/噻唑/嘧啶/1,3,5-三嗪/嘌呤/苯并咪唑中夹在两杂原子间的环碳）保持纯键线式，不标 HC/CH
+    if (!hasCC.has(a.id) && !inCycle.has(a.id)) {
       result.add(a.id);
       continue;
     }
@@ -1931,7 +2007,9 @@ function cleanSingleComponent2DWithOcl(
     };
     const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, out, parityVerifier);
     const compactedChain = compactLongChain2DLayout(atoms, bonds, out, parityVerifier);
-    if (refinedRings || compactedChain) {
+    const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, out, BOND_LEN, parityVerifier);
+    const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, out, parityVerifier);
+    if (refinedRings || compactedChain || foldedU || flippedZigzag) {
       const nPts = Object.values(out);
       const rMinX = Math.min(...nPts.map((p) => p[0]));
       const rMaxX = Math.max(...nPts.map((p) => p[0]));
@@ -2014,6 +2092,7 @@ export function refineOclMolecule2DLayout(
   const atoms = Array.from({ length: n }, (_, i) => ({
     id: i + 1,
     atomic_num: mol.getAtomicNo(i),
+    formal_charge: mol.getAtomCharge(i),
   }));
   const bonds = Array.from({ length: m }, (_, bi) => {
     const bt = origBondTypes[bi];
@@ -2073,7 +2152,9 @@ export function refineOclMolecule2DLayout(
 
   const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, coords, parityVerifier);
   const compactedChain = compactLongChain2DLayout(atoms, bonds, coords, parityVerifier);
-  if (!refinedRings && !compactedChain) return false;
+  const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, coords, BOND_LEN, parityVerifier);
+  const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, coords, parityVerifier);
+  if (!refinedRings && !compactedChain && !foldedU && !flippedZigzag) return false;
 
   for (let i = 0; i < n; i++) {
     const p = coords[i + 1];
@@ -2091,10 +2172,237 @@ export function refineOclMolecule2DLayout(
  * 若某 sp² 中心原子同时连接两个单键 (u1, u2) 与一个端基双键 (=O / =S / =NH)，
  * 将端基双键严格摆放到 -(u1 + u2)/||u1 + u2|| 方向，消除 60° 挤压或共线台阶。
  */
+/**
+ * 将无环对称 β-二酮负离子（如 acac⁻: O=C(R)-CH=C(R)-O⁻）折叠为教科书标准平面 U 形顺顺构象：
+ * 5 个共轭原子（O–C–C–C–O）落在正六边形连续 5 个顶点上（键长 BOND_LEN），两端 R 取代基向外对称伸展。
+ */
+export function foldSymmetricBetaDiketonateUShape(
+  atoms: Array<{ id: number; atomic_num: number; formal_charge?: number }>,
+  bonds: Array<{ from: number; to: number; order: number; bond_style?: BondEdge['bond_style'] }>,
+  coords: Record<number, [number, number]>,
+  bondLen = BOND_LEN,
+  parityVerifier?: (cand: Record<number, [number, number]>) => boolean
+): boolean {
+  const atomById = new Map(atoms.map((a) => [a.id, a]));
+  const adj = new Map<number, Array<{ to: number; order: number }>>();
+  for (const a of atoms) {
+    if (a.atomic_num > 1) adj.set(a.id, []);
+  }
+  for (const b of bonds) {
+    if (!isCovalentStructuralBond(b as BondEdge)) continue;
+    if (adj.has(b.from) && adj.has(b.to)) {
+      adj.get(b.from)!.push({ to: b.to, order: b.order });
+      adj.get(b.to)!.push({ to: b.from, order: b.order });
+    }
+  }
+  // 找中心 C_mid：度 2、两邻接均为碳（C_l, C_r），且各自连有 1 个端基氧（一个 C=O，一个 C–O⁻ 或对称 C–O）
+  for (const aMid of atoms) {
+    if (aMid.atomic_num !== 6) continue;
+    const midNbs = adj.get(aMid.id) ?? [];
+    if (midNbs.length !== 2) continue;
+    const c1 = atomById.get(midNbs[0].to);
+    const c2 = atomById.get(midNbs[1].to);
+    if (!c1 || !c2 || c1.atomic_num !== 6 || c2.atomic_num !== 6) continue;
+    // 一单键一双键（或共振均化）
+    const oPair1 = (adj.get(c1.id) ?? []).find(
+      (e) => atomById.get(e.to)?.atomic_num === 8 && (adj.get(e.to)?.length ?? 0) === 1
+    );
+    const oPair2 = (adj.get(c2.id) ?? []).find(
+      (e) => atomById.get(e.to)?.atomic_num === 8 && (adj.get(e.to)?.length ?? 0) === 1
+    );
+    if (!oPair1 || !oPair2) continue;
+    const o1 = atomById.get(oPair1.to)!;
+    const o2 = atomById.get(oPair2.to)!;
+    const q1 = o1.formal_charge ?? 0;
+    const q2 = o2.formal_charge ?? 0;
+    const isAnionPair =
+      (q1 === -1 && q2 === 0 && oPair2.order === 2 && oPair1.order === 1) ||
+      (q2 === -1 && q1 === 0 && oPair1.order === 2 && oPair2.order === 1);
+    if (!isAnionPair) continue;
+    // 排除环内体系：检查 c1/c2 外侧是否互不相连且不回连
+    const r1 = (adj.get(c1.id) ?? []).filter((e) => e.to !== aMid.id && e.to !== o1.id);
+    const r2 = (adj.get(c2.id) ?? []).filter((e) => e.to !== aMid.id && e.to !== o2.id);
+    if (r1.length > 1 || r2.length > 1) continue;
+    if (r1.some((e) => e.to === c2.id) || r2.some((e) => e.to === c1.id)) continue;
+    const r1Deg = r1[0] ? adj.get(r1[0].to)?.length ?? 0 : 0;
+    const r2Deg = r2[0] ? adj.get(r2[0].to)?.length ?? 0 : 0;
+    if ((r1.length === 1 && r1Deg > 1) || (r2.length === 1 && r2Deg > 1)) continue;
+
+    // 5 个共轭原子放在正六边形的 5 个连续顶点（开口朝上，O1 与 O2 在上方左右）
+    const L = bondLen;
+    const cos30 = Math.sqrt(3) / 2;
+    const sin30 = 0.5;
+    const cand: Record<number, [number, number]> = { ...coords };
+    cand[aMid.id] = [0, L];
+    cand[c1.id] = [-cos30 * L, sin30 * L];
+    cand[c2.id] = [cos30 * L, sin30 * L];
+    cand[o1.id] = [-cos30 * L, -sin30 * L];
+    cand[o2.id] = [cos30 * L, -sin30 * L];
+    if (r1[0]) cand[r1[0].to] = [-2 * cos30 * L, L];
+    if (r2[0]) cand[r2[0].to] = [2 * cos30 * L, L];
+    if (parityVerifier && !parityVerifier(cand)) continue;
+    for (const [k, v] of Object.entries(cand)) {
+      coords[Number(k)] = v;
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 奇数长度交替锯齿共轭链（3/5/7... 原子）默认 2D 朝向规范化：
+ * 当主链大致水平且两端朝上（∨ / W 形）时，仅在 180° 平面旋转（det = +1，严格保留全部 R/S 与 E/Z 立体化学）
+ * 不会导致大体积取代基上移造成“头重脚轻”时，将整分子旋转至两端朝下（∧ / M 形），使较长离域弧天然位于下方。
+ */
+export function canonicalizeOddZigzagOrientation(
+  atoms: Array<{ id: number; atomic_num: number; formal_charge?: number; radical_electrons?: number }>,
+  bonds: Array<{ from: number; to: number; order: number; bond_style?: BondEdge['bond_style'] }>,
+  coords: Record<number, [number, number]>,
+  parityVerifier?: (cand: Record<number, [number, number]>) => boolean
+): boolean {
+  const heavyIds = atoms.filter((a) => a.atomic_num > 1).map((a) => a.id);
+  if (heavyIds.length < 3) return false;
+  const atomById = new Map(atoms.map((a) => [a.id, a]));
+  const adj = new Map<number, Array<{ to: number; order: number }>>();
+  for (const id of heavyIds) adj.set(id, []);
+  for (const b of bonds) {
+    if (!isCovalentStructuralBond(b as BondEdge)) continue;
+    if (adj.has(b.from) && adj.has(b.to)) {
+      adj.get(b.from)!.push({ to: b.to, order: b.order });
+      adj.get(b.to)!.push({ to: b.from, order: b.order });
+    }
+  }
+  // 2-core pruning to skip cyclic molecules/atoms
+  const deg = new Map<number, number>();
+  const q: number[] = [];
+  for (const id of heavyIds) {
+    const d = adj.get(id)!.length;
+    deg.set(id, d);
+    if (d <= 1) q.push(id);
+  }
+  const acyclic = new Set<number>();
+  while (q.length > 0) {
+    const u = q.pop()!;
+    if (acyclic.has(u)) continue;
+    acyclic.add(u);
+    for (const e of adj.get(u)!) {
+      if (acyclic.has(e.to)) continue;
+      const nd = (deg.get(e.to) ?? 1) - 1;
+      deg.set(e.to, nd);
+      if (nd <= 1) q.push(e.to);
+    }
+  }
+  // Find longest acyclic sp² conjugated chain (contains at least one double bond + charge/radical or alternating double bonds)
+  const isSp2Conj = (id: number): boolean => {
+    if (!acyclic.has(id)) return false;
+    const a = atomById.get(id);
+    if (!a || (a.atomic_num !== 6 && a.atomic_num !== 7 && a.atomic_num !== 8 && a.atomic_num !== 16)) return false;
+    const nbs = adj.get(id) ?? [];
+    if (nbs.some((e) => e.order === 3)) return false;
+    const hasDbl = nbs.some((e) => e.order === 2);
+    const isAct = (a.formal_charge ?? 0) !== 0 || (a.radical_electrons ?? 0) > 0;
+    return hasDbl || isAct;
+  };
+  const conjIds = heavyIds.filter(isSp2Conj);
+  if (conjIds.length < 3) return false;
+  const conjSet = new Set(conjIds);
+  const conjAdj = new Map<number, number[]>();
+  for (const id of conjIds) {
+    conjAdj.set(id, (adj.get(id) ?? []).filter((e) => conjSet.has(e.to)).map((e) => e.to));
+  }
+  // Must have a simple path of odd length >= 3 with strictly alternating turns
+  let bestChain: number[] = [];
+  const dfs = (path: number[], seen: Set<number>) => {
+    if (path.length >= 3 && path.length % 2 === 1 && path.length > bestChain.length) {
+      bestChain = [...path];
+    }
+    const cur = path[path.length - 1];
+    for (const nb of conjAdj.get(cur) ?? []) {
+      if (seen.has(nb)) continue;
+      seen.add(nb);
+      path.push(nb);
+      dfs(path, seen);
+      path.pop();
+      seen.delete(nb);
+    }
+  };
+  const starts = conjIds.filter((id) => (conjAdj.get(id)?.length ?? 0) === 1);
+  if (starts.length !== 2) return false;
+  dfs([starts[0]], new Set([starts[0]]));
+  if (bestChain.length < 3 || bestChain.length % 2 === 0) return false;
+
+  const pts = bestChain.map((id) => coords[id]);
+  if (pts.some((p) => !p)) return false;
+  // Require predominantly horizontal chain
+  const spanX = Math.abs(pts[pts.length - 1][0] - pts[0][0]);
+  const spanY = Math.abs(pts[pts.length - 1][1] - pts[0][1]);
+  if (spanX < 1e-2 || spanX <= spanY * 1.15) return false;
+  // Ensure strictly alternating turns (exclude U-shapes)
+  let prevSign = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const ux1 = pts[i][0] - pts[i - 1][0];
+    const uy1 = pts[i][1] - pts[i - 1][1];
+    const ux2 = pts[i + 1][0] - pts[i][0];
+    const uy2 = pts[i + 1][1] - pts[i][1];
+    const cross = ux1 * uy2 - uy1 * ux2;
+    const len = (Math.hypot(ux1, uy1) * Math.hypot(ux2, uy2)) || 1;
+    if (Math.abs(cross) / len < 0.08) return false;
+    const s = cross > 0 ? 1 : -1;
+    if (prevSign !== 0 && s === prevSign) return false;
+    prevSign = s;
+  }
+
+  // Check if even-indexed vertices (ends) are currently ABOVE odd-indexed interior vertices (W / ∨ shape)
+  let evenY = 0, evenN = 0, oddY = 0, oddN = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (i % 2 === 0) { evenY += pts[i][1]; evenN += 1; }
+    else { oddY += pts[i][1]; oddN += 1; }
+  }
+  const avgEvenY = evenY / evenN;
+  const avgOddY = oddY / oddN;
+  if (avgEvenY >= avgOddY - 2) return false; // already downward-end (∧ / M shape)
+
+  // Substituent top-heaviness check: after 180° rotation, do NOT make upper half heavier than lower half
+  const chainSet = new Set(bestChain);
+  const axisY = (avgEvenY + avgOddY) * 0.5;
+  let origAbove = 0;
+  let origBelow = 0;
+  for (const id of heavyIds) {
+    if (chainSet.has(id)) continue;
+    const p = coords[id];
+    if (!p) continue;
+    if (p[1] < axisY - 0.15 * BOND_LEN) origAbove += 1;
+    else if (p[1] > axisY + 0.15 * BOND_LEN) origBelow += 1;
+  }
+  const rotAbove = origBelow;
+  const rotBelow = origAbove;
+  if (rotAbove > rotBelow + 1) return false;
+
+  // Rigid 180° rotation around molecule centroid (det = +1 preserves ALL R/S and E/Z parities)
+  let cx = 0, cy = 0, cnt = 0;
+  for (const p of Object.values(coords)) {
+    cx += p[0]; cy += p[1]; cnt += 1;
+  }
+  if (cnt === 0) return false;
+  cx /= cnt; cy /= cnt;
+  const cand: Record<number, [number, number]> = {};
+  for (const [k, p] of Object.entries(coords)) {
+    cand[Number(k)] = [2 * cx - p[0], 2 * cy - p[1]];
+  }
+  if (parityVerifier && !parityVerifier(cand)) return false;
+  for (const [k, v] of Object.entries(cand)) {
+    coords[Number(k)] = v;
+  }
+  return true;
+}
+
 export function refineLocal2DGeometry(graph: ChemGraph): void {
   const coords: Record<number, [number, number]> = {};
   for (const a of graph.atoms) coords[a.id] = [...a.pos_2d];
-  refineTerminalDoubleBondCoords(coords, graph.atoms, graph.bonds, BOND_LEN);
+  if (!foldSymmetricBetaDiketonateUShape(graph.atoms, graph.bonds, coords, BOND_LEN)) {
+    refineTerminalDoubleBondCoords(coords, graph.atoms, graph.bonds, BOND_LEN);
+  }
+  canonicalizeOddZigzagOrientation(graph.atoms, graph.bonds, coords);
   for (const a of graph.atoms) {
     if (coords[a.id]) a.pos_2d = coords[a.id];
   }

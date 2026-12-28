@@ -162,6 +162,25 @@ function buildOpenGapBisectors(bondAngles: number[]): number[] {
   return gaps.map((g) => g.mid);
 }
 
+export interface BadgePlacementOptions {
+  /** Additional obstacle rectangles (e.g., star delocalized arcs around NO₃⁻ center N) */
+  extraObstacles?: Rect2D[];
+  /** Ring polygons (3–8 membered) whose interiors should be kept free of formal-charge/CIP badges */
+  ringPolygons?: Array<Array<[number, number]>>;
+}
+
+function pointInPolygon2D(px: number, py: number, poly: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    const intersect =
+      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 /**
  * 为整张分子图的所有原子附属角标一次性求解严格无撞键、无重叠坐标。
  */
@@ -170,7 +189,8 @@ export function resolveMoleculeBadgePlacements(
   labelLayouts: Map<number, AtomLabelLayout>,
   lonePairsByAtom: Map<number, Array<[number, number]>>,
   requests: AtomBadgeRequest[],
-  labelScale = 1
+  labelScale = 1,
+  opts?: BadgePlacementOptions
 ): Map<string, ResolvedBadgePlacement> {
   const result = new Map<string, ResolvedBadgePlacement>();
   if (requests.length === 0 || graph.atoms.length === 0) return result;
@@ -206,8 +226,11 @@ export function resolveMoleculeBadgePlacements(
     segments.push({ x1, y1, x2, y2, fromId: b.from, toId: b.to });
   }
 
-  // 2. 全分子固定障碍盒：可见原子核心盒 + 孤对电子点盒
+  // 2. 全分子固定障碍盒：可见原子核心盒 + 孤对电子点盒 + 外部障碍（如星型离域弧）
   const occupiedRects: Rect2D[] = [];
+  if (opts?.extraObstacles) {
+    for (const eo of opts.extraObstacles) occupiedRects.push(eo);
+  }
   for (const a of graph.atoms) {
     const layout = labelLayouts.get(a.id);
     if (layout) {
@@ -222,6 +245,14 @@ export function resolveMoleculeBadgePlacements(
       }
     }
   }
+  const ringPolys = opts?.ringPolygons ?? [];
+  const ringClearBoxes: Rect2D[] = ringPolys
+    .filter((p) => p.length >= 3 && p.length <= 8)
+    .map((p) => {
+      const rcx = p.reduce((s, pt) => s + pt[0], 0) / p.length;
+      const rcy = p.reduce((s, pt) => s + pt[1], 0) / p.length;
+      return makeCenteredRect(rcx, rcy, m.F, m.F);
+    });
 
   // 3. 按优先级依次放置：charge -> cip -> hbdHba -> partialCharge -> atomId
   const priorityOrder: Record<BadgeKind, number> = {
@@ -267,28 +298,41 @@ export function resolveMoleculeBadgePlacements(
     const radii = [
       req.baseRadius,
       req.baseRadius + step,
-      req.baseRadius + step * 2.2,
-      req.baseRadius + step * 3.6,
-      req.baseRadius + step * 5.2,
-      req.baseRadius + step * 7.2,
+      req.baseRadius + step * 2,
+      req.baseRadius + step * 3.5,
+      req.baseRadius + step * 5,
+      req.baseRadius + step * 7,
     ];
 
-    let chosen: { x: number; y: number; box: Rect2D; score: number } | null = null;
+    const isInsideAnyRing = (cx: number, cy: number, box: Rect2D): boolean => {
+      for (const poly of ringPolys) {
+        if (poly.length >= 3 && poly.length <= 8 && pointInPolygon2D(cx, cy, poly)) {
+          return true;
+        }
+      }
+      for (const rb of ringClearBoxes) {
+        if (rectsOverlap(box, rb, 0)) return true;
+      }
+      return false;
+    };
 
-    // 严格沿用无撞键/无重叠约束，但先选稳定角度、再取该角度上最小可行半径
+    let chosen: { x: number; y: number; box: Rect2D; score: number } | null = null;
+    let bestFallback: { x: number; y: number; box: Rect2D; penalty: number } | null = null;
+
+    // 严格沿用无撞键/无重叠约束；优先落在环外侧，先选稳定角度、再取该角度上最小可行半径
     outerAngles: for (const ang of candidateAngles) {
       for (const r of radii) {
         const cx = Math.round((ax + Math.cos(ang) * r) * 10) / 10;
         const cy = Math.round((ay + Math.sin(ang) * r) * 10) / 10;
         const box = makeCenteredRect(cx, cy, req.width, req.height);
+        const insideRing = isInsideAnyRing(cx, cy, box);
         let hitsBond = false;
         for (const seg of segments) {
-          if (segmentIntersectsRect(seg, box, m.pad * 0.65)) {
+          if (segmentIntersectsRect(seg, box, m.pad * 0.5)) {
             hitsBond = true;
             break;
           }
         }
-        if (hitsBond) continue;
         let hitsRect = false;
         for (const occ of occupiedRects) {
           if (rectsOverlap(box, occ, m.pad * 0.5)) {
@@ -296,18 +340,32 @@ export function resolveMoleculeBadgePlacements(
             break;
           }
         }
-        if (hitsRect) continue;
-        chosen = { x: cx, y: cy, box, score: 0 };
-        break outerAngles;
+        if (!hitsBond && !hitsRect && !insideRing) {
+          chosen = { x: cx, y: cy, box, score: 0 };
+          break outerAngles;
+        }
+        const penalty =
+          (insideRing ? 10000 : 0) +
+          (hitsBond ? 1000 : 0) +
+          (hitsRect ? 200 : 0) +
+          angularDistance(ang, preferRef) * 10 +
+          (r - req.baseRadius) * 0.5;
+        if (!bestFallback || penalty < bestFallback.penalty) {
+          bestFallback = { x: cx, y: cy, box, penalty };
+        }
       }
     }
 
     if (!chosen) {
-      const ang = gapBisectors[0] ?? -Math.PI / 4;
-      const r = req.baseRadius + step * 6;
-      const cx = Math.round((ax + Math.cos(ang) * r) * 10) / 10;
-      const cy = Math.round((ay + Math.sin(ang) * r) * 10) / 10;
-      chosen = { x: cx, y: cy, box: makeCenteredRect(cx, cy, req.width, req.height), score: -1 };
+      if (bestFallback) {
+        chosen = { x: bestFallback.x, y: bestFallback.y, box: bestFallback.box, score: -1 };
+      } else {
+        const ang = preferRef;
+        const r = req.baseRadius + step * 6;
+        const cx = Math.round((ax + Math.cos(ang) * r) * 10) / 10;
+        const cy = Math.round((ay + Math.sin(ang) * r) * 10) / 10;
+        chosen = { x: cx, y: cy, box: makeCenteredRect(cx, cy, req.width, req.height), score: -1 };
+      }
     }
 
     occupiedRects.push(chosen.box);

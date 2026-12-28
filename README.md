@@ -109,6 +109,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
+<details>
+<summary><strong>历史版本更新日志（v1.0.1 – v0.6.2）</strong></summary>
+
 ### v1.0.1 更新亮点（`chem-core` 底层内核全面升级 · `0.10L̄` 紧凑多键与大 $\Pi$ 键 · 粗细倍率 1.0× = 1.0 px）
 - **`chem-core` / `chem-core-wasm` 核心计算引擎全面升级（`36/36 Rust PASS` + `168/168 TS PASS`）**：
   - **精确最小环基 SSSR（`rings.rs`）**：升级为 **Horton 最短路径树法**（BFS 次数由 $|E|$ 降至 $|V|$）+ **按主元位索引的精确 GF(2) XOR 线性基** + 稀疏清零与理论环数 $\nu$ 早停，彻底消除富勒烯等高对称笼状体系中的 SSSR 漏算。
@@ -151,9 +154,6 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - Macro Lab 移除硬编码分子式白名单，改用 `resolvePhysicalState` 实时判定（`异丁烯 + HBr` 不再误判 `固相干烧`），并将 `test_tube_dry` 重绘为居中 `440×220` 教材级倾斜试管排水集气装置。
 - **AI 副驾驶升级、无机金属卤化物相态与 CI 稳健性（`167/167 TS PASS` + `28/28 chem-core Rust PASS`）**：
   - 机理库多词分词 + 同义词联合检索 **189+ 机理库 + 50 套弯箭头图谱**；新增 `get_reaction_report` 与零依赖 XSS 安全 **`ChemMarkdown`** 渲染器；补齐 `FeBr₃`/`CrBr₃` `(s)` vs `TiCl₄` `(l)` 晶格能路由；`pages.yml` 支持 `CFAPI`/`CFID` 回退。
-
-<details>
-<summary><strong>历史版本更新日志（v1.0.0-rc.1 – v0.6.2）</strong></summary>
 
 ### v1.0.0-rc.1 新特性亮点（2D/3D 导航与主画布完全统一 · 线性配体与多原子臂对称修复 · Macro Lab 与全栈审计修复）
 - **2D / 3D 节点编辑器「选择 / 拖动 / 移动」完整复刻主画布语义（`navOctant.ts` · `Editor2DCanvas.tsx` · `Editor3DBuilder.tsx`）**：
@@ -584,6 +584,9 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 
 </details>
 
+<details>
+<summary><strong>Previous Release Notes (v1.0.1 – v0.6.2)</strong></summary>
+
 ### What's New in v1.0.1
 
 - **Comprehensive `chem-core` & `chem-core-wasm` Kernel Upgrade (`36/36 Rust PASS` + `168/168 TS PASS`)**:
@@ -627,9 +630,6 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Macro Lab replaces the hardcoded neat-liquid whitelist with `resolvePhysicalState` (`isobutene + HBr` no longer triggers `固相干烧`) and redraws `test_tube_dry` as a balanced `440×220` textbook setup.
 - **AI Copilot Overhaul, Metal Halide Phase Fix & CI Robustness (`156/156 TS PASS` + `28/28 chem-core Rust PASS`)**:
   - Multi-token/synonym KB + 50-atlas joint search, `get_reaction_report`, XSS-safe `ChemMarkdown`, `FeBr₃`/`CrBr₃` `(s)` vs `TiCl₄` `(l)` routing, and Cloudflare Pages `CFAPI`/`CFID` fallbacks.
-
-<details>
-<summary><strong>Previous Release Notes (v1.0.0-rc.1 – v0.6.2)</strong></summary>
 
 ### What's New in v1.0.0-rc.1
 

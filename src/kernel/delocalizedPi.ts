@@ -20,6 +20,10 @@ export interface AcyclicDelocalizedGroup {
   ringAtomIds?: number[];
   /** 沿共轭链从一端到另一端的有序原子 ID（用于计算环内圆弧起止角） */
   orderedAtomIds?: number[];
+  /** 是否为对称线性累积三原子体系（如叠氮根 N₃⁻：[N⁻]=[N⁺]=[N⁻]） */
+  isLinearCumulene?: boolean;
+  /** 正交等价离域 π 体系数量（如叠氮根 N₃⁻ 含 2 套正交 Π₃⁴，记作 2Π₃⁴） */
+  orthogonalPiCount?: number;
   bondIds: number[];
   centers: number;
   piElectrons: number;
@@ -292,9 +296,50 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
   }
 
-  // 1. 环状芳香体系（Hückel 4n+2）
-  const rawAromatic = classifyHuckelRings(graph)
+  // 1. 环状芳香体系（Glidewell–Lloyd 1984：Hückel 4n+2 + 三重激发态 T₁ Baird 4n 芳香环 + 非 Kekulé 稠环 sp² π 自由基环）
+  const countTotalHLocal = (atom: AtomNode): number => {
+    const explicitH = (adj.get(atom.id) ?? []).filter(
+      (e) => atomMap.get(e.to)?.atomic_num === 1
+    ).length;
+    return (atom.implicit_h ?? 0) + explicitH;
+  };
+  const allHuckelRings = classifyHuckelRings(graph);
+  const aromaticAtomSets = allHuckelRings
     .filter((r) => r.classification === 'aromatic')
+    .map((r) => new Set(r.atomIds));
+  const isFusedSp2RadicalSixRing = (r: (typeof allHuckelRings)[number]): boolean => {
+    if (r.size !== 6) return false;
+    let hasRad = false;
+    for (const id of r.atomIds) {
+      const a = atomMap.get(id);
+      if (!a || a.atomic_num !== 6 || a.formal_charge !== 0) return false;
+      const rad = a.radical_electrons ?? 0;
+      if (rad > 1) return false;
+      if (rad === 1) hasRad = true;
+      const heavyDeg = (adj.get(id) ?? []).filter((e) => (atomMap.get(e.to)?.atomic_num ?? 0) > 1).length;
+      if (heavyDeg + countTotalHLocal(a) !== 3) return false;
+    }
+    if (!hasRad) return false;
+    // Must fuse with at least one Hückel aromatic ring (shares >= 2 atoms)
+    return aromaticAtomSets.some((aSet) => {
+      let shared = 0;
+      for (const id of r.atomIds) {
+        if (aSet.has(id)) shared += 1;
+      }
+      return shared >= 2;
+    });
+  };
+  const rawAromatic = allHuckelRings
+    .filter((r) => {
+      if (r.classification === 'aromatic') return true;
+      // Baird 三重态芳香性 (T₁)：仅当 4n 环内显式含有未成对自由基电子时才纳入候选
+      if (r.classification === 'antiaromatic' && (r.size === 4 || r.size === 8)) {
+        const radCount = r.atomIds.reduce((s, id) => s + (atomMap.get(id)?.radical_electrons ?? 0), 0);
+        if (radCount >= 2) return true;
+      }
+      if (isFusedSp2RadicalSixRing(r)) return true;
+      return false;
+    })
     .filter((r) => !r.atomIds.every((id) => closedPolyhedralCageAtomIds.has(id)))
     .sort((a, b) => a.size - b.size);
 
@@ -373,15 +418,18 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
   }
 
   // 1b. 稠环芳烃 Clar π-六隅体规则（最大化互不共享原子的 6 元芳环圆圈数，且剩余 1π 原子存在完整 Kekulé 完美匹配）
-  const countTotalHLocal = (atom: AtomNode): number => {
-    const explicitH = (adj.get(atom.id) ?? []).filter(
-      (e) => atomMap.get(e.to)?.atomic_num === 1
-    ).length;
-    return (atom.implicit_h ?? 0) + explicitH;
-  };
   const contributesOnePi = (atom: AtomNode | undefined): boolean => {
     if (!atom) return false;
-    if (atom.atomic_num === 6) return atom.formal_charge === 0 && (atom.radical_electrons ?? 0) === 0;
+    if (atom.atomic_num === 6) {
+      if (atom.formal_charge !== 0) return false;
+      const rad = atom.radical_electrons ?? 0;
+      if (rad === 0) return true;
+      if (rad === 1) {
+        const heavyDeg = (adj.get(atom.id) ?? []).filter((e) => (atomMap.get(e.to)?.atomic_num ?? 0) > 1).length;
+        return heavyDeg + countTotalHLocal(atom) === 3;
+      }
+      return false;
+    }
     if (atom.atomic_num === 7) {
       const heavyDeg = (adj.get(atom.id) ?? []).filter((e) => (atomMap.get(e.to)?.atomic_num ?? 0) > 1).length;
       const totH = countTotalHLocal(atom);
@@ -592,34 +640,83 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
       }
     }
 
-    // 候选 Clar 六隅体：分量内所有 6 元全 1π 芳环，按外围非共享原子数降序（端环优先）
+    // 广义 Clar 候选环（Glidewell–Lloyd + EzReson）：覆盖所有元数的 4n+2 独立芳香环（3/5/6/7/... 元、杂芳环、BN 掺杂、Baird T₁）
+    // 按芳香稳定化能分级打分：6元全碳(100) > 6元吡啶氮杂(90) > 6元BN掺杂(75) > 5元Cp⁻/吡咯(65) > 5元噻吩/硒吩(55) > 3/7元碳环离子(50) > 5元呋喃(45) > 其他4n+2外周(30)
+    const ringStabScore = (r: (typeof compRings)[number]): number => {
+      const atoms = r.atomIds.map((id) => atomMap.get(id)).filter((x): x is AtomNode => Boolean(x));
+      if (r.size === 6) {
+        if (atoms.every((a) => a.atomic_num === 6)) return 100;
+        const hasB = atoms.some((a) => a.atomic_num === 5);
+        const hasN = atoms.some((a) => a.atomic_num === 7);
+        if (hasB && hasN) return 75;
+        return 90;
+      }
+      if (r.size === 5) {
+        if (atoms.every((a) => a.atomic_num === 6)) return 65;
+        if (atoms.some((a) => a.atomic_num === 7)) return 65;
+        if (atoms.some((a) => a.atomic_num === 16 || a.atomic_num === 34)) return 55;
+        if (atoms.some((a) => a.atomic_num === 8)) return 45;
+        return 50;
+      }
+      if ((r.size === 3 || r.size === 7) && atoms.every((a) => a.atomic_num === 6)) return 50;
+      return 30;
+    };
     const candidates = compRings
-      .filter((r) => r.size === 6 && r.atomIds.every((id) => contributesOnePi(atomMap.get(id))))
+      .filter(
+        (r) =>
+          r.size >= 3 &&
+          (r.classification === 'aromatic' ||
+            (r.classification === 'antiaromatic' && (r.size === 4 || r.size === 8)) ||
+            isFusedSp2RadicalSixRing(r))
+      )
       .map((r) => ({
         ring: r,
         atomSet: new Set(r.atomIds),
+        stabScore: ringStabScore(r),
         outerScore: r.atomIds.filter((id) => (atomRingFreq.get(id) ?? 0) === 1).length,
       }))
-      .sort((a, b) => b.outerScore - a.outerScore);
+      .sort((a, b) => b.stabScore - a.stabScore || b.outerScore - a.outerScore);
 
     if (candidates.length === 0) {
       for (const r of compRings) finalSelectedRings.push(r);
       continue;
     }
 
-    // 枚举所有达到最大 Clar 六隅体数的合法解（以识别多解迁移六隅体）
+    // 预计算每个非六隅体边所属 6 元环 / 4-5 元环标记（供 EzReson 规则 2 / 3 排序）
+    const edgeIn6Ring = new Set<number>();
+    const edgeIn4or5Ring = new Set<number>();
+    for (const r of compRings) {
+      if (r.size === 6) for (const bid of r.bondIds) edgeIn6Ring.add(bid);
+      else if (r.size === 4 || r.size === 5) for (const bid of r.bondIds) edgeIn4or5Ring.add(bid);
+    }
+
+    // 枚举所有达到最大广义 Clar 覆盖数的合法解（EzReson 规则 1–3 + 多解迁移箭头）
     interface ClarSolution {
       indices: number[];
       matching: Set<number>;
+      stabScore: number;
       outerScore: number;
+      dblIn6Score: number;
+      dblIn45Penalty: number;
     }
     let maxClarCount = 0;
+    let bestStabScore = -1;
     let allMaxSolutions: ClarSolution[] = [];
     let searchBudget = 8192;
     const usedAtoms = new Set<number>();
     const currentIndices: number[] = [];
 
-    const searchClarAll = (idx: number, curOuter: number) => {
+    const scoreMatchingEzReson = (matching: Set<number>) => {
+      let dblIn6Score = 0;
+      let dblIn45Penalty = 0;
+      for (const bid of matching) {
+        if (edgeIn6Ring.has(bid)) dblIn6Score += 1;
+        if (edgeIn4or5Ring.has(bid)) dblIn45Penalty += 1;
+      }
+      return { dblIn6Score, dblIn45Penalty };
+    };
+
+    const searchClarAll = (idx: number, curStab: number, curOuter: number) => {
       if (searchBudget <= 0) return;
       searchBudget -= 1;
 
@@ -631,11 +728,29 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
         const remVertices = compOnePiAtoms.filter((id) => !usedAtoms.has(id));
         const matching = findPerfectMatching(remVertices, compEdges);
         if (!matching) return;
-        if (currentIndices.length > maxClarCount) {
+        const { dblIn6Score, dblIn45Penalty } = scoreMatchingEzReson(matching);
+        if (
+          currentIndices.length > maxClarCount ||
+          (currentIndices.length === maxClarCount && curStab > bestStabScore)
+        ) {
           maxClarCount = currentIndices.length;
-          allMaxSolutions = [{ indices: [...currentIndices], matching, outerScore: curOuter }];
-        } else if (allMaxSolutions.length < 64) {
-          allMaxSolutions.push({ indices: [...currentIndices], matching, outerScore: curOuter });
+          bestStabScore = curStab;
+          allMaxSolutions = [
+            { indices: [...currentIndices], matching, stabScore: curStab, outerScore: curOuter, dblIn6Score, dblIn45Penalty },
+          ];
+        } else if (
+          currentIndices.length === maxClarCount &&
+          curStab === bestStabScore &&
+          allMaxSolutions.length < 64
+        ) {
+          allMaxSolutions.push({
+            indices: [...currentIndices],
+            matching,
+            stabScore: curStab,
+            outerScore: curOuter,
+            dblIn6Score,
+            dblIn45Penalty,
+          });
         }
         return;
       }
@@ -651,18 +766,132 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
       if (disjoint) {
         for (const aid of cand.atomSet) usedAtoms.add(aid);
         currentIndices.push(idx);
-        searchClarAll(idx + 1, curOuter + cand.outerScore);
+        searchClarAll(idx + 1, curStab + cand.stabScore, curOuter + cand.outerScore);
         currentIndices.pop();
         for (const aid of cand.atomSet) usedAtoms.delete(aid);
       }
-      searchClarAll(idx + 1, curOuter);
+      searchClarAll(idx + 1, curStab, curOuter);
     };
 
-    searchClarAll(0, 0);
+    searchClarAll(0, 0, 0);
 
+    // 若闭壳 Kekulé 完美匹配无解（如非 Kekulé 拓扑受挫体系：三角烯 Triangulene / Clar 高脚杯）：
+    // 按开壳层 Clar 规则（最大顶点不相交六隅体 + 二分图最大匹配 → 最小未配对自由基位点）求解
     if (allMaxSolutions.length === 0) {
-      for (const r of compRings) finalSelectedRings.push(r);
+      let bestFrustrated: {
+        indices: number[];
+        matching: Set<number>;
+        unmatched: number[];
+        stabScore: number;
+        outerRadCount: number;
+        radDistSum: number;
+      } | null = null;
+      let fBudget = 4096;
+      const fUsed = new Set<number>();
+      const fCurr: number[] = [];
+      const searchFrustrated = (idx: number, curStab: number) => {
+        if (fBudget <= 0) return;
+        fBudget -= 1;
+        if (idx === candidates.length) {
+          if (fCurr.length === 0) return;
+          const remVertices = compOnePiAtoms.filter((id) => !fUsed.has(id));
+          const bm = findBipartiteMaxMatching(remVertices, compEdges);
+          if (!bm) return;
+          const outerRadCount = bm.unmatched.filter((id) => (atomRingFreq.get(id) ?? 0) === 1).length;
+          let radDistSum = 0;
+          for (let i = 0; i < bm.unmatched.length; i++) {
+            const p1 = atomMap.get(bm.unmatched[i])?.pos_2d;
+            if (!p1) continue;
+            for (let j = i + 1; j < bm.unmatched.length; j++) {
+              const p2 = atomMap.get(bm.unmatched[j])?.pos_2d;
+              if (p2) radDistSum += Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+            }
+          }
+          const isBetter =
+            !bestFrustrated ||
+            bm.unmatched.length < bestFrustrated.unmatched.length ||
+            (bm.unmatched.length === bestFrustrated.unmatched.length && fCurr.length > bestFrustrated.indices.length) ||
+            (bm.unmatched.length === bestFrustrated.unmatched.length &&
+              fCurr.length === bestFrustrated.indices.length &&
+              curStab > bestFrustrated.stabScore) ||
+            (bm.unmatched.length === bestFrustrated.unmatched.length &&
+              fCurr.length === bestFrustrated.indices.length &&
+              curStab === bestFrustrated.stabScore &&
+              outerRadCount > bestFrustrated.outerRadCount) ||
+            (bm.unmatched.length === bestFrustrated.unmatched.length &&
+              fCurr.length === bestFrustrated.indices.length &&
+              curStab === bestFrustrated.stabScore &&
+              outerRadCount === bestFrustrated.outerRadCount &&
+              radDistSum > bestFrustrated.radDistSum + 1e-2);
+          if (isBetter) {
+            bestFrustrated = {
+              indices: [...fCurr],
+              matching: bm.matchedBonds,
+              unmatched: bm.unmatched,
+              stabScore: curStab,
+              outerRadCount,
+              radDistSum,
+            };
+          }
+          return;
+        }
+        const cand = candidates[idx];
+        let disjoint = true;
+        for (const aid of cand.atomSet) {
+          if (fUsed.has(aid)) {
+            disjoint = false;
+            break;
+          }
+        }
+        if (disjoint) {
+          for (const aid of cand.atomSet) fUsed.add(aid);
+          fCurr.push(idx);
+          searchFrustrated(idx + 1, curStab + cand.stabScore);
+          fCurr.pop();
+          for (const aid of cand.atomSet) fUsed.delete(aid);
+        }
+        searchFrustrated(idx + 1, curStab);
+      };
+      searchFrustrated(0, 0);
+      if (bestFrustrated) {
+        const bf = bestFrustrated as {
+          indices: number[];
+          matching: Set<number>;
+          unmatched: number[];
+          stabScore: number;
+        };
+        const covB = new Set<number>();
+        for (const ci of bf.indices) {
+          finalSelectedRings.push(candidates[ci].ring);
+          for (const bid of candidates[ci].ring.bondIds) covB.add(bid);
+        }
+        for (const e of compEdges) {
+          clarBondOrderOverrides.set(e.id, covB.has(e.id) ? 1 : bf.matching.has(e.id) ? 2 : 1);
+        }
+        if (bf.unmatched.length >= 2) {
+          openShellClar = {
+            radicalAtomIds: bf.unmatched,
+            unpairedElectrons: bf.unmatched.length,
+            closedShellSextets: 0,
+            openShellSextets: bf.indices.length,
+            sextetGain: bf.indices.length,
+            category: 'pah-diradicaloid',
+            label: `非 Kekulé 开壳多自由基 (${bf.indices.length} Clar 六隅体, ${bf.unmatched.length} 未配对电子)`,
+            tooltip: `非 Kekulé 拓扑受挫多环体系（开壳层 Clar 规则）：不存在闭壳 Kekulé 结构，基态呈开壳 ${bf.unmatched.length === 2 ? '双' : '多'}自由基态，保留 ${bf.indices.length} 个独立 Clar 六隅体。`,
+          };
+        }
+      } else {
+        for (const r of compRings) finalSelectedRings.push(r);
+      }
       continue;
+    }
+
+    // 仅保留符合 EzReson 规则 2（非六隅体 6 元环双键数最大）与规则 3（4/5 元环双键数最小）的最优解集
+    if (allMaxSolutions.length > 1) {
+      const bestDbl6 = Math.max(...allMaxSolutions.map((s) => s.dblIn6Score));
+      const r2 = allMaxSolutions.filter((s) => s.dblIn6Score === bestDbl6);
+      const minDbl45 = Math.min(...r2.map((s) => s.dblIn45Penalty));
+      allMaxSolutions = r2.filter((s) => s.dblIn45Penalty === minDbl45);
     }
 
     // 候选环之间共享 ≥2 原子（共享一条稠合边）则互为邻环
@@ -1475,7 +1704,9 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
             w.formal_charge === 0 &&
             (seed.formal_charge === -1));
         if (!wOk || !w || atomParity.has(w.id)) continue;
-        if (uPrev !== undefined && !isTorsionCoplanar3D(uPrev, uId, v.id, w.id)) continue;
+        // Skip crude fast-FF 3D torsion gate on acyclic heteroatom-capped resonance anions (e.g. E-acac⁻),
+        // whose formal C-C single bond lacks resonance-locking dihedral terms in fast 3D optimization.
+        if (!isSeedHeteroAnion && uPrev !== undefined && !isTorsionCoplanar3D(uPrev, uId, v.id, w.id)) continue;
 
         atomParity.set(v.id, 1);
         atomParity.set(w.id, 0);
@@ -1654,6 +1885,52 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     }
   }
 
+  // 2c. 对称线性累积三原子 1,3-偶极/阴离子共轭（如叠氮根 N₃⁻: [N⁻]=[N⁺]=[N⁻] 及共振式 [N²⁻]–[N⁺]≡N）
+  for (const center of graph.atoms) {
+    if (center.atomic_num === 1 || center.atomic_num <= 0) continue;
+    const heavyEdges = (adj.get(center.id) ?? []).filter(
+      (e) =>
+        !aromaticBondIds.has(e.bond.id) &&
+        !acyclicBondMap.has(e.bond.id) &&
+        (atomMap.get(e.to)?.atomic_num ?? 0) > 1
+    );
+    if (heavyEdges.length !== 2) continue;
+    const o0 = heavyEdges[0].bond.order;
+    const o1 = heavyEdges[1].bond.order;
+    const isCumuleneOrders =
+      (o0 === 2 && o1 === 2) || (o0 === 3 && o1 === 1) || (o0 === 1 && o1 === 3);
+    if (!isCumuleneOrders) continue;
+    const t1 = atomMap.get(heavyEdges[0].to);
+    const t2 = atomMap.get(heavyEdges[1].to);
+    if (!t1 || !t2) continue;
+    if (countHeavyDegree(t1.id) !== 1 || countHeavyDegree(t2.id) !== 1) continue;
+    if (t1.atomic_num !== t2.atomic_num || countTotalH(t1) !== countTotalH(t2)) continue;
+    // 仅针对含形式电荷/等价共振杂原子三原子线性体系（如 N₃⁻，排除普通中性 CO₂）
+    const hasNetOrDipole =
+      center.formal_charge !== 0 || t1.formal_charge !== 0 || t2.formal_charge !== 0;
+    if (!hasNetOrDipole) continue;
+    const formula = formatPiTerms([{ count: 2, centers: 3, piElectrons: 4 }]);
+    const tooltip = `${formula} 双正交线性三中心四电子离域大π键（共 8 个 π 电子）`;
+    const group: AcyclicDelocalizedGroup = {
+      centerAtomId: center.id,
+      atomIds: [t1.id, center.id, t2.id],
+      chargeAtomIds: [t1.id, t2.id],
+      orderedAtomIds: [t1.id, center.id, t2.id],
+      isLinearCumulene: true,
+      orthogonalPiCount: 2,
+      bondIds: [heavyEdges[0].bond.id, heavyEdges[1].bond.id],
+      centers: 3,
+      piElectrons: 4,
+      formula,
+      tooltip,
+    };
+    acyclicGroups.push(group);
+    for (const bid of group.bondIds) {
+      acyclicBondMap.set(bid, group);
+      bondTooltipMap.set(bid, tooltip);
+    }
+  }
+
   // 快照纯 Clar 多环覆盖键（在合并用户自定义单个大 π 环之前），确保单个自定义环仍保持 inside-ring
   const clarMultiRingBondIds = new Set(clarBondOrderOverrides.keys());
 
@@ -1746,6 +2023,7 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
       kind: 'ring' | 'clar-arrow' | 'clar-override' | 'open-shell' | 'acyclic';
       centers: number;
       piElectrons: number;
+      orthogonalPiCount?: number;
       ringAtomIds?: number[];
       tooltip: string;
     }> = [];
@@ -1867,6 +2145,7 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
         kind: 'acyclic',
         centers: grp.centers,
         piElectrons: grp.piElectrons,
+        orthogonalPiCount: grp.orthogonalPiCount,
         ringAtomIds: grp.ringAtomIds ? [...grp.ringAtomIds] : undefined,
         tooltip: grp.tooltip,
       });
@@ -2042,12 +2321,18 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
           ? 'inside-ring'
           : 'below-system';
 
-      const formula = formatPiNotation(centers, piElectrons);
+      const orthoCount =
+        memberIdxs.length === 1 && !hasClarOrMultiRing && !hasOpenShell
+          ? Math.max(1, unitMeta[memberIdxs[0]].orthogonalPiCount ?? 1)
+          : 1;
+      const terms = orthoCount > 1 ? [{ count: orthoCount, centers, piElectrons }] : undefined;
+      const formula = terms ? formatPiTerms(terms) : formatPiNotation(centers, piElectrons);
       piSystemLabels.push({
         id: `pi-sys-${lblIdx++}`,
         placement,
         centers,
         piElectrons,
+        terms,
         atomIds: sysAtomIds,
         bondIds: sysBondIds,
         ringAtomIds: placement === 'inside-ring' ? singleRingAtomIds : undefined,
@@ -2106,10 +2391,16 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
       const allBondIds = new Set<number>();
       let allAcyclic = true;
       for (const lbl of piSystemLabels) {
-        const k = `${lbl.centers}:${lbl.piElectrons}`;
-        const prev = termMap.get(k);
-        if (prev) prev.count += 1;
-        else termMap.set(k, { count: 1, centers: lbl.centers, piElectrons: lbl.piElectrons });
+        const lblTerms =
+          lbl.terms && lbl.terms.length > 0
+            ? lbl.terms
+            : [{ count: 1, centers: lbl.centers, piElectrons: lbl.piElectrons }];
+        for (const t of lblTerms) {
+          const k = `${t.centers}:${t.piElectrons}`;
+          const prev = termMap.get(k);
+          if (prev) prev.count += t.count;
+          else termMap.set(k, { count: t.count, centers: t.centers, piElectrons: t.piElectrons });
+        }
         for (const aid of lbl.atomIds) allAtomIds.add(aid);
         for (const bid of lbl.bondIds) allBondIds.add(bid);
         if (!lbl.isAcyclic) allAcyclic = false;
