@@ -2,6 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_wasmmolcontext_free: (a: number, b: number) => void;
+export const all_ghs_profiles_json: () => [number, number, number, number];
 export const analyze_bimolecular_fmo_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const analyze_delocalized_pi_core_json: (a: number, b: number) => [number, number, number, number];
 export const analyze_graph_json: (a: number, b: number, c: number) => [number, number, number, number];
@@ -11,6 +12,7 @@ export const assign_cip_json: (a: number, b: number) => [number, number, number,
 export const batch_smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const canonicalize_tautomer_json: (a: number, b: number) => [number, number, number, number];
 export const chem_core_version: () => [number, number];
+export const classify_mixture_json: (a: number, b: number) => [number, number, number, number];
 export const compute_condition_selectivity_map_json: (a: number, b: number) => [number, number, number, number];
 export const compute_ecfp4_tanimoto_json: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const compute_eht_mo_cube_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -23,6 +25,7 @@ export const detect_functional_groups_json: (a: number, b: number) => [number, n
 export const estimate_physchem_json: (a: number, b: number) => [number, number, number, number];
 export const estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];
 export const evaluate_18e_rule_json: (a: number, b: number, c: number) => [number, number, number, number];
+export const evaluate_ghs_hazards_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const evaluate_mixture_reactivity_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const expand_superatom_json: (a: number, b: number) => [number, number, number, number];
 export const export_acs_svg_json: (a: number, b: number) => [number, number, number, number];
@@ -40,9 +43,13 @@ export const parse_molfile_v2000_json: (a: number, b: number, c: number, d: numb
 export const parse_molfile_v3000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const parse_sdf_batch_json: (a: number, b: number) => [number, number, number, number];
 export const parse_smiles_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+export const predict_redox_cell_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
 export const predict_spectroscopy_json: (a: number, b: number) => [number, number, number, number];
 export const project_3d_to_2d_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const propose_curved_arrows_json: (a: number, b: number, c: number) => [number, number, number, number];
+export const query_ksp_table_json: (a: number, b: number) => [number, number, number, number];
+export const query_pka_anchors_json: (a: number, b: number) => [number, number, number, number];
+export const query_standard_potentials_json: (a: number, b: number) => [number, number, number, number];
 export const recompute_stoich_dag_json: (a: number, b: number) => [number, number, number, number];
 export const run_adcr_explore_json: (a: number, b: number) => [number, number, number, number];
 export const run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];

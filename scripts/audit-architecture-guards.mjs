@@ -12,8 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rustSrcDir = path.join(root, 'crates', 'chem-core', 'src');
 const tsKernelDir = path.join(root, 'src', 'kernel');
 
-// 当前棘轮上限（2026-12-29 v1.4.2：新增 mixtureEngine.ts；v1.5.0 将启动大规模纯 Rust 下沉，届时大幅收紧上限）
-const TS_KERNEL_LINE_CEILING = 72650;
+// 当前棘轮上限（2026-12-29 v1.5.0：mixture.rs + reference_db.rs 下沉纯 Rust，TS 内核行数只降不升）
+const TS_KERNEL_LINE_CEILING = 72550;
 
 let errors = 0;
 let warnings = 0;

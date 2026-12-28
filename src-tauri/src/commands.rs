@@ -1283,6 +1283,53 @@ pub fn chem_analyze_bimolecular_fmo(
 }
 
 #[tauri::command]
+pub fn chem_run_adcr_explore(
+    req: chem_core::AdcrExploreRequest,
+) -> chem_core::AdcrExploreResult {
+    chem_core::run_adcr_explore(&req)
+}
+
+#[tauri::command]
+pub fn chem_classify_mixture(
+    req: chem_core::MixtureClassifyRequest,
+) -> chem_core::MixtureClassifyReport {
+    chem_core::classify_mixture_pool(&req)
+}
+
+#[tauri::command]
+pub fn chem_query_standard_potentials(query: String) -> Vec<chem_core::StandardPotentialEntry> {
+    chem_core::query_standard_potentials(&query)
+}
+
+#[tauri::command]
+pub fn chem_predict_redox_cell(
+    ox_query: String,
+    red_query: String,
+    ph: f64,
+    temp_k: f64,
+) -> Option<chem_core::RedoxCellPrediction> {
+    chem_core::predict_redox_cell(&ox_query, &red_query, ph, temp_k)
+}
+
+#[tauri::command]
+pub fn chem_evaluate_ghs_hazards(
+    reactants: Vec<chem_core::ChemGraph>,
+    solvent: String,
+) -> Vec<chem_core::GhsHazardHit> {
+    chem_core::evaluate_ghs_hazards(&reactants, &solvent)
+}
+
+#[tauri::command]
+pub fn chem_query_ksp_table(query: String) -> Vec<chem_core::KspEntry> {
+    chem_core::query_ksp_table(&query)
+}
+
+#[tauri::command]
+pub fn chem_query_pka_anchors(query: String) -> Vec<chem_core::PkaAnchorEntry> {
+    chem_core::query_pka_anchors(&query)
+}
+
+#[tauri::command]
 pub fn force_close_main_window(app: AppHandle) -> Result<(), String> {
     let _ = crate::storage::clear_crash_autosave_file(&app);
     #[cfg(desktop)]

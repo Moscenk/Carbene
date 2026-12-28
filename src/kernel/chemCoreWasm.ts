@@ -30,6 +30,13 @@ import initWasm, {
   compute_condition_selectivity_map_json,
   analyze_delocalized_pi_core_json,
   analyze_bimolecular_fmo_json,
+  classify_mixture_json,
+  query_standard_potentials_json,
+  predict_redox_cell_json,
+  all_ghs_profiles_json,
+  evaluate_ghs_hazards_json,
+  query_ksp_table_json,
+  query_pka_anchors_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -455,6 +462,17 @@ export interface WasmHazardAssessment {
   category: string;
   message: string;
   estimatedExothermKjMol: number | null;
+  ghsCodes?: string[];
+  nfpaInstability?: number | null;
+  nfpaSpecial?: string | null;
+}
+
+export interface WasmKlopmanSalemBreakdown {
+  electrostaticTermKj: number;
+  orbitalTermKj: number;
+  stericTermKj: number;
+  totalScoreKj: number;
+  hardSoftRegime: 'electrostatic_hard' | 'orbital_soft' | 'mixed';
 }
 
 export interface WasmRankedEngineCandidate {
@@ -468,6 +486,7 @@ export interface WasmRankedEngineCandidate {
   conversionPct: number;
   regime: 'kinetic_control' | 'thermodynamic_control' | 'blocked';
   hazard: WasmHazardAssessment | null;
+  klopmanSalem?: WasmKlopmanSalemBreakdown | null;
 }
 
 export interface WasmEngineReactionRequest {
@@ -476,6 +495,7 @@ export interface WasmEngineReactionRequest {
   solvent?: string;
   observationWindowS?: number;
   maxCandidates?: number;
+  enableCascade?: boolean;
 }
 
 export interface WasmEngineReactionReport {
@@ -612,6 +632,22 @@ export interface WasmMoAtomContrib {
   dominantPhase: 1 | -1;
   pWeight: number;
   sWeight: number;
+  dWeight?: number;
+}
+
+export interface WasmAtomOrbitalMetric {
+  atomId: number;
+  atomicNum: number;
+  mullikenCharge: number;
+  fukuiElectrophilic: number;
+  fukuiNucleophilic: number;
+  spinDensity: number;
+}
+
+export interface WasmWibergBondOrder {
+  atomA: number;
+  atomB: number;
+  order: number;
 }
 
 export interface WasmMoLevelSummary {
@@ -632,6 +668,13 @@ export interface WasmEhtMoReport {
   lumoEnergyEv: number | null;
   homoLumoGapEv: number | null;
   levels: WasmMoLevelSummary[];
+  sccConverged?: boolean;
+  sccIterations?: number;
+  hasDOrbitals?: boolean;
+  atomMetrics?: WasmAtomOrbitalMetric[];
+  wibergBondOrders?: WasmWibergBondOrder[];
+  estimatedE0OxV?: number | null;
+  estimatedE0RedV?: number | null;
 }
 
 export function solveEhtOrbitalsWasmSync(graph: ChemGraph): WasmEhtMoReport | null {
@@ -842,6 +885,183 @@ export function analyzeBimolecularFmoWasmSync(
     return JSON.parse(
       analyze_bimolecular_fmo_json(JSON.stringify(graphA), JSON.stringify(graphB))
     ) as WasmBimolecularFmoReport;
+  } catch {
+    return null;
+  }
+}
+
+// === v1.5.0 Pure-Rust Mixture Classifier & High-Precision Reference DB ===
+
+export interface WasmMixtureClassifyRequest {
+  nodes: Array<{ title: string; graph: ChemGraph }>;
+  solvent?: string;
+  tempK?: number;
+}
+
+export interface WasmMixtureClassifyReport {
+  graphs: ChemGraph[];
+  effectiveSolvent: string;
+  mixtureNotes: string[];
+  extractedCatalystGraphs: ChemGraph[];
+  componentRoles: Array<{ nodeIndex: number; role: string; note: string }>;
+  hasBareCalciumOxide: boolean;
+  isAquaRegia: boolean;
+  isThermite: boolean;
+  isPiranha: boolean;
+  isSodaLime: boolean;
+  isFehling: boolean;
+  isTollens: boolean;
+  isNitratingMix: boolean;
+  isPdOnCarbon: boolean;
+  isDryAir: boolean;
+  isBromineWater: boolean;
+}
+
+export function classifyMixtureWasmSync(
+  req: WasmMixtureClassifyRequest
+): WasmMixtureClassifyReport | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(classify_mixture_json(JSON.stringify(req))) as WasmMixtureClassifyReport;
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmStandardPotentialEntry {
+  id: string;
+  oxSpecies: string;
+  redSpecies: string;
+  halfEquation: string;
+  electrons: number;
+  hPlusCoeff: number;
+  ohMinusCoeff: number;
+  e0Volt: number;
+  medium: string;
+  noteZh: string;
+}
+
+export interface WasmRedoxCellPrediction {
+  cathode: WasmStandardPotentialEntry;
+  anode: WasmStandardPotentialEntry;
+  electronLcm: number;
+  cathodeMult: number;
+  anodeMult: number;
+  e0CellVolt: number;
+  eNernstVolt: number;
+  deltaGKjMol: number;
+  ph: number;
+  tempK: number;
+  spontaneous: boolean;
+  summaryZh: string;
+}
+
+export interface WasmGhsProfileEntry {
+  id: string;
+  formula: string;
+  nameZh: string;
+  nameEn: string;
+  signalWord: string;
+  ghsCodes: string[];
+  nfpaHealth: number;
+  nfpaFlammability: number;
+  nfpaInstability: number;
+  nfpaSpecial: string | null;
+  tags: string[];
+  hazardZh: string;
+}
+
+export interface WasmGhsHazardHit {
+  severity: 'caution' | 'high' | 'extreme';
+  signalWord: string;
+  category: string;
+  ghsCodes: string[];
+  nfpaInstability: number;
+  nfpaSpecial: string | null;
+  messageZh: string;
+  messageEn: string;
+}
+
+export interface WasmKspEntry {
+  formula: string;
+  cation: string;
+  anion: string;
+  pKsp298: number;
+  ksp298: number;
+  colorZh: string;
+  colorEn: string;
+}
+
+export interface WasmPkaAnchorEntry {
+  formula: string;
+  smiles: string;
+  nameZh: string;
+  nameEn: string;
+  pkaValues: number[];
+  kind: string;
+}
+
+export function queryStandardPotentialsWasmSync(query = ''): WasmStandardPotentialEntry[] | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(query_standard_potentials_json(query)) as WasmStandardPotentialEntry[];
+  } catch {
+    return null;
+  }
+}
+
+export function predictRedoxCellWasmSync(
+  oxQuery: string,
+  redQuery: string,
+  ph = 0,
+  tempK = 298.15
+): WasmRedoxCellPrediction | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      predict_redox_cell_json(oxQuery, redQuery, ph, tempK)
+    ) as WasmRedoxCellPrediction | null;
+  } catch {
+    return null;
+  }
+}
+
+export function allGhsProfilesWasmSync(): WasmGhsProfileEntry[] | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(all_ghs_profiles_json()) as WasmGhsProfileEntry[];
+  } catch {
+    return null;
+  }
+}
+
+export function evaluateGhsHazardsWasmSync(
+  reactants: ChemGraph[],
+  solvent = 'neat'
+): WasmGhsHazardHit[] | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      evaluate_ghs_hazards_json(JSON.stringify(reactants), solvent)
+    ) as WasmGhsHazardHit[];
+  } catch {
+    return null;
+  }
+}
+
+export function queryKspTableWasmSync(query = ''): WasmKspEntry[] | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(query_ksp_table_json(query)) as WasmKspEntry[];
+  } catch {
+    return null;
+  }
+}
+
+export function queryPkaAnchorsWasmSync(query = ''): WasmPkaAnchorEntry[] | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(query_pka_anchors_json(query)) as WasmPkaAnchorEntry[];
   } catch {
     return null;
   }

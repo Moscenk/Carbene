@@ -17,6 +17,8 @@ use chem_core::{
     analyze_bimolecular_fmo, analyze_delocalized_pi_core, compute_condition_selectivity_map,
     compute_eht_mo_grid, format_mo_grid_as_cube, pack_mo_grid_f32, solve_eht_orbitals,
     solve_reaction_kinetics_ode, ConditionMapRequest, KineticsOdeRequest,
+    all_ghs_profiles, classify_mixture_pool, evaluate_ghs_hazards, predict_redox_cell,
+    query_ksp_table, query_pka_anchors, query_standard_potentials, MixtureClassifyRequest,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -565,4 +567,57 @@ pub fn analyze_bimolecular_fmo_json(
     let gb: ChemGraph = serde_json::from_str(graph_b_json).map_err(to_js_err)?;
     let rep = analyze_bimolecular_fmo(&ga, &gb).map_err(to_js_err)?;
     serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 纯 Rust 多组分混合物四角色分类与惰性载体剥离。
+#[wasm_bindgen]
+pub fn classify_mixture_json(req_json: &str) -> Result<String, JsValue> {
+    let req: MixtureClassifyRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let rep = classify_mixture_pool(&req);
+    serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 纯 Rust 标准电极电势表查询 (E°, 298.15 K vs SHE)。
+#[wasm_bindgen]
+pub fn query_standard_potentials_json(query: &str) -> Result<String, JsValue> {
+    let list = query_standard_potentials(query);
+    serde_json::to_string(&list).map_err(to_js_err)
+}
+
+/// 纯 Rust 原电池/氧化还原电对电动势与 Nernst pH/T 修正计算。
+#[wasm_bindgen]
+pub fn predict_redox_cell_json(
+    ox_query: &str,
+    red_query: &str,
+    ph: f64,
+    temp_k: f64,
+) -> Result<String, JsValue> {
+    let pred = predict_redox_cell(ox_query, red_query, ph, temp_k);
+    serde_json::to_string(&pred).map_err(to_js_err)
+}
+
+/// 纯 Rust UN GHS 危险性档案总表。
+#[wasm_bindgen]
+pub fn all_ghs_profiles_json() -> Result<String, JsValue> {
+    serde_json::to_string(&all_ghs_profiles()).map_err(to_js_err)
+}
+
+/// 纯 Rust UN GHS 反应混合物不相容与危险性评估。
+#[wasm_bindgen]
+pub fn evaluate_ghs_hazards_json(reactants_json: &str, solvent: &str) -> Result<String, JsValue> {
+    let reactants: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let hits = evaluate_ghs_hazards(&reactants, solvent);
+    serde_json::to_string(&hits).map_err(to_js_err)
+}
+
+/// 纯 Rust 难溶盐溶度积常数 (Ksp, 298.15 K) 表查询。
+#[wasm_bindgen]
+pub fn query_ksp_table_json(query: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&query_ksp_table(query)).map_err(to_js_err)
+}
+
+/// 纯 Rust IUPAC 高精度 pKa 参考锚点表查询。
+#[wasm_bindgen]
+pub fn query_pka_anchors_json(query: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&query_pka_anchors(query)).map_err(to_js_err)
 }

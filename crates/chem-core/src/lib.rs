@@ -25,6 +25,7 @@ pub mod graph_rxn;
 pub mod iupac;
 pub mod kinetics_ode;
 pub mod layout_2d;
+pub mod mixture;
 pub mod orbitals;
 pub mod physchem;
 pub mod projections;
@@ -40,6 +41,7 @@ pub mod stoich_dag;
 pub mod tautomer;
 pub mod topology;
 pub mod reactivity;
+pub mod reference_db;
 pub mod workstation;
 
 pub use adcr::{
@@ -70,8 +72,8 @@ pub use kinetics_ode::{
 };
 pub use orbitals::{
     analyze_bimolecular_fmo, compute_eht_mo_grid, format_mo_grid_as_cube, pack_mo_grid_f32,
-    solve_eht_orbitals, BimolecularFmoReport, EhtMoReport, FmoFrontierSite, MoAtomBohr,
-    MoAtomContrib, MoLevelSummary, MoVolumetricGrid,
+    solve_eht_orbitals, AtomOrbitalMetric, BimolecularFmoReport, EhtMoReport, FmoFrontierSite,
+    MoAtomBohr, MoAtomContrib, MoLevelSummary, MoVolumetricGrid, WibergBondOrder,
 };
 pub use descriptors::{
     compute_ertl_tpsa, compute_extended_descriptors, compute_gasteiger_charges,
@@ -82,8 +84,8 @@ pub use elements::{element_by_num, element_by_symbol, ElementInfo};
 pub use engine::{
     run_reaction_engine_v2, CoreGraphOperatorPool, DefaultHazardEvaluator, EnergyScorer,
     EngineReactionReport, EngineReactionRequest, EvidencePatch, HazardAssessment, HazardEvaluator,
-    PhysicsBepScorer, RankedEngineCandidate, ReactionEnginePipeline, ReactionOperator,
-    ReactionSession, ReactionSessionStepResult, SessionPhase, StepDirective,
+    KlopmanSalemBreakdown, PhysicsBepScorer, RankedEngineCandidate, ReactionEnginePipeline,
+    ReactionOperator, ReactionSession, ReactionSessionStepResult, SessionPhase, StepDirective,
     step_reaction_session,
 };
 pub use export::{
@@ -115,6 +117,10 @@ pub use graph_rxn::{
 pub use speciation::{solve_speciation, CatalystActivationEvent, SpeciationReport, SpeciesState};
 pub use iupac::{generate_iupac_name, IupacNameResult};
 pub use layout_2d::generate_2d_coords;
+pub use mixture::{
+    classify_mixture_pool, ClassifiedComponent, MixtureClassifyReport, MixtureClassifyRequest,
+    MixtureNodeInput,
+};
 pub use physchem::{estimate_physchem, PhyschemEstimateResult};
 pub use projections::{
     convert_projection, project_3d_to_2d_with_wedges, Projection2DReport, ProjectionKind,
@@ -154,5 +160,11 @@ pub use reactivity::{
     estimate_kinetic_barrier_bep, evaluate_mixture_reactivity, profile_species,
     propose_curved_arrows, CurvedArrowProposal, KineticAssessment, MixtureReactivityReport,
     PropertyPathway, ReactiveSite, SpeciesReactivityProfile,
+};
+pub use reference_db::{
+    all_ghs_profiles, all_ksp_entries, all_pka_anchors, all_standard_potentials,
+    evaluate_ghs_hazards, predict_redox_cell, query_ksp_table, query_pka_anchors,
+    query_standard_potentials, GhsHazardHit, GhsProfileEntry, KspEntry, PkaAnchorEntry,
+    RedoxCellPrediction, StandardPotentialEntry,
 };
 pub use workstation::{analyze_molecule_workstation, WorkstationAnalysis};

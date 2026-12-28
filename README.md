@@ -38,12 +38,23 @@
 
 ---
 
-## v1.4.2 更新摘要
+## v1.5.0 更新摘要
+
+- **纯 Rust 高精度参考数据库（`crates/chem-core/src/reference_db.rs`）**：内置并双端暴露（WASM + Tauri IPC）四大权威底座——**83 条标准电极电势半反应**（含酸/中/碱介质与自动配平 Nernst `pH/T` 电动势计算）、**57 类 UN GHS 危险性档案与不相容试剂对评估器**（透传 `H/EUH` 代码与 NFPA 704 反应性等级至主反应引擎）、**48 种难溶盐 `Ksp`（298.15 K）** 与 **40 个 IUPAC `pKa` 参考锚点**。
+- **SCC-EHT 全价轨道引擎与 3d/4d 过渡金属 d 轨道（`orbitals.rs`）**：引入 `Sc–Zn`（3d）、`Y–Cd`（4d）及 `Pt/Au/Hg`（5d）参数与精确长球坐标 12×12 Gauss–Legendre 重叠积分 + $R^\top Q R$ 二次型旋转；升级阻尼自洽电荷迭代（SCC-EHT），同步输出 **Löwdin 正交化 Wiberg 键级**（乙烷 `1.03` / 苯 `1.44` / 乙烯 `2.02` / 乙炔 `2.87`）、凝聚 Fukui $f^-/f^+$、开壳层自由基自旋密度（`[CH₃]` 碳 `0.98`）及 SET $E^\circ_{\text{ox}}/E^\circ_{\text{red}}$ 估算，并在 `MoEnergyLadderPanel` 直接展示。
+- **ADCR 反应自动设计工具箱模块（`src/ui/AdcrModal.tsx`）**：参考南大李书华团队 ADCR（MD/CD 坐标驱动）思路，将纯 Rust `adcr.rs` 增强为融合 SCC-EHT Fukui 活性位排序并双端暴露（桌面原生 IPC + Web WASM），集成交互式反应网络拓扑图、8 点坐标驱动势能剖面、活性原子固定重跑与一键写入画布。
+- **Klopman–Salem 双项评分、L3 级联搜索与 TS → Rust 内核下沉**：`engine.rs` 新增静电/轨道/位阻三项分解（`klopmanSalem`）与策略剪枝的 2 步级联反应搜索（`enableCascade`）；新增纯 Rust `mixture.rs`（四角色分类、结晶水保护、惰性载体剥离与 10 类协同混合物标志），并将 `mixtureEngine.ts` 与 `reagentSafety.ts` 委托至 Rust 单一事实来源；Rust `chem-core` 达 **30,527 行**（`0` 处 `.unwrap()`，**`91 / 91`** 单测全绿），`TS:Rust` 比例由 `2.58:1` 降至 **`2.38:1`**（TS 行数棘轮收紧至 `72,550`）。
+- **K0/K3 冻结 OOD 基准与置信度校准（`bench:v150`）**：新增严格划分 `dev` / `frozen-ood` 的 129 例多轨基准（`benchmarks/v150_digest.md`）——实测综合 **`95.3% (123/129)`**（`dev = 96.9%`、`frozen-ood = 93.8%`、`FPR = 0`、**5-bin `ECE = 0.0198`**、`BpMAE = 17.5 °C`、`pKaMAE = 0.26`）；同时 `bench:v140` 保持 **`100.0% (92/92)`**、TS 回归 **`197 / 197 PASS`**。
+
+<details>
+<summary><strong>v1.4.2 更新摘要</strong></summary>
 
 - **零模糊矢量缩放与顶栏图标统一（方案 A）**：移除世界坐标 `scale(zoom)` 容器上的 `willChange: 'transform'`，并将卡片容器改为 `contain: 'layout style'`，彻底根治打开后放大发糊的位图拉伸现象；顶栏收藏夹 `<Star />` 移除常驻彩色与实心填充，全部 9 枚顶栏功能图标统一中性单色。
 - **五类独立收藏库与 `data/favorites.json` 双重备份**：重构为 `FavoritesPopover`（`全部 | 物质 | 反应 | 条件 | 图谱 | 草稿`），支持自绘物质无损结构快照、反应/路线整组快照、常用条件预设、百科图谱及草稿纸（含笔记/结构卡/图片）独立收藏与恢复；除 `localStorage` 外新增桌面端原子备份 `data/favorites.json`（删除源草稿/画布/项目文件绝不丢失，仅设置中手动清空），并支持置顶、分组、备注、独立导出/导入收藏夹与导出/导入设置。
 - **多组分混合物反应引擎（`mixtureEngine.ts`）**：实现四角色拆分（活性反应物 / 水相介质 / 惰性载液与载体 / 催化剂）并保持离子对完整；内置协同混合物反应通路（`王水 + Au/Pt` 与自发分解提示、`铝热剂` 低温稳定/高温剧烈置换、`食人鱼 + 丙酮` 爆炸拦截、`碱石灰 + CO₂/SO₂/HCl`、`斐林/银氨` 醛酮选择性鉴别、`钯碳`、`干燥空气` 与 `溴水`）；同时修复高温下 `H₂ + 干燥空气` 误报「常温动力学阻滞」缺陷。
 - **`bench:v140` 达到 `100.0% (92/92)`**：修正 `physchem.rs` 单环芳烃熔融焓权重与单氨基苯氢键内聚能，苯（`mp = 5.5 °C`）与苯胺（`mp = -6.0 °C`）在 25 °C 下均准确判定为液态 `(l)` 且薁保持固态 `(s)`；TS 回归 **`192 / 192 PASS`**、Rust `chem-core` **`80 / 80 PASS`** 全绿。
+
+</details>
 
 <details>
 <summary><strong>v1.4.1 更新摘要</strong></summary>
@@ -89,7 +100,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.4.2 现代简洁架构：二层整栏页签工作区、chem-core EHT/Klopman-Salem FMO/ODE/Grand Clar/L-BFGS/SMIRKS 内核、混合物反应引擎、五类独立收藏库、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.5.0 现代简洁架构：二层整栏页签工作区、chem-core SCC-EHT/d轨道/Wiberg/ADCR/Klopman-Salem v3/reference_db/mixture 内核、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
 ![Carbene v1.3.2 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 

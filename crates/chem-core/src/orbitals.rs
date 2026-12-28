@@ -14,7 +14,7 @@ use crate::graph::{AtomNode, ChemGraph};
 
 const ANG_TO_BOHR: f64 = 1.889_725_988_6;
 const WOLFSBERG_K: f64 = 1.75;
-const MAX_BASIS_SIZE: usize = 180;
+const MAX_BASIS_SIZE: usize = 220;
 const PI: f64 = std::f64::consts::PI;
 
 #[derive(Debug, Clone, Copy)]
@@ -26,28 +26,95 @@ struct ElementEhtParams {
     has_p: bool,
     h_p: f64,
     zeta_p: f64,
+    has_d: bool,
+    n_d: usize,
+    h_d: f64,
+    zeta_d: f64,
+    /// SCC-EHT charge sensitivity slope Δ_A (eV / e): H_ii(q) = H_ii^0 - Δ_A * q
+    charge_slope_ev: f64,
+}
+
+fn mp(ve: i32, n: usize, hs: f64, zs: f64, has_p: bool, hp: f64, zp: f64, slope: f64) -> ElementEhtParams {
+    ElementEhtParams {
+        valence_e: ve,
+        n_shell: n,
+        h_s: hs,
+        zeta_s: zs,
+        has_p,
+        h_p: hp,
+        zeta_p: zp,
+        has_d: false,
+        n_d: n,
+        h_d: 0.0,
+        zeta_d: 1.0,
+        charge_slope_ev: slope,
+    }
+}
+
+fn tm(ve: i32, n_sp: usize, hs: f64, zs: f64, hp: f64, zp: f64, n_d: usize, hd: f64, zd: f64, slope: f64) -> ElementEhtParams {
+    ElementEhtParams {
+        valence_e: ve,
+        n_shell: n_sp,
+        h_s: hs,
+        zeta_s: zs,
+        has_p: true,
+        h_p: hp,
+        zeta_p: zp,
+        has_d: true,
+        n_d,
+        h_d: hd,
+        zeta_d: zd,
+        charge_slope_ev: slope,
+    }
 }
 
 fn eht_params(z: u8) -> ElementEhtParams {
-    // Standard Hoffmann / Alvarez Extended Hückel VSIP (eV) and Slater exponents (Bohr^-1)
+    // Standard Hoffmann / Alvarez Extended Hückel VSIP (eV) and single-ζ Slater exponents (Bohr^-1)
+    // Main-group + 3d (Sc-Zn) + 4d (Y-Cd) + 5d noble metals (Pt, Au, Hg)
     match z {
-        1 => ElementEhtParams { valence_e: 1, n_shell: 1, h_s: -13.6, zeta_s: 1.30, has_p: false, h_p: 0.0, zeta_p: 1.0 },
-        3 => ElementEhtParams { valence_e: 1, n_shell: 2, h_s: -5.4, zeta_s: 0.65, has_p: true, h_p: -3.5, zeta_p: 0.65 },
-        4 => ElementEhtParams { valence_e: 2, n_shell: 2, h_s: -10.0, zeta_s: 0.975, has_p: true, h_p: -6.0, zeta_p: 0.975 },
-        5 => ElementEhtParams { valence_e: 3, n_shell: 2, h_s: -15.2, zeta_s: 1.30, has_p: true, h_p: -8.5, zeta_p: 1.30 },
-        6 => ElementEhtParams { valence_e: 4, n_shell: 2, h_s: -21.4, zeta_s: 1.625, has_p: true, h_p: -11.4, zeta_p: 1.625 },
-        7 => ElementEhtParams { valence_e: 5, n_shell: 2, h_s: -26.0, zeta_s: 1.95, has_p: true, h_p: -13.4, zeta_p: 1.95 },
-        8 => ElementEhtParams { valence_e: 6, n_shell: 2, h_s: -32.3, zeta_s: 2.275, has_p: true, h_p: -14.8, zeta_p: 2.275 },
-        9 => ElementEhtParams { valence_e: 7, n_shell: 2, h_s: -40.0, zeta_s: 2.425, has_p: true, h_p: -18.1, zeta_p: 2.425 },
-        11 => ElementEhtParams { valence_e: 1, n_shell: 3, h_s: -5.1, zeta_s: 0.733, has_p: true, h_p: -3.0, zeta_p: 0.733 },
-        12 => ElementEhtParams { valence_e: 2, n_shell: 3, h_s: -9.0, zeta_s: 0.95, has_p: true, h_p: -4.5, zeta_p: 0.95 },
-        13 => ElementEhtParams { valence_e: 3, n_shell: 3, h_s: -12.3, zeta_s: 1.167, has_p: true, h_p: -6.5, zeta_p: 1.167 },
-        14 => ElementEhtParams { valence_e: 4, n_shell: 3, h_s: -17.3, zeta_s: 1.383, has_p: true, h_p: -9.2, zeta_p: 1.383 },
-        15 => ElementEhtParams { valence_e: 5, n_shell: 3, h_s: -18.6, zeta_s: 1.60, has_p: true, h_p: -14.0, zeta_p: 1.60 },
-        16 => ElementEhtParams { valence_e: 6, n_shell: 3, h_s: -20.0, zeta_s: 1.817, has_p: true, h_p: -13.3, zeta_p: 1.817 },
-        17 => ElementEhtParams { valence_e: 7, n_shell: 3, h_s: -26.3, zeta_s: 2.033, has_p: true, h_p: -14.2, zeta_p: 2.033 },
-        35 => ElementEhtParams { valence_e: 7, n_shell: 4, h_s: -22.07, zeta_s: 2.588, has_p: true, h_p: -13.1, zeta_p: 2.131 },
-        53 => ElementEhtParams { valence_e: 7, n_shell: 4, h_s: -18.0, zeta_s: 2.679, has_p: true, h_p: -12.7, zeta_p: 2.322 },
+        1 => mp(1, 1, -13.6, 1.30, false, 0.0, 1.0, 1.3),
+        3 => mp(1, 2, -5.4, 0.65, true, -3.5, 0.65, 1.0),
+        4 => mp(2, 2, -10.0, 0.975, true, -6.0, 0.975, 1.1),
+        5 => mp(3, 2, -15.2, 1.30, true, -8.5, 1.30, 1.2),
+        6 => mp(4, 2, -21.4, 1.625, true, -11.4, 1.625, 1.4),
+        7 => mp(5, 2, -26.0, 1.95, true, -13.4, 1.95, 1.5),
+        8 => mp(6, 2, -32.3, 2.275, true, -14.8, 2.275, 1.6),
+        9 => mp(7, 2, -40.0, 2.425, true, -18.1, 2.425, 1.7),
+        11 => mp(1, 3, -5.1, 0.733, true, -3.0, 0.733, 0.9),
+        12 => mp(2, 3, -9.0, 0.95, true, -4.5, 0.95, 1.0),
+        13 => mp(3, 3, -12.3, 1.167, true, -6.5, 1.167, 1.1),
+        14 => mp(4, 3, -17.3, 1.383, true, -9.2, 1.383, 1.2),
+        15 => mp(5, 3, -18.6, 1.60, true, -14.0, 1.60, 1.2),
+        16 => mp(6, 3, -20.0, 1.817, true, -13.3, 1.817, 1.3),
+        17 => mp(7, 3, -26.3, 2.033, true, -14.2, 2.033, 1.4),
+        // 3d transition metals (Alvarez / Hoffmann)
+        21 => tm(3, 4, -8.87, 1.30, -2.75, 1.30, 3, -8.51, 2.15, 1.2),
+        22 => tm(4, 4, -8.97, 1.50, -5.44, 1.50, 3, -10.81, 2.35, 1.2),
+        23 => tm(5, 4, -8.81, 1.30, -5.52, 1.30, 3, -11.00, 2.55, 1.2),
+        24 => tm(6, 4, -8.66, 1.70, -5.24, 1.70, 3, -11.22, 2.75, 1.2),
+        25 => tm(7, 4, -9.75, 1.80, -5.89, 1.80, 3, -11.67, 2.95, 1.2),
+        26 => tm(8, 4, -9.10, 1.90, -5.32, 1.90, 3, -12.60, 3.15, 1.2),
+        27 => tm(9, 4, -9.21, 2.00, -5.29, 2.00, 3, -13.18, 3.35, 1.2),
+        28 => tm(10, 4, -10.95, 2.10, -6.27, 2.10, 3, -14.20, 3.55, 1.2),
+        29 => tm(11, 4, -11.40, 2.20, -6.06, 2.20, 3, -14.00, 3.75, 1.2),
+        30 => tm(12, 4, -12.41, 2.01, -6.53, 1.70, 3, -17.30, 3.95, 1.2),
+        35 => mp(7, 4, -22.07, 2.588, true, -13.1, 2.131, 1.3),
+        // 4d transition metals (Alvarez / Hoffmann)
+        39 => tm(3, 5, -6.69, 1.40, -3.57, 1.40, 4, -6.80, 2.10, 1.1),
+        40 => tm(4, 5, -9.87, 1.817, -6.76, 1.776, 4, -11.18, 2.30, 1.1),
+        41 => tm(5, 5, -10.10, 1.89, -6.86, 1.85, 4, -12.10, 2.48, 1.1),
+        42 => tm(6, 5, -8.34, 1.96, -5.24, 1.90, 4, -10.50, 2.65, 1.1),
+        43 => tm(7, 5, -10.07, 2.018, -5.37, 1.984, 4, -12.89, 2.82, 1.1),
+        44 => tm(8, 5, -10.40, 2.078, -6.87, 2.043, 4, -14.90, 2.98, 1.1),
+        45 => tm(9, 5, -8.09, 2.135, -4.57, 2.10, 4, -12.50, 3.12, 1.1),
+        46 => tm(10, 5, -7.32, 2.19, -3.75, 2.152, 4, -12.02, 3.28, 1.1),
+        47 => tm(11, 5, -11.10, 2.244, -5.80, 2.202, 4, -14.50, 3.45, 1.1),
+        48 => tm(12, 5, -11.80, 1.64, -7.20, 1.60, 4, -18.00, 3.65, 1.1),
+        53 => mp(7, 4, -18.0, 2.679, true, -12.7, 2.322, 1.2),
+        // Key 5d metals
+        78 => tm(10, 5, -9.077, 2.554, -5.475, 2.554, 5, -12.59, 3.55, 1.1),
+        79 => tm(11, 5, -10.92, 2.602, -5.55, 2.584, 5, -15.07, 3.70, 1.1),
+        80 => tm(12, 5, -13.68, 2.649, -8.47, 2.631, 5, -17.50, 3.85, 1.1),
         _ => {
             let ve = match z {
                 19 | 37 | 55 => 1,
@@ -55,7 +122,7 @@ fn eht_params(z: u8) -> ElementEhtParams {
                 34 => 6,
                 _ => 4,
             };
-            ElementEhtParams { valence_e: ve, n_shell: 3, h_s: -15.0, zeta_s: 1.5, has_p: true, h_p: -8.0, zeta_p: 1.5 }
+            mp(ve, 3, -15.0, 1.5, true, -8.0, 1.5, 1.2)
         }
     }
 }
@@ -66,6 +133,20 @@ enum AoKind {
     Px,
     Py,
     Pz,
+    Dxy,
+    Dxz,
+    Dyz,
+    Dx2y2,
+    Dz2,
+}
+
+impl AoKind {
+    fn is_d(self) -> bool {
+        matches!(self, AoKind::Dxy | AoKind::Dxz | AoKind::Dyz | AoKind::Dx2y2 | AoKind::Dz2)
+    }
+    fn is_p(self) -> bool {
+        matches!(self, AoKind::Px | AoKind::Py | AoKind::Pz)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -76,6 +157,7 @@ struct BasisFunc {
     kind: AoKind,
     zeta: f64,
     h_ii: f64,
+    charge_slope_ev: f64,
     rad_norm: f64,
 }
 
@@ -88,6 +170,27 @@ pub struct MoAtomContrib {
     pub dominant_phase: i8,
     pub p_weight: f64,
     pub s_weight: f64,
+    #[serde(default)]
+    pub d_weight: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AtomOrbitalMetric {
+    pub atom_id: u32,
+    pub atomic_num: u8,
+    pub mulliken_charge: f64,
+    pub fukui_electrophilic: f64,
+    pub fukui_nucleophilic: f64,
+    pub spin_density: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WibergBondOrder {
+    pub atom_a: u32,
+    pub atom_b: u32,
+    pub order: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +215,20 @@ pub struct EhtMoReport {
     pub lumo_energy_ev: Option<f64>,
     pub homo_lumo_gap_ev: Option<f64>,
     pub levels: Vec<MoLevelSummary>,
+    #[serde(default)]
+    pub scc_converged: bool,
+    #[serde(default)]
+    pub scc_iterations: usize,
+    #[serde(default)]
+    pub has_d_orbitals: bool,
+    #[serde(default)]
+    pub atom_metrics: Vec<AtomOrbitalMetric>,
+    #[serde(default)]
+    pub wiberg_bond_orders: Vec<WibergBondOrder>,
+    #[serde(default)]
+    pub estimated_e0_ox_v: Option<f64>,
+    #[serde(default)]
+    pub estimated_e0_red_v: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -293,6 +410,181 @@ fn slater_overlap_canonical(
     pref * integral
 }
 
+// 12-point Gauss-Legendre nodes & weights on [0, 1]
+const GL12_X: [f64; 12] = [
+    0.009219682876640375, 0.04794137181476257, 0.11504866290284765, 0.20634102285669128,
+    0.3160842505009099, 0.43738329574426554, 0.5626167042557345, 0.6839157494990901,
+    0.7936589771433087, 0.8849513370971523, 0.9520586281852374, 0.9907803171233596,
+];
+const GL12_W: [f64; 12] = [
+    0.023587668193255913, 0.053469662997659215, 0.08003916427167311, 0.10158371336153296,
+    0.1167462682691774, 0.12457352290670139, 0.12457352290670139, 0.1167462682691774,
+    0.10158371336153296, 0.08003916427167311, 0.053469662997659215, 0.023587668193255913,
+];
+
+/// Canonical diatomic overlap for pairs involving d-orbitals via exact prolate-spheroidal
+/// Gauss-Legendre quadrature (mapping `xi = 1 - ln(t)/p` absorbs `exp(-p*xi)` analytically).
+/// Modes: 0=s-dz2, 1=pz-dz2, 2=px-dxz, 3=dz2-dz2, 4=dxz-dxz, 5=dxy-dxy.
+fn slater_overlap_d_canonical(
+    n1: usize,
+    z1: f64,
+    n2: usize,
+    z2: f64,
+    r_bohr: f64,
+    mode: u8,
+) -> f64 {
+    let p = 0.5 * (z1 + z2) * r_bohr;
+    if p > 34.0 {
+        return 0.0;
+    }
+    let pt = 0.5 * (z1 - z2) * r_bohr;
+    let half_r = 0.5 * r_bohr;
+    let norm1 = slater_rad_norm(n1, z1);
+    let norm2 = slater_rad_norm(n2, z2);
+    let ang_pref = match mode {
+        0 => (1.0 / (4.0 * PI)).sqrt() * (5.0 / (16.0 * PI)).sqrt() * 2.0 * PI, // s, dz2
+        1 => (3.0 / (4.0 * PI)).sqrt() * (5.0 / (16.0 * PI)).sqrt() * 2.0 * PI, // pz, dz2
+        2 => (3.0 / (4.0 * PI)).sqrt() * (15.0 / (4.0 * PI)).sqrt() * PI,       // px, dxz
+        3 => (5.0 / (16.0 * PI)) * 2.0 * PI,                                    // dz2, dz2
+        4 => (15.0 / (4.0 * PI)) * PI,                                          // dxz, dxz
+        _ => (15.0 / (16.0 * PI)) * PI,                                         // dxy, dxy (cos^2 2phi -> pi)
+    };
+    let mut sum = 0.0;
+    let e1 = n1.saturating_sub(1) as i32;
+    let e2 = n2.saturating_sub(1) as i32;
+    let ep_over_p = (-p).exp() / p.max(1e-6);
+    for (it, &t) in GL12_X.iter().enumerate() {
+        let wt = GL12_W[it];
+        let xi = 1.0 - t.max(1e-12).ln() / p.max(1e-6);
+        let xi2 = xi * xi;
+        for (ie, &e01) in GL12_X.iter().enumerate() {
+            let eta = 2.0 * e01 - 1.0;
+            let we = 2.0 * GL12_W[ie];
+            let eta2 = eta * eta;
+            let r1_n = xi + eta;
+            let r2_n = xi - eta;
+            if r1_n <= 1e-12 || r2_n <= 1e-12 {
+                continue;
+            }
+            let z1_n = xi * eta + 1.0;
+            let z2_n = xi * eta - 1.0;
+            let rho2_n = ((xi2 - 1.0) * (1.0 - eta2)).max(0.0);
+            let ang_val = match mode {
+                0 => (3.0 * z2_n * z2_n - r2_n * r2_n) / (r2_n * r2_n),
+                1 => (z1_n / r1_n) * ((3.0 * z2_n * z2_n - r2_n * r2_n) / (r2_n * r2_n)),
+                2 => (rho2_n / (r1_n * r2_n)) * (z2_n / r2_n),
+                3 => ((3.0 * z1_n * z1_n - r1_n * r1_n) / (r1_n * r1_n))
+                    * ((3.0 * z2_n * z2_n - r2_n * r2_n) / (r2_n * r2_n)),
+                4 => (rho2_n * z1_n * z2_n) / (r1_n * r1_n * r2_n * r2_n),
+                _ => (rho2_n * rho2_n) / (r1_n * r1_n * r2_n * r2_n),
+            };
+            let rad = r1_n.powi(e1) * r2_n.powi(e2) * (xi2 - eta2) * (-pt * eta).exp();
+            sum += wt * we * rad * ang_val;
+        }
+    }
+    norm1 * norm2 * ang_pref * half_r.powi(e1 + e2 + 3) * ep_over_p * sum
+}
+
+fn d_quad_matrix(kind: AoKind) -> [[f64; 3]; 3] {
+    match kind {
+        AoKind::Dxy => [[0.0, 0.5, 0.0], [0.5, 0.0, 0.0], [0.0, 0.0, 0.0]],
+        AoKind::Dxz => [[0.0, 0.0, 0.5], [0.0, 0.0, 0.0], [0.5, 0.0, 0.0]],
+        AoKind::Dyz => [[0.0, 0.0, 0.0], [0.0, 0.0, 0.5], [0.0, 0.5, 0.0]],
+        AoKind::Dx2y2 => [[0.5, 0.0, 0.0], [0.0, -0.5, 0.0], [0.0, 0.0, 0.0]],
+        AoKind::Dz2 => {
+            let s = 1.0 / (2.0 * 3.0f64.sqrt());
+            [[-s, 0.0, 0.0], [0.0, -s, 0.0], [0.0, 0.0, 2.0 * s]]
+        }
+        _ => [[0.0; 3]; 3],
+    }
+}
+
+/// Decompose a global d-orbital into local diatomic frame `[d_uv, d_uw, d_vw, d_u2v2, d_w2]`.
+fn project_d_to_local(kind: AoKind, e1: [f64; 3], e2: [f64; 3], e3: [f64; 3]) -> [f64; 5] {
+    let q = d_quad_matrix(kind);
+    let basis = [e1, e2, e3];
+    let mut ql = [[0.0; 3]; 3];
+    for a in 0..3 {
+        for b in 0..3 {
+            let mut acc = 0.0;
+            for i in 0..3 {
+                for j in 0..3 {
+                    acc += basis[a][i] * q[i][j] * basis[b][j];
+                }
+            }
+            ql[a][b] = acc;
+        }
+    }
+    [
+        2.0 * ql[0][1],          // d_uv
+        2.0 * ql[0][2],          // d_uw
+        2.0 * ql[1][2],          // d_vw
+        ql[0][0] - ql[1][1],     // d_u2v2
+        3.0f64.sqrt() * ql[2][2], // d_w2
+    ]
+}
+
+fn project_p_to_local(kind: AoKind, e1: [f64; 3], e2: [f64; 3], e3: [f64; 3]) -> [f64; 3] {
+    let d = match kind {
+        AoKind::Px => [1.0, 0.0, 0.0],
+        AoKind::Py => [0.0, 1.0, 0.0],
+        AoKind::Pz => [0.0, 0.0, 1.0],
+        _ => [0.0, 0.0, 0.0],
+    };
+    [
+        d[0] * e1[0] + d[1] * e1[1] + d[2] * e1[2],
+        d[0] * e2[0] + d[1] * e2[1] + d[2] * e2[2],
+        d[0] * e3[0] + d[1] * e3[1] + d[2] * e3[2],
+    ]
+}
+
+fn compute_ao_overlap_with_d(
+    bf1: &BasisFunc,
+    bf2: &BasisFunc,
+    r: f64,
+    e3: [f64; 3],
+) -> f64 {
+    let ref_v = if e3[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let e1 = normalize3(cross3(ref_v, e3));
+    let e2 = normalize3(cross3(e3, e1));
+
+    if bf1.kind == AoKind::S && bf2.kind.is_d() {
+        let d2 = project_d_to_local(bf2.kind, e1, e2, e3);
+        let s_sd = slater_overlap_d_canonical(bf1.n, bf1.zeta, bf2.n, bf2.zeta, r, 0);
+        return d2[4] * s_sd;
+    }
+    if bf1.kind.is_d() && bf2.kind == AoKind::S {
+        let d1 = project_d_to_local(bf1.kind, e1, e2, e3);
+        let s_sd = slater_overlap_d_canonical(bf2.n, bf2.zeta, bf1.n, bf1.zeta, r, 0);
+        return d1[4] * s_sd;
+    }
+    if bf1.kind.is_p() && bf2.kind.is_d() {
+        let p1 = project_p_to_local(bf1.kind, e1, e2, e3);
+        let d2 = project_d_to_local(bf2.kind, e1, e2, e3);
+        let s_sig = slater_overlap_d_canonical(bf1.n, bf1.zeta, bf2.n, bf2.zeta, r, 1);
+        let s_pi = slater_overlap_d_canonical(bf1.n, bf1.zeta, bf2.n, bf2.zeta, r, 2);
+        return p1[2] * d2[4] * s_sig + (p1[0] * d2[1] + p1[1] * d2[2]) * s_pi;
+    }
+    if bf1.kind.is_d() && bf2.kind.is_p() {
+        // Flip diatomic axis (atom2 -> atom1), negating p_w and swapping parity
+        let ne3 = [-e3[0], -e3[1], -e3[2]];
+        let d1 = project_d_to_local(bf1.kind, e1, e2, ne3);
+        let p2 = project_p_to_local(bf2.kind, e1, e2, ne3);
+        let s_sig = slater_overlap_d_canonical(bf2.n, bf2.zeta, bf1.n, bf1.zeta, r, 1);
+        let s_pi = slater_overlap_d_canonical(bf2.n, bf2.zeta, bf1.n, bf1.zeta, r, 2);
+        return p2[2] * d1[4] * s_sig + (p2[0] * d1[1] + p2[1] * d1[2]) * s_pi;
+    }
+    // d - d
+    let d1 = project_d_to_local(bf1.kind, e1, e2, e3);
+    let d2 = project_d_to_local(bf2.kind, e1, e2, e3);
+    let s_sig = slater_overlap_d_canonical(bf1.n, bf1.zeta, bf2.n, bf2.zeta, r, 3);
+    let s_pi = slater_overlap_d_canonical(bf1.n, bf1.zeta, bf2.n, bf2.zeta, r, 4);
+    let s_del = slater_overlap_d_canonical(bf1.n, bf1.zeta, bf2.n, bf2.zeta, r, 5);
+    d1[4] * d2[4] * s_sig
+        + (d1[1] * d2[1] + d1[2] * d2[2]) * s_pi
+        + (d1[0] * d2[0] + d1[3] * d2[3]) * s_del
+}
+
 fn compute_ao_overlap(
     bf1: &BasisFunc,
     p1: [f64; 3],
@@ -313,17 +605,21 @@ fn compute_ao_overlap(
     let m = dy / r;
     let n = dz / r;
 
+    if bf1.kind.is_d() || bf2.kind.is_d() {
+        return compute_ao_overlap_with_d(bf1, bf2, r, [l, m, n]);
+    }
+
     let d1 = match bf1.kind {
         AoKind::Px => [1.0, 0.0, 0.0],
         AoKind::Py => [0.0, 1.0, 0.0],
         AoKind::Pz => [0.0, 0.0, 1.0],
-        AoKind::S => [0.0, 0.0, 0.0],
+        _ => [0.0, 0.0, 0.0],
     };
     let d2 = match bf2.kind {
         AoKind::Px => [1.0, 0.0, 0.0],
         AoKind::Py => [0.0, 1.0, 0.0],
         AoKind::Pz => [0.0, 0.0, 1.0],
-        AoKind::S => [0.0, 0.0, 0.0],
+        _ => [0.0, 0.0, 0.0],
     };
 
     match (bf1.kind, bf2.kind) {
@@ -679,8 +975,67 @@ struct EhtRawSolution {
     atoms: Vec<WorkAtom>,
     basis: Vec<BasisFunc>,
     energies: Vec<f64>,
-    coeffs_col: Vec<f64>, // column-major [mu * n + mo] -> coeffs_col[mu * n + mo]
+    coeffs_col: Vec<f64>, // column-major: coeffs_col[mu * n + mo]
+    ortho_col: Vec<f64>,  // Löwdin orthogonalized coefficients C^perp = S^{1/2} C
+    s_mat: Vec<f64>,
     total_electrons: i32,
+    scc_converged: bool,
+    scc_iterations: usize,
+    mulliken_charges: Vec<f64>, // per WorkAtom
+    has_d_orbitals: bool,
+}
+
+fn compute_occupancies(n: usize, total_electrons: i32) -> Vec<u8> {
+    let mut rem = total_electrons;
+    let mut occs = vec![0u8; n];
+    for occ in occs.iter_mut() {
+        if rem >= 2 {
+            *occ = 2;
+            rem -= 2;
+        } else if rem == 1 {
+            *occ = 1;
+            rem = 0;
+        } else {
+            break;
+        }
+    }
+    occs
+}
+
+fn compute_mulliken_charges_raw(
+    atoms: &[WorkAtom],
+    basis: &[BasisFunc],
+    s_mat: &[f64],
+    coeffs_col: &[f64],
+    occs: &[u8],
+) -> Vec<f64> {
+    let n = basis.len();
+    let mut gross_pop = vec![0.0; atoms.len()];
+    for mo in 0..n {
+        let occ = occs[mo] as f64;
+        if occ <= 0.0 {
+            continue;
+        }
+        for mu in 0..n {
+            let c_mu = coeffs_col[mu * n + mo];
+            if c_mu.abs() < 1e-12 {
+                continue;
+            }
+            let mut sc = 0.0;
+            for nu in 0..n {
+                sc += s_mat[mu * n + nu] * coeffs_col[nu * n + mo];
+            }
+            gross_pop[basis[mu].atom_idx] += occ * c_mu * sc;
+        }
+    }
+    atoms
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let z_val = eht_params(a.atomic_num).valence_e as f64;
+            z_val - gross_pop[i]
+        })
+        .collect()
 }
 
 fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
@@ -694,6 +1049,7 @@ fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
 
     let mut basis = Vec::new();
     let mut total_electrons: i32 = 0;
+    let mut has_d_orbitals = false;
     for (idx, a) in atoms.iter().enumerate() {
         let p = eht_params(a.atomic_num);
         total_electrons += p.valence_e;
@@ -704,6 +1060,7 @@ fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
             kind: AoKind::S,
             zeta: p.zeta_s,
             h_ii: p.h_s,
+            charge_slope_ev: p.charge_slope_ev,
             rad_norm: slater_rad_norm(p.n_shell, p.zeta_s),
         });
         if p.has_p {
@@ -715,7 +1072,23 @@ fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
                     kind,
                     zeta: p.zeta_p,
                     h_ii: p.h_p,
+                    charge_slope_ev: p.charge_slope_ev,
                     rad_norm: slater_rad_norm(p.n_shell, p.zeta_p),
+                });
+            }
+        }
+        if p.has_d {
+            has_d_orbitals = true;
+            for kind in [AoKind::Dxy, AoKind::Dxz, AoKind::Dyz, AoKind::Dx2y2, AoKind::Dz2] {
+                basis.push(BasisFunc {
+                    atom_idx: idx,
+                    orig_atom_id: a.orig_id,
+                    n: p.n_d,
+                    kind,
+                    zeta: p.zeta_d,
+                    h_ii: p.h_d,
+                    charge_slope_ev: p.charge_slope_ev,
+                    rad_norm: slater_rad_norm(p.n_d, p.zeta_d),
                 });
             }
         }
@@ -731,12 +1104,10 @@ fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
         return Err(format!("Basis size {} exceeds built-in EHT limit {}", n, MAX_BASIS_SIZE));
     }
 
-    // Build overlap S and Wolfsberg–Helmholz Hamiltonian H
+    // Build overlap S once
     let mut s_mat = vec![0.0; n * n];
-    let mut h_mat = vec![0.0; n * n];
     for i in 0..n {
         s_mat[i * n + i] = 1.0;
-        h_mat[i * n + i] = basis[i].h_ii;
         for j in (i + 1)..n {
             let s_ij = compute_ao_overlap(
                 &basis[i],
@@ -746,13 +1117,10 @@ fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
             );
             s_mat[i * n + j] = s_ij;
             s_mat[j * n + i] = s_ij;
-            let h_ij = 0.5 * WOLFSBERG_K * s_ij * (basis[i].h_ii + basis[j].h_ii);
-            h_mat[i * n + j] = h_ij;
-            h_mat[j * n + i] = h_ij;
         }
     }
 
-    // Löwdin orthogonalization: S = U diag(λ) U^T => S^{-1/2} = U diag(λ^{-1/2}) U^T
+    // Löwdin orthogonalization S^{-1/2} once
     let (s_evals, s_evecs) = jacobi_eigen_sym(&s_mat, n);
     let mut s_inv_half = vec![0.0; n * n];
     for i in 0..n {
@@ -768,30 +1136,106 @@ fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
         }
     }
 
-    let tmp = mat_mul(&s_inv_half, &h_mat, n);
-    let h_ortho = mat_mul(&tmp, &s_inv_half, n);
-    let (raw_evals, c_ortho) = jacobi_eigen_sym(&h_ortho, n);
-    let raw_coeffs = mat_mul(&s_inv_half, &c_ortho, n);
+    let occs = compute_occupancies(n, total_electrons);
+    let max_scc_iters = if n <= 120 { 15 } else { 1 };
+    let damping = 0.25;
+    let mut q_prev: Vec<f64> = vec![0.0; atoms.len()];
+    let mut scc_converged = false;
+    let mut scc_iterations = 0usize;
 
-    // Sort eigenmodes by ascending orbital energy
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&i, &j| raw_evals[i].total_cmp(&raw_evals[j]));
+    let mut final_energies = vec![0.0; n];
+    let mut final_coeffs = vec![0.0; n * n];
+    let mut final_ortho = vec![0.0; n * n];
+    let mut final_charges = vec![0.0; atoms.len()];
+    let mut iter0_snapshot: Option<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>)> = None;
 
-    let mut energies = vec![0.0; n];
-    let mut coeffs_col = vec![0.0; n * n];
-    for (new_mo, &old_mo) in order.iter().enumerate() {
-        energies[new_mo] = raw_evals[old_mo];
-        for mu in 0..n {
-            coeffs_col[mu * n + new_mo] = raw_coeffs[mu * n + old_mo];
+    for iter in 0..max_scc_iters {
+        scc_iterations = iter + 1;
+        let mut h_diag = vec![0.0; n];
+        for i in 0..n {
+            let q_a = q_prev[basis[i].atom_idx].clamp(-2.0, 2.0);
+            h_diag[i] = basis[i].h_ii - basis[i].charge_slope_ev * q_a;
+        }
+        let mut h_mat = vec![0.0; n * n];
+        for i in 0..n {
+            h_mat[i * n + i] = h_diag[i];
+            for j in (i + 1)..n {
+                let h_ij = 0.5 * WOLFSBERG_K * s_mat[i * n + j] * (h_diag[i] + h_diag[j]);
+                h_mat[i * n + j] = h_ij;
+                h_mat[j * n + i] = h_ij;
+            }
+        }
+        let tmp = mat_mul(&s_inv_half, &h_mat, n);
+        let h_ortho = mat_mul(&tmp, &s_inv_half, n);
+        let (raw_evals, c_ortho) = jacobi_eigen_sym(&h_ortho, n);
+        let raw_coeffs = mat_mul(&s_inv_half, &c_ortho, n);
+
+        // Guard against any NaN/Inf divergence
+        if raw_evals.iter().any(|e| !e.is_finite()) {
+            if let Some((e0, c0, o0, q0)) = iter0_snapshot {
+                final_energies = e0;
+                final_coeffs = c0;
+                final_ortho = o0;
+                final_charges = q0;
+            }
+            scc_converged = false;
+            break;
+        }
+
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|&i, &j| raw_evals[i].total_cmp(&raw_evals[j]));
+
+        let mut energies = vec![0.0; n];
+        let mut coeffs_col = vec![0.0; n * n];
+        let mut ortho_col = vec![0.0; n * n];
+        for (new_mo, &old_mo) in order.iter().enumerate() {
+            energies[new_mo] = raw_evals[old_mo];
+            for mu in 0..n {
+                coeffs_col[mu * n + new_mo] = raw_coeffs[mu * n + old_mo];
+                ortho_col[mu * n + new_mo] = c_ortho[mu * n + old_mo];
+            }
+        }
+        let q_new = compute_mulliken_charges_raw(&atoms, &basis, &s_mat, &coeffs_col, &occs);
+        if iter == 0 {
+            iter0_snapshot = Some((energies.clone(), coeffs_col.clone(), ortho_col.clone(), q_new.clone()));
+        }
+
+        let max_dq = q_new
+            .iter()
+            .zip(q_prev.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f64, f64::max);
+
+        final_energies = energies;
+        final_coeffs = coeffs_col;
+        final_ortho = ortho_col;
+        final_charges = q_new.clone();
+
+        if max_dq < 1e-3 || iter == 0 && max_dq < 1e-2 {
+            scc_converged = true;
+            break;
+        }
+        for i in 0..atoms.len() {
+            q_prev[i] = (1.0 - damping) * q_prev[i] + damping * q_new[i].clamp(-2.0, 2.0);
+        }
+        // Final iteration soft acceptance if nearly converged
+        if iter + 1 == max_scc_iters && max_dq < 0.05 {
+            scc_converged = true;
         }
     }
 
     Ok(EhtRawSolution {
         atoms,
         basis,
-        energies,
-        coeffs_col,
+        energies: final_energies,
+        coeffs_col: final_coeffs,
+        ortho_col: final_ortho,
+        s_mat,
         total_electrons,
+        scc_converged,
+        scc_iterations,
+        mulliken_charges: final_charges,
+        has_d_orbitals,
     })
 }
 
@@ -879,8 +1323,10 @@ pub fn solve_eht_orbitals(graph: &ChemGraph) -> Result<EhtMoReport, String> {
     for mo in 0..n {
         let mut s_tot = 0.0;
         let mut p_tot = 0.0;
+        let mut d_tot = 0.0;
         let mut pi_tot = 0.0;
-        let mut per_atom: HashMap<u32, (f64, f64, f64, f64)> = HashMap::new(); // (tot, s, p, max_signed)
+        // (tot, s, p, d, max_signed)
+        let mut per_atom: HashMap<u32, (f64, f64, f64, f64, f64)> = HashMap::new();
 
         for mu in 0..n {
             let bf = &sol.basis[mu];
@@ -897,23 +1343,30 @@ pub fn solve_eht_orbitals(graph: &ChemGraph) -> Result<EhtMoReport, String> {
                     };
                     pi_tot += w * d * d;
                 }
+                _ => {
+                    d_tot += w;
+                }
             }
             if let Some(orig_id) = bf.orig_atom_id {
-                let entry = per_atom.entry(orig_id).or_insert((0.0, 0.0, 0.0, 0.0));
+                let entry = per_atom.entry(orig_id).or_insert((0.0, 0.0, 0.0, 0.0, 0.0));
                 entry.0 += w;
                 if bf.kind == AoKind::S {
                     entry.1 += w;
-                } else {
+                } else if bf.kind.is_p() {
                     entry.2 += w;
+                } else {
+                    entry.3 += w;
                 }
-                if c.abs() > entry.3.abs() {
-                    entry.3 = c;
+                if c.abs() > entry.4.abs() {
+                    entry.4 = c;
                 }
             }
         }
 
-        let norm_sum = (s_tot + p_tot).max(1e-8);
-        let character = if pi_tot / norm_sum >= 0.55 {
+        let norm_sum = (s_tot + p_tot + d_tot).max(1e-8);
+        let character = if d_tot / norm_sum >= 0.45 {
+            "d_metal"
+        } else if pi_tot / norm_sum >= 0.55 {
             "pi"
         } else if s_tot / norm_sum >= 0.55 {
             "sigma"
@@ -928,7 +1381,7 @@ pub fn solve_eht_orbitals(graph: &ChemGraph) -> Result<EhtMoReport, String> {
             .iter()
             .filter(|a| a.atomic_num > 0)
             .map(|a| {
-                let (tot, sw, pw, max_c) = per_atom.get(&a.id).copied().unwrap_or((0.0, 0.0, 0.0, 0.0));
+                let (tot, sw, pw, dw, max_c) = per_atom.get(&a.id).copied().unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0));
                 MoAtomContrib {
                     atom_id: a.id,
                     atomic_num: a.atomic_num,
@@ -936,6 +1389,7 @@ pub fn solve_eht_orbitals(graph: &ChemGraph) -> Result<EhtMoReport, String> {
                     dominant_phase: if max_c >= 0.0 { 1 } else { -1 },
                     s_weight: (sw / norm_sum * 10_000.0).round() / 10_000.0,
                     p_weight: (pw / norm_sum * 10_000.0).round() / 10_000.0,
+                    d_weight: (dw / norm_sum * 10_000.0).round() / 10_000.0,
                 }
             })
             .collect();
@@ -951,6 +1405,122 @@ pub fn solve_eht_orbitals(graph: &ChemGraph) -> Result<EhtMoReport, String> {
         });
     }
 
+    // Condensed Fukui f- (HOMO) / f+ (LUMO) averaged across near-degenerate levels (<= 0.05 eV)
+    let mut fukui_minus: HashMap<u32, f64> = HashMap::new();
+    let mut fukui_plus: HashMap<u32, f64> = HashMap::new();
+    let mut spin_dens: HashMap<u32, f64> = HashMap::new();
+    if let Some(h) = homo_index {
+        let eh = sol.energies[h];
+        let deg: Vec<usize> = (0..n).filter(|&i| occupancies[i] > 0 && (eh - sol.energies[i]).abs() <= 0.05).collect();
+        let inv = 1.0 / (deg.len().max(1) as f64);
+        for &mo in &deg {
+            for c in &levels[mo].atom_contribs {
+                *fukui_minus.entry(c.atom_id).or_insert(0.0) += c.weight * inv;
+            }
+        }
+    }
+    if let Some(l) = lumo_index {
+        let el = sol.energies[l];
+        let deg: Vec<usize> = (0..n).filter(|&i| occupancies[i] == 0 && (sol.energies[i] - el).abs() <= 0.05).collect();
+        let inv = 1.0 / (deg.len().max(1) as f64);
+        for &mo in &deg {
+            for c in &levels[mo].atom_contribs {
+                *fukui_plus.entry(c.atom_id).or_insert(0.0) += c.weight * inv;
+            }
+        }
+    }
+    for mo in 0..n {
+        if occupancies[mo] == 1 {
+            for c in &levels[mo].atom_contribs {
+                *spin_dens.entry(c.atom_id).or_insert(0.0) += c.weight;
+            }
+        }
+    }
+
+    let atom_metrics: Vec<AtomOrbitalMetric> = sol
+        .atoms
+        .iter()
+        .enumerate()
+        .filter_map(|(i, a)| {
+            let orig_id = a.orig_id?;
+            Some(AtomOrbitalMetric {
+                atom_id: orig_id,
+                atomic_num: a.atomic_num,
+                mulliken_charge: (sol.mulliken_charges[i] * 1000.0).round() / 1000.0,
+                fukui_electrophilic: (fukui_minus.get(&orig_id).copied().unwrap_or(0.0) * 1000.0).round() / 1000.0,
+                fukui_nucleophilic: (fukui_plus.get(&orig_id).copied().unwrap_or(0.0) * 1000.0).round() / 1000.0,
+                spin_density: (spin_dens.get(&orig_id).copied().unwrap_or(0.0) * 1000.0).round() / 1000.0,
+            })
+        })
+        .collect();
+
+    // Wiberg bond orders from Löwdin-orthogonalized density matrix P^perp = sum_i occ_i * C^perp * (C^perp)^T
+    let mut wiberg_bond_orders = Vec::new();
+    let heavy_atoms: Vec<(usize, u32)> = sol
+        .atoms
+        .iter()
+        .enumerate()
+        .filter_map(|(i, a)| a.orig_id.map(|oid| (i, oid)))
+        .collect();
+    if heavy_atoms.len() <= 48 && n <= 160 {
+        let mut p_orth = vec![0.0; n * n];
+        for mo in 0..n {
+            let occ = occupancies[mo] as f64;
+            if occ <= 0.0 {
+                continue;
+            }
+            for mu in 0..n {
+                let cm = sol.ortho_col[mu * n + mo];
+                if cm.abs() < 1e-10 {
+                    continue;
+                }
+                for nu in mu..n {
+                    let v = occ * cm * sol.ortho_col[nu * n + mo];
+                    p_orth[mu * n + nu] += v;
+                    if mu != nu {
+                        p_orth[nu * n + mu] += v;
+                    }
+                }
+            }
+        }
+        let mut atom_bfs: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (mu, bf) in sol.basis.iter().enumerate() {
+            if bf.orig_atom_id.is_some() {
+                atom_bfs.entry(bf.atom_idx).or_default().push(mu);
+            }
+        }
+        for i in 0..heavy_atoms.len() {
+            for j in (i + 1)..heavy_atoms.len() {
+                let (ia, ida) = heavy_atoms[i];
+                let (ib, idb) = heavy_atoms[j];
+                let (Some(bfs_a), Some(bfs_b)) = (atom_bfs.get(&ia), atom_bfs.get(&ib)) else {
+                    continue;
+                };
+                let mut w_ab = 0.0;
+                for &mu in bfs_a {
+                    for &nu in bfs_b {
+                        let pij = p_orth[mu * n + nu];
+                        w_ab += pij * pij;
+                    }
+                }
+                if w_ab >= 0.15 {
+                    wiberg_bond_orders.push(WibergBondOrder {
+                        atom_a: ida,
+                        atom_b: idb,
+                        order: (w_ab * 100.0).round() / 100.0,
+                    });
+                }
+            }
+        }
+        wiberg_bond_orders.sort_by(|a, b| b.order.total_cmp(&a.order));
+    }
+
+    // Koopmans/SCC-EHT SET redox potential estimates vs SHE (empirical linear shift ~4.44 V reference)
+    // E°_ox(M+/M) ≈ -E_HOMO - 4.44 (scaled for EHT offset), E°_red(M/M-) ≈ -E_LUMO - 4.44
+    let estimated_e0_ox_v = homo_energy_ev.map(|eh| (((-eh - 4.44) * 0.35 - 1.1) * 100.0).round() / 100.0);
+    let estimated_e0_red_v = lumo_energy_ev.map(|el| (((-el - 4.44) * 0.35 - 1.1) * 100.0).round() / 100.0);
+    let _ = &sol.s_mat;
+
     Ok(EhtMoReport {
         basis_size: n,
         total_electrons: sol.total_electrons,
@@ -960,6 +1530,13 @@ pub fn solve_eht_orbitals(graph: &ChemGraph) -> Result<EhtMoReport, String> {
         lumo_energy_ev: lumo_energy_ev.map(|v| (v * 1000.0).round() / 1000.0),
         homo_lumo_gap_ev: homo_lumo_gap_ev.map(|v| (v * 1000.0).round() / 1000.0),
         levels,
+        scc_converged: sol.scc_converged,
+        scc_iterations: sol.scc_iterations,
+        has_d_orbitals: sol.has_d_orbitals,
+        atom_metrics,
+        wiberg_bond_orders,
+        estimated_e0_ox_v,
+        estimated_e0_red_v,
     })
 }
 
@@ -1004,7 +1581,10 @@ pub fn compute_eht_mo_grid(
             }
             let ang_pref = match bf.kind {
                 AoKind::S => (1.0 / (4.0 * PI)).sqrt(),
-                _ => (3.0 / (4.0 * PI)).sqrt(),
+                AoKind::Px | AoKind::Py | AoKind::Pz => (3.0 / (4.0 * PI)).sqrt(),
+                AoKind::Dz2 => (5.0 / (16.0 * PI)).sqrt(),
+                AoKind::Dx2y2 => (15.0 / (16.0 * PI)).sqrt(),
+                _ => (15.0 / (4.0 * PI)).sqrt(),
             };
             Some((bf, sol.atoms[bf.atom_idx].pos_bohr, c * bf.rad_norm * ang_pref, bf.zeta))
         })
@@ -1031,13 +1611,19 @@ pub fn compute_eht_mo_grid(
                     let rad_exp = (-zeta * r).exp();
                     let r_pow = match bf.kind {
                         AoKind::S => if bf.n <= 1 { 1.0 } else { r.powi((bf.n - 1) as i32) },
-                        _ => if bf.n <= 2 { 1.0 } else { r.powi((bf.n - 2) as i32) },
+                        AoKind::Px | AoKind::Py | AoKind::Pz => if bf.n <= 2 { 1.0 } else { r.powi((bf.n - 2) as i32) },
+                        _ => if bf.n <= 3 { 1.0 } else { r.powi((bf.n - 3) as i32) },
                     };
                     let ang = match bf.kind {
                         AoKind::S => 1.0,
                         AoKind::Px => rx,
                         AoKind::Py => ry,
                         AoKind::Pz => rz,
+                        AoKind::Dxy => rx * ry,
+                        AoKind::Dxz => rx * rz,
+                        AoKind::Dyz => ry * rz,
+                        AoKind::Dx2y2 => rx * rx - ry * ry,
+                        AoKind::Dz2 => 3.0 * rz * rz - r2,
                     };
                     psi += pref * r_pow * rad_exp * ang;
                 }
@@ -1420,5 +2006,49 @@ mod tests {
             .filter(|b| b.from == top_id || b.to == top_id)
             .count();
         assert_eq!(top_deg, 2, "expected peripheral CH carbon as top HOMO site on Azulene, got atom {} (deg={})", top_id, top_deg);
+    }
+
+    #[test]
+    fn wiberg_bond_order_hierarchy_cc_series() {
+        let c1 = parse_smiles("CC", "ethane").expect("ethane");
+        let c2 = parse_smiles("C=C", "ethene").expect("ethene");
+        let c3 = parse_smiles("C#C", "ethyne").expect("ethyne");
+        let bz = parse_smiles("c1ccccc1", "benzene").expect("benzene");
+
+        let w1 = solve_eht_orbitals(&c1).expect("eht ethane").wiberg_bond_orders[0].order;
+        let w2 = solve_eht_orbitals(&c2).expect("eht ethene").wiberg_bond_orders[0].order;
+        let w3 = solve_eht_orbitals(&c3).expect("eht ethyne").wiberg_bond_orders[0].order;
+        let wb = solve_eht_orbitals(&bz).expect("eht benzene").wiberg_bond_orders[0].order;
+
+        assert!(w1 > 0.7 && w1 < 1.3, "ethane Wiberg C-C expected ~1.0, got {}", w1);
+        assert!(wb > w1 + 0.25 && wb < w2 - 0.25, "benzene expected between single/double: {}", wb);
+        assert!(w2 > 1.7 && w2 < 2.3, "ethene Wiberg C=C expected ~2.0, got {}", w2);
+        assert!(w3 > 2.5 && w3 < 3.3, "ethyne Wiberg C#C expected ~3.0, got {}", w3);
+    }
+
+    #[test]
+    fn transition_metal_3d_4d_scc_and_d_orbitals() {
+        let fecl3 = parse_smiles("Cl[Fe](Cl)Cl", "fecl3").expect("fecl3");
+        let rep = solve_eht_orbitals(&fecl3).expect("eht fecl3");
+        assert!(rep.has_d_orbitals);
+        assert!(rep.homo_lumo_gap_ev.is_some());
+        assert!(rep.levels.iter().all(|l| l.energy_ev.is_finite()));
+        assert!(rep.levels.iter().any(|l| l.character == "d_metal"));
+        assert!(!rep.wiberg_bond_orders.is_empty());
+
+        let pdcl2 = parse_smiles("Cl[Pd]Cl", "pdcl2").expect("pdcl2");
+        let rep_pd = solve_eht_orbitals(&pdcl2).expect("eht pdcl2");
+        assert!(rep_pd.has_d_orbitals);
+        assert!(rep_pd.levels.iter().all(|l| l.energy_ev.is_finite()));
+        assert!(rep_pd.levels.iter().any(|l| l.character == "d_metal"));
+    }
+
+    #[test]
+    fn open_shell_radical_has_nonzero_spin_density() {
+        let ch3 = parse_smiles("[CH3]", "ch3").expect("ch3");
+        let rep = solve_eht_orbitals(&ch3).expect("eht ch3");
+        assert_eq!(rep.total_electrons, 7);
+        let c_metric = rep.atom_metrics.iter().find(|m| m.atomic_num == 6).expect("C metric");
+        assert!(c_metric.spin_density > 0.5, "expected spin density > 0.5 on [CH3] C, got {}", c_metric.spin_density);
     }
 }

@@ -11,6 +11,7 @@ export type ToolboxToolId =
   | 'encyclopedia'
   | 'ocsr'
   | 'retro'
+  | 'adcr'
   | 'batch'
   | 'macro_lab'
   | 'workbench'
@@ -25,6 +26,7 @@ export type ToolboxIconName =
   | 'BookOpen'
   | 'Camera'
   | 'GitBranch'
+  | 'Compass'
   | 'FileSpreadsheet'
   | 'FlaskConical'
   | 'Scale'
@@ -70,6 +72,7 @@ export const TOOLBOX_GROUPS: ToolboxGroupSpec[] = [
     labelEn: 'Reactions & Lab',
     tools: [
       { id: 'retro', label: '逆合成规划器', labelEn: 'Retrosynthesis', shortDesc: '收敛式战略断键与多步树展开', shortDescEn: 'Convergent disconnections & multi-step tree expansion', icon: 'GitBranch', accentClass: 'text-violet-400', canvasLinked: true },
+      { id: 'adcr', label: 'ADCR 反应自动设计', labelEn: 'ADCR Reaction Design', shortDesc: 'MD/CD 坐标驱动 · 自动探索反应网络与势垒剖面', shortDescEn: 'MD/CD coordinate driving · auto reaction network & barrier profile', icon: 'Compass', accentClass: 'cb-text-accent', canvasLinked: true },
       { id: 'batch', label: '批量筛选表', labelEn: 'Batch SDF Screening', shortDesc: '多分子 SDF 高通量筛选 · 亚结构与 Lipinski 过滤', shortDescEn: 'High-throughput SDF screening & Lipinski filters', icon: 'FileSpreadsheet', accentClass: 'text-emerald-400', canvasLinked: false },
       { id: 'macro_lab', label: '宏观实验模拟器', labelEn: 'Macro Lab Simulator', shortDesc: '7 种装置 · 动力学/产气/温升', shortDescEn: '7 apparatuses · kinetics, gas evolution & exotherm', icon: 'FlaskConical', accentClass: 'text-amber-400', canvasLinked: true },
       { id: 'workbench', label: '称量与滴定', labelEn: 'Stoichiometry & Titration', shortDesc: '配料单 · 滴定曲线写入画布', shortDescEn: 'Weighing sheet & titration curves to canvas', icon: 'Scale', accentClass: 'text-amber-400', canvasLinked: true },

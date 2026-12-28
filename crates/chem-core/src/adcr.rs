@@ -220,7 +220,7 @@ fn apply_lightweight_md_kick(graph: &mut ChemGraph, temp_k: f64, seed: u64) {
     }
 }
 
-/// 自动筛选或校验活性原子（按部分电荷极性 + 形式电荷 + 不饱和度 + 杂原子权重排序）
+/// 自动筛选或校验活性原子（按部分电荷极性 + 形式电荷 + 不饱和度 + 杂原子 + SCC-EHT 凝聚 Fukui 权重排序）
 pub fn select_adcr_active_atoms(
     graph: &ChemGraph,
     user_active_ids: &[u32],
@@ -229,6 +229,18 @@ pub fn select_adcr_active_atoms(
     let topo = MolTopology::from_graph(graph);
     let charges = compute_gasteiger_charges_with_topo(graph, &topo);
     let user_set: HashSet<u32> = user_active_ids.iter().copied().collect();
+    let fukui_map: HashMap<u32, (f64, f64)> = if graph.atoms.len() <= 36 {
+        crate::orbitals::solve_eht_orbitals(graph)
+            .map(|rep| {
+                rep.atom_metrics
+                    .into_iter()
+                    .map(|m| (m.atom_id, (m.fukui_electrophilic, m.fukui_nucleophilic)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
 
     let mut ranked: Vec<AdcrActiveAtom> = Vec::new();
     for (idx, a) in graph.atoms.iter().enumerate() {
@@ -245,6 +257,13 @@ pub fn select_adcr_active_atoms(
             .unwrap_or(0);
         let mut score = q.abs() * 2.5 + (a.formal_charge.abs() as f64) * 1.8 + (a.radical_electrons as f64) * 2.0;
         let mut reasons: Vec<&str> = Vec::new();
+        if let Some(&(fm, fp)) = fukui_map.get(&a.id) {
+            let f_sum = (fm + fp).min(1.5);
+            if f_sum >= 0.25 {
+                score += f_sum * 1.4;
+                reasons.push("SCC-EHT Fukui 活性位");
+            }
+        }
         if a.formal_charge != 0 {
             reasons.push("带形式电荷");
         }
@@ -767,5 +786,41 @@ mod tests {
         assert!(res.nodes.len() >= 2, "should discover at least 1 intermediate/product: {:?}", res.summary_zh);
         assert!(!res.edges.is_empty(), "should discover at least 1 CD edge");
         assert_eq!(res.edges[0].energy_profile_kj.len(), 8);
+    }
+
+    #[test]
+    fn test_adcr_sn2_bromoethane_hydroxide() {
+        let mut etbr = parse_smiles("CCBr", "r1").expect("etbr");
+        etbr.perceive_implicit_h_and_lone_pairs();
+        let mut oh = parse_smiles("[OH-]", "r2").expect("oh");
+        oh.perceive_implicit_h_and_lone_pairs();
+        let res = run_adcr_explore(&AdcrExploreRequest {
+            reactants: vec![etbr, oh],
+            active_atom_ids: vec![],
+            max_steps: 1,
+            energy_cutoff_kj: 240.0,
+            temp_k: 298.15,
+            max_paths: 8,
+        });
+        assert!(!res.active_atoms.is_empty());
+        assert!(res.nodes.len() >= 1);
+    }
+
+    #[test]
+    fn test_adcr_proton_transfer_acid_base() {
+        let mut acoh = parse_smiles("CC(=O)O", "r1").expect("acoh");
+        acoh.perceive_implicit_h_and_lone_pairs();
+        let mut nh3 = parse_smiles("N", "r2").expect("nh3");
+        nh3.perceive_implicit_h_and_lone_pairs();
+        let res = run_adcr_explore(&AdcrExploreRequest {
+            reactants: vec![acoh, nh3],
+            active_atom_ids: vec![],
+            max_steps: 1,
+            energy_cutoff_kj: 220.0,
+            temp_k: 298.15,
+            max_paths: 8,
+        });
+        assert!(res.active_atoms.iter().any(|a| a.element == "O" || a.element == "N"));
+        assert!(!res.nodes.is_empty());
     }
 }

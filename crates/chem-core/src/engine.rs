@@ -29,6 +29,12 @@ pub struct EngineReactionRequest {
     pub observation_window_s: f64,
     #[serde(default = "default_max_candidates")]
     pub max_candidates: usize,
+    #[serde(default = "default_true")]
+    pub enable_cascade: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_temp_k() -> f64 {
@@ -53,6 +59,24 @@ pub struct HazardAssessment {
     pub category: String,
     pub message: String,
     pub estimated_exotherm_kj_mol: Option<f64>,
+    #[serde(default)]
+    pub ghs_codes: Vec<String>,
+    #[serde(default)]
+    pub nfpa_instability: Option<u8>,
+    #[serde(default)]
+    pub nfpa_special: Option<String>,
+}
+
+/// Two-term Klopman–Salem reactivity breakdown (electrostatic + FMO covalent + steric).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KlopmanSalemBreakdown {
+    pub electrostatic_term_kj: f64,
+    pub orbital_term_kj: f64,
+    pub steric_term_kj: f64,
+    pub total_score_kj: f64,
+    /// `"electrostatic_hard"` | `"orbital_soft"` | `"mixed"`
+    pub hard_soft_regime: String,
 }
 
 /// L5 Microkinetics selectivity & conversion result for a single competing pathway.
@@ -76,6 +100,8 @@ pub struct RankedEngineCandidate {
     /// `"kinetic_control"` | `"thermodynamic_control"` | `"blocked"`
     pub regime: String,
     pub hazard: Option<HazardAssessment>,
+    #[serde(default)]
+    pub klopman_salem: Option<KlopmanSalemBreakdown>,
 }
 
 /// Unified multi-fidelity reaction engine report.
@@ -136,6 +162,14 @@ pub trait HazardEvaluator: Send + Sync {
         cand: &GraphRxnCandidate,
         speciation: &SpeciationReport,
     ) -> Option<HazardAssessment>;
+    fn evaluate_with_reactants(
+        &self,
+        cand: &GraphRxnCandidate,
+        speciation: &SpeciationReport,
+        _reactants: &[ChemGraph],
+    ) -> Option<HazardAssessment> {
+        self.evaluate(cand, speciation)
+    }
 }
 
 // ============================================================================
@@ -290,6 +324,9 @@ impl HazardEvaluator for DefaultHazardEvaluator {
                 category: cand.kind.clone(),
                 message: msg.clone(),
                 estimated_exotherm_kj_mol: exotherm,
+                ghs_codes: Vec::new(),
+                nfpa_instability: Some(if is_extreme { 4 } else { 3 }),
+                nfpa_special: None,
             });
         }
         if let Some(dg) = exotherm {
@@ -302,10 +339,56 @@ impl HazardEvaluator for DefaultHazardEvaluator {
                         dg
                     ),
                     estimated_exotherm_kj_mol: Some(dg),
+                    ghs_codes: vec!["H242".to_string()],
+                    nfpa_instability: Some(2),
+                    nfpa_special: None,
                 });
             }
         }
         None
+    }
+
+    fn evaluate_with_reactants(
+        &self,
+        cand: &GraphRxnCandidate,
+        speciation: &SpeciationReport,
+        reactants: &[ChemGraph],
+    ) -> Option<HazardAssessment> {
+        let base = self.evaluate(cand, speciation);
+        let ghs_hits = crate::reference_db::evaluate_ghs_hazards(reactants, &speciation.solvent);
+        let top_ghs = ghs_hits.into_iter().max_by_key(|h| match h.severity.as_str() {
+            "extreme" => 3,
+            "high" => 2,
+            _ => 1,
+        });
+        match (base, top_ghs) {
+            (Some(mut b), Some(g)) => {
+                if b.ghs_codes.is_empty() {
+                    b.ghs_codes = g.ghs_codes;
+                }
+                if g.nfpa_instability > b.nfpa_instability.unwrap_or(0) {
+                    b.nfpa_instability = Some(g.nfpa_instability);
+                }
+                if b.nfpa_special.is_none() {
+                    b.nfpa_special = g.nfpa_special;
+                }
+                if g.severity == "extreme" {
+                    b.severity = "extreme".to_string();
+                }
+                Some(b)
+            }
+            (Some(b), None) => Some(b),
+            (None, Some(g)) => Some(HazardAssessment {
+                severity: g.severity,
+                category: g.category,
+                message: g.message_zh,
+                estimated_exotherm_kj_mol: cand.delta_g_kj_mol.filter(|&dg| dg < -120.0),
+                ghs_codes: g.ghs_codes,
+                nfpa_instability: Some(g.nfpa_instability),
+                nfpa_special: g.nfpa_special,
+            }),
+            (None, None) => None,
+        }
     }
 }
 
@@ -363,11 +446,125 @@ impl ReactionEnginePipeline {
             None
         };
 
+        // L3 Policy-pruned 2-step cascade search on reactive step-1 intermediates
+        if req.enable_cascade && !raw_candidates.is_empty() && req.reactants.len() >= 2 {
+            let mut seen_sigs: std::collections::HashSet<String> = raw_candidates
+                .iter()
+                .map(|c| {
+                    let mut fs = c.product_formulas.clone();
+                    fs.sort();
+                    fs.join("+")
+                })
+                .collect();
+            let step1_snapshot: Vec<GraphRxnCandidate> = raw_candidates
+                .iter()
+                .filter(|c| {
+                    c.kinetic.as_deref() != Some("kinetically_blocked")
+                        && c.delta_g_kj_mol.unwrap_or(0.0) <= 5.0
+                        && c.product_graphs.len() >= 1
+                        && c.product_graphs.len() <= 3
+                        && matches!(
+                            c.kind.as_str(),
+                            "nucleophilic_addition"
+                                | "lewis_adduct"
+                                | "electrophilic_addition"
+                                | "sn2_substitution"
+                        )
+                })
+                .take(2)
+                .cloned()
+                .collect();
+            for c1 in step1_snapshot {
+                if c1.product_graphs.len() < 2 {
+                    continue;
+                }
+                let dg1 = c1.delta_g_kj_mol.unwrap_or(0.0);
+                let b1 = c1.delta_g_dagger_kj_mol.unwrap_or(75.0);
+                let step2 = generate_generic_graph_reactions_with_speciation(
+                    &GraphRxnRequest {
+                        reactants: c1.product_graphs.clone(),
+                        temp_k,
+                        solvent: req.solvent.clone(),
+                        max_candidates: 2,
+                    },
+                    &speciation,
+                );
+                for mut c2 in step2 {
+                    let dg2 = c2.delta_g_kj_mol.unwrap_or(0.0);
+                    let b2 = c2.delta_g_dagger_kj_mol.unwrap_or(99.0);
+                    if dg2 >= -5.0 || b2 > 115.0 {
+                        continue;
+                    }
+                    let mut sigs = c2.product_formulas.clone();
+                    sigs.sort();
+                    let sig = sigs.join("+");
+                    if seen_sigs.contains(&sig) {
+                        continue;
+                    }
+                    seen_sigs.insert(sig);
+                    c2.kind = format!("{}_cascade", c1.kind);
+                    c2.label = format!("{} → 级联{}", c1.label, c2.label);
+                    c2.delta_g_kj_mol = Some(((dg1 + dg2) * 10.0).round() / 10.0);
+                    c2.delta_g_dagger_kj_mol = Some((b1.max(dg1 + b2) * 10.0).round() / 10.0);
+                    raw_candidates.push(c2);
+                }
+            }
+        }
+
         for cand in &mut raw_candidates {
             for scorer in &self.scorers {
                 scorer.score_candidate_with_fmo(cand, &speciation, fmo_analysis.as_ref());
             }
         }
+
+        // Precompute unified two-term Klopman–Salem descriptor breakdown
+        let ks_base = fmo_analysis.as_ref().map(|fmo| {
+            let eps = speciation.dielectric_eps.max(1.0);
+            let q_a: f64 = req
+                .reactants
+                .first()
+                .map(|g| g.atoms.iter().map(|a| a.formal_charge.abs() as f64).sum())
+                .unwrap_or(0.0);
+            let q_b: f64 = req
+                .reactants
+                .get(1)
+                .map(|g| g.atoms.iter().map(|a| a.formal_charge.abs() as f64).sum())
+                .unwrap_or(0.0);
+            let q_prod = (q_a.max(0.15) * q_b.max(0.15)).min(4.0);
+            // Electrostatic Coulomb term scaled by medium dielectric ε_r (negative = stabilizing)
+            let elec_kj = -((q_prod * 180.0 / eps.sqrt()).clamp(0.5, 90.0) * 10.0).round() / 10.0;
+            // FMO covalent term: 2 * (c_H * c_L * beta)^2 / max(|ΔE|, 1.2)
+            let c_h = fmo.donor_top_sites.first().map(|s| s.weight).unwrap_or(0.25);
+            let c_l = fmo.acceptor_top_sites.first().map(|s| s.weight).unwrap_or(0.25);
+            let gap = fmo.dominant_gap_ev.unwrap_or(8.0).abs().max(1.2);
+            let beta_sq = 420.0;
+            let orb_kj = -(((2.0 * c_h * c_l * beta_sq) / gap).clamp(1.0, 95.0) * 10.0).round() / 10.0;
+            let max_deg = req
+                .reactants
+                .iter()
+                .take(2)
+                .flat_map(|g| g.atoms.iter())
+                .filter(|a| a.atomic_num == 6)
+                .count()
+                .min(24) as f64;
+            let steric_kj = ((max_deg * 0.45).clamp(0.0, 12.0) * 10.0).round() / 10.0;
+            let total = ((elec_kj + orb_kj + steric_kj) * 10.0).round() / 10.0;
+            let hard_soft_regime = if elec_kj.abs() > orb_kj.abs() * 1.35 {
+                "electrostatic_hard"
+            } else if orb_kj.abs() > elec_kj.abs() * 1.35 {
+                "orbital_soft"
+            } else {
+                "mixed"
+            }
+            .to_string();
+            KlopmanSalemBreakdown {
+                electrostatic_term_kj: elec_kj,
+                orbital_term_kj: orb_kj,
+                steric_term_kj: steric_kj,
+                total_score_kj: total,
+                hard_soft_regime,
+            }
+        });
 
         // L5 Parallel Eyring Microkinetics Selectivity, Reversibility Regime & ±1σ Uncertainty Propagation
         let mut rates: Vec<f64> = Vec::with_capacity(raw_candidates.len());
@@ -445,7 +642,7 @@ impl ReactionEnginePipeline {
                     }
                 }
                 .to_string();
-                let hazard = self.hazard_evaluator.evaluate(&cand, &speciation);
+                let hazard = self.hazard_evaluator.evaluate_with_reactants(&cand, &speciation, &req.reactants);
                 RankedEngineCandidate {
                     candidate: cand,
                     rate_constant_s: k,
@@ -457,6 +654,7 @@ impl ReactionEnginePipeline {
                     conversion_pct: conv_pct,
                     regime,
                     hazard,
+                    klopman_salem: ks_base.clone(),
                 }
             })
             .collect();
@@ -774,6 +972,7 @@ mod tests {
             solvent: "water".to_string(),
             observation_window_s: 3600.0,
             max_candidates: 8,
+            enable_cascade: true,
         };
         let rep = run_reaction_engine_v2(&req);
         assert!(rep.speciation.is_protic);
@@ -797,6 +996,7 @@ mod tests {
             solvent: "neat".to_string(),
             observation_window_s: 3600.0,
             max_candidates: 8,
+            enable_cascade: true,
         };
         let rep = run_reaction_engine_v2(&req);
         assert!(rep.speciation.is_dehydrating_medium);
@@ -817,6 +1017,7 @@ mod tests {
             solvent: "water".to_string(),
             observation_window_s: 3600.0,
             max_candidates: 6,
+            enable_cascade: true,
         };
         let mut session = ReactionSession::new(req);
         assert_eq!(session.phase(), SessionPhase::Init);
@@ -850,6 +1051,7 @@ mod tests {
             solvent: "protic_alcohol".to_string(),
             observation_window_s: 3600.0,
             max_candidates: 6,
+            enable_cascade: true,
         };
         let rep = run_reaction_engine_v2(&req);
         assert!(rep.speciation.l0b_catalysts.iter().any(|c| c.mechanism_class == "hydrogenation_metal"));
@@ -864,6 +1066,7 @@ mod tests {
             solvent: "toluene".to_string(),
             observation_window_s: 3600.0,
             max_candidates: 6,
+            enable_cascade: true,
         };
         let rep = run_reaction_engine_v2(&req);
         assert!(rep.scorers_used.iter().any(|s| s == "fmo-klopman-salem-l4b"));

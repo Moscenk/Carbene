@@ -1433,6 +1433,7 @@ export interface WorkspaceState {
   showQuantumModal: boolean;
   showPeriodicModal: boolean;
   showRetroModal: boolean;
+  showAdcrModal: boolean;
   showPhaseModal: boolean;
   showMacroLabModal: boolean;
   showCrystalModal: boolean;
@@ -1798,6 +1799,7 @@ export interface WorkspaceState {
   openQuantumModal: (tab?: 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft') => void;
   setShowPeriodicModal: (open: boolean) => void;
   setShowRetroModal: (open: boolean) => void;
+  setShowAdcrModal: (open: boolean) => void;
   setShowPhaseModal: (open: boolean) => void;
   setShowMacroLabModal: (open: boolean, nodeIds?: string[] | null) => void;
   setShowCrystalModal: (open: boolean) => void;
@@ -2776,6 +2778,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showQuantumModal: false,
   showPeriodicModal: false,
   showRetroModal: false,
+  showAdcrModal: false,
   showPhaseModal: false,
   showMacroLabModal: false,
   showCrystalModal: false,
@@ -9689,6 +9692,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }),
   setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
   setShowRetroModal: (open) => set({ showRetroModal: open }),
+  setShowAdcrModal: (open) => set({ showAdcrModal: open }),
   setShowPhaseModal: (open) => set({ showPhaseModal: open }),
   setShowMacroLabModal: (open, nodeIds) =>
     set((st) => ({

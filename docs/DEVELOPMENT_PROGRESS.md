@@ -1,11 +1,18 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-29 | 当前版本：**`v1.4.2`** | 回归测试：**`192 / 192 PASS`** | Rust `chem-core` 单测：**`80 / 80 PASS`** | `bench:v140` 多轨基准：**`100.0% (92/92)`** | Rust 生产 `.unwrap()`：**`0`**
-> 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
+> 更新时间：2026-12-29 | 当前版本：**`v1.5.0`** | 回归测试：**`197 / 197 PASS`** | Rust `chem-core` 单测：**`91 / 91 PASS`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`dev 96.9%` / `frozen-ood 93.8%` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `TS:Rust`：**`2.38:1`**
+> 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.4.2）
+## 一、当前已完成进度（v1.1.0 → v1.5.0）
+
+### 0b. `v1.5.0` 纯 Rust 参考库、SCC-EHT/d轨道/Wiberg、ADCR 工具箱、Klopman–Salem v3 与冻结 OOD 基准
+- **高精度参考库（`crates/chem-core/src/reference_db.rs`）**：83 条标准电极电势（含酸/中/碱介质与 Nernst `pH/T`）、57 类 UN GHS 危险性档案与不相容对评估（透传 `ghsCodes` / NFPA 至 `engine.rs`）、48 条 `Ksp` 与 40 个 IUPAC `pKa` 锚点，双端暴露 WASM / Tauri IPC。
+- **SCC-EHT + 3d/4d/5d 过渡金属 d 轨道 + Wiberg 键级（`orbitals.rs`）**：12×12 Gauss–Legendre 长球坐标重叠积分 + $R^\top Q R$ 变换、阻尼自洽电荷迭代、Löwdin Wiberg 键级（`[1.03, 1.44, 2.02, 2.87]`）、凝聚 Fukui $f^-/f^+$、自由基自旋密度（`[CH₃]`=`0.98`）与 SET $E^\circ_{\text{ox}}/E^\circ_{\text{red}}$ 估算，接入 `MoEnergyLadderPanel`。
+- **ADCR 反应自动设计工具箱（`adcr.rs` + `src/ui/AdcrModal.tsx`）**：SCC-EHT Fukui 增强活性位排序、双端暴露（`chem_run_adcr_explore` / `runAdcrExploreWasm`）、工具箱第 13 项入口、SVG 反应网络与 8 点 CD 势能剖面及一键写入画布。
+- **Klopman–Salem v3、L3 级联与 TS → Rust 下沉**：`engine.rs` 增加 `KlopmanSalemBreakdown` 与策略剪枝 2 步级联（`enableCascade`）；新增 `mixture.rs` 接管 `mixtureEngine.ts` 预处理，`reagentSafety.ts` 委托 `evaluateGhsHazardsWasmSync`；Rust 增至 **30,527 行**（`0` `.unwrap()`）、TS 降至 **72,530 行**（棘轮收紧至 `72,550`，`TS:Rust = 2.38:1`）。
+- **冻结 OOD 基准 `bench:v150`**：129 例 `dev` / `frozen-ood` 分区基准实测 **`95.3% (123/129)`**（`dev=96.9%`、`frozen-ood=93.8%`、`FPR=0`、5-bin **`ECE=0.0198`**、`BpMAE=17.5°C`、`pKaMAE=0.26`）；`bench:v140` 保持 **`100.0% (92/92)`**。
 
 ### 0a. `v1.4.2` 零模糊缩放、方案 A 顶栏、五类独立收藏库、混合物引擎与 `bench:v140` 满分闭环
 - **零模糊矢量缩放与方案 A 顶栏**：移除 `InfiniteCanvas.tsx` 世界容器 `willChange: 'transform'` 并将卡片容器改为 `contain: 'layout style'`；顶栏 `<Star />` 恢复中性 `currentColor`。

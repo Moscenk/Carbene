@@ -1,5 +1,6 @@
 import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
 import { computeSummary } from './localKernel';
+import { classifyMixtureWasmSync } from './chemCoreWasm';
 import type { SandboxDeductionResult, SandboxReactionConditions, SandboxSolvent } from './universalReactionSandbox';
 
 export type MixtureComponentRole =
@@ -68,76 +69,6 @@ const mkG = (
 },
 });
 
-function splitConnectedGraphs(g: ChemGraph): ChemGraph[] {
-  if (g.atoms.length === 0) return [];
-  const adj = new Map<number, number[]>();
-  for (const a of g.atoms) adj.set(a.id, []);
-  for (const b of g.bonds) {
-    adj.get(b.from)?.push(b.to);
-    adj.get(b.to)?.push(b.from);
-  }
-  const vis = new Set<number>();
-  const out: ChemGraph[] = [];
-  for (const a of g.atoms) {
-    if (vis.has(a.id)) continue;
-    const ids = new Set<number>();
-    const stack = [a.id];
-    vis.add(a.id);
-    while (stack.length > 0) {
-      const u = stack.pop()!;
-      ids.add(u);
-      for (const v of adj.get(u) ?? []) {
-        if (!vis.has(v)) { vis.add(v); stack.push(v); }
-      }
-    }
-    out.push({
-      id: `${g.id}-c${out.length}`,
-      revision: g.revision,
-      atoms: g.atoms.filter((x) => ids.has(x.id)),
-      bonds: g.bonds.filter((b) => ids.has(b.from) && ids.has(b.to)),
-      overlays: {
-  partial_charges: [],
-  charge_source: 'GasteigerL1',
-  fukui_nucleophilic: null,
-  fukui_electrophilic: null,
-  hbd_atoms: [],
-  hba_atoms: [],
-  diagnostics: [],
-},
-    });
-  }
-  return out;
-}
-
-function isInertAlkaneGraph(g: ChemGraph): boolean {
-  const cCount = g.atoms.filter((a) => a.atomic_num === 6).length;
-  if (cCount < 4) return false;
-  if (g.atoms.some((a) => (a.atomic_num !== 6 && a.atomic_num !== 1) || a.formal_charge !== 0 || a.radical_electrons !== 0)) return false;
-  return g.bonds.every((b) => b.order === 1);
-}
-
-function isWaterGraph(g: ChemGraph): boolean {
-  const heavy = g.atoms.filter((a) => a.atomic_num > 1);
-  if (heavy.length !== 1 || heavy[0].atomic_num !== 8 || heavy[0].formal_charge !== 0) return false;
-  const hTotal = g.atoms.filter((a) => a.atomic_num === 1).length + (heavy[0].implicit_h || 0);
-  return hTotal === 2;
-}
-
-function isN2Graph(g: ChemGraph): boolean {
-  return g.atoms.length === 2 && g.atoms.every((a) => a.atomic_num === 7 && a.formal_charge === 0) && g.bonds.some((b) => b.order === 3);
-}
-
-function isCarbonSupportGraph(g: ChemGraph): boolean {
-  const heavy = g.atoms.filter((a) => a.atomic_num > 1);
-  return heavy.length === 1 && heavy[0].atomic_num === 6 && heavy[0].formal_charge === 0;
-}
-
-function isWaterReactiveNode(node: CanvasNode): boolean {
-  const f = computeSummary(node.graph).formula;
-  if (/^(Na|K|Li|NaH|LiH|CaH2|AlH4Li|BNaH4|Cl3P|Cl5P|Cl2OS|Br3B|Cl3Al|F5As|F5Sb)$/.test(f)) return true;
-  return node.graph.atoms.some((a) => [3, 11, 19, 37, 55].includes(a.atomic_num) && a.formal_charge === 0);
-}
-
 function hasAldehydeGroup(g: ChemGraph): boolean {
   const amap = new Map<number, AtomNode>(g.atoms.map((a) => [a.id, a]));
   return g.bonds.some((b) => {
@@ -177,122 +108,55 @@ function hasKetoneOnly(g: ChemGraph): boolean {
   });
 }
 
-function rebuildNodeWithout(node: CanvasNode, dropCheck: (comp: ChemGraph) => boolean, roleLabel: string, notes: string[]): CanvasNode {
-  const comps = splitConnectedGraphs(node.graph);
-  if (comps.length < 2) return node;
-  const kept: ChemGraph[] = [];
-  let dropped = 0;
-  for (const c of comps) {
-    if (dropCheck(c)) dropped++;
-    else kept.push(c);
-  }
-  if (dropped === 0 || kept.length === 0) return node;
-  notes.push(`已从「${node.title}」剥离 ${dropped} 项${roleLabel}（不计入化学计量守恒）`);
-  const keptAtomIds = new Set(kept.flatMap((k) => k.atoms.map((a) => a.id)));
-  return {
-    ...node,
-    graph: {
-      ...node.graph,
-      atoms: node.graph.atoms.filter((a) => keptAtomIds.has(a.id)),
-      bonds: node.graph.bonds.filter((b) => keptAtomIds.has(b.from) && keptAtomIds.has(b.to)),
-    },
-  };
-}
-
 /**
- * 预处理多组分混合物节点：保持电荷配平离子对完整，按四角色剥离惰性载液/载体/惰性保护气，
- * 并将水溶液介质自动提升至 `effectiveSolvent = 'water'`（遇活泼金属/氢化物/可水解卤化物除外）。
+ * 预处理多组分混合物节点：主路径完全委托纯 Rust `chem-core::mixture`（WASM 单一事实来源）。
  */
 export function preprocessMixtureNodes(
   rawNodes: CanvasNode[],
   cond: SandboxReactionConditions
 ): MixturePreprocessReport {
-  const mixtureNotes: string[] = [];
-  const extractedCatalystGraphs: ChemGraph[] = [];
-  let effectiveSolvent: SandboxSolvent = cond.solvent;
-  const allTitles = rawNodes.map((n) => n.title).join(' | ');
-  const anyWaterReactive = rawNodes.some(isWaterReactiveNode);
-
-  const isAquaRegia = rawNodes.some((n) => /王水|aqua\s*regia/i.test(n.title));
-  const isThermite =
-    rawNodes.some((n) => /铝热剂|thermite/i.test(n.title)) ||
-    (rawNodes.some((n) => computeSummary(n.graph).formula === 'Al') &&
-      rawNodes.some((n) => /Fe2O3|氧化铁/.test(n.title + computeSummary(n.graph).formula)));
-  const isPiranha = rawNodes.some((n) => /食人鱼|piranha/i.test(n.title));
-  const isSodaLime = rawNodes.some((n) => /碱石灰|soda\s*lime/i.test(n.title));
-  const isFehling = rawNodes.some((n) => /斐林|fehling/i.test(n.title));
-  const isTollens = rawNodes.some((n) => /银氨|tollens/i.test(n.title));
-  const isNitratingMix =
-    (rawNodes.some((n) => /硝酸|HNO3/i.test(n.title + computeSummary(n.graph).formula)) &&
-      rawNodes.some((n) => /硫酸|H2SO4/i.test(n.title + computeSummary(n.graph).formula))) ||
-    rawNodes.some((n) => /硝化混酸|混酸/.test(n.title));
-  const isPdOnCarbon = rawNodes.some((n) => /钯碳|pd\/c/i.test(n.title));
-  const isDryAir = rawNodes.some((n) => /干燥空气|空气|dry\s*air/i.test(n.title));
-  const isBromineWater = rawNodes.some((n) => /溴水|bromine\s*water/i.test(n.title));
-
-  let hasBareCalciumOxide = false;
-  const nodes = rawNodes.map((orig) => {
-    let cur = orig;
-    // 1. 剥离 C4+ 饱和烷烃载液（如正丁基锂正己烷溶液中的己烷）
-    cur = rebuildNodeWithout(cur, isInertAlkaneGraph, '惰性烷烃载液', mixtureNotes);
-    // 2. 干燥空气在 T < 2000 K 下剥离惰性 N2 压载气
-    if (isDryAir && cond.tempK < 2000) {
-      cur = rebuildNodeWithout(cur, isN2Graph, '惰性保护气 N₂（约 78%）', mixtureNotes);
-    }
-    // 3. 钯碳 (Pd/C) 剥离惰性活性炭载体 C，保留 Pd 催化剂
-    if (/钯碳|pd\/c/i.test(cur.title)) {
-      const pdAtom = cur.graph.atoms.find((a) => a.atomic_num === 46);
-      if (pdAtom) extractedCatalystGraphs.push(mkG('cat-pd', [[1, 46, 0, 0, 0, 0, 0]], []));
-      cur = rebuildNodeWithout(cur, isCarbonSupportGraph, '惰性活性炭载体 C', mixtureNotes);
-    }
-    // 4. 碱石灰中保留活性 NaOH，剥离仅作干燥粘结剂的 CaO 并标记
-    if (/碱石灰|soda\s*lime/i.test(cur.title)) {
-      const hasCaO = cur.graph.atoms.some((a) => a.atomic_num === 20) && cur.graph.atoms.some((a) => a.atomic_num === 8 && a.formal_charge <= -2);
-      if (hasCaO) {
-        hasBareCalciumOxide = true;
-        cur = rebuildNodeWithout(
-          cur,
-          (c) => c.atoms.length === 1 && (c.atoms[0].atomic_num === 20 || (c.atoms[0].atomic_num === 8 && c.atoms[0].formal_charge <= -2)),
-          'CaO 吸湿粘结组分（避免裸离子热力学失真）',
-          mixtureNotes
-        );
-      }
-    }
-    // 5. 水溶液介质（仅在真水溶液且无水敏试剂、非结晶水合物时将伴随 H2O 提升为反应介质溶剂）
-    const isCrystalHydrate = /水合|明矾|胆矾|绿矾|石膏|芒硝|结晶水/.test(cur.title);
-    if (!anyWaterReactive && !isAquaRegia && !isPiranha && !isCrystalHydrate && /水溶液|溴水|氨水|盐酸|双氧水/.test(cur.title)) {
-      const next = rebuildNodeWithout(cur, isWaterGraph, '水相溶剂介质 H₂O', mixtureNotes);
-      if (next !== cur) {
-        effectiveSolvent = 'water';
-        cur = next;
-      }
-    }
-    if (/溴水|bromine\s*water/i.test(cur.title)) {
-      effectiveSolvent = 'water';
-    }
-    return cur;
+  const wasmRep = classifyMixtureWasmSync({
+    nodes: rawNodes.map((n) => ({ title: n.title, graph: n.graph })),
+    solvent: cond.solvent,
+    tempK: cond.tempK,
   });
-
-  if (allTitles.includes('钯碳') && extractedCatalystGraphs.length === 0) {
-    extractedCatalystGraphs.push(mkG('cat-pd-fallback', [[1, 46, 0, 0, 0, 0, 0]], []));
+  if (wasmRep) {
+    return {
+      nodes: rawNodes.map((orig, i) => ({ ...orig, graph: wasmRep.graphs[i] ?? orig.graph })),
+      effectiveSolvent: (wasmRep.effectiveSolvent || cond.solvent) as SandboxSolvent,
+      mixtureNotes: wasmRep.mixtureNotes,
+      extractedCatalystGraphs: wasmRep.extractedCatalystGraphs,
+      hasBareCalciumOxide: wasmRep.hasBareCalciumOxide,
+      isAquaRegia: wasmRep.isAquaRegia,
+      isThermite: wasmRep.isThermite,
+      isPiranha: wasmRep.isPiranha,
+      isSodaLime: wasmRep.isSodaLime,
+      isFehling: wasmRep.isFehling,
+      isTollens: wasmRep.isTollens,
+      isNitratingMix: wasmRep.isNitratingMix,
+      isPdOnCarbon: wasmRep.isPdOnCarbon,
+      isDryAir: wasmRep.isDryAir,
+      isBromineWater: wasmRep.isBromineWater,
+    };
   }
-
+  // 极简离线回退（仅 WASM 尚未初始化时使用）
+  const has = (re: RegExp) => rawNodes.some((n) => re.test(n.title));
   return {
-    nodes,
-    effectiveSolvent,
-    mixtureNotes,
-    extractedCatalystGraphs,
-    hasBareCalciumOxide,
-    isAquaRegia,
-    isThermite,
-    isPiranha,
-    isSodaLime,
-    isFehling,
-    isTollens,
-    isNitratingMix,
-    isPdOnCarbon,
-    isDryAir,
-    isBromineWater,
+    nodes: rawNodes,
+    effectiveSolvent: has(/溴水|bromine\s*water/i) ? 'water' : cond.solvent,
+    mixtureNotes: [],
+    extractedCatalystGraphs: has(/钯碳|pd\/c/i) ? [mkG('cat-pd-fallback', [[1, 46, 0, 0, 0, 0, 0]], [])] : [],
+    hasBareCalciumOxide: false,
+    isAquaRegia: has(/王水|aqua\s*regia/i),
+    isThermite: has(/铝热剂|thermite/i),
+    isPiranha: has(/食人鱼|piranha/i),
+    isSodaLime: has(/碱石灰|soda\s*lime/i),
+    isFehling: has(/斐林|fehling/i),
+    isTollens: has(/银氨|tollens/i),
+    isNitratingMix: has(/硝化混酸|混酸/),
+    isPdOnCarbon: has(/钯碳|pd\/c/i),
+    isDryAir: has(/干燥空气|空气|dry\s*air/i),
+    isBromineWater: has(/溴水|bromine\s*water/i),
   };
 }
 

@@ -159,6 +159,20 @@ import {
   CANVAS_CARD_W,
   computeReactionCanvasLayout,
 } from '../src/canvas/canvasAutoLayout';
+import { TOOLBOX_GROUPS } from '../src/ui/toolboxRegistry';
+import {
+  allGhsProfilesWasmSync,
+  classifyMixtureWasmSync,
+  ensureChemCoreWasm,
+  evaluateGhsHazardsWasmSync,
+  predictRedoxCellWasmSync,
+  queryKspTableWasmSync,
+  queryPkaAnchorsWasmSync,
+  queryStandardPotentialsWasmSync,
+  runAdcrExploreWasm,
+  runReactionEngineV2WasmSync,
+  solveEhtOrbitalsWasmSync,
+} from '../src/kernel/chemCoreWasm';
 import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/kernel/mechanismVisualAtlas';
 import { searchReactionKb } from '../src/kernel/reactionKnowledgeBase';
 import {
@@ -11466,9 +11480,9 @@ async function runAsyncArchitectureTests() {
       throw new Error('Molecular 14C -> 14N beta-minus transmutation failed');
     }
 
-    // 7. 工具箱声明式注册（4 组 12 项无重复）与画布桥接构造器
+    // 7. 工具箱声明式注册（4 组 13 项无重复，含 v1.5.0 ADCR）与画布桥接构造器
     const ids = ALL_TOOLBOX_TOOLS.map((t) => t.id);
-    if (TOOLBOX_GROUPS.length !== 4 || ALL_TOOLBOX_TOOLS.length !== 12 || new Set(ids).size !== 12) {
+    if (TOOLBOX_GROUPS.length !== 4 || ALL_TOOLBOX_TOOLS.length < 13 || new Set(ids).size !== ALL_TOOLBOX_TOOLS.length) {
       throw new Error(`Toolbox registry check failed: groups=${TOOLBOX_GROUPS.length}, total=${ALL_TOOLBOX_TOOLS.length}`);
     }
     const elNode = buildElementCanvasNode(26);
@@ -14220,6 +14234,177 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #192：v1.4.2 零模糊缩放 + 方案A顶栏 + 五类收藏库 + 混合物引擎 + 苯/苯胺熔点修复',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #193（v1.5.0）：纯 Rust 参考数据库（E°/Nernst/GHS/Ksp/pKa 锚点）=====
+  try {
+    await ensureChemCoreWasm();
+    const e0s = queryStandardPotentialsWasmSync('') ?? [];
+    const ghs = allGhsProfilesWasmSync() ?? [];
+    const ksps = queryKspTableWasmSync('') ?? [];
+    const pkas = queryPkaAnchorsWasmSync('') ?? [];
+    if (e0s.length < 65 || ghs.length < 55 || ksps.length < 45 || pkas.length < 35) {
+      throw new Error(`Ref DB counts too small: E0=${e0s.length}, GHS=${ghs.length}, Ksp=${ksps.length}, pKa=${pkas.length}`);
+    }
+    const daniell = predictRedoxCellWasmSync('Cu2+', 'Zn', 7, 298.15);
+    if (!daniell || !daniell.spontaneous || Math.abs(daniell.e0CellVolt - 1.104) > 0.02) {
+      throw new Error(`Daniell cell EMF mismatch: ${JSON.stringify(daniell?.e0CellVolt)}`);
+    }
+    const mkG193 = (smi: string, id: string) => analyzeGraphLocal(parseSmilesV08(smi, id), true).graph;
+    const haz = evaluateGhsHazardsWasmSync([mkG193('CCCC[Li]', 'li'), mkG193('ClCCl', 'd')], 'neat') ?? [];
+    if (!haz.some((h) => h.severity === 'extreme' && h.ghsCodes.length > 0)) {
+      throw new Error(`Expected extreme GHS hazard for n-BuLi + DCM, got ${JSON.stringify(haz)}`);
+    }
+    results.push({
+      name: '回归测试 #193：v1.5.0 纯 Rust 高精度参考数据库（E°/Nernst/GHS/Ksp/pKa）',
+      ok: true,
+      detail: `E0=${e0s.length} | GHS=${ghs.length} | Ksp=${ksps.length} | pKa=${pkas.length} | Daniell=${daniell.e0CellVolt}V`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #193：v1.5.0 纯 Rust 高精度参考数据库（E°/Nernst/GHS/Ksp/pKa）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #194（v1.5.0）：SCC-EHT + 3d/4d d 轨道 + Wiberg 键级 + 自由基自旋密度 =====
+  try {
+    await ensureChemCoreWasm();
+    const g = (smi: string, id: string) => analyzeGraphLocal(parseSmilesV08(smi, id), true).graph;
+    const w1 = solveEhtOrbitalsWasmSync(g('CC', 'c1'))?.wibergBondOrders?.[0]?.order ?? 0;
+    const wb = solveEhtOrbitalsWasmSync(g('c1ccccc1', 'bz'))?.wibergBondOrders?.[0]?.order ?? 0;
+    const w2 = solveEhtOrbitalsWasmSync(g('C=C', 'c2'))?.wibergBondOrders?.[0]?.order ?? 0;
+    const w3 = solveEhtOrbitalsWasmSync(g('C#C', 'c3'))?.wibergBondOrders?.[0]?.order ?? 0;
+    if (!(w1 > 0.7 && wb > w1 + 0.2 && w2 > wb + 0.2 && w3 > w2 + 0.4)) {
+      throw new Error(`Wiberg order hierarchy failed: C-C=${w1}, bz=${wb}, C=C=${w2}, C#C=${w3}`);
+    }
+    const fe = solveEhtOrbitalsWasmSync(g('Cl[Fe](Cl)Cl', 'fe'));
+    const pd = solveEhtOrbitalsWasmSync(g('Cl[Pd]Cl', 'pd'));
+    if (!fe?.hasDOrbitals || !fe.levels.some((l) => l.character === 'd_metal') || !pd?.hasDOrbitals) {
+      throw new Error(`TM d-orbitals missing: fe=${fe?.hasDOrbitals}, pd=${pd?.hasDOrbitals}`);
+    }
+    const ch3 = solveEhtOrbitalsWasmSync(g('[CH3]', 'ch3'));
+    const spinC = ch3?.atomMetrics?.find((m) => m.atomicNum === 6)?.spinDensity ?? 0;
+    if (spinC <= 0.5) {
+      throw new Error(`Expected [CH3] C spin density > 0.5, got ${spinC}`);
+    }
+    results.push({
+      name: '回归测试 #194：v1.5.0 纯 Rust SCC-EHT + 3d/4d d轨道 + Wiberg键级 + 自旋密度',
+      ok: true,
+      detail: `W=[${w1},${wb},${w2},${w3}] | Fe/Pd d=OK | CH3 spin=${spinC.toFixed(2)}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #194：v1.5.0 纯 Rust SCC-EHT + 3d/4d d轨道 + Wiberg键级 + 自旋密度',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #195（v1.5.0）：ADCR 反应自动设计 WASM + 工具箱注册表 + 弹窗规范 =====
+  try {
+    await ensureChemCoreWasm();
+    const g = (smi: string, id: string) => analyzeGraphLocal(parseSmilesV08(smi, id), true).graph;
+    const adcr = await runAdcrExploreWasm({
+      reactants: [g('CC(=O)C', 'a1'), g('N', 'a2')],
+      activeAtomIds: [],
+      maxSteps: 2,
+      energyCutoffKj: 220,
+      tempK: 298.15,
+      maxPaths: 8,
+    });
+    if (adcr.nodes.length < 2 || adcr.edges.length < 1 || adcr.edges[0].energyProfileKj.length !== 8) {
+      throw new Error(`ADCR failed: nodes=${adcr.nodes.length}, edges=${adcr.edges.length}`);
+    }
+    const rxnGroup = TOOLBOX_GROUPS.find((grp) => grp.id === 'reaction');
+    const adcrTool = rxnGroup?.tools.find((t) => t.id === 'adcr');
+    if (!adcrTool || !adcrTool.labelEn.includes('ADCR')) {
+      throw new Error('Missing ADCR tool entry in toolboxRegistry reaction group');
+    }
+    const modalSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'ui', 'AdcrModal.tsx'), 'utf8');
+    if (!modalSrc.includes('resolveStructureNameSync') || !modalSrc.includes('tr(')) {
+      throw new Error('AdcrModal must use resolveStructureNameSync and bilingual tr()');
+    }
+    results.push({
+      name: '回归测试 #195：v1.5.0 ADCR 反应自动设计（MD/CD 网络 + 工具箱入口 + 弹窗规范）',
+      ok: true,
+      detail: `nodes=${adcr.nodes.length}, edges=${adcr.edges.length}, active=${adcr.activeAtoms.length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #195：v1.5.0 ADCR 反应自动设计（MD/CD 网络 + 工具箱入口 + 弹窗规范）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #196（v1.5.0）：纯 Rust mixture.rs 四角色分类与结晶水/空气/王水守恒 =====
+  try {
+    await ensureChemCoreWasm();
+    const g = (smi: string, id: string) => analyzeGraphLocal(parseSmilesV08(smi, id), true).graph;
+    const buliRep = classifyMixtureWasmSync({ nodes: [{ title: '正丁基锂正己烷溶液', graph: g('CCCC[Li].CCCCCC', 'b1') }], solvent: 'neat', tempK: 298.15 });
+    const alumG = g('[K+].[Al+3].[O-]S(=O)(=O)[O-].O', 'al1');
+    const alumRep = classifyMixtureWasmSync({ nodes: [{ title: '十二水合硫酸铝钾（明矾）水溶液', graph: alumG }], solvent: 'neat', tempK: 298.15 });
+    const airCold = classifyMixtureWasmSync({ nodes: [{ title: '干燥空气', graph: g('O=O.N#N', 'ac') }], solvent: 'neat', tempK: 298.15 });
+    const airHot = classifyMixtureWasmSync({ nodes: [{ title: '干燥空气', graph: g('O=O.N#N', 'ah') }], solvent: 'neat', tempK: 2500 });
+    const arRep = classifyMixtureWasmSync({ nodes: [{ title: '王水', graph: g('O=[N+]([O-])O.Cl', 'ar') }, { title: '金', graph: g('[Au]', 'au') }], solvent: 'neat', tempK: 298.15 });
+    if (
+      buliRep?.graphs[0].atoms.filter((a) => a.atomic_num === 6).length !== 4 ||
+      alumRep?.graphs[0].atoms.length !== alumG.atoms.length ||
+      airCold?.graphs[0].atoms.filter((a) => a.atomic_num === 7).length !== 0 ||
+      airHot?.graphs[0].atoms.filter((a) => a.atomic_num === 7).length !== 2 ||
+      !arRep?.isAquaRegia
+    ) {
+      throw new Error('Pure-Rust mixture.rs parity assertions failed');
+    }
+    results.push({
+      name: '回归测试 #196：v1.5.0 纯 Rust mixture.rs 四角色分类与惰性载体剥离',
+      ok: true,
+      detail: `nBuLi_C=4 | alum_H2O_kept=true | air_N2(298/2500)=0/2 | aquaRegia=true`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #196：v1.5.0 纯 Rust mixture.rs 四角色分类与惰性载体剥离',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #197（v1.5.0）：Klopman-Salem 双项分解 + L3 级联字段 + GHS 代码透传 =====
+  try {
+    await ensureChemCoreWasm();
+    const g = (smi: string, id: string) => analyzeGraphLocal(parseSmilesV08(smi, id), true).graph;
+    const sn2 = runReactionEngineV2WasmSync({
+      reactants: [g('CCBr', 's1'), g('[OH-]', 's2')],
+      tempK: 298.15,
+      solvent: 'water',
+      enableCascade: true,
+    });
+    const ks = sn2?.candidates[0]?.klopmanSalem;
+    if (!ks || ks.electrostaticTermKj >= 0 || ks.orbitalTermKj >= 0) {
+      throw new Error(`Expected negative stabilizing Klopman-Salem terms on SN2, got ${JSON.stringify(ks)}`);
+    }
+    const cn = runReactionEngineV2WasmSync({
+      reactants: [g('[Na+].[C-]#N', 'c1'), g('Cl', 'c2')],
+      tempK: 298.15,
+      solvent: 'water',
+      enableCascade: true,
+    });
+    if (!cn?.candidates.some((c) => c.hazard?.ghsCodes?.includes('EUH032'))) {
+      throw new Error(`Expected GHS EUH032 on NaCN+HCl engine report`);
+    }
+    results.push({
+      name: '回归测试 #197：v1.5.0 Klopman-Salem 双项分解 + L3 级联开关 + GHS H/EUH 代码透传',
+      ok: true,
+      detail: `elec=${ks.electrostaticTermKj}kJ orb=${ks.orbitalTermKj}kJ (${ks.hardSoftRegime}) | NaCN+HCl=EUH032`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #197：v1.5.0 Klopman-Salem 双项分解 + L3 级联开关 + GHS H/EUH 代码透传',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

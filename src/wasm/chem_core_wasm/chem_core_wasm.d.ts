@@ -62,6 +62,30 @@ export function estimate_physchem_json(graph_json: string): string;
  * P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
  */
 export function create_reaction_session_json(req_json: string): string;
+/**
+ * 纯 Rust 标准电极电势表查询 (E°, 298.15 K vs SHE)。
+ */
+export function query_standard_potentials_json(query: string): string;
+/**
+ * 纯 Rust 原电池/氧化还原电对电动势与 Nernst pH/T 修正计算。
+ */
+export function predict_redox_cell_json(ox_query: string, red_query: string, ph: number, temp_k: number): string;
+/**
+ * 纯 Rust UN GHS 危险性档案总表。
+ */
+export function all_ghs_profiles_json(): string;
+/**
+ * 纯 Rust UN GHS 反应混合物不相容与危险性评估。
+ */
+export function evaluate_ghs_hazards_json(reactants_json: string, solvent: string): string;
+/**
+ * 纯 Rust 难溶盐溶度积常数 (Ksp, 298.15 K) 表查询。
+ */
+export function query_ksp_table_json(query: string): string;
+/**
+ * 纯 Rust IUPAC 高精度 pKa 参考锚点表查询。
+ */
+export function query_pka_anchors_json(query: string): string;
 export function chem_core_version(): string;
 /**
  * P3 Sans-I/O `ReactionSession` 单步推进导出（输入会话状态 + 可选证据补丁，返回新状态与下一步指令）。
@@ -95,6 +119,10 @@ export function analyze_delocalized_pi_core_json(graph_json: string): string;
  * 纯 Rust Klopman–Salem 双分子前线轨道 (FMO) 相互作用分析器。
  */
 export function analyze_bimolecular_fmo_json(graph_a_json: string, graph_b_json: string): string;
+/**
+ * 纯 Rust 多组分混合物四角色分类与惰性载体剥离。
+ */
+export function classify_mixture_json(req_json: string): string;
 export function analyze_graph_json(graph_json: string, perceive_h: boolean): string;
 export function run_curved_arrows_json(reactant_json: string, arrows_json: string): string;
 export function assign_cip_json(graph_json: string): string;
@@ -137,6 +165,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
   readonly __wbg_wasmmolcontext_free: (a: number, b: number) => void;
+  readonly all_ghs_profiles_json: () => [number, number, number, number];
   readonly analyze_bimolecular_fmo_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly analyze_delocalized_pi_core_json: (a: number, b: number) => [number, number, number, number];
   readonly analyze_graph_json: (a: number, b: number, c: number) => [number, number, number, number];
@@ -146,6 +175,7 @@ export interface InitOutput {
   readonly batch_smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly canonicalize_tautomer_json: (a: number, b: number) => [number, number, number, number];
   readonly chem_core_version: () => [number, number];
+  readonly classify_mixture_json: (a: number, b: number) => [number, number, number, number];
   readonly compute_condition_selectivity_map_json: (a: number, b: number) => [number, number, number, number];
   readonly compute_ecfp4_tanimoto_json: (a: number, b: number, c: number, d: number) => [number, number, number];
   readonly compute_eht_mo_cube_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -158,6 +188,7 @@ export interface InitOutput {
   readonly estimate_physchem_json: (a: number, b: number) => [number, number, number, number];
   readonly estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];
   readonly evaluate_18e_rule_json: (a: number, b: number, c: number) => [number, number, number, number];
+  readonly evaluate_ghs_hazards_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly evaluate_mixture_reactivity_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly expand_superatom_json: (a: number, b: number) => [number, number, number, number];
   readonly export_acs_svg_json: (a: number, b: number) => [number, number, number, number];
@@ -175,9 +206,13 @@ export interface InitOutput {
   readonly parse_molfile_v3000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly parse_sdf_batch_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_smiles_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+  readonly predict_redox_cell_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
   readonly predict_spectroscopy_json: (a: number, b: number) => [number, number, number, number];
   readonly project_3d_to_2d_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly propose_curved_arrows_json: (a: number, b: number, c: number) => [number, number, number, number];
+  readonly query_ksp_table_json: (a: number, b: number) => [number, number, number, number];
+  readonly query_pka_anchors_json: (a: number, b: number) => [number, number, number, number];
+  readonly query_standard_potentials_json: (a: number, b: number) => [number, number, number, number];
   readonly recompute_stoich_dag_json: (a: number, b: number) => [number, number, number, number];
   readonly run_adcr_explore_json: (a: number, b: number) => [number, number, number, number];
   readonly run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];

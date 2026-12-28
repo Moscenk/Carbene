@@ -401,8 +401,32 @@ export const MoEnergyLadderPanel: React.FC<MoEnergyLadderPanelProps> = ({
             </svg>
             <div className="px-1 pt-0.5 flex items-center justify-between text-[9px] text-[var(--cb-ink-muted)] font-mono">
               <span>点击任意横线渲染 3D 等值面并同步 2D 相位瓣</span>
-              <span>基组 {report.basisSize} / {report.totalElectrons}e⁻</span>
+              <span>
+                {report.sccConverged ? `SCC(${report.sccIterations ?? 1}) · ` : ''}
+                {report.hasDOrbitals ? 's/p/d · ' : ''}
+                基组 {report.basisSize} / {report.totalElectrons}e⁻
+              </span>
             </div>
+            {(report.wibergBondOrders && report.wibergBondOrders.length > 0) ||
+            typeof report.estimatedE0OxV === 'number' ? (
+              <div
+                style={{ borderColor: 'var(--cb-border)' }}
+                className="mt-1 pt-1 border-t px-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px] font-mono text-[var(--cb-ink-muted)]"
+              >
+                {typeof report.estimatedE0OxV === 'number' && (
+                  <span>SET E°ox≈{report.estimatedE0OxV >= 0 ? '+' : ''}{report.estimatedE0OxV.toFixed(2)}V</span>
+                )}
+                {typeof report.estimatedE0RedV === 'number' && (
+                  <span>E°red≈{report.estimatedE0RedV >= 0 ? '+' : ''}{report.estimatedE0RedV.toFixed(2)}V</span>
+                )}
+                {report.wibergBondOrders &&
+                  report.wibergBondOrders.slice(0, 3).map((wb) => (
+                    <span key={`wb-${wb.atomA}-${wb.atomB}`} className="cb-text-accent">
+                      W({wb.atomA}-{wb.atomB})={wb.order.toFixed(2)}
+                    </span>
+                  ))}
+              </div>
+            ) : null}
           </div>
         );
       })()}

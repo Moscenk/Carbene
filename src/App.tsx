@@ -74,6 +74,9 @@ const OcsrModal = lazy(() =>
 const RetrosynthesisModal = lazy(() =>
   import('./ui/RetrosynthesisModal').then((m) => ({ default: m.RetrosynthesisModal }))
 );
+const AdcrModal = lazy(() =>
+  import('./ui/AdcrModal').then((m) => ({ default: m.AdcrModal }))
+);
 const ThemeModal = lazy(() =>
   import('./ui/ThemeModal').then((m) => ({ default: m.ThemeModal }))
 );
@@ -113,6 +116,7 @@ export const App: React.FC = () => {
   const showEncyclopediaModal = useWorkspaceStore((s) => s.showEncyclopediaModal);
   const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const showRetroModal = useWorkspaceStore((s) => s.showRetroModal);
+  const showAdcrModal = useWorkspaceStore((s) => s.showAdcrModal);
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
   const showPhaseModal = useWorkspaceStore((s) => s.showPhaseModal);
   const showMacroLabModal = useWorkspaceStore((s) => s.showMacroLabModal);
@@ -536,6 +540,7 @@ export const App: React.FC = () => {
         if (st.showExportModal) { st.setShowExportModal(false); return; }
         if (st.showEnginesModal) { st.setShowEnginesModal(false); return; }
         if (st.showRetroModal) { st.setShowRetroModal(false); return; }
+        if (st.showAdcrModal) { st.setShowAdcrModal(false); return; }
         if (st.showPredictModal) { st.setShowPredictModal(false); return; }
         if (st.showSandboxModal) { st.setShowSandboxModal(false); return; }
         if (st.showQuantumModal) { st.setShowQuantumModal(false); return; }
@@ -1363,6 +1368,7 @@ export const App: React.FC = () => {
         {showEncyclopediaModal && <EncyclopediaModal />}
         {showOcsrModal && <OcsrModal />}
         {showRetroModal && <RetrosynthesisModal />}
+        {showAdcrModal && <AdcrModal />}
         {showBatchDrawer && <BatchSdfModal />}
         {showPhaseModal && <PhaseDiagramModal />}
         {showMacroLabModal && <MacroLabModal />}

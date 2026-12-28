@@ -7,6 +7,7 @@ import {
   Box,
   Camera,
   Check,
+  Compass,
   Copy,
   Download,
   FileSpreadsheet,
@@ -136,6 +137,7 @@ export const TopToolbar: React.FC = () => {
   const openEncyclopediaAtlasModal = useWorkspaceStore((s) => s.openEncyclopediaAtlasModal);
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
+  const setShowAdcrModal = useWorkspaceStore((s) => s.setShowAdcrModal);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
   const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
@@ -1312,7 +1314,7 @@ export const TopToolbar: React.FC = () => {
               >
                 {(() => {
                   const iconMap: Record<ToolboxIconName, React.ComponentType<{ className?: string }>> = {
-                    Grid3X3, BookOpen, Camera, GitBranch, FileSpreadsheet, FlaskConical, Scale, Radiation, TrendingUp, Hexagon, Shuffle, Atom,
+                    Grid3X3, BookOpen, Camera, GitBranch, Compass, FileSpreadsheet, FlaskConical, Scale, Radiation, TrendingUp, Hexagon, Shuffle, Atom,
                   };
                   const launchTool = (id: ToolboxToolId) => {
                     setOpenMenu(null);
@@ -1321,6 +1323,7 @@ export const TopToolbar: React.FC = () => {
                       case 'encyclopedia': openEncyclopediaAtlasModal({ tab: 'encyclopedia' }); break;
                       case 'ocsr': setShowOcsrModal(true); break;
                       case 'retro': setShowRetroModal(true); break;
+                      case 'adcr': setShowAdcrModal(true); break;
                       case 'batch': toggleBatchDrawer(); break;
                       case 'macro_lab': setShowMacroLabModal(true, null); break;
                       case 'workbench': openWorkbenchModal('stoich'); break;
