@@ -8,7 +8,7 @@ const HYDROGEN_PRESETS: ReadonlyArray<{ id: HydrogenDisplayMode; label: string; 
   { id: 'all', label: '全展开', desc: '展开全部 C–H / X–H 键与骨架碳' },
   { id: 'hetero', label: '杂原子', desc: '仅展开杂原子极性氢，骨架碳省略 C' },
   { id: 'none', label: '全合并', desc: '全部隐式氢合并至重原子标签' },
-  { id: 'custom', label: '自定义', desc: '自由组合碳/氢/等角/立体投影选项' },
+  { id: 'custom', label: '自定义', desc: '自由组合碳/氢/立体投影/超原子缩写选项' },
 ];
 
 const CUSTOM_CHECKBOXES = [
@@ -16,8 +16,8 @@ const CUSTOM_CHECKBOXES = [
   { key: 'expandCarbonH', label: '碳氢 C-H' },
   { key: 'expandHeteroH', label: '杂氢 X-H' },
   { key: 'showActiveSiteH', label: '活性位氢' },
-  { key: 'equiangularLayout', label: '等角排布' },
   { key: 'showStereoProjection', label: '立体投影' },
+  { key: 'abbreviateSuperatoms', label: '超原子缩写' },
 ] as const;
 
 export const EditorHydrogenBar: React.FC = () => {
@@ -111,7 +111,7 @@ export const EditorHydrogenBar: React.FC = () => {
                   <input
                     type="checkbox"
                     checked={
-                      opt.key === 'equiangularLayout' || opt.key === 'showStereoProjection'
+                      opt.key === 'showStereoProjection'
                         ? customAtomDisplay[opt.key] !== false
                         : Boolean(customAtomDisplay[opt.key])
                     }

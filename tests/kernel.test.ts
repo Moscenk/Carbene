@@ -1,3 +1,4 @@
+import { formatCardFormulaSubscript } from '../src/kernel/condensedFormula';
 import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/kernel/mechanismVisualAtlas';
 import { searchReactionKb } from '../src/kernel/reactionKnowledgeBase';
 import {
@@ -226,6 +227,7 @@ import {
   stripFormulaSuffixFromTitle,
 } from '../src/kernel/physicalStateEngine';
 import {
+  detectContractibleGroupsV2WasmSync,
   ensureChemCoreWasm,
   getChemCoreWasmVersion,
   estimatePhyschemWasmSync,
@@ -14405,6 +14407,192 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #197：v1.5.0 Klopman-Salem 双项分解 + L3 级联开关 + GHS H/EUH 代码透传',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #198（v1.5.0）：P+/S+ 电荷感知隐式氢与孤对电子守恒（修复 R4PH+ 五键假氢 Bug）=====
+  try {
+    await ensureChemCoreWasm();
+    const mkRaw = (smi: string, id: string) => parseSmilesV08(smi, id);
+    const r4p = analyzeGraphLocal(mkRaw('[P+](C)(C)(C)C', 'r4p'), true).graph;
+    const pAtom = r4p.atoms.find((a) => a.atomic_num === 15);
+    if (!pAtom || pAtom.implicit_h !== 0 || pAtom.lone_pairs !== 0) {
+      throw new Error(`R4P+ failed: h=${pAtom?.implicit_h}, lp=${pAtom?.lone_pairs}`);
+    }
+    const r4pDrawn = analyzeGraphLocal({
+      id: 'r4p-drawn',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 15, formal_charge: 1, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, isotope: null, pos_2d: [0, 0], pos_3d: null },
+        { id: 2, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, isotope: null, pos_2d: [40, 0], pos_3d: null },
+        { id: 3, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, isotope: null, pos_2d: [-40, 0], pos_3d: null },
+        { id: 4, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, isotope: null, pos_2d: [0, 40], pos_3d: null },
+        { id: 5, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, isotope: null, pos_2d: [0, -40], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+        { id: 3, from: 1, to: 4, order: 1, stereo: 'None' },
+        { id: 4, from: 1, to: 5, order: 1, stereo: 'None' },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }, true).graph;
+    const pDrawn = r4pDrawn.atoms.find((a) => a.atomic_num === 15);
+    if (!pDrawn || pDrawn.implicit_h !== 0 || pDrawn.lone_pairs !== 0) {
+      throw new Error(`R4P+(drawn) failed: h=${pDrawn?.implicit_h}, lp=${pDrawn?.lone_pairs}`);
+    }
+    const r3ph = analyzeGraphLocal(mkRaw('[PH+](C)(C)C', 'r3ph'), true).graph;
+    const p2 = r3ph.atoms.find((a) => a.atomic_num === 15);
+    if (!p2 || p2.implicit_h !== 1 || p2.lone_pairs !== 0) {
+      throw new Error(`R3PH+ failed: h=${p2?.implicit_h}, lp=${p2?.lone_pairs}`);
+    }
+    const r3s = analyzeGraphLocal(mkRaw('[S+](C)(C)C', 'r3s'), true).graph;
+    const sAtom = r3s.atoms.find((a) => a.atomic_num === 16);
+    if (!sAtom || sAtom.implicit_h !== 0 || sAtom.lone_pairs !== 1) {
+      throw new Error(`R3S+ failed: h=${sAtom?.implicit_h}, lp=${sAtom?.lone_pairs}`);
+    }
+    const pf6 = analyzeGraphLocal(mkRaw('F[P-](F)(F)(F)(F)F', 'pf6'), true).graph;
+    const p3 = pf6.atoms.find((a) => a.atomic_num === 15);
+    if (!p3 || p3.implicit_h !== 0 || p3.lone_pairs !== 0) {
+      throw new Error(`PF6- failed: h=${p3?.implicit_h}, lp=${p3?.lone_pairs}`);
+    }
+    results.push({
+      name: '回归测试 #198：v1.5.0 P+/S+/As+/Se+ 电荷感知价态修复（R4P+ 零假氢、R3S+ 1 孤对）',
+      ok: true,
+      detail: `R4P+(h=0,lp=0) | R3PH+(h=1,lp=0) | R3S+(h=0,lp=1) | PF6-(h=0,lp=0)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #198：v1.5.0 P+/S+/As+/Se+ 电荷感知价态修复（R4P+ 零假氢、R3S+ 1 孤对）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #199（v1.5.0）：BINAP avgBondLen 修复 + 荧蒽/苊/苊烯通用镜像对称化 =====
+  try {
+    const symCheck = (smi: string) => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      refineOclMolecule2DLayout(Molecule, m);
+      const n = m.getAllAtoms();
+      const bls: number[] = [];
+      const adj = new Set<string>();
+      for (let i = 0; i < m.getAllBonds(); i++) {
+        const a = m.getBondAtom(0, i), b = m.getBondAtom(1, i);
+        adj.add(`${a},${b}`); adj.add(`${b},${a}`);
+        bls.push(Math.hypot(m.getAtomX(a) - m.getAtomX(b), m.getAtomY(a) - m.getAtomY(b)));
+      }
+      const avg = bls.reduce((s, v) => s + v, 0) / bls.length;
+      const ratio = Math.max(...bls) / Math.min(...bls);
+      let clashes = 0;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        if (!adj.has(`${i},${j}`) && Math.hypot(m.getAtomX(i) - m.getAtomX(j), m.getAtomY(i) - m.getAtomY(j)) < 0.45 * avg) clashes++;
+      }
+      let cx = 0, cy = 0;
+      for (let i = 0; i < n; i++) { cx += m.getAtomX(i); cy += m.getAtomY(i); }
+      cx /= n; cy /= n;
+      let bestSym = 999;
+      for (let d = 0; d < 180; d += 1) {
+        const r = (d * Math.PI) / 180, ux = Math.cos(r), uy = Math.sin(r);
+        let mx = 0;
+        for (let i = 0; i < n; i++) {
+          const px = m.getAtomX(i) - cx, py = m.getAtomY(i) - cy, dot = px * ux + py * uy;
+          const rx = 2 * dot * ux - px, ry = 2 * dot * uy - py;
+          let md = 999;
+          for (let j = 0; j < n; j++) if (m.getAtomicNo(i) === m.getAtomicNo(j)) md = Math.min(md, Math.hypot(rx - (m.getAtomX(j) - cx), ry - (m.getAtomY(j) - cy)));
+          mx = Math.max(mx, md);
+        }
+        bestSym = Math.min(bestSym, mx);
+      }
+      return { symErr: bestSym / avg, ratio, clashes };
+    };
+    const flu = symCheck('c1ccc-2c(c1)-c1cccc3cccc-2c13');
+    const ace = symCheck('c1cc2cccc3c2c(c1)CC3');
+    const binap = symCheck('c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1');
+    if (flu.symErr > 0.01 || flu.ratio > 1.15 || ace.symErr > 0.01 || binap.clashes > 0) {
+      throw new Error(`Sym/clash check failed: flu=${JSON.stringify(flu)}, ace=${JSON.stringify(ace)}, binap=${JSON.stringify(binap)}`);
+    }
+    results.push({
+      name: '回归测试 #199：v1.5.0 迫位 5-6-6 通用镜像对称化（荧蒽/苊）+ BINAP 0 穿插',
+      ok: true,
+      detail: `flu(sym=${flu.symErr.toFixed(4)},r=${flu.ratio.toFixed(2)}) | ace(sym=${ace.symErr.toFixed(4)}) | BINAP clashes=0`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #199：v1.5.0 迫位 5-6-6 通用镜像对称化（荧蒽/苊）+ BINAP 0 穿插',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #200（v1.5.0）：纯 Rust IUPAC GR-2.3 超原子缩写 WASM 全面校验 =====
+  try {
+    await ensureChemCoreWasm();
+    const g = (smi: string, id: string) => analyzeGraphLocal(parseSmilesV08(smi, id), true).graph;
+    const binapRep = detectContractibleGroupsV2WasmSync(
+      g('c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1', 'b'),
+      { mode: 'smart' }
+    );
+    if (!binapRep || binapRep.hits.filter((h) => h.abbr === 'Ph').length !== 4) {
+      throw new Error(`BINAP should contract 4 Ph, got ${binapRep?.hits.length}`);
+    }
+    const bzSmart = detectContractibleGroupsV2WasmSync(g('c1ccccc1', 'bz1'), { mode: 'smart' });
+    const bzAgg = detectContractibleGroupsV2WasmSync(g('c1ccccc1', 'bz2'), { mode: 'aggressive' });
+    if (bzSmart?.standaloneLabel || bzAgg?.standaloneLabel !== 'PhH') {
+      throw new Error(`Benzene smart/aggressive failed: smart=${bzSmart?.standaloneLabel}, agg=${bzAgg?.standaloneLabel}`);
+    }
+    const pCl = detectContractibleGroupsV2WasmSync(g('Cc1ccc(Cl)cc1', 'pcl'), { mode: 'smart' });
+    if (pCl?.hits.some((h) => h.abbr === 'Ph')) {
+      throw new Error('Monovalent iron law violated: p-chlorotoluene contracted as Ph');
+    }
+    const laAc = detectContractibleGroupsV2WasmSync(g('CC(=O)O[La](OC(=O)C)OC(=O)C', 'la'), { mode: 'smart' });
+    if (laAc?.hits.some((h) => h.abbr === 'Ac' || h.abbr === 'OAc')) {
+      throw new Error('Element collision guard failed: Ac/OAc should be suppressed with La');
+    }
+    results.push({
+      name: '回归测试 #200：v1.5.0 纯 Rust IUPAC 2008 GR-2.3 超原子缩写（单价铁律/碰撞抑制/PhH）',
+      ok: true,
+      detail: `BINAP=4Ph | Benzene(smart=expand, agg=PhH) | pClTol=noPh | La+OAc=suppressed`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #200：v1.5.0 纯 Rust IUPAC 2008 GR-2.3 超原子缩写（单价铁律/碰撞抑制/PhH）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #201（v1.5.0）：UI 自定义复选框替换等角排布为超原子缩写 + 卡片 +/- 与设置联动 =====
+  try {
+    const icSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'canvas', 'InfiniteCanvas.tsx'), 'utf8');
+    const ebSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'editor2d', 'EditorHydrogenBar.tsx'), 'utf8');
+    const tmSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'ui', 'ThemeModal.tsx'), 'utf8');
+    if (icSrc.includes("label: '等角排布'") || ebSrc.includes("label: '等角排布'")) {
+      throw new Error('Deprecated 等角排布 checkbox should be removed from custom options');
+    }
+    if (!icSrc.includes("label: '超原子缩写'") || !ebSrc.includes("label: '超原子缩写'")) {
+      throw new Error('Missing 超原子缩写 checkbox in custom options');
+    }
+    if (!icSrc.includes('toggleNodeSuperatomExpanded') || !tmSrc.includes('SUPERATOM_CATALOG')) {
+      throw new Error('Missing per-card +/- toggle or ThemeModal superatom settings picker');
+    }
+    const bzG = analyzeGraphLocal(parseSmilesV08('c1ccccc1', 'bzc'), true).graph;
+    const cfAgg = formatCardFormulaSubscript(bzG, 'condensed', { standaloneLabel: 'PhH' });
+    const cfMol = formatCardFormulaSubscript(bzG, 'molecular', { standaloneLabel: 'PhH' });
+    if (cfAgg !== 'PhH' || cfMol === 'PhH') {
+      throw new Error(`Condensed vs molecular formula contract failed: condensed=${cfAgg}, mol=${cfMol}`);
+    }
+    results.push({
+      name: '回归测试 #201：v1.5.0 移除等角排布复选框 + 超原子缩写 UI / +/- 切换 / 简式与分子式隔离',
+      ok: true,
+      detail: `noEquiangular=OK | abbrevCheckbox=OK | condensed=${cfAgg} | molecular=${cfMol}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #201：v1.5.0 移除等角排布复选框 + 超原子缩写 UI / +/- 切换 / 简式与分子式隔离',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

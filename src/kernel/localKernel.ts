@@ -344,11 +344,27 @@ export function perceiveImplicitHAndLonePairs(graph: ChemGraph): void {
         targetValence = 1 + atom.formal_charge - atom.radical_electrons;
         break;
       case 15:
-        targetValence = explicitSum > 3 ? 5 : 3 + atom.formal_charge;
+      case 33: {
+        const base =
+          atom.formal_charge > 0
+            ? 4
+            : atom.formal_charge < 0
+              ? explicitSum > 4 ? 6 : explicitSum > 2 ? 4 : 2
+              : explicitSum > 3 ? 5 : 3;
+        targetValence = base - atom.radical_electrons;
         break;
+      }
       case 16:
-        targetValence = explicitSum > 4 ? 6 : explicitSum > 2 ? 4 : 2 + atom.formal_charge;
+      case 34: {
+        const base =
+          atom.formal_charge > 0
+            ? explicitSum > 3 ? 5 : 3
+            : atom.formal_charge < 0
+              ? explicitSum > 3 ? 5 : explicitSum > 1 ? 3 : 1
+              : explicitSum > 4 ? 6 : explicitSum > 2 ? 4 : 2;
+        targetValence = base - atom.radical_electrons;
         break;
+      }
       case 50: {
         // Sn(II) 低价态卤化物/氧化物（如 SnCl2, SnO, SnCl3-）具有立体化学活性 5s² 孤对，不补 H；
         // 有机锡（如 Me3Sn-）仍保留四价补 H（Me3SnH）。

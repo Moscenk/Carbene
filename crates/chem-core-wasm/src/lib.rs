@@ -244,6 +244,19 @@ pub fn detect_contractible_groups_json(graph_json: &str) -> Result<String, JsVal
     serde_json::to_string(&hits).map_err(to_js_err)
 }
 
+/// IUPAC 2008 GR-2.3 超原子缩写检测 v2（支持 smart/aggressive、元素撞车抑制与反应位点保护）。
+#[wasm_bindgen]
+pub fn detect_contractible_groups_v2_json(
+    graph_json: &str,
+    opts_json: &str,
+) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let opts: chem_core::SuperatomContractOptions =
+        serde_json::from_str(opts_json).map_err(to_js_err)?;
+    let rep = chem_core::detect_contractible_groups_v2(&graph, &opts);
+    serde_json::to_string(&rep).map_err(to_js_err)
+}
+
 #[wasm_bindgen]
 pub fn export_latex_chemnum_json(
     figure_pdf_path: &str,

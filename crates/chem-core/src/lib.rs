@@ -126,8 +126,9 @@ pub use projections::{
     convert_projection, project_3d_to_2d_with_wedges, Projection2DReport, ProjectionKind,
 };
 pub use pub_tools::{
-    detect_contractible_groups, expand_superatom, export_clipboard_svg_bundle,
-    export_latex_chemnum, parse_clipboard_svg_bundle, ContractibleGroupHit, SuperatomDefinition,
+    detect_contractible_groups, detect_contractible_groups_v2, expand_superatom,
+    export_clipboard_svg_bundle, export_latex_chemnum, parse_clipboard_svg_bundle,
+    ContractibleGroupHit, SuperatomContractOptions, SuperatomContractReport, SuperatomDefinition,
     SUPERATOM_LIBRARY,
 };
 pub use rings::{perceive_rings_and_aromaticity, RingInfo};

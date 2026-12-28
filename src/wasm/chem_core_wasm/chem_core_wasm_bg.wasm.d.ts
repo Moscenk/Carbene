@@ -21,6 +21,7 @@ export const compute_extended_descriptors_json: (a: number, b: number) => [numbe
 export const convert_projection_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
 export const create_reaction_session_json: (a: number, b: number) => [number, number, number, number];
 export const detect_contractible_groups_json: (a: number, b: number) => [number, number, number, number];
+export const detect_contractible_groups_v2_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const detect_functional_groups_json: (a: number, b: number) => [number, number, number, number];
 export const estimate_physchem_json: (a: number, b: number) => [number, number, number, number];
 export const estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];

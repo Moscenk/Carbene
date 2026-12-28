@@ -159,6 +159,7 @@ pub fn run() {
             commands::chem_convert_projection,
             commands::chem_expand_superatom,
             commands::chem_detect_contractible_groups,
+            commands::chem_detect_contractible_groups_v2,
             commands::chem_export_latex_chemnum,
             commands::chem_export_clipboard_svg,
             commands::chem_parse_clipboard_svg,

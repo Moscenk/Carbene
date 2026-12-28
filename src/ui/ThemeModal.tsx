@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Database, Download, FolderOpen, Globe, Languages, LayoutGrid, Maximize, Monitor, Palette, Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
+import { SUPERATOM_CATALOG } from '../editor2d/superatomDisplay';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
   REACTION_HALF_LIFE_PRESETS,
@@ -201,6 +202,10 @@ export const ThemeModal: React.FC = () => {
   const setCardShowHillFormula = useWorkspaceStore((s) => s.setCardShowHillFormula);
   const cardShowMw = useWorkspaceStore((s) => s.cardShowMw);
   const setCardShowMw = useWorkspaceStore((s) => s.setCardShowMw);
+  const enabledSuperatoms = useWorkspaceStore((s) => s.enabledSuperatoms);
+  const setEnabledSuperatoms = useWorkspaceStore((s) => s.setEnabledSuperatoms);
+  const toggleSuperatomAbbr = useWorkspaceStore((s) => s.toggleSuperatomAbbr);
+  const resetEnabledSuperatoms = useWorkspaceStore((s) => s.resetEnabledSuperatoms);
   const bondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
   const setBondStrokeWidth = useWorkspaceStore((s) => s.setBondStrokeWidth);
   const nameDisplayLocale = useWorkspaceStore((s) => s.nameDisplayLocale);
@@ -965,6 +970,69 @@ export const ThemeModal: React.FC = () => {
                   />
                   附加显示 Hill 分子式
                 </label>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-800/70">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-slate-300">
+                    {isEn
+                      ? `Superatom Abbreviations (IUPAC GR-2.3 · ${enabledSuperatoms.length}/${SUPERATOM_CATALOG.length})`
+                      : `超原子缩写基团（IUPAC GR-2.3 · 已启用 ${enabledSuperatoms.length}/${SUPERATOM_CATALOG.length}）`}
+                  </span>
+                  <div className="inline-flex items-center gap-1 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setEnabledSuperatoms(SUPERATOM_CATALOG.map((x) => x.abbr))}
+                      className="px-1.5 py-0.5 rounded border cb-btn-secondary"
+                    >
+                      {isEn ? 'All' : '全选'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEnabledSuperatoms([])}
+                      className="px-1.5 py-0.5 rounded border cb-btn-secondary"
+                    >
+                      {isEn ? 'None' : '全不选'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetEnabledSuperatoms}
+                      className="px-1.5 py-0.5 rounded border cb-btn-secondary"
+                    >
+                      {isEn ? 'Reset' : '默认'}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {SUPERATOM_CATALOG.map((item) => {
+                    const active = enabledSuperatoms.includes(item.abbr);
+                    return (
+                      <button
+                        key={item.abbr}
+                        type="button"
+                        onClick={() => toggleSuperatomAbbr(item.abbr)}
+                        title={
+                          item.elementCollision
+                            ? isEn
+                              ? `${item.label} (auto-suppressed with lanthanides/actinides/In)`
+                              : `${item.label}（含镧系/锕系/铟等重金属时自动禁用防撞车）`
+                            : `${item.label} / ${item.leftLabel}`
+                        }
+                        className={`px-1.5 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+                          active ? 'cb-block-active font-semibold' : 'cb-btn-secondary opacity-65'
+                        }`}
+                      >
+                        {item.label}
+                        {item.elementCollision ? '*' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {isEn
+                    ? '* Auto-suppressed in lanthanide/actinide/heavy-metal complexes. Smart mode keeps aromatic rings expanded when Delocalized Π or Heatmaps are ON.'
+                    : '* 含镧系/锕系/铟等元素时自动展开防元素符号撞车；智能模式下开启大 Π 键或电子密度热图时自动展开相关基团，且绝不影响底层原子计算与系统命名。'}
+                </div>
               </div>
 
               <div className="space-y-1.5 pt-2 border-t border-slate-800/70">

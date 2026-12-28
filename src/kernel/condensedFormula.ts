@@ -511,7 +511,11 @@ function graphHasRing(graph: ChemGraph): boolean {
 }
 
 /** 统一按卡片化学式模式格式化（condensed=结构简式 / molecular=分子式 / empirical=实验式） */
-export function formatCardFormulaSubscript(graph: ChemGraph, mode: CardFormulaMode): string {
+export function formatCardFormulaSubscript(
+  graph: ChemGraph,
+  mode: CardFormulaMode,
+  superatomLabelOverride?: { standaloneLabel?: string | null; counts?: Array<{ label: string; count: number }> } | null
+): string {
   if (!graph?.atoms?.length) return '';
   // 亚原子粒子在全部三种模式下统一返回规范符号（如 e⁻ / e⁺ / p⁺ / n / γ / νₑ / ν̄ₑ），绝不重复叠加上标或返回空串
   if (graph.atoms.length === 1 && graph.atoms[0].atomic_num <= 0) {
@@ -522,6 +526,17 @@ export function formatCardFormulaSubscript(graph: ChemGraph, mode: CardFormulaMo
   }
   if (mode === 'molecular') {
     return formatDisplayFormulaSubscript(graph);
+  }
+  // 仅 condensed 模式允许使用 IUPAC GR-2.3 超原子缩写（绝不影响分子式/实验式）
+  if (superatomLabelOverride?.standaloneLabel) {
+    return superatomLabelOverride.standaloneLabel;
+  }
+  if (superatomLabelOverride?.counts && superatomLabelOverride.counts.length > 0 && graphHasRing(graph)) {
+    const base = formatDisplayFormulaSubscript(graph);
+    const abbrSum = superatomLabelOverride.counts
+      .map((c) => (c.count > 1 ? `(${c.label})${c.count}` : c.label))
+      .join('·');
+    return `${base} [${formatFormulaSubscript(abbrSum)}]`;
   }
   // 含环分子若直接把 SMILES 环闭合编号（如 CH1=CHCH=CHCH21）转成下标会变成 CH₂₁ 乱码；
   // 因此含环体系统一显示规范分子式（如 C₅H₆、C₁₀H₁₆、C₂₆H₁₆），无环链状分子保留结构简式。

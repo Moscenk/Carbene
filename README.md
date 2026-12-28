@@ -44,7 +44,8 @@
 - **SCC-EHT 全价轨道引擎与 3d/4d 过渡金属 d 轨道（`orbitals.rs`）**：引入 `Sc–Zn`（3d）、`Y–Cd`（4d）及 `Pt/Au/Hg`（5d）参数与精确长球坐标 12×12 Gauss–Legendre 重叠积分 + $R^\top Q R$ 二次型旋转；升级阻尼自洽电荷迭代（SCC-EHT），同步输出 **Löwdin 正交化 Wiberg 键级**（乙烷 `1.03` / 苯 `1.44` / 乙烯 `2.02` / 乙炔 `2.87`）、凝聚 Fukui $f^-/f^+$、开壳层自由基自旋密度（`[CH₃]` 碳 `0.98`）及 SET $E^\circ_{\text{ox}}/E^\circ_{\text{red}}$ 估算，并在 `MoEnergyLadderPanel` 直接展示。
 - **ADCR 反应自动设计工具箱模块（`src/ui/AdcrModal.tsx`）**：参考南大李书华团队 ADCR（MD/CD 坐标驱动）思路，将纯 Rust `adcr.rs` 增强为融合 SCC-EHT Fukui 活性位排序并双端暴露（桌面原生 IPC + Web WASM），集成交互式反应网络拓扑图、8 点坐标驱动势能剖面、活性原子固定重跑与一键写入画布。
 - **Klopman–Salem 双项评分、L3 级联搜索与 TS → Rust 内核下沉**：`engine.rs` 新增静电/轨道/位阻三项分解（`klopmanSalem`）与策略剪枝的 2 步级联反应搜索（`enableCascade`）；新增纯 Rust `mixture.rs`（四角色分类、结晶水保护、惰性载体剥离与 10 类协同混合物标志），并将 `mixtureEngine.ts` 与 `reagentSafety.ts` 委托至 Rust 单一事实来源；Rust `chem-core` 达 **30,527 行**（`0` 处 `.unwrap()`，**`91 / 91`** 单测全绿），`TS:Rust` 比例由 `2.58:1` 降至 **`2.38:1`**（TS 行数棘轮收紧至 `72,550`）。
-- **K0/K3 冻结 OOD 基准与置信度校准（`bench:v150`）**：新增严格划分 `dev` / `frozen-ood` 的 129 例多轨基准（`benchmarks/v150_digest.md`）——实测综合 **`95.3% (123/129)`**（`dev = 96.9%`、`frozen-ood = 93.8%`、`FPR = 0`、**5-bin `ECE = 0.0198`**、`BpMAE = 17.5 °C`、`pKaMAE = 0.26`）；同时 `bench:v140` 保持 **`100.0% (92/92)`**、TS 回归 **`197 / 197 PASS`**。
+- **K0/K3 冻结 OOD 基准与置信度校准（`bench:v150`）**：新增严格划分 `dev` / `frozen-ood` 的 129 例多轨基准（`benchmarks/v150_digest.md`）——实测综合 **`95.3% (123/129)`**（`dev = 96.9%`、`frozen-ood = 93.8%`、`FPR = 0`、**5-bin `ECE = 0.0198`**、`BpMAE = 17.5 °C`、`pKaMAE = 0.26`）；同时 `bench:v140` 保持 **`100.0% (92/92)`**、TS 回归 **`201 / 201 PASS`**。
+- **价态、2D 对称化与 IUPAC GR-2.3 超原子缩写**：修复季鏻 `R₄P⁺` / 锍 `R₃S⁺` 误补假氢成五键的价态缺陷（Rust/TS 双端同步）；修复 `refineOclMolecule2DLayout` 碰撞阈值硬编码 `46 px` 导致的 `BINAP` 苯环穿插，并新增通用平面稠环 2 阶镜像对称化松弛器（荧蒽、苊、苊烯、苯并[k]荧蒽、环戊并[cd]芘对称误差全部降至 `0.0000`）；移除「等角排布」改为恒定开启，在「自定义」末尾新增「超原子缩写」复选框，顶栏设置支持 29 种缩写独立开关（遵循 IUPAC 2008 GR-2.3 单价铁律、左右方向翻转、元素撞车抑制与反应位点保护），卡片结构简式旁配备一键 `+ / −` 展开/收起按钮。
 
 <details>
 <summary><strong>v1.4.2 更新摘要</strong></summary>

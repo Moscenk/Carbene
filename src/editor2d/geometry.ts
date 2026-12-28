@@ -466,10 +466,12 @@ export interface CustomAtomDisplayOptions {
   expandHeteroH: boolean;
   /** 显式保留反应中间体上的活性位氢（如 Wheland σ-络合物的 ipso-H） */
   showActiveSiteH: boolean;
-  /** 对非环高配位中心（配位数 >= 4）与展开后单中心应用等角正多边形均匀排布 */
+  /** 对非环高配位中心（配位数 >= 4）与展开后单中心应用等角正多边形均匀排布（已恒定开启，保留字段仅兼容历史配置） */
   equiangularLayout?: boolean;
   /** 显示 2D 立体投影（楔形/虚线等立体化学键；关闭时以纯平面单键渲染） */
   showStereoProjection?: boolean;
+  /** 启用 IUPAC GR-2.3 超原子缩写（如 Ph/t-Bu/Boc/OTf/OMe，不修改底层结构图） */
+  abbreviateSuperatoms?: boolean;
 }
 
 export const DEFAULT_CUSTOM_ATOM_DISPLAY: CustomAtomDisplayOptions = {
@@ -479,6 +481,7 @@ export const DEFAULT_CUSTOM_ATOM_DISPLAY: CustomAtomDisplayOptions = {
   showActiveSiteH: true,
   equiangularLayout: true,
   showStereoProjection: true,
+  abbreviateSuperatoms: false,
 };
 
 export function resolveAtomDisplayFlags(
@@ -494,6 +497,7 @@ export function resolveAtomDisplayFlags(
         showActiveSiteH: true,
         equiangularLayout: true,
         showStereoProjection: true,
+        abbreviateSuperatoms: false,
       };
     case 'hetero':
       return {
@@ -503,6 +507,7 @@ export function resolveAtomDisplayFlags(
         showActiveSiteH: true,
         equiangularLayout: true,
         showStereoProjection: true,
+        abbreviateSuperatoms: false,
       };
     case 'none':
       return {
@@ -512,6 +517,7 @@ export function resolveAtomDisplayFlags(
         showActiveSiteH: false,
         equiangularLayout: true,
         showStereoProjection: true,
+        abbreviateSuperatoms: true,
       };
     case 'custom':
       return custom ? { ...DEFAULT_CUSTOM_ATOM_DISPLAY, ...custom } : DEFAULT_CUSTOM_ATOM_DISPLAY;
@@ -524,6 +530,7 @@ export function resolveAtomDisplayFlags(
         showActiveSiteH: true,
         equiangularLayout: true,
         showStereoProjection: true,
+        abbreviateSuperatoms: true,
       };
   }
 }
@@ -1174,9 +1181,8 @@ export function expandGraphHydrogensForDisplay(
     };
   };
 
-  if (flags.equiangularLayout !== false) {
-    workingGraph = applyAcyclicHighCoordLayoutForDisplay(workingGraph, shouldExpandAtom);
-  }
+  // 等角排布恒定开启（避免与大 Π 键内切圆弧产生几何兼容问题）
+  workingGraph = applyAcyclicHighCoordLayoutForDisplay(workingGraph, shouldExpandAtom);
 
   if (mode === 'none') return workingGraph;
 
@@ -2031,11 +2037,12 @@ function cleanSingleComponent2DWithOcl(
       }
     };
     const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, out, parityVerifier);
+    const symmetrized = symmetrizePlanarFusedRings2D(atoms, bonds, out, strictParityOnly);
     const compactedChain = compactLongChain2DLayout(atoms, bonds, out, parityVerifier);
     const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, out, TARGET_BOND_PX, strictParityOnly);
     const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, out, BOND_LEN, parityVerifier);
     const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, out, parityVerifier);
-    if (refinedRings || compactedChain || unfoldedSteric || foldedU || flippedZigzag) {
+    if (refinedRings || symmetrized || compactedChain || unfoldedSteric || foldedU || flippedZigzag) {
       const nPts = Object.values(out);
       const rMinX = Math.min(...nPts.map((p) => p[0]));
       const rMaxX = Math.max(...nPts.map((p) => p[0]));
@@ -2201,12 +2208,28 @@ export function refineOclMolecule2DLayout(
     }
   };
 
+  // 计算实际平均键长（OCL 1.5 Å * 46 px/Å ≈ 69 px），禁止硬编码 46 px 导致碰撞检测阈值缩水 33%
+  let sumBL = 0;
+  let cntBL = 0;
+  for (const b of bonds) {
+    const p1 = coords[b.from];
+    const p2 = coords[b.to];
+    if (!p1 || !p2) continue;
+    const d = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    if (d > 1e-3 && Number.isFinite(d)) {
+      sumBL += d;
+      cntBL++;
+    }
+  }
+  const actualAvgBondLen = cntBL > 0 ? sumBL / cntBL : 69;
+
   const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, coords, parityVerifier);
+  const symmetrized = symmetrizePlanarFusedRings2D(atoms, bonds, coords, strictParityOnly);
   const compactedChain = compactLongChain2DLayout(atoms, bonds, coords, parityVerifier);
-  const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, coords, 46, strictParityOnly);
-  const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, coords, BOND_LEN, parityVerifier);
+  const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, coords, actualAvgBondLen, strictParityOnly);
+  const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, coords, actualAvgBondLen, parityVerifier);
   const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, coords, parityVerifier);
-  if (!refinedRings && !compactedChain && !unfoldedSteric && !foldedU && !flippedZigzag) return false;
+  if (!refinedRings && !symmetrized && !compactedChain && !unfoldedSteric && !foldedU && !flippedZigzag) return false;
 
   for (let i = 0; i < n; i++) {
     const p = coords[i + 1];
@@ -2224,6 +2247,284 @@ export function refineOclMolecule2DLayout(
  * 若某 sp² 中心原子同时连接两个单键 (u1, u2) 与一个端基双键 (=O / =S / =NH)，
  * 将端基双键严格摆放到 -(u1 + u2)/||u1 + u2|| 方向，消除 60° 挤压或共线台阶。
  */
+/**
+ * 通用平面稠环镜像对称化与等键长角度松弛器（无任何分子名/SMILES 硬编码）：
+ * 针对迫位 5-6-6 稠环（如荧蒽、苊、苊烯、苯并[k]荧蒽、环戊并[cd]芘）与轻微畸变稠环，
+ * 通过几何种子寻找 2 阶镜像图自同构，投影至精确镜像对称后执行对称保持弹簧-内角松弛，
+ * 将五元环 12° 角亏损对称均分至两侧六元环。
+ */
+export function symmetrizePlanarFusedRings2D(
+  atoms: Array<{ id: number; atomic_num: number }>,
+  bonds: Array<{ from: number; to: number; order: number }>,
+  coords: Record<number, [number, number]>,
+  parityVerifier?: (cand: Record<number, [number, number]>) => boolean
+): boolean {
+  const heavy = atoms.filter((a) => a.atomic_num > 1 && coords[a.id]);
+  if (heavy.length < 8 || heavy.length > 90) return false;
+  const heavySet = new Set(heavy.map((a) => a.id));
+  const zById = new Map(heavy.map((a) => [a.id, a.atomic_num]));
+  const adj = new Map<number, number[]>();
+  const edgeSet = new Set<string>();
+  const ek = (u: number, v: number) => (u < v ? `${u},${v}` : `${v},${u}`);
+  for (const a of heavy) adj.set(a.id, []);
+  for (const b of bonds) {
+    if (!heavySet.has(b.from) || !heavySet.has(b.to)) continue;
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
+    edgeSet.add(ek(b.from, b.to));
+  }
+
+  // 查找无弦 5/6/7 元环
+  const rings: number[][] = [];
+  const ringKeys = new Set<string>();
+  const dfsRing = (start: number, cur: number, path: number[], visited: Set<number>) => {
+    const len = path.length;
+    if (len > 7) return;
+    for (const nb of adj.get(cur) ?? []) {
+      if (nb === start && len >= 5) {
+        // 无弦检查
+        let chord = false;
+        for (let i = 0; i < len && !chord; i++) {
+          for (let j = i + 2; j < len; j++) {
+            if (i === 0 && j === len - 1) continue;
+            if (edgeSet.has(ek(path[i], path[j]))) { chord = true; break; }
+          }
+        }
+        if (!chord) {
+          const rk = [...path].sort((a, b) => a - b).join(',');
+          if (!ringKeys.has(rk)) { ringKeys.add(rk); rings.push([...path]); }
+        }
+      } else if (nb > start && !visited.has(nb) && len < 7) {
+        visited.add(nb);
+        path.push(nb);
+        dfsRing(start, nb, path, visited);
+        path.pop();
+        visited.delete(nb);
+      }
+    }
+  };
+  for (const a of heavy) {
+    if ((adj.get(a.id)?.length ?? 0) >= 2) dfsRing(a.id, a.id, [a.id], new Set([a.id]));
+  }
+  if (rings.length < 2) return false;
+
+  // 按共享边聚类为稠环块
+  const ringAdj: number[][] = rings.map(() => []);
+  const ringSets = rings.map((r) => new Set(r));
+  for (let i = 0; i < rings.length; i++) {
+    for (let j = i + 1; j < rings.length; j++) {
+      let sh = 0;
+      for (const x of ringSets[i]) if (ringSets[j].has(x)) sh++;
+      if (sh >= 2) { ringAdj[i].push(j); ringAdj[j].push(i); }
+    }
+  }
+  const seenR = new Set<number>();
+  let anyChanged = false;
+
+  for (let ri = 0; ri < rings.length; ri++) {
+    if (seenR.has(ri)) continue;
+    const compR: number[] = [];
+    const stack = [ri];
+    seenR.add(ri);
+    while (stack.length) {
+      const u = stack.pop()!;
+      compR.push(u);
+      for (const v of ringAdj[u]) if (!seenR.has(v)) { seenR.add(v); stack.push(v); }
+    }
+    if (compR.length < 2) continue;
+
+    // 仅处理含迫位 5-6-6 结点的稠环块，或键长畸变 > 1.25x 的平面块
+    let hasPeri566 = false;
+    const blockAtomSet = new Set<number>();
+    const atomRingCnt = new Map<number, number>();
+    for (const rIdx of compR) {
+      for (const a of rings[rIdx]) {
+        blockAtomSet.add(a);
+        atomRingCnt.set(a, (atomRingCnt.get(a) ?? 0) + 1);
+      }
+    }
+    const blockAtoms = Array.from(blockAtomSet);
+    if (blockAtoms.length < 8 || blockAtoms.length > 28) continue;
+    const maxAtomRings = Math.max(...atomRingCnt.values());
+    if (maxAtomRings >= 4) continue; // 跳过三维笼状多面体
+
+    for (const rIdx of compR) {
+      if (rings[rIdx].length !== 5) continue;
+      const sixNbrs = ringAdj[rIdx].filter((j) => rings[j].length === 6);
+      for (let a = 0; a < sixNbrs.length; a++) {
+        for (let b = a + 1; b < sixNbrs.length; b++) {
+          if (ringAdj[sixNbrs[a]].includes(sixNbrs[b])) hasPeri566 = true;
+        }
+      }
+    }
+    const blockBonds = bonds.filter((b) => blockAtomSet.has(b.from) && blockAtomSet.has(b.to));
+    const bls = blockBonds.map((b) => Math.hypot(coords[b.to][0] - coords[b.from][0], coords[b.to][1] - coords[b.from][1]));
+    if (bls.length === 0) continue;
+    const avgL = bls.reduce((s, v) => s + v, 0) / bls.length;
+    const lenRatio0 = Math.max(...bls) / Math.max(1e-3, Math.min(...bls));
+    if (!hasPeri566 && lenRatio0 <= 1.25) continue;
+
+    let cx = 0, cy = 0;
+    for (const id of blockAtoms) { cx += coords[id][0]; cy += coords[id][1]; }
+    cx /= blockAtoms.length; cy /= blockAtoms.length;
+
+    // 测试候选镜像轴，寻找最佳 2 阶拓扑镜像自同构
+    const candAngles: number[] = [];
+    for (let d = 0; d < 180; d += 2) candAngles.push((d * Math.PI) / 180);
+    let bestPi: Map<number, number> | null = null;
+    let bestAxis: [number, number] = [1, 0];
+    let bestErr = Infinity;
+
+    for (const ang of candAngles) {
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const pi = new Map<number, number>();
+      let ok = true;
+      let errSum = 0;
+      let swapped = 0;
+      for (const id of blockAtoms) {
+        const px = coords[id][0] - cx, py = coords[id][1] - cy;
+        const dot = px * ux + py * uy;
+        const rx = 2 * dot * ux - px, ry = 2 * dot * uy - py;
+        const z = zById.get(id);
+        let bestId = -1, bestD = avgL * 0.65;
+        for (const id2 of blockAtoms) {
+          if (zById.get(id2) !== z) continue;
+          const d = Math.hypot(rx - (coords[id2][0] - cx), ry - (coords[id2][1] - cy));
+          if (d < bestD) { bestD = d; bestId = id2; }
+        }
+        if (bestId < 0) { ok = false; break; }
+        pi.set(id, bestId);
+        errSum += bestD * bestD;
+        if (bestId !== id) swapped++;
+      }
+      if (!ok || swapped === 0) continue;
+      // 验证 2 阶自同构与边保持
+      for (const id of blockAtoms) {
+        if (pi.get(pi.get(id)!) !== id) { ok = false; break; }
+      }
+      if (!ok) continue;
+      for (const b of blockBonds) {
+        if (!edgeSet.has(ek(pi.get(b.from)!, pi.get(b.to)!))) { ok = false; break; }
+      }
+      if (!ok) continue;
+      if (errSum < bestErr) { bestErr = errSum; bestPi = pi; bestAxis = [ux, uy]; }
+    }
+    if (!bestPi) continue;
+    const initSymRms = Math.sqrt(bestErr / blockAtoms.length) / avgL;
+    if (!hasPeri566 && initSymRms < 0.015 && lenRatio0 <= 1.25) continue;
+
+    // 拷贝并在块内执行精确镜像投影 + 等键长/正多边形弦长松弛
+    const [ux, uy] = bestAxis;
+    const pos = new Map<number, [number, number]>();
+    for (const id of blockAtoms) pos.set(id, [coords[id][0] - cx, coords[id][1] - cy]);
+    const reflectPt = (p: [number, number]): [number, number] => {
+      const dot = p[0] * ux + p[1] * uy;
+      return [2 * dot * ux - p[0], 2 * dot * uy - p[1]];
+    };
+    const projectSym = () => {
+      const next = new Map<number, [number, number]>();
+      for (const id of blockAtoms) {
+        const pid = bestPi!.get(id)!;
+        const p = pos.get(id)!;
+        const rp = reflectPt(pos.get(pid)!);
+        next.set(id, [0.5 * (p[0] + rp[0]), 0.5 * (p[1] + rp[1])]);
+      }
+      for (const [id, p] of next) pos.set(id, p);
+    };
+    projectSym();
+
+    const springPair = (forces: Map<number, [number, number]>, u: number, v: number, target: number, k: number) => {
+      const pu = pos.get(u)!, pv = pos.get(v)!;
+      const dx = pv[0] - pu[0], dy = pv[1] - pu[1];
+      const d = Math.hypot(dx, dy);
+      if (d < 1e-4) return;
+      const f = k * (d - target);
+      const fx = (dx / d) * f, fy = (dy / d) * f;
+      forces.get(u)![0] += fx; forces.get(u)![1] += fy;
+      forces.get(v)![0] -= fx; forces.get(v)![1] -= fy;
+    };
+
+    for (let it = 0; it < 90; it++) {
+      const forces = new Map<number, [number, number]>();
+      for (const id of blockAtoms) forces.set(id, [0, 0]);
+      // 等键长弹簧
+      for (const b of blockBonds) springPair(forces, b.from, b.to, avgL, 0.22);
+      // 各环正多边形 2-hop 弦长弹簧（均分迫位 5 元环 12° 角亏损）
+      for (const rIdx of compR) {
+        const r = rings[rIdx];
+        const k = r.length;
+        const chord2 = 2 * avgL * Math.cos(Math.PI / k);
+        for (let i = 0; i < k; i++) {
+          springPair(forces, r[i], r[(i + 2) % k], chord2, 0.09);
+        }
+      }
+      // 轻度非键排斥防塌陷
+      for (let i = 0; i < blockAtoms.length; i++) {
+        for (let j = i + 1; j < blockAtoms.length; j++) {
+          const u = blockAtoms[i], v = blockAtoms[j];
+          if (edgeSet.has(ek(u, v))) continue;
+          const pu = pos.get(u)!, pv = pos.get(v)!;
+          const dx = pv[0] - pu[0], dy = pv[1] - pu[1];
+          const d = Math.hypot(dx, dy);
+          if (d > 1e-3 && d < 0.85 * avgL) {
+            const f = 0.14 * (0.85 * avgL - d);
+            const fx = (dx / d) * f, fy = (dy / d) * f;
+            forces.get(u)![0] -= fx; forces.get(u)![1] -= fy;
+            forces.get(v)![0] += fx; forces.get(v)![1] += fy;
+          }
+        }
+      }
+      for (const id of blockAtoms) {
+        const p = pos.get(id)!, f = forces.get(id)!;
+        const mag = Math.hypot(f[0], f[1]);
+        const cap = avgL * 0.25;
+        const s = mag > cap ? cap / mag : 1;
+        p[0] += f[0] * s; p[1] += f[1] * s;
+      }
+      projectSym();
+    }
+
+    // 评估新构型并刚性随动外围取代基
+    const newBls = blockBonds.map((b) => Math.hypot(pos.get(b.to)![0] - pos.get(b.from)![0], pos.get(b.to)![1] - pos.get(b.from)![1]));
+    const newRatio = Math.max(...newBls) / Math.max(1e-3, Math.min(...newBls));
+    if (newRatio > 1.18) continue;
+
+    const cand: Record<number, [number, number]> = {};
+    for (const k of Object.keys(coords)) cand[Number(k)] = [coords[Number(k)][0], coords[Number(k)][1]];
+    for (const id of blockAtoms) {
+      const p = pos.get(id)!;
+      cand[id] = [cx + p[0], cy + p[1]];
+    }
+    // 刚性平移外部悬挂子图
+    const extVisited = new Set<number>(blockAtoms);
+    for (const anchor of blockAtoms) {
+      const dA: [number, number] = [cand[anchor][0] - coords[anchor][0], cand[anchor][1] - coords[anchor][1]];
+      for (const nb of adj.get(anchor) ?? []) {
+        if (extVisited.has(nb)) continue;
+        const sub: number[] = [];
+        const q = [nb];
+        extVisited.add(nb);
+        while (q.length) {
+          const u = q.pop()!;
+          sub.push(u);
+          for (const w of adj.get(u) ?? []) {
+            if (!extVisited.has(w)) { extVisited.add(w); q.push(w); }
+          }
+        }
+        for (const sid of sub) {
+          cand[sid] = [coords[sid][0] + dA[0], coords[sid][1] + dA[1]];
+        }
+      }
+    }
+
+    if (parityVerifier && !parityVerifier(cand)) continue;
+    for (const k of Object.keys(cand)) coords[Number(k)] = cand[Number(k)];
+    anyChanged = true;
+  }
+
+  return anyChanged;
+}
+
 /**
  * 通用 2D 空间位阻重叠展开器（解决 BINAP、联芳基、大位阻膦配体等 OCL 初始排版严重叠压问题）：
  * - 对所有无环单键（桥边）执行刚性子图变换（沿键轴镜像翻转 180° 二面角、绕端原子旋转展开与小幅张角）；

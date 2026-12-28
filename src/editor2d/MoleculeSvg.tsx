@@ -35,6 +35,7 @@ import {
   type AtomBadgeRequest,
 } from './labelCollisionResolver';
 import { detectHelicalChirality } from './cageLayoutTemplates';
+import { contractGraphForSuperatomsDisplay } from './superatomDisplay';
 
 interface MoleculeSvgProps {
   graph: ChemGraph;
@@ -59,6 +60,10 @@ interface MoleculeSvgProps {
   showHbdHbaBadges?: boolean;
   showAtomIds?: boolean;
   showCipLabels?: boolean;
+  /** 强制展开当前卡片的超原子缩写（覆盖全局模式，配合卡片底部小 +/- 按钮） */
+  forceExpandSuperatoms?: boolean;
+  /** 当前卡片参与反应的活性原子 ID（智能模式下禁止缩写这些原子） */
+  excludeSuperatomAtomIds?: number[];
   cipAtoms?: Array<{ atomId: number; label: 'R' | 'S' | 'r' | 's' }>;
   cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
   highlightedAtomIds?: number[];
@@ -562,6 +567,8 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   showHbdHbaBadges = true,
   showAtomIds = false,
   showCipLabels = false,
+  forceExpandSuperatoms = false,
+  excludeSuperatomAtomIds,
   cipAtoms,
   cipBonds,
   highlightedAtomIds = [],
@@ -581,6 +588,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   const customColors = useWorkspaceStore((s) => s.customColors);
   const storeHydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const storeCustomAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
+  const storeEnabledSuperatoms = useWorkspaceStore((s) => s.enabledSuperatoms);
   const storeBondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
   const storeShow2dFmoOverlay = useWorkspaceStore((s) => s.show2dFmoOverlay);
   const effectiveShow2dFmo = show2dFmoOverlayProp ?? storeShow2dFmoOverlay;
@@ -620,19 +628,48 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   // 彻底避免 1.0× 倍率下大分子所有键退化为粗黑体。
   const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
   const effectiveCustomAtomDisplay = customAtomDisplayProp ?? storeCustomAtomDisplay;
-  const { showSkeletonCarbon } = resolveAtomDisplayFlags(
+  const effectiveFlags = resolveAtomDisplayFlags(
     effectiveHMode,
     effectiveCustomAtomDisplay
   );
-  const graph = React.useMemo(
-    () =>
-      expandGraphHydrogensForDisplay(
-        rawGraph,
-        effectiveHMode,
-        effectiveCustomAtomDisplay
-      ),
-    [rawGraph, effectiveHMode, effectiveCustomAtomDisplay]
-  );
+  const { showSkeletonCarbon } = effectiveFlags;
+  const superatomActive =
+    !forceExpandSuperatoms &&
+    !interactive &&
+    Boolean(effectiveFlags.abbreviateSuperatoms);
+  const superatomMode: 'smart' | 'aggressive' =
+    effectiveHMode === 'none' ? 'aggressive' : 'smart';
+  const graph = React.useMemo(() => {
+    const expanded = expandGraphHydrogensForDisplay(
+      rawGraph,
+      effectiveHMode,
+      effectiveCustomAtomDisplay
+    );
+    if (!superatomActive) return expanded;
+    const res = contractGraphForSuperatomsDisplay(expanded, {
+      enabled: true,
+      mode: superatomMode,
+      enabledAbbrs: storeEnabledSuperatoms,
+      excludeAtomIds: excludeSuperatomAtomIds,
+      expandAromatic: showDelocalizedPi && superatomMode === 'smart',
+      expandAll:
+        (showGasteigerHeatmap || (heatmapMode !== undefined && heatmapMode !== 'none') || effectiveShow2dFmo) &&
+        superatomMode === 'smart',
+    });
+    return res.graph;
+  }, [
+    rawGraph,
+    effectiveHMode,
+    effectiveCustomAtomDisplay,
+    superatomActive,
+    superatomMode,
+    storeEnabledSuperatoms,
+    excludeSuperatomAtomIds,
+    showDelocalizedPi,
+    showGasteigerHeatmap,
+    heatmapMode,
+    effectiveShow2dFmo,
+  ]);
   const isDark = resolveTheme(themeId, customColors).isDark;
   const delocalizedPi = React.useMemo(
     () => (showDelocalizedPi ? analyzeDelocalizedPiSystems(rawGraph) : null),
@@ -4795,13 +4832,39 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
               );
             })()}
 
-            {/* 折叠超原子缩写 / R-group 标签渲染 (Boc / OTf / Ph / R1)，仅限真实化学原子 (atomic_num > 0) */}
+            {/* 折叠超原子缩写 / R-group 标签渲染 (IUPAC GR-2.3 超原子采用干净无框墨色排版，R-group 保留紫色方框) */}
             {atom.atomic_num > 0 && (atom.r_group_label || atom.superatom_label) && (() => {
               const tag = atom.r_group_label || atom.superatom_label || '';
               const isRg = Boolean(atom.r_group_label);
+              if (!isRg) {
+                const textW = measureArialTextWidth(tag, tm.F);
+                return (
+                  <g className="pointer-events-none">
+                    <rect
+                      x={x - textW / 2 - tm.pad * 0.4}
+                      y={y - tm.H_cap / 2 - tm.pad * 0.35}
+                      width={textW + tm.pad * 0.8}
+                      height={tm.H_cap + tm.pad * 0.7}
+                      rx={tm.pad * 0.5}
+                      fill="var(--cb-mol-bg)"
+                    />
+                    <text
+                      x={x}
+                      y={y + tm.H_cap / 2}
+                      textAnchor="middle"
+                      fill="var(--cb-ink)"
+                      fontSize={tm.F}
+                      fontWeight={ATOM_FONT_WEIGHT}
+                      {...textThickStroke('var(--cb-ink)', tm.F)}
+                    >
+                      {tag}
+                    </text>
+                  </g>
+                );
+              }
               const pillW = Math.max(tm.F * 1.7, measureArialTextWidth(tag, tm.F) + tm.pad * 2.5);
               const pillH = tm.H_cap + tm.pad * 2;
-              const tagCol = isRg ? '#a855f7' : '#0d9488';
+              const tagCol = '#a855f7';
               return (
                 <g className="pointer-events-none">
                   <rect

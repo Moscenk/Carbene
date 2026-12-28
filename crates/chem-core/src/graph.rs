@@ -221,21 +221,31 @@ impl ChemGraph {
                 7 => (3 + atom.formal_charge as i16) - atom.radical_electrons as i16,
                 8 => (2 + atom.formal_charge as i16) - atom.radical_electrons as i16,
                 9 | 17 | 35 | 53 => (1 + atom.formal_charge as i16) - atom.radical_electrons as i16,
-                15 => {
-                    if explicit_sum > 3 {
+                15 | 33 => {
+                    let base: i16 = if atom.formal_charge > 0 {
+                        4
+                    } else if atom.formal_charge < 0 {
+                        if explicit_sum > 4 { 6 } else if explicit_sum > 2 { 4 } else { 2 }
+                    } else if explicit_sum > 3 {
                         5
                     } else {
-                        3 + atom.formal_charge as i16
-                    }
+                        3
+                    };
+                    base - atom.radical_electrons as i16
                 }
-                16 => {
-                    if explicit_sum > 4 {
+                16 | 34 => {
+                    let base: i16 = if atom.formal_charge > 0 {
+                        if explicit_sum > 3 { 5 } else { 3 }
+                    } else if atom.formal_charge < 0 {
+                        if explicit_sum > 3 { 5 } else if explicit_sum > 1 { 3 } else { 1 }
+                    } else if explicit_sum > 4 {
                         6
                     } else if explicit_sum > 2 {
                         4
                     } else {
-                        2 + atom.formal_charge as i16
-                    }
+                        2
+                    };
+                    base - atom.radical_electrons as i16
                 }
                 _ => elem.default_valence as i16,
             };
@@ -405,5 +415,55 @@ impl ChemGraph {
         }
 
         (hbd, hba)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::smiles::parse_smiles;
+
+    #[test]
+    fn test_phosphonium_and_sulfonium_charge_aware_valence() {
+        // R4P+: 4 bonds, +1 charge -> 0 implicit H, 0 lone pairs (8e octet!)
+        let mut r4p = parse_smiles("[P+](C)(C)(C)C", "r4p").expect("r4p");
+        r4p.perceive_implicit_h_and_lone_pairs();
+        let p = r4p.atoms.iter().find(|a| a.atomic_num == 15).expect("P atom");
+        assert_eq!(p.implicit_h, 0, "R4P+ must not receive fake implicit H");
+        assert_eq!(p.lone_pairs, 0, "R4P+ must have 0 lone pairs");
+
+        // R3PH+: 3 bonds, +1 charge -> 1 implicit H, 0 lone pairs
+        let mut r3ph = parse_smiles("[P+](C)(C)C", "r3ph").expect("r3ph");
+        r3ph.perceive_implicit_h_and_lone_pairs();
+        let p2 = r3ph.atoms.iter().find(|a| a.atomic_num == 15).expect("P atom");
+        assert_eq!(p2.implicit_h, 1);
+        assert_eq!(p2.lone_pairs, 0);
+
+        // PF6-: 6 bonds, -1 charge -> 0 implicit H, 0 lone pairs
+        let mut pf6 = parse_smiles("F[P-](F)(F)(F)(F)F", "pf6").expect("pf6");
+        pf6.perceive_implicit_h_and_lone_pairs();
+        let p3 = pf6.atoms.iter().find(|a| a.atomic_num == 15).expect("P atom");
+        assert_eq!(p3.implicit_h, 0);
+        assert_eq!(p3.lone_pairs, 0);
+
+        // PCl5: 5 bonds, 0 charge -> 0 implicit H, 0 lone pairs
+        let mut pcl5 = parse_smiles("ClP(Cl)(Cl)(Cl)Cl", "pcl5").expect("pcl5");
+        pcl5.perceive_implicit_h_and_lone_pairs();
+        let p4 = pcl5.atoms.iter().find(|a| a.atomic_num == 15).expect("P atom");
+        assert_eq!(p4.implicit_h, 0);
+        assert_eq!(p4.lone_pairs, 0);
+
+        // R3S+: 3 bonds, +1 charge -> 0 implicit H, 1 lone pair
+        let mut r3s = parse_smiles("[S+](C)(C)C", "r3s").expect("r3s");
+        r3s.perceive_implicit_h_and_lone_pairs();
+        let s = r3s.atoms.iter().find(|a| a.atomic_num == 16).expect("S atom");
+        assert_eq!(s.implicit_h, 0, "R3S+ must not receive fake implicit H");
+        assert_eq!(s.lone_pairs, 1, "R3S+ must have 1 lone pair");
+
+        // R2S+-O-: 3 bonds, +1 charge -> 0 implicit H, 1 lone pair
+        let mut dmso = parse_smiles("C[S+](C)[O-]", "dmso").expect("dmso");
+        dmso.perceive_implicit_h_and_lone_pairs();
+        let s2 = dmso.atoms.iter().find(|a| a.atomic_num == 16).expect("S atom");
+        assert_eq!(s2.implicit_h, 0);
+        assert_eq!(s2.lone_pairs, 1);
     }
 }

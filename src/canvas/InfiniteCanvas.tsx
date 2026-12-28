@@ -79,6 +79,8 @@ import {
 import { computeSummary } from '../kernel/localKernel';
 import { isEffectiveNuclearEdge, isPureNuclideOrParticleGraph } from '../kernel/nuclearChemEngine';
 import { formatCardFormulaSubscript, type CardFormulaMode } from '../kernel/condensedFormula';
+import { contractGraphForSuperatomsDisplay, detectSuperatomReportForDisplay } from '../editor2d/superatomDisplay';
+import { resolveAtomDisplayFlags } from '../editor2d/geometry';
 import {
   formatDisplayFormulaSubscript,
   getPhyschemGnnCacheKey,
@@ -317,6 +319,9 @@ export const InfiniteCanvas: React.FC = () => {
   const reagentFeedDisplayMode = useWorkspaceStore((s) => s.reagentFeedDisplayMode);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
+  const enabledSuperatoms = useWorkspaceStore((s) => s.enabledSuperatoms);
+  const expandedSuperatomNodeIds = useWorkspaceStore((s) => s.expandedSuperatomNodeIds);
+  const toggleNodeSuperatomExpanded = useWorkspaceStore((s) => s.toggleNodeSuperatomExpanded);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const nodeOptStatusById = useWorkspaceStore((s) => s.nodeOptStatusById);
   const computeQueueProgress = useWorkspaceStore((s) => s.computeQueueProgress);
@@ -6140,13 +6145,36 @@ export const InfiniteCanvas: React.FC = () => {
                       {summary.formula}
                     </div>
                   ) : (() => {
+                    const effFlags = resolveAtomDisplayFlags(hydrogenDisplayMode, customAtomDisplay);
+                    const superatomMode: 'smart' | 'aggressive' = hydrogenDisplayMode === 'none' ? 'aggressive' : 'smart';
+                    const isSuperatomExpandedByUser = Boolean(expandedSuperatomNodeIds[node.id]);
+                    const canAbbreviateGlobally = Boolean(effFlags.abbreviateSuperatoms);
+                    const superatomPreview = canAbbreviateGlobally
+                      ? detectSuperatomReportForDisplay(node.graph, {
+                          enabled: true,
+                          mode: superatomMode,
+                          enabledAbbrs: enabledSuperatoms,
+                          expandAromatic: showDelocalizedPi && superatomMode === 'smart',
+                          expandAll: heatmapMode !== 'none' && superatomMode === 'smart',
+                        })
+                      : null;
+                    const displayContractedGraph =
+                      canAbbreviateGlobally && !isSuperatomExpandedByUser && superatomPreview && (superatomPreview.hits.length > 0 || superatomPreview.standaloneLabel)
+                        ? contractGraphForSuperatomsDisplay(node.graph, {
+                            enabled: true,
+                            mode: superatomMode,
+                            enabledAbbrs: enabledSuperatoms,
+                            expandAromatic: showDelocalizedPi && superatomMode === 'smart',
+                            expandAll: heatmapMode !== 'none' && superatomMode === 'smart',
+                          }).graph
+                        : node.graph;
                     const cardVb = computeGraphViewBox(
-                      node,
+                      displayContractedGraph === node.graph ? node : { ...node, graph: displayContractedGraph },
                       hydrogenDisplayMode,
                       customAtomDisplay,
                       canvasSpacingScale,
                       {
-                        showDelocalizedPi: showDelocalizedPi && heatmapMode === 'none',
+                        showDelocalizedPi: showDelocalizedPi && heatmapMode === 'none' && !superatomPreview?.standaloneLabel,
                         showLonePairs,
                         showFormalCharges,
                         showHbdHbaBadges,
@@ -6163,6 +6191,7 @@ export const InfiniteCanvas: React.FC = () => {
                           renderScale={computeViewBoxRenderScale(cardVb, 297, 168)}
                           typographyScale={canvasSpacingScale}
                           isNuclearContext={isNuclearNode}
+                          forceExpandSuperatoms={isSuperatomExpandedByUser}
                           bracketMode={
                             isTs
                               ? 'transition_state'
@@ -6233,10 +6262,30 @@ export const InfiniteCanvas: React.FC = () => {
                           ? 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics'
                           : 'cb-bg-warn-soft cb-border-warn-soft cb-text-warn';
                   const effectiveMode: CardFormulaMode = nodeFormulaModes[node.id] ?? cardFormulaMode;
+                  const saFlags = resolveAtomDisplayFlags(hydrogenDisplayMode, customAtomDisplay);
+                  const saMode: 'smart' | 'aggressive' = hydrogenDisplayMode === 'none' ? 'aggressive' : 'smart';
+                  const saExpanded = Boolean(expandedSuperatomNodeIds[node.id]);
+                  const saRep = saFlags.abbreviateSuperatoms && effectiveMode === 'condensed'
+                    ? detectSuperatomReportForDisplay(node.graph, {
+                        enabled: true,
+                        mode: saMode,
+                        enabledAbbrs: enabledSuperatoms,
+                        expandAromatic: showDelocalizedPi && saMode === 'smart',
+                        expandAll: heatmapMode !== 'none' && saMode === 'smart',
+                      })
+                    : null;
+                  const hasSaHits = Boolean(saRep && (saRep.hits.length > 0 || saRep.standaloneLabel));
+                  const saOverride = (() => {
+                    if (!hasSaHits || saExpanded || !saRep) return null;
+                    if (saRep.standaloneLabel) return { standaloneLabel: saRep.standaloneLabel };
+                    const counts = new Map<string, number>();
+                    for (const h of saRep.hits) counts.set(h.displayLabel, (counts.get(h.displayLabel) ?? 0) + 1);
+                    return { counts: Array.from(counts.entries()).map(([label, count]) => ({ label, count })) };
+                  })();
                   const formulaText =
                     node.structure_kind === 'polymer' && node.formula_unit
                       ? node.formula_unit
-                      : formatCardFormulaSubscript(node.graph, effectiveMode) || '空';
+                      : formatCardFormulaSubscript(node.graph, effectiveMode, saOverride) || '空';
                   const isFormulaExpanded = expandedFormulaNodeId === node.id;
                   return (
                     <div
@@ -6266,6 +6315,24 @@ export const InfiniteCanvas: React.FC = () => {
                         >
                           {formulaText}
                         </span>
+                        {hasSaHits && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleNodeSuperatomExpanded(node.id);
+                            }}
+                            title={
+                              saExpanded
+                                ? (nameDisplayLocale === 'en' ? 'Collapse to abbreviated superatom labels' : '收起为超原子缩写')
+                                : (nameDisplayLocale === 'en' ? 'Expand full atomic structure' : '展开完整原子结构')
+                            }
+                            style={{ backgroundColor: 'var(--cb-surface-alt)', borderColor: 'var(--cb-border)' }}
+                            className="inline-flex items-center justify-center w-3.5 h-3.5 rounded border text-[10px] leading-none font-mono font-bold text-[var(--cb-ink)] hover:border-[var(--cb-accent)] hover:text-[var(--cb-accent)] shrink-0 transition-colors"
+                          >
+                            {saExpanded ? '−' : '+'}
+                          </button>
+                        )}
                         {cardShowHillFormula && summary.formula && (
                           <span className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-500 shrink-0">
                             [{summary.formula}]
@@ -7459,8 +7526,8 @@ export const InfiniteCanvas: React.FC = () => {
                         { key: 'expandCarbonH', label: '碳氢 C-H' },
                         { key: 'expandHeteroH', label: '杂氢 X-H' },
                         { key: 'showActiveSiteH', label: '活性位氢' },
-                        { key: 'equiangularLayout', label: '等角排布' },
                         { key: 'showStereoProjection', label: '立体投影' },
+                        { key: 'abbreviateSuperatoms', label: '超原子缩写' },
                       ] as const
                     ).map((opt) => (
                       <label
@@ -7470,7 +7537,7 @@ export const InfiniteCanvas: React.FC = () => {
                         <input
                           type="checkbox"
                           checked={
-                            opt.key === 'equiangularLayout' || opt.key === 'showStereoProjection'
+                            opt.key === 'showStereoProjection'
                               ? customAtomDisplay[opt.key] !== false
                               : Boolean(customAtomDisplay[opt.key])
                           }

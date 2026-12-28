@@ -5,6 +5,10 @@ export function parse_molfile_v3000_json(content: string, id: string): string;
 export function project_3d_to_2d_json(graph_json: string, rx_deg: number, ry_deg: number, rz_deg: number): string;
 export function convert_projection_json(graph_json: string, kind_json: string, front_atom_id?: number | null, back_atom_id?: number | null): string;
 /**
+ * Layer 1 conservation-guaranteed Top-K curved-arrow proposer.
+ */
+export function propose_curved_arrows_json(graphs_json: string, top_k: number): string;
+/**
  * 生成多构象 3D 系综（按 L-BFGS 能量排序并执行距离矩阵 RMSD 去重）
  */
 export function generate_3d_conformers_json(graph_json: string, count: number, max_iters: number, rmsd_threshold: number): string;
@@ -32,12 +36,12 @@ export function run_adcr_explore_json(req_json: string): string;
  * 纯 Rust 通用图反应候选生成器（质子转移 / 路易斯酸碱配位 / 极性 π 键亲核加成），与桌面端同源。
  */
 export function generate_graph_reactions_json(req_json: string): string;
-/**
- * 纯 Rust 确定性 IUPAC 2013 命名器（含 Von Baeyer 桥环与杂环替换命名），与桌面端同源。
- */
-export function generate_iupac_name_json(graph_json: string): string;
 export function expand_superatom_json(abbr: string): string;
 export function detect_contractible_groups_json(graph_json: string): string;
+/**
+ * IUPAC 2008 GR-2.3 超原子缩写检测 v2（支持 smart/aggressive、元素撞车抑制与反应位点保护）。
+ */
+export function detect_contractible_groups_v2_json(graph_json: string, opts_json: string): string;
 export function export_latex_chemnum_json(figure_pdf_path: string, compound_keys_json: string, caption: string, label: string): string;
 export function export_clipboard_svg_json(graph_json: string): string;
 export function parse_clipboard_svg_json(svg: string): string;
@@ -47,9 +51,9 @@ export function analyze_workstation_json(graph_json: string): string;
  */
 export function evaluate_mixture_reactivity_json(graphs_json: string, solvent: string, temp_k: number): string;
 /**
- * Layer 1 conservation-guaranteed Top-K curved-arrow proposer.
+ * 纯 Rust 确定性 IUPAC 2013 命名器（含 Von Baeyer 桥环与杂环替换命名），与桌面端同源。
  */
-export function propose_curved_arrows_json(graphs_json: string, top_k: number): string;
+export function generate_iupac_name_json(graph_json: string): string;
 /**
  * 纯 Rust v1.2.4 多保真度六边形反应引擎（L0 物种分布 + L2/L3 图算子 + L4 打分 + L5 微动力学选择性 + L6 非拦截安全评估）。
  */
@@ -59,9 +63,9 @@ export function run_reaction_engine_v2_json(req_json: string): string;
  */
 export function estimate_physchem_json(graph_json: string): string;
 /**
- * P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
+ * 纯 Rust 多组分混合物四角色分类与惰性载体剥离。
  */
-export function create_reaction_session_json(req_json: string): string;
+export function classify_mixture_json(req_json: string): string;
 /**
  * 纯 Rust 标准电极电势表查询 (E°, 298.15 K vs SHE)。
  */
@@ -87,6 +91,10 @@ export function query_ksp_table_json(query: string): string;
  */
 export function query_pka_anchors_json(query: string): string;
 export function chem_core_version(): string;
+/**
+ * P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
+ */
+export function create_reaction_session_json(req_json: string): string;
 /**
  * P3 Sans-I/O `ReactionSession` 单步推进导出（输入会话状态 + 可选证据补丁，返回新状态与下一步指令）。
  */
@@ -119,10 +127,6 @@ export function analyze_delocalized_pi_core_json(graph_json: string): string;
  * 纯 Rust Klopman–Salem 双分子前线轨道 (FMO) 相互作用分析器。
  */
 export function analyze_bimolecular_fmo_json(graph_a_json: string, graph_b_json: string): string;
-/**
- * 纯 Rust 多组分混合物四角色分类与惰性载体剥离。
- */
-export function classify_mixture_json(req_json: string): string;
 export function analyze_graph_json(graph_json: string, perceive_h: boolean): string;
 export function run_curved_arrows_json(reactant_json: string, arrows_json: string): string;
 export function assign_cip_json(graph_json: string): string;
@@ -184,6 +188,7 @@ export interface InitOutput {
   readonly convert_projection_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
   readonly create_reaction_session_json: (a: number, b: number) => [number, number, number, number];
   readonly detect_contractible_groups_json: (a: number, b: number) => [number, number, number, number];
+  readonly detect_contractible_groups_v2_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly detect_functional_groups_json: (a: number, b: number) => [number, number, number, number];
   readonly estimate_physchem_json: (a: number, b: number) => [number, number, number, number];
   readonly estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];

@@ -1,3 +1,4 @@
+import { DEFAULT_ENABLED_SUPERATOMS } from '../editor2d/superatomDisplay';
 import {
   deepCloneJson,
   deriveLegacyFavoriteSubstances,
@@ -1285,6 +1286,10 @@ export interface WorkspaceState {
   reagentFeedDisplayMode: 'off' | 'repeated' | 'all';
   hydrogenDisplayMode: HydrogenDisplayMode;
   customAtomDisplay: CustomAtomDisplayOptions;
+  /** 全局启用的 IUPAC GR-2.3 超原子缩写基团（默认全部 29 种） */
+  enabledSuperatoms: string[];
+  /** 按卡片 ID 记录用户通过小 +/- 按钮手动展开完整结构的卡片 */
+  expandedSuperatomNodeIds: Record<string, boolean>;
   heatmapMode: HeatmapMode;
   showHbdHbaBadges: boolean;
   showAtomIds: boolean;
@@ -1673,6 +1678,10 @@ export interface WorkspaceState {
   setReagentFeedDisplayMode: (mode: 'off' | 'repeated' | 'all') => void;
   setHydrogenDisplayMode: (mode: HydrogenDisplayMode) => void;
   setCustomAtomDisplay: (patch: Partial<CustomAtomDisplayOptions>) => void;
+  setEnabledSuperatoms: (abbrs: string[]) => void;
+  toggleSuperatomAbbr: (abbr: string) => void;
+  resetEnabledSuperatoms: () => void;
+  toggleNodeSuperatomExpanded: (nodeId: string) => void;
   setHeatmapMode: (mode: HeatmapMode) => void;
   toggleHbdHbaBadges: () => void;
   toggleAtomIds: () => void;
@@ -2355,6 +2364,7 @@ interface PersistedDisplaySnapshot {
   showHbdHbaBadges?: boolean;
   hydrogenDisplayMode?: HydrogenDisplayMode;
   customAtomDisplay?: Partial<CustomAtomDisplayOptions>;
+  enabledSuperatoms?: string[];
   heatmapMode?: HeatmapMode;
   reagentFeedDisplayMode?: 'off' | 'repeated' | 'all';
   viewportLayoutMode?: 'auto' | 'portrait' | 'landscape';
@@ -2413,6 +2423,7 @@ function persistDisplaySnapshotIfEnabled(s: WorkspaceState): void {
       showHbdHbaBadges: s.showHbdHbaBadges,
       hydrogenDisplayMode: s.hydrogenDisplayMode,
       customAtomDisplay: s.customAtomDisplay,
+      enabledSuperatoms: s.enabledSuperatoms,
       heatmapMode: s.heatmapMode,
       reagentFeedDisplayMode: s.reagentFeedDisplayMode,
       viewportLayoutMode: s.viewportLayoutMode,
@@ -2534,6 +2545,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           typeof fromSnap.showStereoProjection === 'boolean'
             ? fromSnap.showStereoProjection
             : DEFAULT_CUSTOM_ATOM_DISPLAY.showStereoProjection,
+        abbreviateSuperatoms:
+          typeof fromSnap.abbreviateSuperatoms === 'boolean'
+            ? fromSnap.abbreviateSuperatoms
+            : DEFAULT_CUSTOM_ATOM_DISPLAY.abbreviateSuperatoms,
       };
     }
     try {
@@ -2565,6 +2580,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             typeof parsed.showStereoProjection === 'boolean'
               ? parsed.showStereoProjection
               : DEFAULT_CUSTOM_ATOM_DISPLAY.showStereoProjection,
+          abbreviateSuperatoms:
+            typeof parsed.abbreviateSuperatoms === 'boolean'
+              ? parsed.abbreviateSuperatoms
+              : DEFAULT_CUSTOM_ATOM_DISPLAY.abbreviateSuperatoms,
         };
       }
     } catch {
@@ -2572,6 +2591,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     return { ...DEFAULT_CUSTOM_ATOM_DISPLAY };
   })(),
+  enabledSuperatoms: (() => {
+    try {
+      const raw = localStorage.getItem('carbene.enabledSuperatoms.v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((x): x is string => typeof x === 'string');
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [...DEFAULT_ENABLED_SUPERATOMS];
+  })(),
+  expandedSuperatomNodeIds: {},
   heatmapMode: (() => {
     if (!initialRememberLastDisplay) return 'none';
     const hm = initialSavedDisplay.heatmapMode;
@@ -8089,6 +8123,42 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
     persistDisplaySnapshotIfEnabled(get());
   },
+  setEnabledSuperatoms: (abbrs) => {
+    const clean = Array.from(new Set(abbrs));
+    try {
+      localStorage.setItem('carbene.enabledSuperatoms.v1', JSON.stringify(clean));
+    } catch {
+      // ignore
+    }
+    set({ enabledSuperatoms: clean });
+  },
+  toggleSuperatomAbbr: (abbr) => {
+    const cur = get().enabledSuperatoms;
+    const next = cur.includes(abbr) ? cur.filter((x) => x !== abbr) : [...cur, abbr];
+    try {
+      localStorage.setItem('carbene.enabledSuperatoms.v1', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    set({ enabledSuperatoms: next });
+  },
+  resetEnabledSuperatoms: () => {
+    const next = [...DEFAULT_ENABLED_SUPERATOMS];
+    try {
+      localStorage.setItem('carbene.enabledSuperatoms.v1', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    set({ enabledSuperatoms: next });
+  },
+  toggleNodeSuperatomExpanded: (nodeId) => {
+    set((s) => ({
+      expandedSuperatomNodeIds: {
+        ...s.expandedSuperatomNodeIds,
+        [nodeId]: !s.expandedSuperatomNodeIds[nodeId],
+      },
+    }));
+  },
   setHeatmapMode: (mode) => {
     set({ heatmapMode: mode });
     persistDisplaySnapshotIfEnabled(get());
@@ -9393,6 +9463,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       viewer3dLowPower: s.viewer3dLowPower,
       hydrogenDisplayMode: s.hydrogenDisplayMode,
       customAtomDisplay: s.customAtomDisplay,
+      enabledSuperatoms: s.enabledSuperatoms,
       showLonePairs: s.showLonePairs,
       showFormalCharges: s.showFormalCharges,
       showDelocalizedPi: s.showDelocalizedPi,
@@ -9494,6 +9565,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       if (parsed.customAtomDisplay && typeof parsed.customAtomDisplay === 'object') {
         st.setCustomAtomDisplay(parsed.customAtomDisplay as Partial<CustomAtomDisplayOptions>);
+      }
+      if (Array.isArray(parsed.enabledSuperatoms)) {
+        const list = parsed.enabledSuperatoms.filter((x): x is string => typeof x === 'string');
+        st.setEnabledSuperatoms(list);
       }
       const patch: Partial<WorkspaceState> = {};
       if (typeof parsed.showLonePairs === 'boolean') patch.showLonePairs = parsed.showLonePairs;
