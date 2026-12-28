@@ -1427,6 +1427,8 @@ export interface WorkspaceState {
   pendingCifImport: { name: string; content: string } | null;
   pendingExpSpecImport: { name: string; content: string } | null;
   orbitalOverlay3D: OrbitalOverlay3D;
+  selectedMoIndex3D: number | null;
+  show2dFmoOverlay: boolean;
   activeTrajectory: ActiveTrajectoryState | null;
   is3DLoading: boolean;
   isXtbRunning: boolean;
@@ -1780,6 +1782,9 @@ export interface WorkspaceState {
   applyRetrosynthesisToCanvas: (targetNodeId: string, route: RetrosynthesisDisconnection, direction: 'retro' | 'forward') => Promise<void>;
   applyMultiStepRetrosynthesisToCanvas: (targetNodeId: string, multiRoute: MultiStepRetroRoute, direction: 'retro' | 'forward') => Promise<void>;
   setOrbitalOverlay3D: (mode: OrbitalOverlay3D) => void;
+  setSelectedMoIndex3D: (idx: number | null) => void;
+  setShow2dFmoOverlay: (v: boolean) => void;
+  toggle2dFmoOverlay: () => void;
   setActiveTrajectory: (traj: ActiveTrajectoryState | null) => void;
   hydratePersistedConfig: () => Promise<void>;
   persistCurrentConfig: () => Promise<void>;
@@ -2783,6 +2788,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   edgeSandboxReports: {},
   sandboxReportOpen: isWidgetVisible(initialWorkspaceLayout, 'reaction'),
   orbitalOverlay3D: 'none',
+  selectedMoIndex3D: null,
+  show2dFmoOverlay: false,
   activeTrajectory: null,
   commandPaletteOpen: false,
   portableInfo: null,
@@ -9719,7 +9726,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       statusMessage: `已铺开完整 ${createdEdges.length} 步${direction === 'retro' ? '逆合成树 (⇒)' : '正向合成路线 (→)'}，共生成 ${createdNodes.length} 个中间体/前体节点`,
     });
   },
-  setOrbitalOverlay3D: (mode) => set({ orbitalOverlay3D: mode }),
+  setOrbitalOverlay3D: (mode) => set({ orbitalOverlay3D: mode, selectedMoIndex3D: null }),
+  setSelectedMoIndex3D: (idx) => set({ selectedMoIndex3D: idx }),
+  setShow2dFmoOverlay: (v) => set({ show2dFmoOverlay: v }),
+  toggle2dFmoOverlay: () => set((s) => ({ show2dFmoOverlay: !s.show2dFmoOverlay })),
   setActiveTrajectory: (traj) => {
     set((s) => ({
       activeTrajectory: traj,

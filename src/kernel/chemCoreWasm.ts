@@ -23,6 +23,12 @@ import initWasm, {
   estimate_physchem_json,
   create_reaction_session_json,
   step_reaction_session_json,
+  solve_eht_orbitals_json,
+  compute_eht_mo_grid_f32,
+  compute_eht_mo_cube_json,
+  solve_reaction_kinetics_ode_json,
+  compute_condition_selectivity_map_json,
+  analyze_delocalized_pi_core_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -590,6 +596,214 @@ export function stepReactionSessionWasmSync(
     return JSON.parse(
       step_reaction_session_json(JSON.stringify(session), JSON.stringify(patches))
     ) as WasmReactionSessionStepResult;
+  } catch {
+    return null;
+  }
+}
+
+// === v1.4.0 Pure-Rust EHT Orbitals, Zero-Copy MO Grid, Kinetics ODE, Condition Map & Grand Clar Core ===
+
+export interface WasmMoAtomContrib {
+  atomId: number;
+  atomicNum: number;
+  weight: number;
+  dominantPhase: 1 | -1;
+  pWeight: number;
+  sWeight: number;
+}
+
+export interface WasmMoLevelSummary {
+  index: number;
+  label: string;
+  energyEv: number;
+  occupancy: number;
+  character: string;
+  atomContribs: WasmMoAtomContrib[];
+}
+
+export interface WasmEhtMoReport {
+  basisSize: number;
+  totalElectrons: number;
+  homoIndex: number | null;
+  lumoIndex: number | null;
+  homoEnergyEv: number | null;
+  lumoEnergyEv: number | null;
+  homoLumoGapEv: number | null;
+  levels: WasmMoLevelSummary[];
+}
+
+export function solveEhtOrbitalsWasmSync(graph: ChemGraph): WasmEhtMoReport | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(solve_eht_orbitals_json(JSON.stringify(graph))) as WasmEhtMoReport;
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmMoGridPacked {
+  nx: number;
+  ny: number;
+  nz: number;
+  originBohr: [number, number, number];
+  stepBohr: [number, number, number];
+  suggestedIsovalue: number;
+  values: Float32Array;
+}
+
+/** Zero-copy Float32Array 3D molecular orbital grid (10-float header + nx*ny*nz voxels) */
+export function computeEhtMoGridF32WasmSync(
+  graph: ChemGraph,
+  orbitalIndex: number,
+  gridN = 22
+): WasmMoGridPacked | null {
+  if (!wasmReady) return null;
+  try {
+    const raw = compute_eht_mo_grid_f32(JSON.stringify(graph), orbitalIndex, gridN);
+    if (!raw || raw.length < 11) return null;
+    const nx = Math.round(raw[0]);
+    const ny = Math.round(raw[1]);
+    const nz = Math.round(raw[2]);
+    const expected = 10 + nx * ny * nz;
+    if (raw.length !== expected) return null;
+    return {
+      nx,
+      ny,
+      nz,
+      originBohr: [raw[3], raw[4], raw[5]],
+      stepBohr: [raw[6], raw[7], raw[8]],
+      suggestedIsovalue: raw[9],
+      values: raw.subarray(10),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function computeEhtMoCubeWasmSync(
+  graph: ChemGraph,
+  orbitalIndex: number,
+  gridN = 22
+): string | null {
+  if (!wasmReady) return null;
+  try {
+    return compute_eht_mo_cube_json(JSON.stringify(graph), orbitalIndex, gridN);
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmKineticsChannelInput {
+  id: string;
+  label: string;
+  deltaGKjMol: number;
+  deltaGDaggerKjMol: number;
+  solventSensitivityKj?: number;
+}
+
+export interface WasmKineticsOdeRequest {
+  channels: WasmKineticsChannelInput[];
+  tempK?: number;
+  durationS?: number;
+  initialConcM?: number;
+  steps?: number;
+}
+
+export interface WasmKineticsProductCurve {
+  id: string;
+  label: string;
+  kForwardS: number;
+  kReverseS: number;
+  concentrationsM: number[];
+  finalYieldPct: number;
+  finalSelectivityPct: number;
+}
+
+export interface WasmKineticsOdeResult {
+  tempK: number;
+  durationS: number;
+  timesS: number[];
+  reactantCurve: number[];
+  productCurves: WasmKineticsProductCurve[];
+  conversionPct: number;
+  halfLifeS: number | null;
+  dominantChannelId: string | null;
+  regime: 'kinetic' | 'thermodynamic' | 'equilibrium' | 'inert';
+  massBalanceError: number;
+}
+
+export function solveReactionKineticsOdeWasmSync(
+  req: WasmKineticsOdeRequest
+): WasmKineticsOdeResult | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(solve_reaction_kinetics_ode_json(JSON.stringify(req))) as WasmKineticsOdeResult;
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmConditionMapRequest {
+  channels: WasmKineticsChannelInput[];
+  tempsK: number[];
+  timesS: number[];
+}
+
+export interface WasmConditionMapResult {
+  tempsK: number[];
+  timesS: number[];
+  channelIds: string[];
+  channelLabels: string[];
+  dominantIndices: number[][];
+  majorYieldPct: number[][];
+  conversionPct: number[][];
+}
+
+export function computeConditionSelectivityMapWasmSync(
+  req: WasmConditionMapRequest
+): WasmConditionMapResult | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(compute_condition_selectivity_map_json(JSON.stringify(req))) as WasmConditionMapResult;
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmDelocalizedPiCoreReport {
+  aromaticRings: Array<{
+    atomIds: number[];
+    bondIds: number[];
+    size: number;
+    piElectrons: number;
+    formula: string;
+  }>;
+  migrationArrowCount: number;
+  linearCumulenes: Array<{
+    centerAtomId: number;
+    atomIds: number[];
+    bondIds: number[];
+    orthogonalPiCount: number;
+    centers: number;
+    piElectrons: number;
+    formula: string;
+  }>;
+  openShellClar: {
+    radicalAtomIds: number[];
+    unpairedElectrons: number;
+    clarSextets: number;
+  } | null;
+  formula: string;
+  terms: Array<{ count: number; centers: number; piElectrons: number }>;
+  placement: 'inside-ring' | 'below-system';
+}
+
+export function analyzeDelocalizedPiCoreWasmSync(
+  graph: ChemGraph
+): WasmDelocalizedPiCoreReport | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(analyze_delocalized_pi_core_json(JSON.stringify(graph))) as WasmDelocalizedPiCoreReport;
   } catch {
     return null;
   }

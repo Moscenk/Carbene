@@ -1,4 +1,5 @@
 import React from 'react';
+import { solveEhtOrbitalsWasmSync } from '../kernel/chemCoreWasm';
 import { elementByNum } from '../kernel/localKernel';
 import { analyzeDelocalizedPiSystems } from '../kernel/delocalizedPi';
 import { resolveSubatomicParticleInfo } from '../kernel/nuclearChemEngine';
@@ -49,6 +50,8 @@ interface MoleculeSvgProps {
   showLonePairs?: boolean;
   showFormalCharges?: boolean;
   showDelocalizedPi?: boolean;
+  /** Optional override for 2D EHT FMO phase lobe overlay */
+  show2dFmoOverlay?: boolean;
   /** Symmetric linear cumulene (e.g. N₃⁻) solid delocalized style: single-side (default) vs double-side comparison */
   linearDelocStyle?: 'single' | 'double';
   showGasteigerHeatmap?: boolean;
@@ -512,6 +515,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   showLonePairs = true,
   showFormalCharges = true,
   showDelocalizedPi = false,
+  show2dFmoOverlay: show2dFmoOverlayProp,
   linearDelocStyle = 'double',
   showGasteigerHeatmap = false,
   heatmapMode,
@@ -538,6 +542,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const storeHydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const storeCustomAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const storeBondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
+  const storeShow2dFmoOverlay = useWorkspaceStore((s) => s.show2dFmoOverlay);
+  const storeOrbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
+  const storeSelectedMoIndex3D = useWorkspaceStore((s) => s.selectedMoIndex3D);
+  const effectiveShow2dFmo = show2dFmoOverlayProp ?? storeShow2dFmoOverlay;
   const targetStrokePx = Math.max(
     0.5,
     Math.min(2.0, bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1.0)
@@ -2013,6 +2021,47 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               fill={fill}
               className="pointer-events-none"
             />
+          );
+        });
+      })()}
+
+      {/* 1b. 可选 2D EHT 前线分子轨道 (FMO) 相位瓣叠加 */}
+      {effectiveShow2dFmo && activeHeatmapMode === 'none' && !graph.atoms.some((a) => a.atomic_num <= 0) && (() => {
+        const rep = solveEhtOrbitalsWasmSync(rawGraph);
+        if (!rep || rep.levels.length === 0) return null;
+        const idx =
+          typeof storeSelectedMoIndex3D === 'number' &&
+          storeSelectedMoIndex3D >= 0 &&
+          storeSelectedMoIndex3D < rep.levels.length
+            ? storeSelectedMoIndex3D
+            : storeOrbitalOverlay3D === 'lumo'
+              ? rep.lumoIndex
+              : rep.homoIndex;
+        if (idx === null || idx === undefined) return null;
+        const lv = rep.levels[idx];
+        if (!lv) return null;
+        return lv.atomContribs.map((c) => {
+          if (c.weight < 0.03) return null;
+          const pos = getAtomPos(graph, c.atomId);
+          if (!pos) return null;
+          const r = Math.max(7, Math.min(20, Math.sqrt(c.weight) * 26));
+          const isPos = c.dominantPhase > 0;
+          const col = isPos ? 'var(--cb-sem-accent)' : 'var(--cb-sem-error)';
+          return (
+            <circle
+              key={`fmo-2d-${c.atomId}`}
+              cx={pos[0]}
+              cy={pos[1]}
+              r={r}
+              fill={col}
+              fillOpacity={0.22}
+              stroke={col}
+              strokeWidth={1.25}
+              strokeDasharray={isPos ? undefined : '3 2'}
+              className="pointer-events-none"
+            >
+              <title>{`MO #${lv.index + 1} (${lv.energyEv.toFixed(2)} eV) · ${(c.weight * 100).toFixed(1)}% · ${isPos ? '+' : '−'}相位`}</title>
+            </circle>
           );
         });
       })()}

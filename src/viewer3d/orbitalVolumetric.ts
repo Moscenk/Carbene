@@ -6,6 +6,11 @@
  * 2. 支持生成专业 ORCA (.inp) 与 Gaussian (.gjf) 输入文件，并支持将 ORCA/Gaussian/Multiwfn 产出的真实 .cube 拖入 3D 视窗渲染。
  */
 
+import {
+  computeEhtMoCubeWasmSync,
+  solveEhtOrbitalsWasmSync,
+  type WasmEhtMoReport,
+} from '../kernel/chemCoreWasm';
 import { elementByNum } from '../kernel/localKernel';
 import { solveHuckelMO } from '../kernel/quantumEngine';
 import type { ChemGraph } from '../kernel/types';
@@ -176,6 +181,80 @@ export function buildHuckelMoCube(
   }
 
   return lines.join('\n');
+}
+
+/**
+ * 将 3Dmol.js 当前展示的 3D SDF 重原子坐标对齐回 ChemGraph.atoms[*].pos_3d，
+ * 确保纯 Rust EHT 分子轨道体积网格与 3D 构象 1:1 精确重合（零旋转/平移漂移）。
+ */
+export function alignGraphPos3dWithSdf(graph: ChemGraph, sdf3d?: string | null): ChemGraph {
+  if (!sdf3d) return graph;
+  const sdfAtoms = parse3DSdfCoords(sdf3d);
+  if (sdfAtoms.length === 0) return graph;
+  const heavySdf = sdfAtoms.filter((a) => a.atomicNum !== 1);
+  const heavyGraph = graph.atoms.filter((a) => a.atomic_num > 1);
+  const allMatch = sdfAtoms.length === graph.atoms.length;
+  const heavyMatch = heavySdf.length > 0 && heavySdf.length === heavyGraph.length;
+  if (!allMatch && !heavyMatch) return graph;
+
+  const heavyPosById = new Map<number, [number, number, number]>();
+  if (!allMatch && heavyMatch) {
+    for (let i = 0; i < heavyGraph.length; i++) {
+      heavyPosById.set(heavyGraph[i].id, [heavySdf[i].x, heavySdf[i].y, heavySdf[i].z]);
+    }
+  }
+
+  return {
+    ...graph,
+    atoms: graph.atoms.map((a, idx) => {
+      if (allMatch) {
+        const s = sdfAtoms[idx];
+        return { ...a, pos_3d: [s.x, s.y, s.z] as [number, number, number] };
+      }
+      const hp = heavyPosById.get(a.id);
+      return hp ? { ...a, pos_3d: hp } : a;
+    }),
+  };
+}
+
+/**
+ * 调用纯 Rust 全价电子扩展 Hückel (EHT) 求解器并返回轨道能级与原子贡献报告。
+ */
+export function solveEhtOrbitalsFor3D(
+  graph: ChemGraph,
+  sdf3d?: string | null
+): WasmEhtMoReport | null {
+  const aligned = alignGraphPos3dWithSdf(graph, sdf3d);
+  return solveEhtOrbitalsWasmSync(aligned);
+}
+
+/**
+ * 使用纯 Rust 全价电子 STO EHT 引擎实时生成任意分子轨道的 Gaussian .cube 体积网格，
+ * 同时覆盖 π 共轭体系与 σ 键/孤对分子（如 H₂O、CH₄、CCBr）。
+ * 仅当 WASM 尚未就绪时回退至平面 2p_z Hückel 近似。
+ */
+export function buildEhtMoCube(
+  graph: ChemGraph,
+  sdf3d: string,
+  opts: { mode: 'homo' | 'lumo'; orbitalIndex?: number | null; gridN?: number }
+): string | null {
+  const aligned = alignGraphPos3dWithSdf(graph, sdf3d);
+  const report = solveEhtOrbitalsWasmSync(aligned);
+  if (report && report.levels.length > 0) {
+    const rawIdx =
+      typeof opts.orbitalIndex === 'number' &&
+      opts.orbitalIndex >= 0 &&
+      opts.orbitalIndex < report.levels.length
+        ? opts.orbitalIndex
+        : opts.mode === 'lumo'
+          ? report.lumoIndex
+          : report.homoIndex;
+    if (typeof rawIdx === 'number' && rawIdx >= 0 && rawIdx < report.levels.length) {
+      const cube = computeEhtMoCubeWasmSync(aligned, rawIdx, opts.gridN ?? 22);
+      if (cube) return cube;
+    }
+  }
+  return buildHuckelMoCube(graph, sdf3d, opts.mode);
 }
 
 /**

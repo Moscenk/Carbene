@@ -129,7 +129,7 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
   const computeElectronicShift = (
     siteAtomId: number,
     excludeIds: Set<number>,
-    opts?: { aromaticAnchorId?: number; stericMode?: 'benzoic' | 'aniline' }
+    opts?: { aromaticAnchorId?: number; stericMode?: 'benzoic' | 'aniline' | 'phenol' }
   ): { delta: number; notes: string[] } => {
     const dist = bfsDistances(siteAtomId, 5);
     let delta = 0;
@@ -148,11 +148,18 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
         notes.push(`${sym}(距${d}键 ${weight.toFixed(2)})`);
       }
 
-      // 硝基 -NO2 极强吸电子效应 (-I, -M)
+      // 硝基 -NO2 极强吸电子效应 (-I, -M)；对位/邻位酚与芳胺受直接共轭共振 σ⁻ 效应显著强化
       if (a.atomic_num === 7 && a.formal_charge === 1 && d <= 5) {
-        const weight = d <= 3 ? -1.8 : -1.0;
-        delta += weight;
-        notes.push(`NO₂(${weight.toFixed(2)})`);
+        const isNitro = (adj.get(a.id) ?? []).filter((e) => amap.get(e.to)?.atomic_num === 8).length >= 2;
+        if (isNitro && (opts?.stericMode === 'phenol' || opts?.stericMode === 'aniline') && (d === 3 || d === 5)) {
+          const weight = opts.stericMode === 'phenol' ? -2.8 : -2.2;
+          delta += weight;
+          notes.push(`NO₂(-M σ⁻共轭 ${weight.toFixed(2)})`);
+        } else {
+          const weight = d <= 3 ? -1.8 : -1.0;
+          delta += weight;
+          notes.push(`NO₂(${weight.toFixed(2)})`);
+        }
       }
 
       // 邻位酚羟基对水杨酸羧基的分子内氢键稳定化（显著增强羧基酸性 ~ -1.15 pKa）
@@ -297,7 +304,9 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
       const isPhenolic = cNbs.some((e) => e.order >= 1.5 && amap.get(e.to)?.atomic_num === 6);
       if (isPhenolic) {
         const basePka = 9.95;
-        const { delta, notes } = computeElectronicShift(a.id, new Set([a.id, cEdge.to]));
+        const { delta, notes } = computeElectronicShift(a.id, new Set([a.id, cEdge.to]), {
+          stericMode: 'phenol',
+        });
         // 若邻位存在羧酸根 (水杨酸型)，分子内氢键会抑制酚羟基二次电离 (+2.6 pKa)
         const dist = bfsDistances(a.id, 4);
         const orthoCarboxyl = Array.from(hasCarboxylicCarbon).some((cid) => (dist.get(cid) ?? 99) <= 3);

@@ -3822,6 +3822,35 @@ mod tests {
     }
 
     #[test]
+    fn test_proton_transfer_with_hydroxide_bases() {
+        for (name, acid_smi) in [
+            ("AcOH", "CC(=O)O"),
+            ("PhOH", "Oc1ccccc1"),
+            ("H2SO4", "OS(=O)(=O)O"),
+            ("HCl", "Cl"),
+        ] {
+            let req = GraphRxnRequest {
+                reactants: vec![mk(name, acid_smi), mk("oh", "[OH-]")],
+                temp_k: 298.15,
+                solvent: "water".to_string(),
+                max_candidates: 8,
+            };
+            let cands = generate_generic_graph_reactions(&req);
+            let pt = cands.iter().find(|c| c.kind == "proton_transfer");
+            assert!(
+                pt.is_some(),
+                "{} + [OH-] should yield proton_transfer candidate",
+                name
+            );
+            assert!(
+                pt.and_then(|c| c.delta_g_kj_mol).unwrap_or(0.0) < 0.0,
+                "{} + [OH-] should be exergonic",
+                name
+            );
+        }
+    }
+
+    #[test]
     fn test_lewis_adduct_bf3_nh3() {
         let req = GraphRxnRequest {
             reactants: vec![mk("bf3", "FB(F)F"), mk("nh3", "N")],

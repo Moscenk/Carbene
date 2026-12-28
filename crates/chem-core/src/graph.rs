@@ -99,6 +99,7 @@ pub struct BondEdge {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AtomOverlayCache {
     pub partial_charges: Vec<f64>,
     pub charge_source: ComputeSource,

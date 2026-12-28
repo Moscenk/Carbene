@@ -627,6 +627,103 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
                 }
             }
         }
+
+        // Structural anionic base pKa(BH) estimation (zero lookup tables)
+        if a.formal_charge < 0 {
+            let heavy_deg = nbs
+                .iter()
+                .filter(|(nid, _)| amap.get(nid).map(|x| x.atomic_num > 1).unwrap_or(false))
+                .count();
+            let explicit_h = nbs
+                .iter()
+                .filter(|(nid, _)| amap.get(nid).map(|x| x.atomic_num == 1).unwrap_or(false))
+                .count();
+            let total_h = (a.implicit_h as usize) + explicit_h;
+            match a.atomic_num {
+                8 => {
+                    if heavy_deg == 0 && total_h >= 1 {
+                        // Hydroxide OH-
+                        pka_conj_acid = Some(pka_conj_acid.map_or(15.7, |v| v.max(15.7)));
+                        if !tags.iter().any(|t| t == "strong_base") {
+                            tags.push("strong_base".to_string());
+                        }
+                    } else if nbs.iter().any(|(nid, _)| {
+                        amap.get(nid).map(|x| x.atomic_num) == Some(6)
+                            && adj.get(nid).map(|c_nbs| {
+                                c_nbs.iter().any(|(nn, ord)| {
+                                    *nn != a.id
+                                        && *ord >= 2.0
+                                        && amap.get(nn).map(|x| x.atomic_num) == Some(8)
+                                })
+                            }).unwrap_or(false)
+                    }) {
+                        // Carboxylate R-COO-
+                        pka_conj_acid = Some(pka_conj_acid.map_or(4.7, |v| v.max(4.7)));
+                    } else if nbs.iter().any(|(nid, _)| {
+                        matches!(amap.get(nid).map(|x| x.atomic_num), Some(7 | 15 | 16))
+                            && adj.get(nid).map(|x_nbs| {
+                                x_nbs.iter().any(|(nn, ord)| {
+                                    *nn != a.id
+                                        && *ord >= 2.0
+                                        && amap.get(nn).map(|x| x.atomic_num) == Some(8)
+                                })
+                            }).unwrap_or(false)
+                    }) {
+                        // Sulfonate / sulfate / nitrate / phosphate oxyanion
+                        pka_conj_acid = Some(pka_conj_acid.map_or(2.0, |v| v.max(2.0)));
+                    } else if nbs.iter().any(|(nid, _)| {
+                        idx_by_id
+                            .get(nid)
+                            .and_then(|&ci| ring_info.atom_is_aromatic.get(ci))
+                            .copied()
+                            .unwrap_or(false)
+                    }) {
+                        // Phenoxide Ar-O-
+                        pka_conj_acid = Some(pka_conj_acid.map_or(10.0, |v| v.max(10.0)));
+                    } else {
+                        // Alkoxide R-O-
+                        pka_conj_acid = Some(pka_conj_acid.map_or(16.0, |v| v.max(16.0)));
+                    }
+                }
+                7 => {
+                    let is_azide_like = nbs.iter().any(|(nid, ord)| {
+                        *ord >= 2.0 && amap.get(nid).map(|x| x.atomic_num) == Some(7)
+                    });
+                    let is_amidate_like = nbs.iter().any(|(nid, _)| {
+                        amap.get(nid).map(|x| x.atomic_num) == Some(6)
+                            && adj.get(nid).map(|c_nbs| {
+                                c_nbs.iter().any(|(nn, ord)| {
+                                    *ord >= 2.0 && amap.get(nn).map(|x| x.atomic_num) == Some(8)
+                                })
+                            }).unwrap_or(false)
+                    });
+                    if is_azide_like {
+                        pka_conj_acid = Some(pka_conj_acid.map_or(4.7, |v| v.max(4.7)));
+                    } else if is_amidate_like {
+                        pka_conj_acid = Some(pka_conj_acid.map_or(15.0, |v| v.max(15.0)));
+                    } else {
+                        pka_conj_acid = Some(pka_conj_acid.map_or(35.0, |v| v.max(35.0)));
+                        if !tags.iter().any(|t| t == "strong_base") {
+                            tags.push("strong_base".to_string());
+                        }
+                    }
+                }
+                16 => {
+                    pka_conj_acid = Some(pka_conj_acid.map_or(10.5, |v| v.max(10.5)));
+                }
+                6 => {
+                    let is_cyanide = nbs.iter().any(|(nid, ord)| {
+                        *ord >= 3.0 && amap.get(nid).map(|x| x.atomic_num) == Some(7)
+                    });
+                    if is_cyanide {
+                        pka_conj_acid = Some(pka_conj_acid.map_or(9.2, |v| v.max(9.2)));
+                    } else {
+                        pka_conj_acid = Some(pka_conj_acid.map_or(35.0, |v| v.max(35.0)));
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     // 3) Identify donor (nucleophilic) and acceptor (electrophilic) sites for curved-arrow proposals

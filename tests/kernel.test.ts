@@ -51,6 +51,7 @@ import {
 } from '../src/kernel/physicalStateEngine';
 import { compareSemverStrings } from '../src/kernel/kernelBridge';
 import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
+import { buildEhtMoCube, solveEhtOrbitalsFor3D } from '../src/viewer3d/orbitalVolumetric';
 import { BOND_LEN, buildForceShowCarbonSet, canonicalizeOddZigzagOrientation, clean2DCoordinatesWithOcl, computeAtomLabelLayout, expandGraphHydrogensForDisplay, getAtomTypographyMetrics, getStandardDrawingMetrics, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
 import { resolveMoleculeBadgePlacements } from '../src/editor2d/labelCollisionResolver';
 import { smilesTo2DMolfileWorker } from '../src/services/oclWorkerClient';
@@ -209,6 +210,12 @@ import {
   estimatePhyschemWasmSync,
   createReactionSessionWasmSync,
   stepReactionSessionWasmSync,
+  solveEhtOrbitalsWasmSync,
+  computeEhtMoGridF32WasmSync,
+  computeEhtMoCubeWasmSync,
+  solveReactionKineticsOdeWasmSync,
+  computeConditionSelectivityMapWasmSync,
+  analyzeDelocalizedPiCoreWasmSync,
 } from '../src/kernel/chemCoreWasm';
 import {
   getPhyschemGnnCacheKey,
@@ -13801,6 +13808,109 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #188：标准化 0.1/1/n 参数 + 杂芳环 CH 隐藏 + 广义大 Clar + N₃⁻ + 环外分摊电荷',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #189：v1.4.0 Slice 1 — 纯 Rust EHT 分子轨道 + 零拷贝 Float32Array 网格 + 刚性动力学 ODE + 条件选择性图 + 纯 Rust Grand Clar
+  try {
+    const ehtBz = solveEhtOrbitalsWasmSync(parseSmilesV08('c1ccccc1'));
+    if (!ehtBz || ehtBz.homoIndex === null || ehtBz.lumoIndex === null || (ehtBz.homoLumoGapEv ?? 0) <= 3.0) {
+      throw new Error(`EHT benzene mismatch: ${JSON.stringify(ehtBz)}`);
+    }
+    const grid = computeEhtMoGridF32WasmSync(parseSmilesV08('CCBr'), 0, 14);
+    if (!grid || grid.values.length !== 14 * 14 * 14 || !(grid.values instanceof Float32Array)) {
+      throw new Error(`Zero-copy MO grid mismatch: len=${grid?.values.length}`);
+    }
+    const cube = computeEhtMoCubeWasmSync(parseSmilesV08('O'), 0, 14);
+    if (!cube || !cube.startsWith('Carbene EHT ')) {
+      throw new Error('EHT cube export failed');
+    }
+    const channels = [
+      { id: 'kin', label: '1,2', deltaGKjMol: -20, deltaGDaggerKjMol: 62 },
+      { id: 'thermo', label: '1,4', deltaGKjMol: -48, deltaGDaggerKjMol: 80 },
+    ];
+    const cold = solveReactionKineticsOdeWasmSync({ channels, tempK: 250, durationS: 60 });
+    const hot = solveReactionKineticsOdeWasmSync({ channels, tempK: 360, durationS: 3600 });
+    const cmap = computeConditionSelectivityMapWasmSync({ channels, tempsK: [250, 360], timesS: [60, 3600] });
+    if (
+      cold?.dominantChannelId !== 'kin' ||
+      hot?.dominantChannelId !== 'thermo' ||
+      (cold?.massBalanceError ?? 1) >= 1e-8 ||
+      cmap?.dominantIndices.length !== 2
+    ) {
+      throw new Error(`Kinetics ODE/map mismatch: cold=${cold?.dominantChannelId}, hot=${hot?.dominantChannelId}`);
+    }
+    const rsPiNaph = analyzeDelocalizedPiCoreWasmSync(parseSmilesV08('c1ccc2ccccc2c1'));
+    const rsPiN3 = analyzeDelocalizedPiCoreWasmSync(parseSmilesV08('[N-]=[N+]=[N-]'));
+    if (rsPiNaph?.formula !== 'Π₁₀¹⁰' || rsPiN3?.formula !== '2Π₃⁴') {
+      throw new Error(`Rust Grand Clar mismatch: naph=${rsPiNaph?.formula}, n3=${rsPiN3?.formula}`);
+    }
+    results.push({
+      name: '回归测试 #189：v1.4.0 纯 Rust EHT 轨道 + 零拷贝网格 + 刚性 ODE/选择性图 + Rust Grand Clar',
+      ok: true,
+      detail: `bzGap=${ehtBz.homoLumoGapEv?.toFixed(2)}eV | grid=${grid.values.length}f32 | ode=${cold.dominantChannelId}->${hot.dominantChannelId} | rsNaph=${rsPiNaph.formula} | rsN3=${rsPiN3.formula}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #189：v1.4.0 纯 Rust EHT 轨道 + 零拷贝网格 + 刚性 ODE/选择性图 + Rust Grand Clar',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #190：Slice 3 MO/FMO EHT 体积桥接 + 5 栏 Inspector 零重复重组校验
+  try {
+    const samples: Array<[string, string]> = [
+      ['benzene', 'c1ccccc1'],
+      ['water', 'O'],
+      ['bromoethane', 'CCBr'],
+    ];
+    const cubeLens: string[] = [];
+    for (const [label, smi] of samples) {
+      const g = parseSmilesV08(smi);
+      const rep = solveEhtOrbitalsFor3D(g, null);
+      if (!rep || rep.levels.length === 0 || rep.homoIndex === null) {
+        throw new Error(`solveEhtOrbitalsFor3D failed for ${label}`);
+      }
+      const homoLv = rep.levels[rep.homoIndex];
+      if (!homoLv || homoLv.atomContribs.length === 0) {
+        throw new Error(`missing atomContribs for 2D FMO overlay: ${label}`);
+      }
+      const cube = buildEhtMoCube(g, '', { mode: 'homo', gridN: 14 });
+      if (!cube || !cube.startsWith('Carbene EHT ')) {
+        throw new Error(`buildEhtMoCube failed for ${label}`);
+      }
+      cubeLens.push(`${label}=${cube.length}`);
+    }
+    const inspectorSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/ui/MolecularInspectorDrawer.tsx'),
+      'utf8'
+    );
+    if (!inspectorSrc.includes("label: '视图'")) {
+      throw new Error("Inspector '视图' tab label was modified!");
+    }
+    if (inspectorSrc.includes('Hückel 分子轨道 (HMO/FMO)')) {
+      throw new Error("Old Hückel card should be removed from '物化' tab");
+    }
+    if (inspectorSrc.includes('分子式 · 不饱和度 RDB')) {
+      throw new Error("Duplicated Formula/RDB card should be removed from '波谱' tab");
+    }
+    const stereoIdx = inspectorSrc.indexOf("inspectorTab === 'quantum' && activeNode");
+    const toolsIdx = inspectorSrc.indexOf("inspectorTab === 'tools'");
+    const complexCardIdx = inspectorSrc.indexOf('配位几何与晶体场分析（自「物化」移入「立体」');
+    if (!(stereoIdx > 0 && toolsIdx > stereoIdx && complexCardIdx > stereoIdx && complexCardIdx < toolsIdx)) {
+      throw new Error('Coordination/CFT card is not located inside 立体 (quantum) tab');
+    }
+    results.push({
+      name: '回归测试 #190：Slice 3 EHT 体积桥接 (含σ分子) + Inspector 5 栏零重复重组',
+      ok: true,
+      detail: `${cubeLens.join(' | ')} | 视图/立体/物化/波谱 zero-dup OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #190：Slice 3 EHT 体积桥接 (含σ分子) + Inspector 5 栏零重复重组',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

@@ -2,6 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_wasmmolcontext_free: (a: number, b: number) => void;
+export const analyze_delocalized_pi_core_json: (a: number, b: number) => [number, number, number, number];
 export const analyze_graph_json: (a: number, b: number, c: number) => [number, number, number, number];
 export const analyze_workstation_json: (a: number, b: number) => [number, number, number, number];
 export const apply_smirks_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
@@ -9,7 +10,10 @@ export const assign_cip_json: (a: number, b: number) => [number, number, number,
 export const batch_smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const canonicalize_tautomer_json: (a: number, b: number) => [number, number, number, number];
 export const chem_core_version: () => [number, number];
+export const compute_condition_selectivity_map_json: (a: number, b: number) => [number, number, number, number];
 export const compute_ecfp4_tanimoto_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const compute_eht_mo_cube_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const compute_eht_mo_grid_f32: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const compute_extended_descriptors_json: (a: number, b: number) => [number, number, number, number];
 export const convert_projection_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
 export const create_reaction_session_json: (a: number, b: number) => [number, number, number, number];
@@ -43,7 +47,9 @@ export const run_adcr_explore_json: (a: number, b: number) => [number, number, n
 export const run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const run_reaction_engine_v2_json: (a: number, b: number) => [number, number, number, number];
 export const smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const solve_eht_orbitals_json: (a: number, b: number) => [number, number, number, number];
 export const solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
+export const solve_reaction_kinetics_ode_json: (a: number, b: number) => [number, number, number, number];
 export const step_reaction_session_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
 export const wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];

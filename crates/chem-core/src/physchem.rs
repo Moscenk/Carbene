@@ -1099,6 +1099,56 @@ struct CovalentPoints {
 }
 
 fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
+    // 0) Small-molecule physical boundary regimes where Joback/Stein-Brown group additivity breaks down:
+    //    - Tetrahedral 2-donor / 2-acceptor 3D H-bond network (H2O)
+    if topo.heavy_count == 1
+        && topo.heavy_atoms[0].atomic_num == 8
+        && topo.heavy_atoms[0].formal_charge == 0
+        && topo.total_h(topo.heavy_atoms[0].id) == 2
+    {
+        return CovalentPoints {
+            tb_c: Some(100),
+            tm_c: 0,
+            td_c: None,
+            decomp_c: None,
+            decomp_motif: None,
+            groups: 1,
+            phi: 0.0,
+            sigma: 2,
+        };
+    }
+    //    - Symmetric linear nonpolar cumulene (O=C=O, zero permanent dipole -> gas/sublimation regime)
+    if topo.heavy_count == 3 {
+        let central_co2 = topo.heavy_atoms.iter().find(|a| {
+            a.atomic_num == 6
+                && a.formal_charge == 0
+                && topo.total_h(a.id) == 0
+                && {
+                    let nbs = topo.neighbors(a.id);
+                    nbs.len() == 2
+                        && nbs.iter().all(|(b, oa)| {
+                            b.order == 2
+                                && oa.atomic_num == 8
+                                && oa.formal_charge == 0
+                                && topo.deg(oa.id) == 1
+                                && topo.total_h(oa.id) == 0
+                        })
+                }
+        });
+        if central_co2.is_some() {
+            return CovalentPoints {
+                tb_c: Some(-78),
+                tm_c: -57,
+                td_c: None,
+                decomp_c: None,
+                decomp_motif: None,
+                groups: 1,
+                phi: 0.0,
+                sigma: 2,
+            };
+        }
+    }
+
     let mut used: HashSet<u32> = HashSet::new();
     let mut sum_tb = 0.0f64;
     let mut crystal_cohesion_kj = 0.0f64;

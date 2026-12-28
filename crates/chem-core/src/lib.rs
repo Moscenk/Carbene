@@ -11,6 +11,7 @@ pub mod cdxml;
 pub mod cip;
 pub mod conformer_3d;
 pub mod coordination;
+pub mod delocalized_pi;
 pub mod descriptors;
 pub mod elements;
 pub mod engine;
@@ -22,7 +23,9 @@ pub mod gem;
 pub mod graph;
 pub mod graph_rxn;
 pub mod iupac;
+pub mod kinetics_ode;
 pub mod layout_2d;
+pub mod orbitals;
 pub mod physchem;
 pub mod projections;
 pub mod pub_tools;
@@ -55,6 +58,19 @@ pub use conformer_3d::{
 pub use coordination::{
     evaluate_18e_rule, reconcile_coordination_after_reaction, CoordinationLayer, DativeBond,
     ElectronCountReport, MultiCenterGroup, MultiCenterKind,
+};
+pub use delocalized_pi::{
+    analyze_delocalized_pi_core, AromaticRingCore, DelocalizedPiCoreReport, LinearCumuleneCore,
+    OpenShellClarCore, PiFormulaTermCore,
+};
+pub use kinetics_ode::{
+    compute_condition_selectivity_map, solve_reaction_kinetics_ode, ConditionMapRequest,
+    ConditionMapResult, KineticsChannelInput, KineticsOdeRequest, KineticsOdeResult,
+    KineticsProductCurve,
+};
+pub use orbitals::{
+    compute_eht_mo_grid, format_mo_grid_as_cube, pack_mo_grid_f32, solve_eht_orbitals,
+    EhtMoReport, MoAtomBohr, MoAtomContrib, MoLevelSummary, MoVolumetricGrid,
 };
 pub use descriptors::{
     compute_ertl_tpsa, compute_extended_descriptors, compute_gasteiger_charges,

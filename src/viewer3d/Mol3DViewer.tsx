@@ -1,4 +1,5 @@
-import { buildHuckelMoCubeWorker } from '../services/quantumWorkerClient';
+import { buildEhtMoCube } from './orbitalVolumetric';
+import { MoEnergyLadderPanel } from './MoEnergyLadderPanel';
 import { resolveSubatomicParticleInfo } from '../kernel/nuclearChemEngine';
 import { align3DViewTo2D, applyDelocalizedPiToSdf, renderDelocalizedPi3DOverlay } from './delocalizedPi3D';
 import { resolveTheme } from '../theme/themes';
@@ -349,6 +350,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const showBondLengths = useWorkspaceStore((s) => s.showBondLengths3D);
   const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
   const orbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
+  const selectedMoIndex3D = useWorkspaceStore((s) => s.selectedMoIndex3D);
+  const show2dFmoOverlay = useWorkspaceStore((s) => s.show2dFmoOverlay);
   const customCubeData = useWorkspaceStore((s) => s.customCubeData);
   const customCubeIsoval = useWorkspaceStore((s) => s.customCubeIsoval);
   const activeTrajectory = useWorkspaceStore((s) => s.activeTrajectory);
@@ -358,6 +361,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const toggleHydrogens = useWorkspaceStore((s) => s.toggleHydrogens3D);
   const toggleBondLengths = useWorkspaceStore((s) => s.toggleBondLengths3D);
   const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
+  const setSelectedMoIndex3D = useWorkspaceStore((s) => s.setSelectedMoIndex3D);
+  const toggle2dFmoOverlay = useWorkspaceStore((s) => s.toggle2dFmoOverlay);
   const setCustomCubeData = useWorkspaceStore((s) => s.setCustomCubeData);
   const setCustomCubeIsoval = useWorkspaceStore((s) => s.setCustomCubeIsoval);
   const setActiveTrajectory = useWorkspaceStore((s) => s.setActiveTrajectory);
@@ -383,6 +388,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const [vibDataset, setVibDataset] = useState<ParsedVibrationDataset | null>(null);
   const [vibModeIdx, setVibModeIdx] = useState(0);
   const [vibFrame, setVibFrame] = useState(0);
+  const [showMoLadder, setShowMoLadder] = useState(false);
   const [workerHuckelCube, setWorkerHuckelCube] = useState<string | null>(null);
   const [vibPlaying, setVibPlaying] = useState(true);
   const [autoSpin, setAutoSpin] = useState(false);
@@ -454,17 +460,24 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       return;
     }
     let cancelled = false;
-    buildHuckelMoCubeWorker(activeNode.graph, active3DSdf, orbitalOverlay3D)
-      .then((cube) => {
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      try {
+        const cube = buildEhtMoCube(activeNode.graph, active3DSdf, {
+          mode: orbitalOverlay3D,
+          orbitalIndex: selectedMoIndex3D,
+          gridN: 22,
+        });
         if (!cancelled) setWorkerHuckelCube(cube);
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) setWorkerHuckelCube(null);
-      });
+      }
+    });
     return () => {
       cancelled = true;
+      window.cancelAnimationFrame(rafId);
     };
-  }, [activeNode?.graph, active3DSdf, orbitalOverlay3D, customCubeData]);
+  }, [activeNode?.graph, active3DSdf, orbitalOverlay3D, selectedMoIndex3D, customCubeData]);
 
   const applyStyle = useCallback(
     (
@@ -1075,6 +1088,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     showBondLengths,
     showDelocalizedPi,
     orbitalOverlay3D,
+    selectedMoIndex3D,
     workerHuckelCube,
     activeNode?.graph,
   ]);
@@ -1097,11 +1111,6 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       : xi > 0.75
         ? '产物 (Product)'
         : '过渡态区域 (TS ‡)';
-
-  const cycleOrbital = () => {
-    const order: OrbitalOverlay3D[] = ['none', 'homo', 'lumo'];
-    setOrbitalOverlay3D(order[(order.indexOf(orbitalOverlay3D) + 1) % order.length]);
-  };
 
   const loadQuantumFileText = (name: string, text: string) => {
     if (/\.(cube|cub)$/i.test(name)) {
@@ -1473,16 +1482,27 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         <div className="flex items-center gap-0.5">
           <button
             type="button"
-            onClick={cycleOrbital}
+            onClick={() => {
+              if (orbitalOverlay3D === 'none') {
+                setOrbitalOverlay3D('homo');
+                setShowMoLadder(true);
+              } else {
+                setShowMoLadder((v) => !v);
+              }
+            }}
             className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors ${
-              orbitalOverlay3D !== 'none'
+              orbitalOverlay3D !== 'none' || showMoLadder
                 ? 'cb-block-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
-            title="在 3D 分子上叠加 Hückel HOMO / LUMO 前线轨道相位瓣（蓝=+，红=−）"
+            title="打开纯 Rust 全价电子 EHT 分子轨道能级阶梯与 3D 体积等值面"
           >
             <Orbit className="w-3 h-3" />
-            {orbitalOverlay3D === 'none' ? 'MO' : orbitalOverlay3D.toUpperCase()}
+            {orbitalOverlay3D === 'none'
+              ? 'MO'
+              : selectedMoIndex3D !== null
+                ? `MO#${selectedMoIndex3D + 1}`
+                : orbitalOverlay3D.toUpperCase()}
           </button>
           <button
             type="button"
@@ -1523,7 +1543,11 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       {showIsovalBar && (
         <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/70 flex items-center gap-2 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
           <span className="font-mono cb-text-kinetics shrink-0">
-            {customCubeData ? `Cube: ${customCubeData.name}` : `${orbitalOverlay3D.toUpperCase()} .cube`}
+            {customCubeData
+              ? `Cube: ${customCubeData.name}`
+              : selectedMoIndex3D !== null
+                ? `EHT MO #${selectedMoIndex3D + 1}`
+                : `EHT ${orbitalOverlay3D.toUpperCase()}`}
           </span>
           <input
             type="range"
@@ -1538,6 +1562,16 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           <span className="font-mono text-slate-300 w-10 text-right">
             ±{customCubeIsoval.toFixed(3)}
           </span>
+          {!customCubeData && (
+            <button
+              type="button"
+              onClick={() => setShowMoLadder((v) => !v)}
+              className="px-1.5 py-0.5 rounded cb-btn-secondary font-mono shrink-0"
+              title="展开或收起 EHT 分子轨道能级阶梯"
+            >
+              {showMoLadder ? '收起能级' : '能级阶梯'}
+            </button>
+          )}
           {customCubeData && (
             <button
               type="button"
@@ -1549,6 +1583,22 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             </button>
           )}
         </div>
+      )}
+
+      {/* 纯 Rust 全价电子 EHT 交互式分子轨道能级阶梯 */}
+      {!activeTrajectory && !customCubeData && showMoLadder && activeNode?.graph && !isSubatomicParticleNode && (
+        <MoEnergyLadderPanel
+          graph={activeNode.graph}
+          sdf3d={active3DSdf}
+          orbitalOverlay3D={orbitalOverlay3D}
+          selectedMoIndex3D={selectedMoIndex3D}
+          show2dFmoOverlay={show2dFmoOverlay}
+          onSelectOrbital={(mode, idx) => {
+            setOrbitalOverlay3D(mode);
+            setSelectedMoIndex3D(idx);
+          }}
+          onToggle2dFmo={toggle2dFmoOverlay}
+        />
       )}
 
       {/* 精简量化与振动控制栏：主行仅保留高频操作，外部文件导入/导出与 ORCA 收纳在「更多」中 */}

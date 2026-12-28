@@ -1,6 +1,6 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-28 | 当前版本：**`v1.3.2`** | 回归测试：**`187 / 187 PASS`** | Rust `chem-core` 单测：**`61 / 61 PASS`** | 大 $\pi$ 核验：**`54 / 54 PASS`** | Held-out 100 例冻结基准：**Pipeline `100/100 (100%)` · PureRust-v2 `76/76 (100%)` · `FPR 0%` · `p50=4.01ms`**
+> 更新时间：2026-12-28 | 当前版本：**`v1.4.0`** | 回归测试：**`190 / 190 PASS`** | Rust `chem-core` 单测：**`76 / 76 PASS`** | `bench:v140` 多轨基准：**`97.7% (86/88)`** | `TS:Rust = 2.66:1` | Rust 生产 `.unwrap()`：**`0`**
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
 
 ---
@@ -81,6 +81,25 @@
   - 允许对称杂原子端基参与奇数中心离域（新增 `acac⁻` `Π₅⁶` 等等价共振）；严格拒绝不对称烯醇负离子（`C=C-O⁻`）、酰胺（`CH₃CONH₂`）与中性偶数中心闭壳层共轭多烯（丁二烯、己三烯），符合 IUPAC GR-6.5；
   - 已有有效 `pos_3d` 坐标时检验共轭四原子二面角（偏离平面 $>40^\circ$ 自动断开共轭）。
 - **54 分子三展板全量核验**：全部 54 类单环、杂芳单环、稠环、广义 Clar 杂芳稠环、合并 `kΠₘⁿ`、严谨档非环与阴性对照 **`54 / 54 PASS`**，逐张截图核验零裁切、零误判、统一 1.0px 线宽。
+
+### 8. `v1.4.0` 里程碑（M1–M4 全量落地）
+- **M1 纯 Rust 内核扩容与架构护栏**：
+  - 新增 `crates/chem-core/src/orbitals.rs`（全价电子 STO 扩展 Hückel EHT、双变量长球坐标重叠积分、Löwdin $S^{-1/2}$ + 循环 Jacobi 本征求解、三维体积网格零拷贝 `Vec<f32>` 与 `.cube` 导出）；
+  - 新增 `crates/chem-core/src/kinetics_ode.rs`（Eyring + 细致平衡刚性闭式后向欧拉求解器与 `Temp × Time` 条件选择性图谱）；
+  - 新增 `crates/chem-core/src/delocalized_pi.rs`（Glidewell–Lloyd + EzReson + 开壳 Clar + 含带电小环、非苯型稠环外周 `Azulene` 与开链共轭 `Allyl⁻` 12/12 与 TS 零漂移）；
+  - `reactivity.rs` 新增结构化阴离子碱 `pKa(BH)` 感知（`OH⁻`、羧酸根、磺酸/硫酸/硝酸/磷酸氧阴离子、酚氧、醇氧、叠氮/酰胺负离子等）；`conformer_3d.rs` 与 `orbitals.rs` 统一像素级 `pos_2d` 归一化；`physchem.rs` 补齐 `H₂O` 与线性对称 `CO₂` 边界态；
+  - `graph.rs` 为 `AtomOverlayCache` 添加 `#[serde(default)]`；双端导出至 `chem-core-wasm`、`src-tauri/src/commands.rs` 与 `src/kernel/chemCoreWasm.ts`；
+  - Rust `chem-core` 达 **27,058 行**（**`76 / 76 PASS`**，0 处生产 `.unwrap()`），TS:Rust 比例由 ~3.0:1 降至 **2.66:1**。
+- **M2 图形化 MO/FMO 显示与 5 栏 Inspector 零重复重组**：
+  - `src/viewer3d/orbitalVolumetric.ts` 新增 `alignGraphPos3dWithSdf` / `solveEhtOrbitalsFor3D` / `buildEhtMoCube`（全面覆盖 $\pi$ 与 $\sigma$ 分子）；新增 `src/viewer3d/MoEnergyLadderPanel.tsx` 并集成至 `Mol3DViewer.tsx`；
+  - `src/editor2d/MoleculeSvg.tsx` 新增可选 2D EHT FMO 相位瓣叠加（`show2dFmoOverlay`）；
+  - `src/ui/MolecularInspectorDrawer.tsx` 保持 `视图` 名称不变，完成 5 栏零重复重组（`物化` 移除旧 Hückel 与配位卡片；`立体` 收拢对称性/CIP/杂化 VSEPR/配位与 CFT；`波谱` 移除重复分子式/RDB 与冗余对称横幅）。
+- **M3 多轨自动化刷题与错题聚类平台（`pnpm bench:v140`）**：
+  - `scripts/benchmark-suite-v140.ts` + `scripts/run-bench-v140.mjs` 覆盖 6 轨 88 例，支持 `--seed` / `--random`，输出 `benchmarks/history.jsonl`（含 `mode` 标记）与 `benchmarks/wrong_cases_digest.md`；
+  - 综合准确率从初版 **`65.9% (58/88)`** 跃升至 **`97.7% (86/88)`**（有机 20/20 FPR=0%、无机 12/12、Grand Clar 12/12、pKa 12/12 MAE=0.28、EHT/ODE 8/8、物态 22/24）。
+- **M4 工程与动力学 UI 升级**：
+  - 新增 `src/ui/ReactionKineticsPanel.tsx` 并接入 `InfiniteCanvas.tsx` 反应详情卡（「动力学 ODE」开关 + 5×5 `Temp × Time` 选择性热图）；
+  - `scripts/audit-architecture-guards.mjs` 接入 `pnpm test`，执行 Rust 生产代码零 `.unwrap()` 与 TS 内核行数棘轮门禁。
 
 ---
 

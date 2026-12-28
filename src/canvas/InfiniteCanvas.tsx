@@ -53,6 +53,7 @@ import {
   computeViewBoxRenderScale,
 } from '../editor2d/MoleculeSvg';
 import { ReactionDetailFrame } from '../ui/ReactionDetailFrame';
+import { ReactionKineticsPanel } from '../ui/ReactionKineticsPanel';
 import { CbChip, CbDotText } from '../ui/CbChip';
 import { subscribeWidgetPortalHost } from '../ui/widgetPortalHost';
 import {
@@ -439,6 +440,7 @@ export const InfiniteCanvas: React.FC = () => {
   const [showAllSimpleCandidates, setShowAllSimpleCandidates] = useState(false);
   const [showThermoCurve, setShowThermoCurve] = useState(false);
   const [showEnergyProfile, setShowEnergyProfile] = useState(false);
+  const [showKineticsOde, setShowKineticsOde] = useState(false);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'move' | 'pan'>('select');
   type OctantDir = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
   const [moveHoverDir, setMoveHoverDir] = useState<OctantDir | null>(null);
@@ -3140,6 +3142,18 @@ export const InfiniteCanvas: React.FC = () => {
                               )}
                             </button>
                           )}
+                          {(primaryDg !== null || estBarrier !== null || realBarrier !== null) && (
+                            <button
+                              type="button"
+                              onClick={() => setShowKineticsOde((v) => !v)}
+                              className={`border inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium ${
+                                showKineticsOde ? 'cb-block-active' : 'cb-btn-secondary'
+                              }`}
+                              title="展开或收起纯 Rust 刚性动力学 ODE 浓度曲线与温度×时间选择性图谱"
+                            >
+                              动力学 ODE
+                            </button>
+                          )}
                           {activeReportEdge && (
                             <button
                               type="button"
@@ -3370,6 +3384,45 @@ export const InfiniteCanvas: React.FC = () => {
                               );
                             })()}
                           </div>
+                        );
+                      })()}
+
+                      {showKineticsOde && (primaryDg !== null || estBarrier !== null || realBarrier !== null) && (() => {
+                        const mainDg = primaryDg ?? 0;
+                        const mainDagger = realBarrier ?? estBarrier ?? Math.max(25, Math.min(110, 62 + Math.max(0, mainDg) * 0.6));
+                        const odeChannels: Array<{ id: string; label: string; deltaGKjMol: number; deltaGDaggerKjMol: number }> = [
+                          {
+                            id: 'primary',
+                            label: '主通道',
+                            deltaGKjMol: mainDg,
+                            deltaGDaggerKjMol: mainDagger,
+                          },
+                        ];
+                        const alts = lastSandboxReport.stage2Report?.aiCandidates ?? [];
+                        alts.slice(1, 4).forEach((alt, idx) => {
+                          if (typeof alt.deltaGKjMol === 'number' || typeof alt.deltaGDaggerKjMol === 'number') {
+                            odeChannels.push({
+                              id: `alt-${idx}`,
+                              label: (alt.reactionLabel || alt.displayLabel || `竞争 ${idx + 1}`).slice(0, 10),
+                              deltaGKjMol: alt.deltaGKjMol ?? mainDg + 12,
+                              deltaGDaggerKjMol: alt.deltaGDaggerKjMol ?? mainDagger + 14,
+                            });
+                          }
+                        });
+                        if (odeChannels.length === 1) {
+                          odeChannels.push({
+                            id: 'competing-ref',
+                            label: '参考副路径',
+                            deltaGKjMol: mainDg - 18,
+                            deltaGDaggerKjMol: mainDagger + 15,
+                          });
+                        }
+                        return (
+                          <ReactionKineticsPanel
+                            channels={odeChannels}
+                            defaultTempK={usedCond.tempK ?? 298.15}
+                            solventLabel={formatSolventLabelZh(usedCond.solvent, effectiveReportTitle)}
+                          />
                         );
                       })()}
 

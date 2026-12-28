@@ -327,6 +327,80 @@ fn build_force_field_terms(
     }
 }
 
+/// 将前端像素级 2D 坐标（通常 ~40–64 px/键）或退化/过大跨度坐标统一归一化为 Å 量级初值，
+/// 避免 L-BFGS 初始构象炸裂（例如苯环 60 Å 宽导致无法收敛）。
+fn normalized_2d_seed_angstrom(graph: &ChemGraph) -> Vec<[f64; 2]> {
+    let n = graph.atoms.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let id_to_idx: std::collections::HashMap<u32, usize> = graph
+        .atoms
+        .iter()
+        .enumerate()
+        .map(|(i, a)| (a.id, i))
+        .collect();
+
+    let mut bond_sum = 0.0f64;
+    let mut bond_cnt = 0usize;
+    for b in &graph.bonds {
+        if let (Some(&i), Some(&j)) = (id_to_idx.get(&b.from), id_to_idx.get(&b.to)) {
+            let p1 = graph.atoms[i].pos_2d;
+            let p2 = graph.atoms[j].pos_2d;
+            let d = (p2[0] - p1[0]).hypot(p2[1] - p1[1]);
+            if d.is_finite() && d > 1e-4 {
+                bond_sum += d;
+                bond_cnt += 1;
+            }
+        }
+    }
+
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut cx = 0.0f64;
+    let mut cy = 0.0f64;
+    let mut valid_cnt = 0usize;
+    for a in &graph.atoms {
+        let px = a.pos_2d[0];
+        let py = a.pos_2d[1];
+        if px.is_finite() && py.is_finite() {
+            min_x = min_x.min(px);
+            max_x = max_x.max(px);
+            min_y = min_y.min(py);
+            max_y = max_y.max(py);
+            cx += px;
+            cy += py;
+            valid_cnt += 1;
+        }
+    }
+    if valid_cnt > 0 {
+        cx /= valid_cnt as f64;
+        cy /= valid_cnt as f64;
+    }
+    let span = (max_x - min_x).max(max_y - min_y);
+
+    let scale = if bond_cnt > 0 {
+        let avg_bond_2d = bond_sum / bond_cnt as f64;
+        if avg_bond_2d > 3.5 {
+            1.45 / avg_bond_2d
+        } else {
+            return graph.atoms.iter().map(|a| a.pos_2d).collect();
+        }
+    } else if span.is_finite() && span > 12.0 {
+        1.0 / 46.0
+    } else {
+        return graph.atoms.iter().map(|a| a.pos_2d).collect();
+    };
+
+    graph
+        .atoms
+        .iter()
+        .map(|a| [(a.pos_2d[0] - cx) * scale, (a.pos_2d[1] - cy) * scale])
+        .collect()
+}
+
 /// 为分子生成 3D 构象并用 UFF 风格力场 L-BFGS 执行能量最小化（原地填充 `atom.pos_3d`）
 pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conformer3DReport {
     let n = graph.atoms.len();
@@ -349,6 +423,7 @@ pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conform
     let topo = MolTopology::from_graph(graph);
     let rings = perceive_rings_and_aromaticity(graph, &topo);
     let terms = build_force_field_terms(graph, &topo, &rings);
+    let seed_2d = normalized_2d_seed_angstrom(graph);
 
     let mut pos: Vec<[f64; 3]> = Vec::with_capacity(n);
     for (i, atom) in graph.atoms.iter().enumerate() {
@@ -362,7 +437,8 @@ pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conform
                 let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
                 sign * 0.45 * ((i % 3 + 1) as f64 * 0.4)
             };
-            pos.push([atom.pos_2d[0], atom.pos_2d[1], z]);
+            let s2 = seed_2d.get(i).copied().unwrap_or(atom.pos_2d);
+            pos.push([s2[0], s2[1], z]);
         }
     }
 
@@ -409,6 +485,7 @@ pub fn generate_3d_conformers(
     let topo = MolTopology::from_graph(&base_graph);
     let rings = perceive_rings_and_aromaticity(&base_graph, &topo);
     let terms = build_force_field_terms(&base_graph, &topo, &rings);
+    let seed_2d = normalized_2d_seed_angstrom(&base_graph);
     let iters = max_iters.clamp(10, 400);
     let target_count = count.clamp(1, 32);
     let trials = (target_count * 2).min(48);
@@ -428,6 +505,7 @@ pub fn generate_3d_conformers(
         let mut pos: Vec<[f64; 3]> = Vec::with_capacity(n);
         for (i, atom) in base_graph.atoms.iter().enumerate() {
             let is_planar = rings.atom_is_aromatic[i] || topo.max_bond_order[i] >= 2;
+            let s2 = seed_2d.get(i).copied().unwrap_or(atom.pos_2d);
             if t == 0 {
                 if let Some(p3) = atom.pos_3d {
                     pos.push(p3);
@@ -438,7 +516,7 @@ pub fn generate_3d_conformers(
                     } else {
                         sign * 0.45 * ((i % 3 + 1) as f64 * 0.4)
                     };
-                    pos.push([atom.pos_2d[0], atom.pos_2d[1], z]);
+                    pos.push([s2[0], s2[1], z]);
                 }
             } else {
                 let amp_xy = if is_planar { 0.15 } else { 0.55 };
@@ -446,7 +524,7 @@ pub fn generate_3d_conformers(
                 let jx = next_f64(&mut rng_state) * amp_xy;
                 let jy = next_f64(&mut rng_state) * amp_xy;
                 let jz = next_f64(&mut rng_state) * amp_z;
-                pos.push([atom.pos_2d[0] + jx, atom.pos_2d[1] + jy, jz]);
+                pos.push([s2[0] + jx, s2[1] + jy, jz]);
             }
         }
 

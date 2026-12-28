@@ -46,6 +46,11 @@ try {
     cwd: root,
     stdio: 'inherit',
   });
+  // v1.4.0 架构护栏门禁：Rust 生产代码零 .unwrap() + TS 内核行数棘轮
+  execFileSync(process.execPath, [path.join(root, 'scripts', 'audit-architecture-guards.mjs')], {
+    cwd: root,
+    stdio: 'inherit',
+  });
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

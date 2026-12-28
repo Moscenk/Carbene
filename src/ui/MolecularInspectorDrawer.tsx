@@ -36,7 +36,6 @@ import {
 } from '../kernel/physicalStateEngine';
 import {
   analyzeHybridizationVsepr,
-  solveHuckelMO,
 } from '../kernel/quantumEngine';
 import {
   predictSpectroscopy,
@@ -91,7 +90,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
   const setHighlightedAtomIds = useWorkspaceStore((s) => s.setHighlightedAtomIds);
-  const orbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
   const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
   const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
@@ -141,8 +139,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
     }
   }, [pendingExpSpecImport, setPendingExpSpecImport, setInspectorTab]);
 
-  // PhysChem / Orbital / Coordination tab state (molecule-bound only; standalone CFT lives in top Toolbox)
-  const [toolSubTab, setToolSubTab] = useState<'physchem' | 'orbital' | 'coord'>('physchem');
+  // PhysChem naming & alias state (MO/FMO lives in 视图; Coordination/CFT lives in 立体)
   const [copiedSmiles, setCopiedSmiles] = useState(false);
   const [customAliasInput, setCustomAliasInput] = useState('');
   const [aliasSavedHint, setAliasSavedHint] = useState(false);
@@ -178,11 +175,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
     if (!Number.isFinite(mz) || mz <= 1) return [];
     return findFormulaByExactMass(mz, hrmsAdductId, reversePpm);
   }, [reverseMzInput, hrmsAdductId, reversePpm]);
-
-  const huckel = useMemo(
-    () => (activeNode ? solveHuckelMO(activeNode.graph) : null),
-    [activeNode]
-  );
 
   const hybridList = useMemo(
     () => (activeNode ? analyzeHybridizationVsepr(activeNode.graph) : []),
@@ -841,28 +833,17 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
             </div>
           )}
 
-          <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] px-2 py-1 rounded bg-slate-950/70 border border-slate-800 text-slate-400">
-            <span>
-              对称归并引擎：
-              <strong className="cb-text-accent ml-1">
-                {spec.symmetrySource === 'diastereotopic-ocl'
-                  ? 'OpenChemLib 非对映异位 + HOSE 码'
-                  : 'WL 拓扑等价类'}
-              </strong>
-            </span>
+          <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+            <span>提示：悬停或点击下方任意谱峰，2D 分子图对应原子将同步亮起金环。</span>
             {highlightedAtomIds.length > 0 && (
               <button
                 type="button"
                 onClick={() => setHighlightedAtomIds([])}
-                className="cb-text-warn hover:underline"
+                className="cb-text-warn hover:underline shrink-0"
               >
                 清除高亮 ({highlightedAtomIds.length})
               </button>
             )}
-          </div>
-
-          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-            提示：悬停或点击下方任意谱峰，2D 分子图对应原子将同步亮起金环。
           </div>
 
           {specSubTab === 'all' && (
@@ -1142,7 +1123,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
+              <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
                 <div className="p-2 rounded bg-slate-950 border border-slate-800">
                   <div className="text-slate-400">精确单同位素质量</div>
                   <div className="text-slate-100 font-semibold">{hrmsPattern.monoisotopicNeutralMass.toFixed(5)} Da</div>
@@ -1154,10 +1135,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                 <div className="p-2 rounded bg-slate-950 border border-slate-800">
                   <div className="text-slate-400">基峰 (Base Peak)</div>
                   <div className="cb-text-success font-semibold">{hrmsPattern.basePeakMz.toFixed(5)}</div>
-                </div>
-                <div className="p-2 rounded bg-slate-950 border border-slate-800">
-                  <div className="text-slate-400"><CbDotText text="分子式 · 不饱和度 RDB" /></div>
-                  <div className="text-slate-100"><CbDotText text={`${hrmsPattern.formula} · ${hrmsPattern.rdb}`} /></div>
                 </div>
               </div>
 
@@ -1473,38 +1450,101 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
               </div>
             </div>
           )}
+
+          {/* 配位几何与晶体场分析（自「物化」移入「立体」，聚焦空间结构与配位构型） */}
+          {detectedComplex ? (
+            <div className="space-y-2">
+              <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 font-semibold cb-text-accent">
+                    <Gem className="w-3.5 h-3.5" />
+                    配位中心：{detectedComplex.metalSymbol} (#{detectedComplex.metalAtom.id})
+                  </span>
+                  <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
+                    CN = {detectedComplex.cn}
+                  </span>
+                </div>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                  <CbDotText text={`配位原子：${detectedComplex.donorSummary} · 推断构型：`} />
+                  {detectedComplex.detectedGeom === 'octahedral'
+                    ? '八面体 Oh'
+                    : detectedComplex.detectedGeom === 'square_planar'
+                    ? '平面四方 D4h'
+                    : '四面体 Td'}
+                </div>
+              </div>
+              {detectedComplex.isClosedShellD10 ? (
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                  {detectedComplex.metalSymbol} 为 d¹⁰ 满壳层金属中心（CFSE = 0，抗磁性 μ = 0 BM，无 d–d 跃迁显色）。
+                </div>
+              ) : detectedComplex.analysis ? (
+                <>
+                  <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-3">
+                    <div
+                      className="w-12 h-12 rounded-full border-2 border-slate-600 shrink-0 shadow-inner"
+                      style={{ backgroundColor: detectedComplex.analysis.observedColorHex }}
+                    />
+                    <div className="space-y-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                      <div className="font-semibold text-slate-100">
+                        <CbDotText text={`${detectedComplex.detectedMetalSpec?.label} · ${detectedComplex.detectedLigandSpec.formula} 估算：${detectedComplex.analysis.observedColorName} (${detectedComplex.analysis.spinState})`} />
+                      </div>
+                      <div className="font-mono cb-text-accent">
+                        <CbDotText text={`Δ = ${detectedComplex.analysis.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ ${detectedComplex.analysis.lambdaAbsNm ? `${detectedComplex.analysis.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}`} />
+                      </div>
+                      <div className="font-mono text-slate-400">
+                        <CbDotText text={`μ = ${detectedComplex.analysis.magneticMomentBM.toFixed(2)} BM · JT: ${detectedComplex.analysis.jahnTeller}`} />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
+                    <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-text-success">
+                      CFSE = {detectedComplex.analysis.cfseFormulaText} ({detectedComplex.analysis.cfseKjMol.toFixed(1)} kJ/mol)
+                    </div>
+                    <div className="space-y-1 pt-1">
+                      {detectedComplex.analysis.levels.map((lv) => (
+                        <div
+                          key={lv.label}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          <span className="cb-text-accent">{lv.label}</span>
+                          <span className="text-slate-400">
+                            {lv.energyRelDeltaO >= 0 ? `+${lv.energyRelDeltaO.toFixed(2)}` : lv.energyRelDeltaO.toFixed(2)} Δ₀
+                          </span>
+                          <span className="cb-text-warn">
+                            {lv.slotElectrons.map((occ) => (occ === 2 ? '[↑↓]' : occ === 1 ? '[↑ ]' : '[  ]')).join(' ')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                  已识别重过渡金属 {detectedComplex.metalSymbol}（4d/5d 元素通常呈现大分裂能低自旋配位）；精细 3d 参数模拟可在顶部「工具箱 → 晶体场 CFT 独立计算器」中演练。
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+              <span>当前分子不含过渡金属配位中心</span>
+              <button
+                type="button"
+                onClick={() => openQuantumModal('cft')}
+                className="inline-flex items-center gap-1 cb-text-accent hover:underline shrink-0"
+              >
+                <Wrench className="w-3 h-3" />
+                晶体场 CFT
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Tab 2 (物化): Molecule-bound PhysChem/Naming/pKa, Quantum HMO/FMO, and Coordination Detection */}
+      {/* Tab 2 (物化): Scalar molecular properties, naming/IUPAC, phase ruler, pKa & microspecies */}
       {inspectorTab === 'tools' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
-          <div className="p-2 border-b border-slate-800 bg-slate-950/50 shrink-0">
-            <div className="cb-seg-group w-full flex">
-            {(
-              [
-                { id: 'physchem', label: '理化/pKa', icon: <Activity className="w-3 h-3" /> },
-                { id: 'orbital', label: '量化/轨道', icon: <Orbit className="w-3 h-3" /> },
-                { id: 'coord', label: '配位分析', icon: <Gem className="w-3 h-3" /> },
-              ] as const
-            ).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setToolSubTab(s.id)}
-                className={`flex-1 inline-flex items-center justify-center gap-1 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] ${
-                  toolSubTab === s.id ? 'cb-seg-active' : 'cb-seg-item'
-                }`}
-              >
-                {s.icon}
-                {s.label}
-              </button>
-            ))}
-            </div>
-          </div>
-
           <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
-            {toolSubTab === 'physchem' && (
+            <>
               <>
                 {activeNode && summary ? (
                   <>
@@ -1775,6 +1815,20 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                         </div>
                       );
                     })()}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrbitalOverlay3D('homo');
+                        setInspectorTab('3d');
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:border-slate-600 transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Orbit className="w-3.5 h-3.5 cb-text-accent" />
+                        全价电子 EHT 分子轨道与能级阶梯已集成至「视图」
+                      </span>
+                      <span className="cb-text-accent font-medium shrink-0">查看 →</span>
+                    </button>
                   </>
                 ) : (
                   <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400">
@@ -1782,191 +1836,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                   </div>
                 )}
               </>
-            )}
-
-            {toolSubTab === 'orbital' && (
-              <>
-                {!activeNode || !huckel ? (
-                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400">
-                    请先选中分子节点以计算 Hückel 前线分子轨道 (HOMO / LUMO)。
-                  </div>
-                ) : (
-                  <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-100">Hückel 分子轨道 (HMO/FMO)</span>
-                      {huckel.hasPiSystem && (
-                        <div className="flex gap-1">
-                          {(['none', 'homo', 'lumo'] as const).map((m) => (
-                            <button
-                              key={m}
-                              type="button"
-                              onClick={() => {
-                                setOrbitalOverlay3D(m);
-                                if (m !== 'none') setInspectorTab('3d');
-                              }}
-                              className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
-                                orbitalOverlay3D === m
-                                  ? 'cb-block-active'
-                                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                              }`}
-                              title="在 3D 视窗渲染真实体积波函数等值面"
-                            >
-                              {m === 'none' ? '关' : `3D ${m.toUpperCase()}`}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    {!huckel.hasPiSystem ? (
-                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">{huckel.aromaticityNote}</div>
-                    ) : (
-                      <>
-                        <div className="grid grid-cols-2 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-                          <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">HOMO–LUMO 能隙</div>
-                            <div className="cb-text-success">
-                              {huckel.homoLumoGapBeta !== null
-                                ? `${huckel.homoLumoGapBeta.toFixed(2)} |β| (${huckel.homoLumoGapEv?.toFixed(1)} eV)`
-                                : '—'}
-                            </div>
-                          </div>
-                          <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">π 离域能</div>
-                            <div className="cb-text-warn">
-                              {huckel.delocalizationEnergyBeta.toFixed(2)} |β|
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">{huckel.aromaticityNote}</div>
-                        <div className="max-h-56 overflow-y-auto space-y-1">
-                          {[...huckel.orbitals].reverse().map((o) => (
-                            <div
-                              key={o.index}
-                              className={`flex items-center justify-between px-2 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono border ${
-                                o.label === 'HOMO' || o.label === 'SOMO'
-                                  ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
-                                  : o.label === 'LUMO'
-                                    ? 'cb-bg-kinetics-soft cb-border-kinetics-soft cb-text-kinetics'
-                                    : 'bg-slate-900 border-slate-800 text-slate-400'
-                              }`}
-                            >
-                              <span>
-                                ψ{o.index} ({o.label})
-                              </span>
-                              <span>
-                                α {o.xBeta >= 0 ? `+${o.xBeta.toFixed(2)}` : o.xBeta.toFixed(2)}β
-                              </span>
-                              <span className="cb-text-warn">
-                                {o.occupancy === 2 ? '↑↓' : o.occupancy === 1 ? '↑' : '—'}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-
-            {toolSubTab === 'coord' && (
-              <>
-                {!activeNode ? (
-                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400">
-                    请先选中分子节点或中间体。
-                  </div>
-                ) : !detectedComplex ? (
-                  <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-                    <div className="font-semibold text-slate-200">
-                      当前分子不含过渡金属配位中心
-                    </div>
-                    <p className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
-                      「{activeNode.title}」未检出 d 区过渡金属原子（Ti–Cu / Pd / Pt / Ru 等），因此不适用晶体场分裂（CFT）分析。如需自由演练过渡金属配合物的 d 轨道分裂与溶液显色，请使用顶部工具箱中的晶体场 CFT 计算器。
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => openQuantumModal('cft')}
-                      className="cb-btn-secondary px-2.5 py-1 rounded inline-flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]"
-                    >
-                      <Wrench className="w-3 h-3" />
-                      <CbDotText text="打开顶部工具箱 · 晶体场 CFT" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold cb-text-accent">
-                          检测到配位中心：{detectedComplex.metalSymbol} (#{detectedComplex.metalAtom.id})
-                        </span>
-                        <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
-                          CN = {detectedComplex.cn}
-                        </span>
-                      </div>
-                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                        <CbDotText text={`配位原子：${detectedComplex.donorSummary} · 推断构型：`} />
-                        {detectedComplex.detectedGeom === 'octahedral'
-                          ? '八面体 Oh'
-                          : detectedComplex.detectedGeom === 'square_planar'
-                          ? '平面四方 D4h'
-                          : '四面体 Td'}
-                      </div>
-                    </div>
-
-                    {detectedComplex.isClosedShellD10 ? (
-                      <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                        {detectedComplex.metalSymbol} 为 d¹⁰ 满壳层金属中心（CFSE = 0，抗磁性 μ = 0 BM，无 d–d 跃迁显色）。
-                      </div>
-                    ) : detectedComplex.analysis ? (
-                      <>
-                        <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-3">
-                          <div
-                            className="w-12 h-12 rounded-full border-2 border-slate-600 shrink-0 shadow-inner"
-                            style={{ backgroundColor: detectedComplex.analysis.observedColorHex }}
-                          />
-                          <div className="space-y-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                            <div className="font-semibold text-slate-100">
-                              <CbDotText text={`${detectedComplex.detectedMetalSpec?.label} · ${detectedComplex.detectedLigandSpec.formula} 估算：${detectedComplex.analysis.observedColorName} (${detectedComplex.analysis.spinState})`} />
-                            </div>
-                            <div className="font-mono cb-text-accent">
-                              <CbDotText text={`Δ = ${detectedComplex.analysis.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ ${detectedComplex.analysis.lambdaAbsNm ? `${detectedComplex.analysis.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}`} />
-                            </div>
-                            <div className="font-mono text-slate-400">
-                              <CbDotText text={`μ = ${detectedComplex.analysis.magneticMomentBM.toFixed(2)} BM · JT: ${detectedComplex.analysis.jahnTeller}`} />
-                            </div>
-                          </div>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
-                          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-text-success">
-                            CFSE = {detectedComplex.analysis.cfseFormulaText} ({detectedComplex.analysis.cfseKjMol.toFixed(1)} kJ/mol)
-                          </div>
-                          <div className="space-y-1 pt-1">
-                            {detectedComplex.analysis.levels.map((lv) => (
-                              <div
-                                key={lv.label}
-                                className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
-                              >
-                                <span className="cb-text-accent">{lv.label}</span>
-                                <span className="text-slate-400">
-                                  {lv.energyRelDeltaO >= 0 ? `+${lv.energyRelDeltaO.toFixed(2)}` : lv.energyRelDeltaO.toFixed(2)} Δ₀
-                                </span>
-                                <span className="cb-text-warn">
-                                  {lv.slotElectrons.map((occ) => (occ === 2 ? '[↑↓]' : occ === 1 ? '[↑ ]' : '[  ]')).join(' ')}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </>
-                    ) : (
-                      <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                        已识别重过渡金属 {detectedComplex.metalSymbol}（4d/5d 元素通常呈现大分裂能低自旋配位）；精细 3d 参数模拟可在顶部「工具箱 → 晶体场 CFT 独立计算器」中演练。
-                      </div>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
+            </>
           </div>
         </div>
       )}

@@ -14,6 +14,9 @@ use chem_core::{
     MolTopology, ReactionSession, RingInfo, VbtSaltRequest, estimate_physchem,
     estimate_vbt_salt_thermo, generate_generic_graph_reactions, generate_iupac_name,
     run_reaction_engine_v2, step_reaction_session, EngineReactionRequest,
+    analyze_delocalized_pi_core, compute_condition_selectivity_map, compute_eht_mo_grid,
+    format_mo_grid_as_cube, pack_mo_grid_f32, solve_eht_orbitals, solve_reaction_kinetics_ode,
+    ConditionMapRequest, KineticsOdeRequest,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -494,4 +497,60 @@ pub fn step_reaction_session_json(session_json: &str, patches_json: &str) -> Res
     let patches: Vec<EvidencePatch> = serde_json::from_str(patches_json).map_err(to_js_err)?;
     let res = step_reaction_session(session, &patches);
     serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// 纯 Rust 全价层 EHT 分子轨道求解器（能量本征值 + 原子贡献 + HOMO/LUMO）。
+#[wasm_bindgen]
+pub fn solve_eht_orbitals_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let rep = solve_eht_orbitals(&graph).map_err(to_js_err)?;
+    serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 零拷贝 Float32Array 3D 分子轨道体素网格（前 10 float 为元数据头，其后为 nx*ny*nz 体素值）。
+#[wasm_bindgen]
+pub fn compute_eht_mo_grid_f32(
+    graph_json: &str,
+    orbital_index: usize,
+    grid_n: usize,
+) -> Result<Vec<f32>, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let grid = compute_eht_mo_grid(&graph, orbital_index, grid_n).map_err(to_js_err)?;
+    Ok(pack_mo_grid_f32(&grid))
+}
+
+/// 纯 Rust EHT 分子轨道 Gaussian .cube 文本输出（供 3Dmol.js addVolumetricData 直接渲染）。
+#[wasm_bindgen]
+pub fn compute_eht_mo_cube_json(
+    graph_json: &str,
+    orbital_index: usize,
+    grid_n: usize,
+) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let grid = compute_eht_mo_grid(&graph, orbital_index, grid_n).map_err(to_js_err)?;
+    Ok(format_mo_grid_as_cube(&grid))
+}
+
+/// 纯 Rust 刚性反应动力学 ODE（可逆平行反应网络 A ⇌ P_i，质量严格守恒、无条件正定）。
+#[wasm_bindgen]
+pub fn solve_reaction_kinetics_ode_json(req_json: &str) -> Result<String, JsValue> {
+    let req: KineticsOdeRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let res = solve_reaction_kinetics_ode(&req);
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// 纯 Rust 温度 × 时间 二维条件选择性热力图。
+#[wasm_bindgen]
+pub fn compute_condition_selectivity_map_json(req_json: &str) -> Result<String, JsValue> {
+    let req: ConditionMapRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let res = compute_condition_selectivity_map(&req);
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// 纯 Rust 广义大 Clar 与离域 π 体系核心分析器（与桌面端同源单一事实来源）。
+#[wasm_bindgen]
+pub fn analyze_delocalized_pi_core_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let rep = analyze_delocalized_pi_core(&graph);
+    serde_json::to_string(&rep).map_err(to_js_err)
 }

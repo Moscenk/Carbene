@@ -67,6 +67,30 @@ export function chem_core_version(): string;
  * P3 Sans-I/O `ReactionSession` 单步推进导出（输入会话状态 + 可选证据补丁，返回新状态与下一步指令）。
  */
 export function step_reaction_session_json(session_json: string, patches_json: string): string;
+/**
+ * 纯 Rust 全价层 EHT 分子轨道求解器（能量本征值 + 原子贡献 + HOMO/LUMO）。
+ */
+export function solve_eht_orbitals_json(graph_json: string): string;
+/**
+ * 零拷贝 Float32Array 3D 分子轨道体素网格（前 10 float 为元数据头，其后为 nx*ny*nz 体素值）。
+ */
+export function compute_eht_mo_grid_f32(graph_json: string, orbital_index: number, grid_n: number): Float32Array;
+/**
+ * 纯 Rust EHT 分子轨道 Gaussian .cube 文本输出（供 3Dmol.js addVolumetricData 直接渲染）。
+ */
+export function compute_eht_mo_cube_json(graph_json: string, orbital_index: number, grid_n: number): string;
+/**
+ * 纯 Rust 刚性反应动力学 ODE（可逆平行反应网络 A ⇌ P_i，质量严格守恒、无条件正定）。
+ */
+export function solve_reaction_kinetics_ode_json(req_json: string): string;
+/**
+ * 纯 Rust 温度 × 时间 二维条件选择性热力图。
+ */
+export function compute_condition_selectivity_map_json(req_json: string): string;
+/**
+ * 纯 Rust 广义大 Clar 与离域 π 体系核心分析器（与桌面端同源单一事实来源）。
+ */
+export function analyze_delocalized_pi_core_json(graph_json: string): string;
 export function analyze_graph_json(graph_json: string, perceive_h: boolean): string;
 export function run_curved_arrows_json(reactant_json: string, arrows_json: string): string;
 export function assign_cip_json(graph_json: string): string;
@@ -109,6 +133,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
   readonly __wbg_wasmmolcontext_free: (a: number, b: number) => void;
+  readonly analyze_delocalized_pi_core_json: (a: number, b: number) => [number, number, number, number];
   readonly analyze_graph_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly analyze_workstation_json: (a: number, b: number) => [number, number, number, number];
   readonly apply_smirks_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
@@ -116,7 +141,10 @@ export interface InitOutput {
   readonly batch_smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly canonicalize_tautomer_json: (a: number, b: number) => [number, number, number, number];
   readonly chem_core_version: () => [number, number];
+  readonly compute_condition_selectivity_map_json: (a: number, b: number) => [number, number, number, number];
   readonly compute_ecfp4_tanimoto_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+  readonly compute_eht_mo_cube_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly compute_eht_mo_grid_f32: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly compute_extended_descriptors_json: (a: number, b: number) => [number, number, number, number];
   readonly convert_projection_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
   readonly create_reaction_session_json: (a: number, b: number) => [number, number, number, number];
@@ -150,7 +178,9 @@ export interface InitOutput {
   readonly run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly run_reaction_engine_v2_json: (a: number, b: number) => [number, number, number, number];
   readonly smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+  readonly solve_eht_orbitals_json: (a: number, b: number) => [number, number, number, number];
   readonly solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
+  readonly solve_reaction_kinetics_ode_json: (a: number, b: number) => [number, number, number, number];
   readonly step_reaction_session_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
   readonly wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];

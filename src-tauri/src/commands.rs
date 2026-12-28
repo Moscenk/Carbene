@@ -1215,6 +1215,42 @@ pub fn chem_estimate_physchem(graph: chem_core::ChemGraph) -> chem_core::Physche
 }
 
 #[tauri::command]
+pub fn chem_solve_eht_orbitals(graph: chem_core::ChemGraph) -> Result<chem_core::EhtMoReport, String> {
+    chem_core::solve_eht_orbitals(&graph)
+}
+
+#[tauri::command]
+pub fn chem_compute_eht_mo_cube(
+    graph: chem_core::ChemGraph,
+    orbital_index: usize,
+    grid_n: usize,
+) -> Result<String, String> {
+    let grid = chem_core::compute_eht_mo_grid(&graph, orbital_index, grid_n)?;
+    Ok(chem_core::format_mo_grid_as_cube(&grid))
+}
+
+#[tauri::command]
+pub fn chem_solve_reaction_kinetics_ode(
+    req: chem_core::KineticsOdeRequest,
+) -> chem_core::KineticsOdeResult {
+    chem_core::solve_reaction_kinetics_ode(&req)
+}
+
+#[tauri::command]
+pub fn chem_compute_condition_selectivity_map(
+    req: chem_core::ConditionMapRequest,
+) -> chem_core::ConditionMapResult {
+    chem_core::compute_condition_selectivity_map(&req)
+}
+
+#[tauri::command]
+pub fn chem_analyze_delocalized_pi_core(
+    graph: chem_core::ChemGraph,
+) -> chem_core::DelocalizedPiCoreReport {
+    chem_core::analyze_delocalized_pi_core(&graph)
+}
+
+#[tauri::command]
 pub fn chem_run_reaction_engine_v2(
     app: AppHandle,
     req: chem_core::EngineReactionRequest,
