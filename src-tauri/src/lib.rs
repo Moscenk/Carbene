@@ -176,6 +176,7 @@ pub fn run() {
             commands::chem_solve_reaction_kinetics_ode,
             commands::chem_compute_condition_selectivity_map,
             commands::chem_analyze_delocalized_pi_core,
+            commands::chem_analyze_bimolecular_fmo,
             commands::chem_run_reaction_engine_v2,
             commands::chem_build_aligned_complex_xyz,
             commands::solve_inorganic_equilibrium,

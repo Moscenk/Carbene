@@ -2005,11 +2005,37 @@ function cleanSingleComponent2DWithOcl(
         return false;
       }
     };
+    const strictParityOnly = (cand: Record<number, [number, number]>): boolean => {
+      try {
+        const testMol = mol.getCompactCopy();
+        for (let i = 0; i < nOrigAtoms; i++) {
+          const aid = origAtomIdsByIdx[i];
+          const p = cand[aid];
+          if (!p) return false;
+          testMol.setAtomX(i, p[0] / TARGET_BOND_PX);
+          testMol.setAtomY(i, p[1] / TARGET_BOND_PX);
+        }
+        for (let bi = 0; bi < nOrigBonds; bi++) {
+          testMol.setBondType(bi, postInventBondTypes[bi]);
+        }
+        testMol.ensureHelperArrays(MoleculeClass.cHelperParities);
+        for (let i = 0; i < nOrigAtoms; i++) {
+          if (testMol.getAtomParity(i) !== origAtomParities[i]) return false;
+        }
+        for (let bi = 0; bi < nOrigBonds; bi++) {
+          if (testMol.getBondParity(bi) !== origBondParities[bi]) return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, out, parityVerifier);
     const compactedChain = compactLongChain2DLayout(atoms, bonds, out, parityVerifier);
+    const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, out, TARGET_BOND_PX, strictParityOnly);
     const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, out, BOND_LEN, parityVerifier);
     const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, out, parityVerifier);
-    if (refinedRings || compactedChain || foldedU || flippedZigzag) {
+    if (refinedRings || compactedChain || unfoldedSteric || foldedU || flippedZigzag) {
       const nPts = Object.values(out);
       const rMinX = Math.min(...nPts.map((p) => p[0]));
       const rMaxX = Math.max(...nPts.map((p) => p[0]));
@@ -2150,11 +2176,37 @@ export function refineOclMolecule2DLayout(
     }
   };
 
+  const strictParityOnly = (cand: Record<number, [number, number]>): boolean => {
+    try {
+      const testMol = mol.getCompactCopy();
+      for (let i = 0; i < n; i++) {
+        const p = cand[i + 1];
+        if (!p) return false;
+        testMol.setAtomX(i, p[0] / 46);
+        testMol.setAtomY(i, p[1] / 46);
+      }
+      for (let bi = 0; bi < m; bi++) {
+        testMol.setBondType(bi, origBondTypes[bi]);
+      }
+      testMol.ensureHelperArrays(MoleculeClass.cHelperParities);
+      for (let i = 0; i < n; i++) {
+        if (testMol.getAtomParity(i) !== origAtomParities[i]) return false;
+      }
+      for (let bi = 0; bi < m; bi++) {
+        if (testMol.getBondParity(bi) !== origBondParities[bi]) return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, coords, parityVerifier);
   const compactedChain = compactLongChain2DLayout(atoms, bonds, coords, parityVerifier);
+  const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, coords, 46, strictParityOnly);
   const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, coords, BOND_LEN, parityVerifier);
   const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, coords, parityVerifier);
-  if (!refinedRings && !compactedChain && !foldedU && !flippedZigzag) return false;
+  if (!refinedRings && !compactedChain && !unfoldedSteric && !foldedU && !flippedZigzag) return false;
 
   for (let i = 0; i < n; i++) {
     const p = coords[i + 1];
@@ -2172,6 +2224,481 @@ export function refineOclMolecule2DLayout(
  * 若某 sp² 中心原子同时连接两个单键 (u1, u2) 与一个端基双键 (=O / =S / =NH)，
  * 将端基双键严格摆放到 -(u1 + u2)/||u1 + u2|| 方向，消除 60° 挤压或共线台阶。
  */
+/**
+ * 通用 2D 空间位阻重叠展开器（解决 BINAP、联芳基、大位阻膦配体等 OCL 初始排版严重叠压问题）：
+ * - 对所有无环单键（桥边）执行刚性子图变换（沿键轴镜像翻转 180° 二面角、绕端原子旋转展开与小幅张角）；
+ * - 保持子图内部全部键长与环几何完全不变；
+ * - 每次接受候选前经 parityVerifier 严格核验 (R)/(S) 与 (E)/(Z) 构型零偏差，并阻止键角 < 70°。
+ */
+export function resolveStericOverlaps2D(
+  atoms: Array<{ id: number; atomic_num: number }>,
+  bonds: Array<{ from: number; to: number; order: number }>,
+  coords: Record<number, [number, number]>,
+  bondLen = BOND_LEN,
+  parityVerifier?: (cand: Record<number, [number, number]>) => boolean
+): boolean {
+  const heavyAtoms = atoms.filter((a) => a.atomic_num > 1 && coords[a.id]);
+  if (heavyAtoms.length < 6 || heavyAtoms.length > 140) return false;
+
+  const heavyIds = heavyAtoms.map((a) => a.id);
+  const heavySet = new Set(heavyIds);
+  const adj = new Map<number, Array<{ to: number; order: number }>>();
+  const allAdj = new Map<number, number[]>();
+  for (const a of atoms) allAdj.set(a.id, []);
+  for (const id of heavyIds) adj.set(id, []);
+  const heavyBonds: Array<{ u: number; v: number; order: number }> = [];
+  for (const b of bonds) {
+    if (allAdj.has(b.from) && allAdj.has(b.to)) {
+      allAdj.get(b.from)!.push(b.to);
+      allAdj.get(b.to)!.push(b.from);
+    }
+    if (heavySet.has(b.from) && heavySet.has(b.to)) {
+      adj.get(b.from)!.push({ to: b.to, order: b.order });
+      adj.get(b.to)!.push({ to: b.from, order: b.order });
+      heavyBonds.push({ u: b.from, v: b.to, order: b.order });
+    }
+  }
+
+  // Precompute 1-2 and 1-3 topological neighbor sets for heavy atoms
+  const n12 = new Map<number, Set<number>>();
+  const n13 = new Map<number, Set<number>>();
+  for (const id of heavyIds) {
+    const s1 = new Set((adj.get(id) ?? []).map((e) => e.to));
+    n12.set(id, s1);
+    const s2 = new Set<number>();
+    for (const mid of s1) {
+      for (const e2 of adj.get(mid) ?? []) {
+        if (e2.to !== id && !s1.has(e2.to)) s2.add(e2.to);
+      }
+    }
+    n13.set(id, s2);
+  }
+
+  const segCross = (
+    ax: number, ay: number, bx: number, by: number,
+    cx: number, cy: number, dx: number, dy: number
+  ): boolean => {
+    const ccw = (p1x: number, p1y: number, p2x: number, p2y: number, p3x: number, p3y: number) =>
+      (p3y - p1y) * (p2x - p1x) - (p2y - p1y) * (p3x - p1x);
+    const d1 = ccw(ax, ay, bx, by, cx, cy);
+    const d2 = ccw(ax, ay, bx, by, dx, dy);
+    const d3 = ccw(cx, cy, dx, dy, ax, ay);
+    const d4 = ccw(cx, cy, dx, dy, bx, by);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  };
+
+  const thresh13 = 0.65 * bondLen;
+  const thresh14 = 0.82 * bondLen;
+  const threshSevere = 0.45 * bondLen;
+
+  const pairPenalty = (u: number, v: number, c: Record<number, [number, number]>): number => {
+    if (n12.get(u)?.has(v)) return 0;
+    const pu = c[u];
+    const pv = c[v];
+    if (!pu || !pv) return 0;
+    const d = Math.hypot(pu[0] - pv[0], pu[1] - pv[1]);
+    const thresh = n13.get(u)?.has(v) ? thresh13 : thresh14;
+    if (d >= thresh) return 0;
+    const ratio = (thresh - d) / Math.max(1e-4, bondLen);
+    let pen = ratio * ratio * 120;
+    if (d < threshSevere) pen += 180;
+    return pen;
+  };
+
+  const overlapPenalty = (c: Record<number, [number, number]>): number => {
+    let total = 0;
+    for (let i = 0; i < heavyIds.length; i++) {
+      const u = heavyIds[i];
+      for (let j = i + 1; j < heavyIds.length; j++) {
+        total += pairPenalty(u, heavyIds[j], c);
+      }
+    }
+    for (let i = 0; i < heavyBonds.length; i++) {
+      const b1 = heavyBonds[i];
+      const p1 = c[b1.u];
+      const p2 = c[b1.v];
+      if (!p1 || !p2) continue;
+      for (let j = i + 1; j < heavyBonds.length; j++) {
+        const b2 = heavyBonds[j];
+        if (b1.u === b2.u || b1.u === b2.v || b1.v === b2.u || b1.v === b2.v) continue;
+        const p3 = c[b2.u];
+        const p4 = c[b2.v];
+        if (!p3 || !p4) continue;
+        if (segCross(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1], p4[0], p4[1])) {
+          total += 140;
+        }
+      }
+    }
+    return total;
+  };
+
+  let curPenalty = overlapPenalty(coords);
+  if (curPenalty < 5) return false;
+
+  // Find all acyclic single bonds (bridge edges)
+  interface BridgeCut {
+    u: number;
+    v: number;
+    sideBHeavy: number[];
+    sideBMoveAll: number[];
+    sideBSet: Set<number>;
+    sideAHeavy: number[];
+  }
+  const bridges: BridgeCut[] = [];
+  for (const b of heavyBonds) {
+    if (b.order !== 1) continue;
+    // BFS from b.v without crossing (b.u, b.v)
+    const visited = new Set<number>([b.v]);
+    const queue = [b.v];
+    let hitU = false;
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const e of adj.get(cur) ?? []) {
+        if ((cur === b.v && e.to === b.u) || (cur === b.u && e.to === b.v)) continue;
+        if (e.to === b.u) {
+          hitU = true;
+          break;
+        }
+        if (!visited.has(e.to)) {
+          visited.add(e.to);
+          queue.push(e.to);
+        }
+      }
+      if (hitU) break;
+    }
+    if (hitU) continue;
+    const comp1 = Array.from(visited);
+    const comp2 = heavyIds.filter((id) => !visited.has(id));
+    if (comp1.length < 2 && comp2.length < 2) continue;
+    let u = b.u;
+    let v = b.v;
+    let sideBHeavy = comp1;
+    let sideAHeavy = comp2;
+    if (comp2.length < comp1.length) {
+      u = b.v;
+      v = b.u;
+      sideBHeavy = comp2;
+      sideAHeavy = comp1;
+    }
+    // Skip leaf bonds (no substituent to swing)
+    if (sideBHeavy.length < 2) continue;
+    const sideBSet = new Set(sideBHeavy);
+    const moveSet = new Set(sideBHeavy);
+    // Attach any explicit H bonded to sideBHeavy
+    for (const hid of sideBHeavy) {
+      for (const nb of allAdj.get(hid) ?? []) {
+        if (!heavySet.has(nb) && coords[nb]) moveSet.add(nb);
+      }
+    }
+    bridges.push({
+      u,
+      v,
+      sideBHeavy,
+      sideBMoveAll: Array.from(moveSet),
+      sideBSet,
+      sideAHeavy,
+    });
+  }
+  if (bridges.length === 0) return false;
+
+  const angleDiffMin = (ang: number, others: number[]): number => {
+    let best = Math.PI;
+    for (const o of others) {
+      let d = Math.abs(ang - o) % (Math.PI * 2);
+      if (d > Math.PI) d = Math.PI * 2 - d;
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  const minIncidentAngleOk = (
+    c: Record<number, [number, number]>,
+    centerId: number,
+    minDeg = 70
+  ): boolean => {
+    const pc = c[centerId];
+    if (!pc) return true;
+    const nbs = adj.get(centerId) ?? [];
+    if (nbs.length < 2) return true;
+    const angs = nbs
+      .map((e) => c[e.to])
+      .filter((p): p is [number, number] => Boolean(p))
+      .map((p) => Math.atan2(p[1] - pc[1], p[0] - pc[0]));
+    const minRad = (minDeg * Math.PI) / 180;
+    for (let i = 0; i < angs.length; i++) {
+      for (let j = i + 1; j < angs.length; j++) {
+        let d = Math.abs(angs[i] - angs[j]) % (Math.PI * 2);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        if (d < minRad) return false;
+      }
+    }
+    return true;
+  };
+
+  const rotatePt = (
+    px: number, py: number, ox: number, oy: number, cosA: number, sinA: number
+  ): [number, number] => {
+    const dx = px - ox;
+    const dy = py - oy;
+    return [ox + dx * cosA - dy * sinA, oy + dx * sinA + dy * cosA];
+  };
+
+  const reflectPtAcrossLine = (
+    px: number, py: number, ax: number, ay: number, ux: number, uy: number
+  ): [number, number] => {
+    const dx = px - ax;
+    const dy = py - ay;
+    const dot = dx * ux + dy * uy;
+    const rx = 2 * dot * ux - dx;
+    const ry = 2 * dot * uy - dy;
+    return [ax + rx, ay + ry];
+  };
+
+  const cutClashScore = (cut: BridgeCut, c: Record<number, [number, number]>): number => {
+    let s = 0;
+    for (const a of cut.sideAHeavy) {
+      for (const b of cut.sideBHeavy) {
+        s += pairPenalty(a, b, c);
+      }
+    }
+    for (const b1 of heavyBonds) {
+      const b1InB = cut.sideBSet.has(b1.u) && cut.sideBSet.has(b1.v);
+      const b1InA = !cut.sideBSet.has(b1.u) && !cut.sideBSet.has(b1.v);
+      if (!b1InB && !b1InA) continue;
+      if (!b1InB) continue;
+      const p1 = c[b1.u];
+      const p2 = c[b1.v];
+      if (!p1 || !p2) continue;
+      for (const b2 of heavyBonds) {
+        const b2InA = !cut.sideBSet.has(b2.u) && !cut.sideBSet.has(b2.v);
+        if (!b2InA) continue;
+        const p3 = c[b2.u];
+        const p4 = c[b2.v];
+        if (!p3 || !p4) continue;
+        if (segCross(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1], p4[0], p4[1])) {
+          s += 140;
+        }
+      }
+    }
+    return s;
+  };
+
+  let changed = false;
+  const maxPasses = 4;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    if (curPenalty < 1.0) break;
+    let passImproved = false;
+
+    const scoredCuts = bridges
+      .map((cut) => ({ cut, clash: cutClashScore(cut, coords) }))
+      .filter((x) => x.clash > 1)
+      .sort((a, b) => b.clash - a.clash);
+
+    for (const { cut } of scoredCuts) {
+      const pu = coords[cut.u];
+      const pv = coords[cut.v];
+      if (!pu || !pv) continue;
+      const bdx = pv[0] - pu[0];
+      const bdy = pv[1] - pu[1];
+      const blen = Math.hypot(bdx, bdy);
+      if (blen < 1e-4) continue;
+      const ux = bdx / blen;
+      const uy = bdy / blen;
+
+      const uOtherAngles = (adj.get(cut.u) ?? [])
+        .filter((e) => e.to !== cut.v && coords[e.to])
+        .map((e) => Math.atan2(coords[e.to][1] - pu[1], coords[e.to][0] - pu[0]));
+      const baseUvAngle = Math.atan2(bdy, bdx);
+
+      const candidates: Array<Record<number, [number, number]>> = [];
+
+      const makeCandidate = (
+        transform: (id: number, px: number, py: number) => [number, number]
+      ): Record<number, [number, number]> => {
+        const next: Record<number, [number, number]> = { ...coords };
+        for (const id of cut.sideBMoveAll) {
+          const p = coords[id];
+          if (!p) continue;
+          const np = transform(id, p[0], p[1]);
+          next[id] = [Math.round(np[0] * 100) / 100, Math.round(np[1] * 100) / 100];
+        }
+        return next;
+      };
+
+      // 1. Axis reflection (180° dihedral flip across u->v)
+      candidates.push(makeCandidate((_id, px, py) => reflectPtAcrossLine(px, py, pu[0], pu[1], ux, uy)));
+
+      // 2. Axis reflection + small splay around u (±15°, ±30°)
+      for (const deg of [-30, -15, 15, 30]) {
+        const rad = (deg * Math.PI) / 180;
+        if (uOtherAngles.length > 0 && angleDiffMin(baseUvAngle + rad, uOtherAngles) < (75 * Math.PI) / 180) continue;
+        const cA = Math.cos(rad);
+        const sA = Math.sin(rad);
+        candidates.push(
+          makeCandidate((_id, px, py) => {
+            const [rx, ry] = reflectPtAcrossLine(px, py, pu[0], pu[1], ux, uy);
+            return rotatePt(rx, ry, pu[0], pu[1], cA, sA);
+          })
+        );
+      }
+
+      // 3. Subtree swivel around v (keep v fixed, swing B \ {v})
+      for (const deg of [-150, -120, -90, -60, -40, -20, 20, 40, 60, 90, 120, 150, 180]) {
+        const rad = (deg * Math.PI) / 180;
+        const cA = Math.cos(rad);
+        const sA = Math.sin(rad);
+        candidates.push(
+          makeCandidate((id, px, py) => (id === cut.v ? [px, py] : rotatePt(px, py, pv[0], pv[1], cA, sA)))
+        );
+      }
+
+      // 4. Bond splay around u (±15°, ±30°, ±45°)
+      for (const deg of [-45, -30, -15, 15, 30, 45]) {
+        const rad = (deg * Math.PI) / 180;
+        if (uOtherAngles.length > 0 && angleDiffMin(baseUvAngle + rad, uOtherAngles) < (75 * Math.PI) / 180) continue;
+        const cA = Math.cos(rad);
+        const sA = Math.sin(rad);
+        candidates.push(makeCandidate((_id, px, py) => rotatePt(px, py, pu[0], pu[1], cA, sA)));
+      }
+
+      let bestCand: Record<number, [number, number]> | null = null;
+      let bestPen = curPenalty;
+      for (const cand of candidates) {
+        if (!minIncidentAngleOk(cand, cut.u, 70) || !minIncidentAngleOk(cand, cut.v, 70)) continue;
+        const pen = overlapPenalty(cand);
+        if (pen < bestPen - 2.0) {
+          if (parityVerifier && !parityVerifier(cand)) continue;
+          bestPen = pen;
+          bestCand = cand;
+        }
+      }
+
+      if (bestCand) {
+        for (const id of cut.sideBMoveAll) {
+          if (bestCand[id]) coords[id] = bestCand[id];
+        }
+        curPenalty = bestPen;
+        changed = true;
+        passImproved = true;
+        if (curPenalty < 1.0) break;
+      }
+    }
+
+    if (!passImproved) break;
+  }
+
+  // Fallback for crowded biaryls/bisphosphines caught in a cisoid local minimum:
+  // force-reflect the largest central bridge bond (180° dihedral) and run a short greedy polish;
+  // keep the result only if it strictly reduces total overlap penalty and passes parity verification.
+  if (curPenalty >= 40) {
+    const centralCuts = bridges
+      .filter((cut) => cut.sideBHeavy.length >= 6)
+      .sort((a, b) => b.sideBHeavy.length - a.sideBHeavy.length)
+      .slice(0, 2);
+
+    const runPolish = (state: Record<number, [number, number]>, startPen: number) => {
+      let p = startPen;
+      for (let pass = 0; pass < 3; pass++) {
+        if (p < 1.0) break;
+        let imp = false;
+        const ranked = bridges
+          .map((cut) => ({ cut, clash: cutClashScore(cut, state) }))
+          .filter((x) => x.clash > 1)
+          .sort((a, b) => b.clash - a.clash);
+        for (const { cut } of ranked) {
+          const pu = state[cut.u];
+          const pv = state[cut.v];
+          if (!pu || !pv) continue;
+          const bdx = pv[0] - pu[0];
+          const bdy = pv[1] - pu[1];
+          const blen = Math.hypot(bdx, bdy);
+          if (blen < 1e-4) continue;
+          const ux = bdx / blen;
+          const uy = bdy / blen;
+          const uOtherAngles = (adj.get(cut.u) ?? [])
+            .filter((e) => e.to !== cut.v && state[e.to])
+            .map((e) => Math.atan2(state[e.to][1] - pu[1], state[e.to][0] - pu[0]));
+          const baseUvAngle = Math.atan2(bdy, bdx);
+          const cands: Array<Record<number, [number, number]>> = [];
+          const mk = (fn: (id: number, px: number, py: number) => [number, number]) => {
+            const nxt: Record<number, [number, number]> = { ...state };
+            for (const id of cut.sideBMoveAll) {
+              const pt = state[id];
+              if (!pt) continue;
+              const np = fn(id, pt[0], pt[1]);
+              nxt[id] = [Math.round(np[0] * 100) / 100, Math.round(np[1] * 100) / 100];
+            }
+            return nxt;
+          };
+          cands.push(mk((_id, px, py) => reflectPtAcrossLine(px, py, pu[0], pu[1], ux, uy)));
+          for (const deg of [-150, -120, -90, -60, -40, -20, 20, 40, 60, 90, 120, 150, 180]) {
+            const rad = (deg * Math.PI) / 180;
+            const cA = Math.cos(rad);
+            const sA = Math.sin(rad);
+            cands.push(mk((id, px, py) => (id === cut.v ? [px, py] : rotatePt(px, py, pv[0], pv[1], cA, sA))));
+          }
+          for (const deg of [-45, -30, -15, 15, 30, 45]) {
+            const rad = (deg * Math.PI) / 180;
+            if (uOtherAngles.length > 0 && angleDiffMin(baseUvAngle + rad, uOtherAngles) < (68 * Math.PI) / 180) continue;
+            const cA = Math.cos(rad);
+            const sA = Math.sin(rad);
+            cands.push(mk((_id, px, py) => rotatePt(px, py, pu[0], pu[1], cA, sA)));
+          }
+          let bestC: Record<number, [number, number]> | null = null;
+          let bestP = p;
+          for (const cand of cands) {
+            if (!minIncidentAngleOk(cand, cut.u, 65) || !minIncidentAngleOk(cand, cut.v, 65)) continue;
+            const cp = overlapPenalty(cand);
+            if (cp < bestP - 2.0) {
+              if (parityVerifier && !parityVerifier(cand)) continue;
+              bestP = cp;
+              bestC = cand;
+            }
+          }
+          if (bestC) {
+            for (const id of cut.sideBMoveAll) if (bestC[id]) state[id] = bestC[id];
+            p = bestP;
+            imp = true;
+          }
+        }
+        if (!imp) break;
+      }
+      return p;
+    };
+
+    for (const ccut of centralCuts) {
+      const pu = coords[ccut.u];
+      const pv = coords[ccut.v];
+      if (!pu || !pv) continue;
+      const bdx = pv[0] - pu[0];
+      const bdy = pv[1] - pu[1];
+      const blen = Math.hypot(bdx, bdy);
+      if (blen < 1e-4) continue;
+      const ux = bdx / blen;
+      const uy = bdy / blen;
+      const trial: Record<number, [number, number]> = { ...coords };
+      for (const id of ccut.sideBMoveAll) {
+        const pt = coords[id];
+        if (!pt) continue;
+        const np = reflectPtAcrossLine(pt[0], pt[1], pu[0], pu[1], ux, uy);
+        trial[id] = [Math.round(np[0] * 100) / 100, Math.round(np[1] * 100) / 100];
+      }
+      if (parityVerifier && !parityVerifier(trial)) continue;
+      const trialPen = runPolish(trial, overlapPenalty(trial));
+      if (trialPen < curPenalty - 10) {
+        for (const id of Object.keys(trial)) {
+          coords[Number(id)] = trial[Number(id)];
+        }
+        curPenalty = trialPen;
+        changed = true;
+        if (curPenalty < 1.0) break;
+      }
+    }
+  }
+
+  return changed;
+}
+
 /**
  * 将无环对称 β-二酮负离子（如 acac⁻: O=C(R)-CH=C(R)-O⁻）折叠为教科书标准平面 U 形顺顺构象：
  * 5 个共轭原子（O–C–C–C–O）落在正六边形连续 5 个顶点上（键长 BOND_LEN），两端 R 取代基向外对称伸展。

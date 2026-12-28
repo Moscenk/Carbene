@@ -12,7 +12,6 @@ import {
   Gem,
   GitFork,
   Layers,
-  Orbit,
   Sparkles,
   Trash2,
   Waves,
@@ -90,7 +89,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
   const setHighlightedAtomIds = useWorkspaceStore((s) => s.setHighlightedAtomIds);
-  const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
   const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
   const pendingExpSpecImport = useWorkspaceStore((s) => s.pendingExpSpecImport);
@@ -1815,20 +1813,6 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
                         </div>
                       );
                     })()}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrbitalOverlay3D('homo');
-                        setInspectorTab('3d');
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:border-slate-600 transition-colors"
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Orbit className="w-3.5 h-3.5 cb-text-accent" />
-                        全价电子 EHT 分子轨道与能级阶梯已集成至「视图」
-                      </span>
-                      <span className="cb-text-accent font-medium shrink-0">查看 →</span>
-                    </button>
                   </>
                 ) : (
                   <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400">

@@ -189,12 +189,52 @@ export interface MoleculeVisualBoundsOptions {
   typographyScale?: number;
 }
 
+const VISUAL_BOUNDS_CACHE = new WeakMap<ChemGraph, Map<string, Box2D>>();
+
 /**
  * Pure helper computing the exact 2D visual bounding box of a molecule including
  * atom labels, lone pairs, formal charge / HBD / HBA badges, ion/polymer brackets,
  * and external ('below-system') Πₘⁿ labels so card/preview viewBoxes never clip.
  */
 export function computeMoleculeVisualBounds(
+  rawGraph: ChemGraph,
+  options: MoleculeVisualBoundsOptions = {}
+): Box2D {
+  const atoms = rawGraph.atoms;
+  const a0 = atoms[0];
+  const aN = atoms[atoms.length - 1];
+  const ca = options.customAtomDisplay;
+  const key = [
+    rawGraph.revision ?? 0,
+    atoms.length,
+    rawGraph.bonds.length,
+    a0 ? `${a0.pos_2d[0].toFixed(1)},${a0.pos_2d[1].toFixed(1)}` : '',
+    aN ? `${aN.pos_2d[0].toFixed(1)},${aN.pos_2d[1].toFixed(1)}` : '',
+    options.hydrogenDisplayMode ?? 'smart',
+    ca ? JSON.stringify(ca) : '',
+    options.bracketMode ?? 'auto',
+    options.showDelocalizedPi ? 1 : 0,
+    options.showLonePairs === false ? 0 : 1,
+    options.showFormalCharges === false ? 0 : 1,
+    options.showHbdHbaBadges === false ? 0 : 1,
+    (options.typographyScale ?? 1).toFixed(2),
+  ].join('|');
+  let bucket = VISUAL_BOUNDS_CACHE.get(rawGraph);
+  const hit = bucket?.get(key);
+  if (hit) return hit;
+
+  const result = computeMoleculeVisualBoundsUncached(rawGraph, options);
+  if (!bucket) {
+    bucket = new Map();
+    VISUAL_BOUNDS_CACHE.set(rawGraph, bucket);
+  } else if (bucket.size >= 16) {
+    bucket.clear();
+  }
+  bucket.set(key, result);
+  return result;
+}
+
+function computeMoleculeVisualBoundsUncached(
   rawGraph: ChemGraph,
   options: MoleculeVisualBoundsOptions = {}
 ): Box2D {
@@ -502,7 +542,7 @@ export function computeMoleculeVisualBounds(
   return { minX, minY, maxX, maxY };
 }
 
-export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
+const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   graph: rawGraph,
   hydrogenDisplayMode: hydrogenDisplayModeProp,
   customAtomDisplay: customAtomDisplayProp,
@@ -543,9 +583,13 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const storeCustomAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const storeBondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
   const storeShow2dFmoOverlay = useWorkspaceStore((s) => s.show2dFmoOverlay);
-  const storeOrbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
-  const storeSelectedMoIndex3D = useWorkspaceStore((s) => s.selectedMoIndex3D);
   const effectiveShow2dFmo = show2dFmoOverlayProp ?? storeShow2dFmoOverlay;
+  const storeOrbitalOverlay3D = useWorkspaceStore((s) =>
+    effectiveShow2dFmo ? s.orbitalOverlay3D : 'none'
+  );
+  const storeSelectedMoIndex3D = useWorkspaceStore((s) =>
+    effectiveShow2dFmo ? s.selectedMoIndex3D : null
+  );
   const targetStrokePx = Math.max(
     0.5,
     Math.min(2.0, bondStrokeWidthProp ?? storeBondStrokeWidth ?? 1.0)
@@ -593,6 +637,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const delocalizedPi = React.useMemo(
     () => (showDelocalizedPi ? analyzeDelocalizedPiSystems(rawGraph) : null),
     [showDelocalizedPi, rawGraph]
+  );
+  const hasSubatomicInRaw = React.useMemo(
+    () => rawGraph.atoms.some((a) => a.atomic_num <= 0),
+    [rawGraph]
+  );
+  const fmo2dReport = React.useMemo(
+    () =>
+      effectiveShow2dFmo && !hasSubatomicInRaw
+        ? solveEhtOrbitalsWasmSync(rawGraph)
+        : null,
+    [effectiveShow2dFmo, hasSubatomicInRaw, rawGraph]
   );
   const helicalChirality = React.useMemo(
     () => (showCipLabels ? detectHelicalChirality(graph.atoms, graph.bonds) : null),
@@ -2026,8 +2081,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       })()}
 
       {/* 1b. 可选 2D EHT 前线分子轨道 (FMO) 相位瓣叠加 */}
-      {effectiveShow2dFmo && activeHeatmapMode === 'none' && !graph.atoms.some((a) => a.atomic_num <= 0) && (() => {
-        const rep = solveEhtOrbitalsWasmSync(rawGraph);
+      {effectiveShow2dFmo && activeHeatmapMode === 'none' && !hasSubatomicInRaw && (() => {
+        const rep = fmo2dReport;
         if (!rep || rep.levels.length === 0) return null;
         const idx =
           typeof storeSelectedMoIndex3D === 'number' &&
@@ -5027,3 +5082,45 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     </g>
   );
 };
+
+function areMoleculeSvgPropsEqual(prev: MoleculeSvgProps, next: MoleculeSvgProps): boolean {
+  if (
+    prev.graph !== next.graph ||
+    prev.hydrogenDisplayMode !== next.hydrogenDisplayMode ||
+    prev.customAtomDisplay !== next.customAtomDisplay ||
+    prev.renderScale !== next.renderScale ||
+    prev.bondStrokeWidth !== next.bondStrokeWidth ||
+    prev.typographyScale !== next.typographyScale ||
+    prev.isNuclearContext !== next.isNuclearContext ||
+    prev.bracketMode !== next.bracketMode ||
+    prev.showLonePairs !== next.showLonePairs ||
+    prev.showFormalCharges !== next.showFormalCharges ||
+    prev.showDelocalizedPi !== next.showDelocalizedPi ||
+    prev.show2dFmoOverlay !== next.show2dFmoOverlay ||
+    prev.linearDelocStyle !== next.linearDelocStyle ||
+    prev.showGasteigerHeatmap !== next.showGasteigerHeatmap ||
+    prev.heatmapMode !== next.heatmapMode ||
+    prev.showHbdHbaBadges !== next.showHbdHbaBadges ||
+    prev.showAtomIds !== next.showAtomIds ||
+    prev.showCipLabels !== next.showCipLabels ||
+    prev.hoveredAtomId !== next.hoveredAtomId ||
+    prev.hoveredBondId !== next.hoveredBondId ||
+    prev.interactive !== next.interactive ||
+    prev.cipAtoms !== next.cipAtoms ||
+    prev.cipBonds !== next.cipBonds ||
+    prev.draftArrows !== next.draftArrows
+  ) {
+    return false;
+  }
+  const pa = prev.highlightedAtomIds;
+  const pb = next.highlightedAtomIds;
+  if (pa !== pb) {
+    if (!pa || !pb || pa.length !== pb.length) return false;
+    for (let i = 0; i < pa.length; i++) {
+      if (pa[i] !== pb[i]) return false;
+    }
+  }
+  return true;
+}
+
+export const MoleculeSvg = React.memo(MoleculeSvgInner, areMoleculeSvgPropsEqual);

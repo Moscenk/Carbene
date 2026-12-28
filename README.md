@@ -38,12 +38,23 @@
 
 ---
 
-## v1.4.0 更新摘要
+## v1.4.1 更新摘要
+
+- **教材级 MO / FMO 能级图与纯 Rust Klopman–Salem 前线轨道引擎**：单分子「视图」新增教材式 SVG 分子轨道能级图（简并轨道水平并排、自旋箭头 `↑↓`/`↑`、HOMO–LUMO 能隙标尺与列表切换），反应面板新增三栏式双分子 Klopman–Salem FMO 交互图（`c²_HOMO`/`c²_LUMO` 活性位点高亮）；纯 Rust `chem-core` 新增 `analyze_bimolecular_fmo`、`FmoKlopmanSalemScorer`（`"fmo-klopman-salem-l4b"`，随 `EngineReactionReport.fmoAnalysis` 同步输出）、Diels–Alder 能隙调制与通用前线轨道极性成键兜底通道（`Channel S`），并退役前端 TS `universalReactionSandbox.ts` 中 3 条冗余分子式硬编码分支（`AgNO₃+NaCl` / `HCl+NaHCO₃` / `HCl+MOH`）。
+- **通用反应精度与安全护栏修复**：修复顺丁烯二酸酐外环羰基误判芳香性，补齐 `Azulene + C₃H₃⁺`（FMO 导向 `SEAr`，禁止误触 Diels–Alder）、醇/胺与主族卤化物醇解脱 `HX`、`NaN₃ + POCl₃` 室温 `S_N2@P` 取代（移除危险固相加热建议并附高能多叠氮预警）、`n-BuLi + DCM` / `AsF₅ + 甲苯` 致命溶剂冲突拦截、`Benson-GA` 裸离子（`O²⁻`/`Ca²⁺`）防护及惰性烷烃载体自动剥离（`n-BuLi in hexane`）。
+- **通用 2D 空间位阻重叠展开（修复 BINAP / XPhos）**：在 `src/editor2d/geometry.ts` 新增刚性桥边展开器 `resolveStericOverlaps2D`（轴镜像 180° 翻转、子图旋转与多起点微调，全程保 `(R)/(S)` 与 `(E)/(Z)` 构型零漂移）；规范 `BINAP` 从 `minRatio=0.334, 4 处交叉` 提升至 **`minRatio=0.767, 0 处交叉`**，`XPhos` 从 `0.297, 3 处交叉` 提升至 **`0.746, 0 处交叉`**。
+- **桌面端 / 移动端多卡片画布性能优化**：`analyzeDelocalizedPiSystems`、`resolvePhysicalState`、`computeMoleculeVisualBounds` 与 `computeGraphViewBox` 全面接入 `WeakMap` 缓存；`MoleculeSvg` 启用 `React.memo`、EHT `useMemo` 与按需 Store 订阅；`InfiniteCanvas` 启用 `contain: layout style paint`、`willChange: transform`、缓冲视口裁剪（桌面 `1.5×` / 移动端 `1.0×`）与预建催化剂索引集合。
+- **交互细节打磨与全量验收**：移除复制物质卡片冗余 `(副本)` 后缀、移除「物化」内冗余横幅并支持右下角删除按钮作用于选中物质卡片；Rust `chem-core` 增至 **28,147 行**（`0` 处 `.unwrap()`，**`80 / 80`** 单测全绿），`TS:Rust` 比例降至 **`2.56:1`**，TS 回归 **`191 / 191 PASS`**，`bench:v140` 提升至 **`97.8% (90/92)`**（有机 `20/20` FPR=0%、无机 `12/12`、Grand Clar `12/12`、pKa `12/12`、量子/FMO/ODE `12/12`）。
+
+<details>
+<summary><strong>v1.4.0 更新摘要</strong></summary>
 
 - **M1 纯 Rust 计算内核扩容与架构治理**：新增纯 Rust 全价电子扩展 Hückel 分子轨道与三维体积网格引擎（`crates/chem-core/src/orbitals.rs`）、纯 Rust 刚性反应动力学 ODE 与 `Temp × Time` 选择性图谱求解器（`kinetics_ode.rs`）、纯 Rust 广义 Clar / 离域 $\pi$ 内核（`delocalized_pi.rs`，12/12 与前端零漂移）、结构化阴离子碱 `pKa(BH)` 感知（`reactivity.rs`）与像素级 2D→3D 坐标归一化（`conformer_3d.rs`）；Rust `chem-core` 增至 27,058 行（76/76 单测全绿，生产代码 0 处 `.unwrap()`），TS:Rust 比例降至 2.66:1。
 - **M2 图形化 MO/FMO 显示与右侧 5 栏零重复重组**：在「视图」中以纯 Rust 全价 EHT 引擎替代平面 Hückel，新增交互式分子轨道能级阶梯（同时支持 $\pi$ 共轭体系与 $\sigma$/孤对分子如 `H₂O`/`CH₄`/`CCBr`，点击任意能级实时渲染 3D 正/负相位等值面）及 2D 画布同步 FMO 相位瓣开关；5 栏扩展信息职责去重（「视图」专注 3D/MO/ESP/动画、「反应」集成刚性动力学 ODE、「物化」专注命名/分子式/相态尺/pKa/理化、「立体」收拢对称性/CIP/杂化 VSEPR/配位与 CFT、「波谱」移除重复分子式/RDB 与冗余对称横幅）。
 - **M3 多轨自动化刷题与错题聚类平台（`pnpm bench:v140`）**：覆盖有机反应（含阴性对照 FPR）、无机反应、NIST 25 °C 相态与熔沸点、IUPAC pKa、Grand Clar 一致性与 EHT/ODE 物理不变量共 6 轨 88 例，支持 `--seed` / `--random` 分层抽题、自动追加 `benchmarks/history.jsonl` 正确率曲线与输出 `benchmarks/wrong_cases_digest.md` 错题聚类；本版实测综合准确率由 **`65.9% (58/88)`** 跃升至 **`97.7% (86/88)`**（有机 20/20 FPR=0%、无机 12/12、Grand Clar 12/12、pKa 12/12 MAE=0.28、EHT/ODE 8/8、物态 22/24）。
 - **M4 工程与物理进阶能力**：反应详情内嵌纯 Rust 刚性 ODE 浓度曲线与 5×5 温度×时间条件选择性热图、WASM 零拷贝 `Float32Array` 体积网格协议，以及接入 `pnpm test` 的 CI 架构护栏门禁（`scripts/audit-architecture-guards.mjs`）；TS 回归 **`190 / 190 PASS`**、Rust `chem-core` **`76 / 76 PASS`** 全绿。
+
+</details>
 
 <details>
 <summary><strong>v1.3.2 更新摘要</strong></summary>
@@ -68,7 +79,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.4.0 现代简洁架构：二层整栏页签工作区、chem-core EHT/ODE/Grand Clar/L-BFGS/SMIRKS 内核、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.4.1 现代简洁架构：二层整栏页签工作区、chem-core EHT/Klopman-Salem FMO/ODE/Grand Clar/L-BFGS/SMIRKS 内核、第一性原理物态/热力学引擎、AI ChemMarkdown、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
 ![Carbene v1.3.2 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 

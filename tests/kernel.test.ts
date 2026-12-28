@@ -52,7 +52,7 @@ import {
 import { compareSemverStrings } from '../src/kernel/kernelBridge';
 import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
 import { buildEhtMoCube, solveEhtOrbitalsFor3D } from '../src/viewer3d/orbitalVolumetric';
-import { BOND_LEN, buildForceShowCarbonSet, canonicalizeOddZigzagOrientation, clean2DCoordinatesWithOcl, computeAtomLabelLayout, expandGraphHydrogensForDisplay, getAtomTypographyMetrics, getStandardDrawingMetrics, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { BOND_LEN, buildForceShowCarbonSet, canonicalizeOddZigzagOrientation, clean2DCoordinatesWithOcl, computeAtomLabelLayout, expandGraphHydrogensForDisplay, getAtomTypographyMetrics, getStandardDrawingMetrics, refineOclMolecule2DLayout, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
 import { resolveMoleculeBadgePlacements } from '../src/editor2d/labelCollisionResolver';
 import { smilesTo2DMolfileWorker } from '../src/services/oclWorkerClient';
 import {
@@ -216,6 +216,8 @@ import {
   solveReactionKineticsOdeWasmSync,
   computeConditionSelectivityMapWasmSync,
   analyzeDelocalizedPiCoreWasmSync,
+  analyzeBimolecularFmoWasmSync,
+  runReactionEngineV2WasmSync,
 } from '../src/kernel/chemCoreWasm';
 import {
   getPhyschemGnnCacheKey,
@@ -10998,7 +11000,7 @@ async function runAsyncArchitectureTests() {
     const agno3 = mkNode('ag1', '硝酸银', '[Ag+].[O-][N+](=O)[O-]');
     const nacl = mkNode('na1', '氯化钠', '[Na+].[Cl-]');
     const agDed = deduceUniverseSandboxReaction([agno3, nacl], { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'water' });
-    const agclNode = agDed.newNodes.find((n) => n.title.includes('氯化银'));
+    const agclNode = agDed.newNodes.find((n) => n.title.includes('氯化银') || n.title.includes('AgCl'));
     if (!agclNode) throw new Error('AgNO3 + NaCl did not emit AgCl node');
     const agclSum = computeSummary(agclNode.graph);
     if (agclSum.formula.includes('H') || agclNode.graph.bonds.length > 0) {
@@ -13911,6 +13913,163 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #190：Slice 3 EHT 体积桥接 (含σ分子) + Inspector 5 栏零重复重组',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  try {
+    // 1. Pure-Rust Klopman-Salem FMO engine on Azulene + Cyclopropenyl cation
+    const azG = parseSmilesV08('c1ccc2cccc2cc1');
+    const cpG = parseSmilesV08('C1=C[CH+]1');
+    const fmo = analyzeBimolecularFmoWasmSync(azG, cpG);
+    if (!fmo || fmo.dominantDirection !== 'A_to_B') {
+      throw new Error(`Expected Azulene->C3H3+ FMO direction A_to_B, got ${JSON.stringify(fmo?.dominantDirection)}`);
+    }
+    const engRep = runReactionEngineV2WasmSync({
+      reactants: [azG, cpG],
+      tempK: 298.15,
+      solvent: 'toluene',
+      observationWindowS: 3600,
+      maxCandidates: 6,
+    });
+    if (!engRep) throw new Error('runReactionEngineV2WasmSync returned null');
+    if (!engRep.scorersUsed?.includes('fmo-klopman-salem-l4b')) {
+      throw new Error(`Missing fmo-klopman-salem-l4b scorer: ${JSON.stringify(engRep.scorersUsed)}`);
+    }
+    if (!engRep.fmoAnalysis) throw new Error('EngineReactionReport.fmoAnalysis missing');
+    if (engRep.candidates.some((c) => c.candidate.kind === 'diels_alder')) {
+      throw new Error('Azulene + C3H3+ must NOT emit diels_alder');
+    }
+    if (!engRep.candidates.some((c) => c.candidate.kind === 'electrophilic_aromatic_substitution')) {
+      throw new Error('Azulene + C3H3+ should emit FMO-guided SEAr');
+    }
+
+    // 2. 2-propanol + BBr3 solvolysis (HBr elimination, not bare Lewis adduct)
+    const iPrOH = parseSmilesV08('CC(C)O');
+    const bbr3 = parseSmilesV08('B(Br)(Br)Br');
+    const solvRep = runReactionEngineV2WasmSync({
+      reactants: [iPrOH, bbr3],
+      tempK: 298.15,
+      solvent: 'dcm',
+      observationWindowS: 3600,
+      maxCandidates: 6,
+    });
+    if (!solvRep?.candidates.some((c) => c.candidate.kind === 'solvolysis_halide_elimination')) {
+      throw new Error(`Expected solvolysis_halide_elimination for iPrOH+BBr3, got ${JSON.stringify(solvRep?.candidates.map((c) => c.candidate.kind))}`);
+    }
+
+    // 3. NaN3 + POCl3 S_N2@P + energetic hazard (room-temp feasible, never solid-state heating)
+    const nan3 = parseSmilesV08('[Na+].[N-]=[N+]=[N-]');
+    const pocl3 = parseSmilesV08('O=P(Cl)(Cl)Cl');
+    const azRep = runReactionEngineV2WasmSync({
+      reactants: [nan3, pocl3],
+      tempK: 298.15,
+      solvent: 'acetonitrile',
+      observationWindowS: 3600,
+      maxCandidates: 6,
+    });
+    const sn2p = azRep?.candidates.find((c) => c.candidate.kind === 'main_group_substitution');
+    if (!sn2p || (sn2p.candidate.deltaGDaggerKjMol ?? 999) > 90) {
+      throw new Error(`Expected room-temp S_N2@P for NaN3+POCl3, got ${JSON.stringify(azRep?.candidates.map((c) => [c.candidate.kind, c.candidate.deltaGDaggerKjMol]))}`);
+    }
+    if (!sn2p.hazard) throw new Error('Expected energetic polyazide hazard warning on NaN3+POCl3');
+
+    // 4. Fatal solvent conflicts: n-BuLi + DCM & AsF5 + toluene
+    const nBuLi = { id: 'buli191', title: '正丁基锂', x: 0, y: 0, graph: parseSmilesV08('CCCC[Li]') };
+    const asf5 = { id: 'asf5_191', title: '五氟化砷', x: 0, y: 0, graph: parseSmilesV08('F[As](F)(F)(F)F') };
+    const c1 = inspectSolventReagentConflicts([nBuLi], 'dcm', 298.15);
+    const c2 = inspectSolventReagentConflicts([asf5], 'toluene', 298.15);
+    if (!c1 || c1.severity !== 'fatal') throw new Error(`Expected fatal conflict for n-BuLi+DCM, got ${JSON.stringify(c1)}`);
+    if (!c2 || c2.severity !== 'fatal') throw new Error(`Expected fatal conflict for AsF5+toluene, got ${JSON.stringify(c2)}`);
+
+    // 5. Benson-GA bare-ion guard ([O-2] / [Ca+2])
+    const sodaLime = parseSmilesV08('[Ca+2].[O-2]');
+    const ddq = parseSmilesV08('N#CC1=C(C#N)C(=O)C(Cl)=C(Cl)C1=O');
+    const badDg = estimateWebLiteReactionDeltaG(
+      [
+        { graph: ddq, coeff: 1 },
+        { graph: sodaLime, coeff: 1 },
+      ],
+      [{ graph: ddq, coeff: 1 }]
+    );
+    if (badDg !== null) {
+      throw new Error(`Expected null Benson-GA ΔG for bare [O-2]/[Ca+2] ions, got ${JSON.stringify(badDg)}`);
+    }
+
+    // 6. BINAP 2D steric unfolding: 0 bond crossings & minNonBondedDist >= 0.70 * avgBondLen
+    const binapSmi = 'c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1';
+    const bMol = Molecule.fromSmiles(binapSmi);
+    bMol.inventCoordinates();
+    refineOclMolecule2DLayout(Molecule, bMol);
+    const bn = bMol.getAllAtoms();
+    const bAdj = new Set<string>();
+    const bPairs: Array<[number, number]> = [];
+    let blSum = 0;
+    for (let bi = 0; bi < bMol.getAllBonds(); bi++) {
+      const u = bMol.getBondAtom(0, bi);
+      const v = bMol.getBondAtom(1, bi);
+      bAdj.add(`${u},${v}`);
+      bAdj.add(`${v},${u}`);
+      bPairs.push([u, v]);
+      blSum += Math.hypot(bMol.getAtomX(u) - bMol.getAtomX(v), bMol.getAtomY(u) - bMol.getAtomY(v));
+    }
+    const avgBl = blSum / Math.max(1, bPairs.length);
+    let minD = Infinity;
+    for (let i = 0; i < bn; i++) {
+      for (let j = i + 1; j < bn; j++) {
+        if (bAdj.has(`${i},${j}`)) continue;
+        minD = Math.min(minD, Math.hypot(bMol.getAtomX(i) - bMol.getAtomX(j), bMol.getAtomY(i) - bMol.getAtomY(j)));
+      }
+    }
+    let crosses = 0;
+    const ccw = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) =>
+      (cy - ay) * (bx - ax) - (by - ay) * (cx - ax);
+    for (let i = 0; i < bPairs.length; i++) {
+      for (let j = i + 1; j < bPairs.length; j++) {
+        const [a, b] = bPairs[i];
+        const [c, d] = bPairs[j];
+        if (a === c || a === d || b === c || b === d) continue;
+        const d1 = ccw(bMol.getAtomX(a), bMol.getAtomY(a), bMol.getAtomX(b), bMol.getAtomY(b), bMol.getAtomX(c), bMol.getAtomY(c));
+        const d2 = ccw(bMol.getAtomX(a), bMol.getAtomY(a), bMol.getAtomX(b), bMol.getAtomY(b), bMol.getAtomX(d), bMol.getAtomY(d));
+        const d3 = ccw(bMol.getAtomX(c), bMol.getAtomY(c), bMol.getAtomX(d), bMol.getAtomY(d), bMol.getAtomX(a), bMol.getAtomY(a));
+        const d4 = ccw(bMol.getAtomX(c), bMol.getAtomY(c), bMol.getAtomX(d), bMol.getAtomY(d), bMol.getAtomX(b), bMol.getAtomY(b));
+        if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) crosses++;
+      }
+    }
+    if (crosses !== 0 || minD / avgBl < 0.70) {
+      throw new Error(`BINAP 2D overlap check failed: crosses=${crosses}, minRatio=${(minD / avgBl).toFixed(3)}`);
+    }
+
+    // 7. WeakMap memoization cache hits
+    const pi1 = analyzeDelocalizedPiSystems(azG);
+    const pi2 = analyzeDelocalizedPiSystems(azG);
+    if (pi1 !== pi2) throw new Error('analyzeDelocalizedPiSystems WeakMap cache miss on identical graph');
+    const ps1 = resolvePhysicalState(azG, 298.15, 'water');
+    const ps2 = resolvePhysicalState(azG, 298.15, 'water');
+    if (ps1 !== ps2) throw new Error('resolvePhysicalState WeakMap cache miss on identical graph');
+
+    // 8. Static UI & perf guards
+    const storeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/store/useWorkspaceStore.ts'), 'utf8');
+    const dupNodesIdx = storeSrc.indexOf('duplicateNodes:');
+    const dupNodesSlice = dupNodesIdx >= 0 ? storeSrc.slice(dupNodesIdx, dupNodesIdx + 1200) : '';
+    if (dupNodesSlice.includes(' (副本)')) throw new Error('Found leftover " (副本)" suffix in duplicateNodes');
+    const inspSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/MolecularInspectorDrawer.tsx'), 'utf8');
+    if (inspSrc.includes('已集成至「视图」')) throw new Error('Found leftover "已集成至「视图」" banner in MolecularInspectorDrawer.tsx');
+    const svgSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/editor2d/MoleculeSvg.tsx'), 'utf8');
+    if (!svgSrc.includes('React.memo(MoleculeSvgInner')) throw new Error('MoleculeSvg is not wrapped in React.memo');
+    const canvasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/canvas/InfiniteCanvas.tsx'), 'utf8');
+    if (!canvasSrc.includes('ReactionFmoDiagram')) throw new Error('ReactionFmoDiagram is not mounted in InfiniteCanvas.tsx');
+    if (!canvasSrc.includes("contain: 'layout style paint'")) throw new Error('CSS containment missing on canvas cards');
+
+    results.push({
+      name: '回归测试 #191：v1.4.1 Klopman-Salem FMO 引擎 + BINAP 位阻展开 + 画布缓存优化 + 安全护栏',
+      ok: true,
+      detail: `Az+C3H3+=SEAr(no DA) | iPrOH+BBr3=solvolysis | NaN3+POCl3=SN2@P | BINAP x=${crosses} ratio=${(minD / avgBl).toFixed(2)} | WeakMap/memo OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #191：v1.4.1 Klopman-Salem FMO 引擎 + BINAP 位阻展开 + 画布缓存优化 + 安全护栏',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

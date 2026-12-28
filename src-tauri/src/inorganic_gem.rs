@@ -2459,6 +2459,19 @@ pub fn solve_equilibrium_with_conn(
         if has_c && elems.len() == 2 && (o_cnt - 1.0).abs() < 1e-3 {
             return true;
         }
+        // 共价主族亲电卤化物（如 POCl3、SOCl2、PCl3、BBr3、SiCl4）：在液相中可直接发生亲核取代，禁止套用 165 kJ/mol 固相热裂解门控！
+        let has_electrophilic_center = elems.contains_key("P")
+            || elems.contains_key("S")
+            || elems.contains_key("B")
+            || elems.contains_key("Si")
+            || elems.contains_key("C")
+            || elems.contains_key("As");
+        let has_cov_hal = elems.contains_key("Cl")
+            || elems.contains_key("Br")
+            || elems.contains_key("I");
+        if !is_alkali_or_alkaline(elems) && has_electrophilic_center && has_cov_hal {
+            return true;
+        }
         false
     });
     if !has_reactive_coreactant {
@@ -2521,6 +2534,19 @@ pub fn solve_equilibrium_with_conn(
                 let diag = format!(
                     "Eyring 动力学评估：{bond_label}表观能垒 ΔG‡ ≈ {eff_barrier_kj:.0} kJ/mol，在有效温度 {t_eff:.0} K 下半衰期远超实验室尺度（估算起反应温度 T* ≈ {onset_t:.0} K）"
                 );
+                let has_energetic_salt = reactant_elems.iter().any(|(_, elems, _)| {
+                    let o_cnt = elems.get("O").copied().unwrap_or(0.0);
+                    let n_cnt = elems.get("N").copied().unwrap_or(0.0);
+                    let has_hal = elems.contains_key("Cl") || elems.contains_key("Br") || elems.contains_key("I");
+                    (n_cnt >= 2.9 && o_cnt < 0.1) || (has_hal && o_cnt >= 2.9)
+                });
+                let heat_advice = if has_energetic_salt {
+                    "；严禁对叠氮/含能盐体系进行无溶剂高温加热（存在爆轰风险）"
+                } else if !is_neat {
+                    "，需无溶剂固相加热"
+                } else {
+                    ""
+                };
                 return Ok(InorganicEquilibriumResult {
                     mode: "nasa9_gem".to_string(),
                     reacted: false,
@@ -2528,8 +2554,7 @@ pub fn solve_equilibrium_with_conn(
                     delta_h_kj: if all_reactants_found { (delta_h * 10.0).round() / 10.0 } else { 0.0 },
                     temp_k,
                     summary_zh: format!(
-                        "热力学有利但当前条件（{temp_k:.0} K · {solv_lower}）下动力学惰性（ΔG‡ ≈ {eff_barrier_kj:.0} kJ/mol，估算起反应温度 ≥ {onset_t:.0} K{}）",
-                        if !is_neat { "，需无溶剂固相加热" } else { "" }
+                        "热力学有利但当前条件（{temp_k:.0} K · {solv_lower}）下动力学惰性（ΔG‡ ≈ {eff_barrier_kj:.0} kJ/mol，估算起反应温度 ≥ {onset_t:.0} K{heat_advice}）"
                     ),
                     equation_text: String::new(),
                     products: Vec::new(),

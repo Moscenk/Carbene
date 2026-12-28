@@ -1,9 +1,9 @@
 # Carbene v1.4.0 Benchmark Wrong-Case Digest
 
-- Timestamp: `2026-12-28T13:56:16.299Z`
-- Version: `v1.4.0` (`cdeb5e3`)
+- Timestamp: `2026-12-28T15:04:30.121Z`
+- Version: `v1.4.1` (`d754efc`)
 - Mode: `full` | Seed: `140`
-- Overall Accuracy: **97.7%** (86/88)
+- Overall Accuracy: **97.8%** (90/92)
 
 ## Track Summary
 
@@ -14,7 +14,7 @@
 | PhysChem 25 °C | 22/24 | MpMAE=41.1 °C, BpMAE=18.9 °C |
 | pKa | 12/12 | MAE=0.28 |
 | Grand Clar / Pi | 12/12 | TS ↔ Rust parity |
-| Rust EHT & ODE | 8/8 | Orbitals + Grid + Stiff ODE |
+| Rust EHT & ODE | 12/12 | Orbitals + Grid + Stiff ODE |
 
 ## Clustered Wrong Cases (2)
 

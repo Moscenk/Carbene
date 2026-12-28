@@ -95,6 +95,9 @@ pub struct EngineReactionReport {
     /// signaling optional external DFT / electronic descriptor refinement.
     pub needs_quantum_refinement: bool,
     pub refinement_reason: Option<String>,
+    /// Optional pure-Rust Klopman–Salem bimolecular FMO interaction analysis for the first reactant pair.
+    #[serde(default)]
+    pub fmo_analysis: Option<crate::orbitals::BimolecularFmoReport>,
 }
 
 // ============================================================================
@@ -117,6 +120,14 @@ pub trait EnergyScorer: Send + Sync {
         cand: &mut GraphRxnCandidate,
         speciation: &SpeciationReport,
     );
+    fn score_candidate_with_fmo(
+        &self,
+        cand: &mut GraphRxnCandidate,
+        speciation: &SpeciationReport,
+        _fmo: Option<&crate::orbitals::BimolecularFmoReport>,
+    ) {
+        self.score_candidate(cand, speciation);
+    }
 }
 
 pub trait HazardEvaluator: Send + Sync {
@@ -204,6 +215,62 @@ impl EnergyScorer for PhysicsBepScorer {
     }
 }
 
+pub struct FmoKlopmanSalemScorer;
+
+impl EnergyScorer for FmoKlopmanSalemScorer {
+    fn name(&self) -> &'static str {
+        "fmo-klopman-salem-l4b"
+    }
+
+    fn score_candidate(
+        &self,
+        _cand: &mut GraphRxnCandidate,
+        _speciation: &SpeciationReport,
+    ) {
+    }
+
+    fn score_candidate_with_fmo(
+        &self,
+        cand: &mut GraphRxnCandidate,
+        _speciation: &SpeciationReport,
+        fmo: Option<&crate::orbitals::BimolecularFmoReport>,
+    ) {
+        let Some(report) = fmo else {
+            return;
+        };
+        if !matches!(
+            cand.kind.as_str(),
+            "diels_alder"
+                | "nucleophilic_addition"
+                | "electrophilic_aromatic_substitution"
+                | "lewis_adduct"
+                | "fmo_polar_bond_formation"
+        ) {
+            return;
+        }
+        let min_gap = match (report.gap_a_to_b_ev, report.gap_b_to_a_ev) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => return,
+        };
+        if let Some(dgd) = cand.delta_g_dagger_kj_mol.as_mut() {
+            if min_gap <= 5.5 {
+                let bonus = ((5.5 - min_gap) * 2.2).clamp(0.0, 8.0);
+                *dgd = ((*dgd - bonus).max(5.0) * 10.0).round() / 10.0;
+            } else if min_gap >= 10.5
+                && matches!(
+                    cand.kind.as_str(),
+                    "diels_alder" | "electrophilic_aromatic_substitution"
+                )
+            {
+                let penalty = ((min_gap - 10.5) * 2.5).clamp(0.0, 18.0);
+                *dgd = ((*dgd + penalty) * 10.0).round() / 10.0;
+            }
+        }
+    }
+}
+
 pub struct DefaultHazardEvaluator;
 
 impl HazardEvaluator for DefaultHazardEvaluator {
@@ -262,7 +329,7 @@ impl Default for ReactionEnginePipeline {
     fn default() -> Self {
         Self {
             operators: vec![Box::new(CoreGraphOperatorPool)],
-            scorers: vec![Box::new(PhysicsBepScorer)],
+            scorers: vec![Box::new(PhysicsBepScorer), Box::new(FmoKlopmanSalemScorer)],
             hazard_evaluator: Box::new(DefaultHazardEvaluator),
         }
     }
@@ -287,9 +354,18 @@ impl ReactionEnginePipeline {
             raw_candidates.extend(op.generate(req, &speciation));
         }
 
+        let fmo_analysis = if req.reactants.len() >= 2
+            && req.reactants[0].atoms.len() <= 48
+            && req.reactants[1].atoms.len() <= 48
+        {
+            crate::orbitals::analyze_bimolecular_fmo(&req.reactants[0], &req.reactants[1]).ok()
+        } else {
+            None
+        };
+
         for cand in &mut raw_candidates {
             for scorer in &self.scorers {
-                scorer.score_candidate(cand, &speciation);
+                scorer.score_candidate_with_fmo(cand, &speciation, fmo_analysis.as_ref());
             }
         }
 
@@ -439,6 +515,7 @@ impl ReactionEnginePipeline {
             low_confidence_abstain,
             needs_quantum_refinement,
             refinement_reason,
+            fmo_analysis,
         }
     }
 }
@@ -777,5 +854,33 @@ mod tests {
         let rep = run_reaction_engine_v2(&req);
         assert!(rep.speciation.l0b_catalysts.iter().any(|c| c.mechanism_class == "hydrogenation_metal"));
         assert!(rep.candidates.iter().any(|c| c.candidate.product_formulas.contains(&"C2H6".to_string())));
+    }
+
+    #[test]
+    fn test_fmo_scorer_and_azulene_cyclopropenyl_no_diels_alder() {
+        let req = EngineReactionRequest {
+            reactants: vec![mk("az", "c1ccc2cccc2cc1"), mk("cp", "C1=C[CH+]1")],
+            temp_k: 298.15,
+            solvent: "toluene".to_string(),
+            observation_window_s: 3600.0,
+            max_candidates: 6,
+        };
+        let rep = run_reaction_engine_v2(&req);
+        assert!(rep.scorers_used.iter().any(|s| s == "fmo-klopman-salem-l4b"));
+        assert!(rep.fmo_analysis.is_some());
+        let fmo = rep.fmo_analysis.as_ref().expect("fmo analysis present");
+        assert_eq!(fmo.dominant_direction, "A_to_B");
+        assert!(
+            !rep.candidates.iter().any(|c| c.candidate.kind == "diels_alder"),
+            "Azulene + cyclopropenyl cation must not fire Diels–Alder"
+        );
+        let kinds: Vec<&str> = rep.candidates.iter().map(|c| c.candidate.kind.as_str()).collect();
+        assert!(
+            rep.candidates.iter().any(|c| c.candidate.kind == "electrophilic_aromatic_substitution"),
+            "Azulene + cyclopropenyl cation should emit FMO-guided SEAr, got kinds={:?}, formulas={:?}, fmo={:?}",
+            kinds,
+            rep.candidates.iter().map(|c| &c.candidate.product_formulas).collect::<Vec<_>>(),
+            fmo.summary_zh
+        );
     }
 }

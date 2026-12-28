@@ -5321,7 +5321,10 @@ export interface SolventConflictReport {
     | 'electrophile_amide_sulfoxide'
     | 'hydride_protic_quench'
     | 'anhydride_halide_hydrolysis'
-    | 'oxidant_ether_peroxide';
+    | 'oxidant_ether_peroxide'
+    | 'organolithium_halomethane_carbene'
+    | 'hypervalent_fluoride_arene'
+    | 'haloimide_anhydrous_thf';
   solvent: SandboxSolvent;
   solventLabel: string;
   title: string;
@@ -5606,6 +5609,99 @@ export function inspectSolventReagentConflicts(
         offendingTitles: names,
         recommendedSolvent: 'acetonitrile',
         recommendedSolventLabel: SOLVENT_DISPLAY_ZH.acetonitrile,
+      };
+    }
+  }
+
+  // 5) 有机锂试剂 (C-Li) × 卤代甲烷溶剂 (DCM / CCl4 / CHCl3) at T > 208 K
+  if ((solvent === 'dcm' || solvent === 'ccl4' || (solvent as string) === 'chcl3') && tempK > 208) {
+    const organolithiums = nodes.filter((n) =>
+      n.graph.bonds.some((b) => {
+        const a1 = n.graph.atoms.find((a) => a.id === b.from);
+        const a2 = n.graph.atoms.find((a) => a.id === b.to);
+        return (a1?.atomic_num === 6 && a2?.atomic_num === 3) || (a2?.atomic_num === 6 && a1?.atomic_num === 3);
+      })
+    );
+    if (organolithiums.length > 0) {
+      const names = organolithiums.map((n) => n.title);
+      return {
+        severity: 'fatal',
+        kind: 'organolithium_halomethane_carbene',
+        solvent,
+        solventLabel,
+        title: `试剂与溶剂不相容（${names[0]} + ${solventLabel} 爆炸性卡宾分解）`,
+        shortReason: `有机锂在 ${solventLabel}（>${208} K）中会迅速夺质子生成 LiCHCl₂ 并分解为 :CHCl 卡宾引发失控爆炸`,
+        mechanism: `${names.join(' / ')} 在 ${Math.round(tempK)} K 的 ${solventLabel} 中会剧烈放热去质子化生成不稳定卤代甲基锂（如 LiCHCl₂，-65 °C 以上即分解为 :CHCl 卡宾与 LiCl），请改用无水正己烷/环己烷或低温 (-78 °C) 无水 THF。`,
+        safetyNotes: ['严禁在室温下将正丁基锂等有机锂加入二氯甲烷或四氯化碳中，存在喷料与爆炸风险。'],
+        offendingNodeIds: organolithiums.map((n) => n.id),
+        offendingTitles: names,
+        recommendedSolvent: 'anhydrous_thf',
+        recommendedSolventLabel: SOLVENT_DISPLAY_ZH.anhydrous_thf,
+      };
+    }
+  }
+
+  // 6) 高价强氧化氟化物 (AsF5 / SbF5 / XeF2) × 芳烃溶剂 (甲苯 / 苯) at T > 240 K
+  if ((solvent === 'toluene' || (solvent as string) === 'benzene') && tempK > 240) {
+    const oxFluorides = nodes.filter((n) =>
+      n.graph.atoms.some((a) => {
+        if (![33, 51, 53, 54].includes(a.atomic_num)) return false;
+        const fCnt = n.graph.bonds.filter((b) => {
+          const o = b.from === a.id ? b.to : b.to === a.id ? b.from : -1;
+          return n.graph.atoms.some((x) => x.id === o && x.atomic_num === 9);
+        }).length;
+        return ([33, 51, 53].includes(a.atomic_num) && fCnt >= 4) || (a.atomic_num === 54 && fCnt >= 2);
+      })
+    );
+    if (oxFluorides.length > 0) {
+      const names = oxFluorides.map((n) => n.title);
+      return {
+        severity: 'fatal',
+        kind: 'hypervalent_fluoride_arene',
+        solvent,
+        solventLabel,
+        title: `试剂与溶剂不相容（${names[0]} + ${solventLabel} 亲电砷化/氧化聚合）`,
+        shortReason: `高价强氧化氟化物（${names.join(' / ')}）会直接氧化/芳基化 ${solventLabel} 并生成 HF 超强酸`,
+        mechanism: `${names.join(' / ')} 在 ${Math.round(tempK)} K 下会与芳烃溶剂 ${solventLabel} 发生竞争性亲电取代/单电子氧化及阳离子聚合，同时释放 HF。建议改用无溶剂/液态 SO₂/SO₂ClF 或全氟代烃介质。`,
+        safetyNotes: ['严禁忽视 HF 腐蚀性气体与放热副反应风险；普通玻璃仪器会被迅速腐蚀。'],
+        offendingNodeIds: oxFluorides.map((n) => n.id),
+        offendingTitles: names,
+        recommendedSolvent: 'neat',
+        recommendedSolventLabel: SOLVENT_DISPLAY_ZH.neat,
+      };
+    }
+  }
+
+  // 7) N-卤代酰亚胺 (NBS / NCS) × 无水 THF（室温缺少水捕手，易诱发 α-醚位 C-H 副反应）
+  if (solvent === 'anhydrous_thf' && tempK >= 285 && !nodes.some((n) => n.graph.atoms.length === 1 && n.graph.atoms[0].atomic_num === 8 && (n.graph.atoms[0].implicit_h ?? 0) >= 2)) {
+    const haloimides = nodes.filter((n) =>
+      n.graph.bonds.some((b) => {
+        const a1 = n.graph.atoms.find((a) => a.id === b.from);
+        const a2 = n.graph.atoms.find((a) => a.id === b.to);
+        const nAtom = a1?.atomic_num === 7 && [17, 35].includes(a2?.atomic_num ?? 0) ? a1 : a2?.atomic_num === 7 && [17, 35].includes(a1?.atomic_num ?? 0) ? a2 : null;
+        if (!nAtom) return false;
+        const coCount = n.graph.bonds.filter((nb) => {
+          const cid = nb.from === nAtom.id ? nb.to : nb.to === nAtom.id ? nb.from : -1;
+          return cid > 0 && n.graph.atoms.some((ca) => ca.id === cid && ca.atomic_num === 6) && n.graph.bonds.some((cb) => (cb.from === cid || cb.to === cid) && cb.order === 2 && n.graph.atoms.some((oa) => (oa.id === cb.from || oa.id === cb.to) && oa.atomic_num === 8));
+        }).length;
+        return coCount >= 2;
+      })
+    );
+    if (haloimides.length > 0) {
+      const names = haloimides.map((n) => n.title);
+      return {
+        severity: 'warning',
+        kind: 'haloimide_anhydrous_thf',
+        solvent,
+        solventLabel,
+        title: `条件提示：${names[0]} 在严格无水 THF 中缺乏捕手`,
+        shortReason: `无水 THF 无法提供水相开环捕手生成溴代醇，且 α-醚位 C–H 易发生竞争副反应`,
+        mechanism: `${names.join(' / ')} 与烯烃制备溴代醇需使用含水 THF（如 THF/H₂O 4:1）；烯丙位溴代需改用 CCl₄/环己烷 + 引发剂或光照。`,
+        safetyNotes: [],
+        offendingNodeIds: haloimides.map((n) => n.id),
+        offendingTitles: names,
+        recommendedSolvent: 'water',
+        recommendedSolventLabel: SOLVENT_DISPLAY_ZH.water,
       };
     }
   }

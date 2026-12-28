@@ -915,6 +915,35 @@ export function analyze_delocalized_pi_core_json(graph_json) {
 }
 
 /**
+ * 纯 Rust Klopman–Salem 双分子前线轨道 (FMO) 相互作用分析器。
+ * @param {string} graph_a_json
+ * @param {string} graph_b_json
+ * @returns {string}
+ */
+export function analyze_bimolecular_fmo_json(graph_a_json, graph_b_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(graph_a_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(graph_b_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.analyze_bimolecular_fmo_json(ptr0, len0, ptr1, len1);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
  * @param {string} graph_json
  * @param {boolean} perceive_h
  * @returns {string}

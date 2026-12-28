@@ -1,11 +1,18 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-28 | 当前版本：**`v1.4.0`** | 回归测试：**`190 / 190 PASS`** | Rust `chem-core` 单测：**`76 / 76 PASS`** | `bench:v140` 多轨基准：**`97.7% (86/88)`** | `TS:Rust = 2.66:1` | Rust 生产 `.unwrap()`：**`0`**
+> 更新时间：2026-12-28 | 当前版本：**`v1.4.1`** | 回归测试：**`191 / 191 PASS`** | Rust `chem-core` 单测：**`80 / 80 PASS`** | `bench:v140` 多轨基准：**`97.8% (90/92)`** | `TS:Rust = 2.56:1` | Rust 生产 `.unwrap()`：**`0`**
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.3.0）
+## 一、当前已完成进度（v1.1.0 → v1.4.1）
+
+### 0. `v1.4.1` 教材级 MO/FMO 能级图、纯 Rust Klopman–Salem 引擎、BINAP 2D 位阻展开与多卡片性能优化
+- **教材级 MO / FMO 图形化与纯 Rust 前线轨道评分器**：`MoEnergyLadderPanel.tsx` 升级为单分子 SVG 轨道能级图（简并能级横排、自旋箭头、HOMO–LUMO 间隔标尺与列表切换）；新增 `ReactionFmoDiagram.tsx` 三栏式双分子 Klopman–Salem FMO 交互图并接入反应详情；`crates/chem-core/src/engine.rs` 集成 `FmoKlopmanSalemScorer` (`"fmo-klopman-salem-l4b"`) 与 `EngineReactionReport.fmo_analysis`；`graph_rxn.rs` 为 Diels–Alder 增加 FMO 能隙调制并新增通用兜底 `Channel S`（`fmo_polar_bond_formation`，含强轨道控制与非羧酸/非强酸物理门控），同时退役 `universalReactionSandbox.ts` 硬编码分支 `6/7/8`。
+- **通用反应精度与安全护栏**：`delocalized_pi.rs` 排除外环双键杂原子（修复顺丁烯二酸酐芳香性误判）；补齐 `Azulene + C₃H₃⁺`（FMO 导向 `SEAr`，禁止误触 Diels–Alder）、醇解脱 `HX`、`NaN₃ + POCl₃` 室温 `S_N2@P` 预警、`n-BuLi+DCM` / `AsF₅+甲苯` 致命溶剂冲突、`Benson-GA` 裸离子防护及惰性烷烃载体剥离。
+- **通用 2D 位阻重叠展开器（`resolveStericOverlaps2D`）**：在 `src/editor2d/geometry.ts` 实现保手性/顺反刚性桥边展开（规范 `BINAP`: `0.334, x=4` → **`0.767, x=0`**；`XPhos`: `0.297, x=3` → **`0.746, x=0`**）。
+- **多卡片桌面端 / 移动端画布性能优化**：`analyzeDelocalizedPiSystems`、`resolvePhysicalState`、`computeMoleculeVisualBounds` 与 `computeGraphViewBox` 接入 `WeakMap` 缓存；`MoleculeSvg` 启用 `React.memo`、EHT `useMemo` 与按需 Store 订阅；`InfiniteCanvas` 启用 `contain: layout style paint`、`willChange: transform`、缓冲视口裁剪（桌面 `1.5×` / 移动端 `1.0×`）与预建催化剂集合。
+- **指标提升**：Rust `chem-core` 达 **28,147 行**（`0` `.unwrap()`，**`80 / 80`** 单测全绿），`TS:Rust = 2.56:1`（棘轮收紧至 `72,100`），TS 回归 **`191 / 191 PASS`**，`bench:v140` 达 **`97.8% (90/92)`**（有机 `20/20` FPR=0%、无机 `12/12`、Grand Clar `12/12`、pKa `12/12`、量子/FMO/ODE `12/12`）。
 
 ### 1. 工作台 UI / 布局 / 双语国际化
 - **右侧双栏定稿**：

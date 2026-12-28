@@ -29,6 +29,7 @@ import initWasm, {
   solve_reaction_kinetics_ode_json,
   compute_condition_selectivity_map_json,
   analyze_delocalized_pi_core_json,
+  analyze_bimolecular_fmo_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -486,6 +487,7 @@ export interface WasmEngineReactionReport {
   lowConfidenceAbstain?: boolean;
   needsQuantumRefinement: boolean;
   refinementReason: string | null;
+  fmoAnalysis?: WasmBimolecularFmoReport | null;
 }
 
 /** 纯 Rust v1.2.4 多保真度引擎（WASM 同步调用，Tier 0 快路径） */
@@ -804,6 +806,42 @@ export function analyzeDelocalizedPiCoreWasmSync(
   if (!wasmReady) return null;
   try {
     return JSON.parse(analyze_delocalized_pi_core_json(JSON.stringify(graph))) as WasmDelocalizedPiCoreReport;
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmFmoFrontierSite {
+  atomId: number;
+  atomicNum: number;
+  weight: number;
+  phase: 1 | -1;
+}
+
+export interface WasmBimolecularFmoReport {
+  reactantAHomoEv: number | null;
+  reactantALumoEv: number | null;
+  reactantBHomoEv: number | null;
+  reactantBLumoEv: number | null;
+  gapAToBEv: number | null;
+  gapBToAEv: number | null;
+  dominantDirection: 'A_to_B' | 'B_to_A' | 'ambiphilic' | 'none';
+  dominantGapEv: number | null;
+  interactionRegime: 'set_oxidation' | 'strong_orbital_control' | 'moderate_fmo' | 'charge_controlled' | 'weak';
+  donorTopSites: WasmFmoFrontierSite[];
+  acceptorTopSites: WasmFmoFrontierSite[];
+  summaryZh: string;
+}
+
+export function analyzeBimolecularFmoWasmSync(
+  graphA: ChemGraph,
+  graphB: ChemGraph
+): WasmBimolecularFmoReport | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      analyze_bimolecular_fmo_json(JSON.stringify(graphA), JSON.stringify(graphB))
+    ) as WasmBimolecularFmoReport;
   } catch {
     return null;
   }

@@ -3380,7 +3380,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const wasSpecialRole = n.node_role === 'solvent_conflict' || n.node_role === 'ephemeral_catalyst';
       const cleanTitle = wasSpecialRole
         ? n.title.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim()
-        : `${n.title} (副本)`;
+        : n.title;
       return {
         ...n,
         id: nid,

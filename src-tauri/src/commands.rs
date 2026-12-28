@@ -1265,6 +1265,14 @@ pub fn chem_run_reaction_engine_v2(
 }
 
 #[tauri::command]
+pub fn chem_analyze_bimolecular_fmo(
+    graph_a: chem_core::ChemGraph,
+    graph_b: chem_core::ChemGraph,
+) -> Result<chem_core::BimolecularFmoReport, String> {
+    chem_core::analyze_bimolecular_fmo(&graph_a, &graph_b)
+}
+
+#[tauri::command]
 pub fn force_close_main_window(app: AppHandle) -> Result<(), String> {
     let _ = crate::storage::clear_crash_autosave_file(&app);
     #[cfg(desktop)]

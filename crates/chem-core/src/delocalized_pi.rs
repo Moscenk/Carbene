@@ -185,6 +185,24 @@ fn contributes_one_pi(graph: &ChemGraph, topo: &MolTopology, i: usize) -> bool {
     }
 }
 
+fn ring_has_exocyclic_double_hetero(
+    graph: &ChemGraph,
+    topo: &MolTopology,
+    ring: &[usize],
+) -> bool {
+    let r_set: HashSet<usize> = ring.iter().copied().collect();
+    ring.iter().any(|&i| {
+        if graph.atoms[i].atomic_num != 6 {
+            return false;
+        }
+        topo.neighbors(i).iter().any(|e| {
+            !r_set.contains(&e.to)
+                && graph.bonds[e.bond_idx].order >= 2
+                && matches!(graph.atoms[e.to].atomic_num, 7 | 8 | 16)
+        })
+    })
+}
+
 fn find_perfect_matching(
     verts: &[usize],
     edges: &[(usize, usize, usize)],
@@ -447,6 +465,7 @@ pub fn analyze_delocalized_pi_core(graph: &ChemGraph) -> DelocalizedPiCoreReport
             && r.iter().all(|&i| graph.atoms[i].atomic_num == 6 && graph.atoms[i].formal_charge == 0)
             && r.iter().any(|&i| graph.atoms[i].radical_electrons == 1);
         let is_charged_or_small_huckel = (3..=7).contains(&r.len())
+            && !ring_has_exocyclic_double_hetero(graph, &topo, r)
             && r.iter().all(|&i| is_sp2_p_center(i))
             && {
                 let pi_e = ring_pi_electrons(graph, &topo, r);
@@ -990,6 +1009,90 @@ pub fn analyze_delocalized_pi_core(graph: &ChemGraph) -> DelocalizedPiCoreReport
     }
 }
 
+/// Return all atom IDs belonging to any Hückel aromatic ring (incl. charged 3/5/7-rings)
+/// or non-benzenoid fused `4n+2` conjugated perimeter (e.g. Azulene 10π).
+pub fn aromatic_system_atom_ids(graph: &ChemGraph) -> HashSet<u32> {
+    let mut ids = HashSet::new();
+    let rep = analyze_delocalized_pi_core(graph);
+    for r in &rep.aromatic_rings {
+        ids.extend(r.atom_ids.iter().copied());
+    }
+    let topo = MolTopology::from_graph(graph);
+    let ri = perceive_rings_and_aromaticity(graph, &topo);
+    let is_sp2_p_center = |i: usize| -> bool {
+        let a = &graph.atoms[i];
+        let max_bo = topo
+            .neighbors(i)
+            .iter()
+            .map(|e| graph.bonds[e.bond_idx].order)
+            .max()
+            .unwrap_or(0);
+        let heavy_deg = topo
+            .neighbors(i)
+            .iter()
+            .filter(|e| graph.atoms[e.to].atomic_num > 1)
+            .count();
+        let explicit_h = topo
+            .neighbors(i)
+            .iter()
+            .filter(|e| graph.atoms[e.to].atomic_num == 1)
+            .count();
+        let tot_h = (a.implicit_h as usize) + explicit_h;
+        match a.atomic_num {
+            6 => max_bo >= 2 || a.formal_charge != 0 || a.radical_electrons > 0,
+            7 | 8 | 16 | 34 | 5 => heavy_deg + tot_h <= 3,
+            _ => false,
+        }
+    };
+    let rem_rings: Vec<Vec<usize>> = ri
+        .rings
+        .iter()
+        .filter(|r| {
+            (3..=8).contains(&r.len())
+                && !ring_has_exocyclic_double_hetero(graph, &topo, r)
+                && r.iter().all(|&i| is_sp2_p_center(i))
+        })
+        .cloned()
+        .collect();
+    if !rem_rings.is_empty() {
+        let rem_sets: Vec<HashSet<usize>> = rem_rings.iter().map(|r| r.iter().copied().collect()).collect();
+        let mut vis = vec![false; rem_rings.len()];
+        for seed in 0..rem_rings.len() {
+            if vis[seed] {
+                continue;
+            }
+            vis[seed] = true;
+            let mut comp_r = vec![seed];
+            let mut q = VecDeque::from([seed]);
+            while let Some(u) = q.pop_front() {
+                for v in 0..rem_rings.len() {
+                    if !vis[v] && rem_sets[u].intersection(&rem_sets[v]).count() >= 2 {
+                        vis[v] = true;
+                        q.push_back(v);
+                        comp_r.push(v);
+                    }
+                }
+            }
+            if comp_r.len() < 2 {
+                continue;
+            }
+            let mut comp_atoms: HashSet<usize> = HashSet::new();
+            for &ri_idx in &comp_r {
+                comp_atoms.extend(&rem_rings[ri_idx]);
+            }
+            let mut atom_list: Vec<usize> = comp_atoms.iter().copied().collect();
+            atom_list.sort_unstable();
+            let pi_e = ring_pi_electrons(graph, &topo, &atom_list);
+            if pi_e >= 6 && (pi_e - 2) % 4 == 0 {
+                for i in atom_list {
+                    ids.insert(graph.atoms[i].id);
+                }
+            }
+        }
+    }
+    ids
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1049,5 +1152,13 @@ mod tests {
 
         let acetone = analyze_delocalized_pi_core(&parse_smiles("CC(=O)C", "acetone").expect("acetone"));
         assert_eq!(acetone.formula, "");
+    }
+
+    #[test]
+    fn maleic_anhydride_is_not_aromatic() {
+        let ma = parse_smiles("O=C1C=CC(=O)O1", "ma").expect("ma");
+        assert!(aromatic_system_atom_ids(&ma).is_empty(), "maleic anhydride must not be aromatic");
+        assert!(!aromatic_system_atom_ids(&parse_smiles("C1=C[CH+]1", "cp").expect("cp")).is_empty());
+        assert!(!aromatic_system_atom_ids(&parse_smiles("c1ccc2cccc2cc1", "az").expect("az")).is_empty());
     }
 }

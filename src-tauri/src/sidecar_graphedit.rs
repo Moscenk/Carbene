@@ -796,12 +796,22 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
                 && super_g.atoms[nb].formal_charge == 0
                 && super_g.atoms[nb].implicit_h >= 1
         });
+        let is_amide_or_imide_carbon = adj[c_idx].iter().any(|&(nb, ord)| {
+            ord < 1.5 && super_g.atoms[nb].atomic_num == 7
+        });
         for &(nu_idx, s_nu) in &nu_sites {
             if nu_idx == c_idx || nu_idx == o_idx || comp_id[nu_idx] == comp_id[c_idx] {
                 continue;
             }
             if is_free_carboxylic_carbon
                 && matches!(super_g.atoms[nu_idx].atomic_num, 16 | 17 | 35 | 53)
+            {
+                continue;
+            }
+            // 共振钝化的酰胺/酰亚胺/氨基甲酸酯羰基（如 NBS）在室温下不被中性 O/N/S 亲核体加成形成四面体两性离子
+            if is_amide_or_imide_carbon
+                && super_g.atoms[nu_idx].formal_charge == 0
+                && matches!(super_g.atoms[nu_idx].atomic_num, 7 | 8 | 16)
             {
                 continue;
             }

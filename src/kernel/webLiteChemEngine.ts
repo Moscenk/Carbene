@@ -231,6 +231,20 @@ export function estimateWebLiteReactionDeltaG(
   solvent?: string | null
 ): number | null {
   if (reactants.length === 0 || products.length === 0) return null;
+  // Applicability-domain guard: Benson group additivity must never estimate ΔG for bare inorganic oxide ions (O2-)
+  // or bare alkaline-earth/transition metal ions (Ca2+, Mg2+, Ba2+, Al3+, Fe, Cu, Zn, etc.)
+  for (const item of [...reactants, ...products]) {
+    for (const a of item.graph.atoms) {
+      if (a.atomic_num === 8 && a.formal_charge <= -2) return null;
+      if (
+        (a.atomic_num === 12 || a.atomic_num === 13 || a.atomic_num === 20 || a.atomic_num === 56 ||
+          (a.atomic_num >= 21 && a.atomic_num <= 30)) &&
+        !item.graph.bonds.some((b) => b.from === a.id || b.to === a.id)
+      ) {
+        return null;
+      }
+    }
+  }
   const countElems = (items: Array<{ graph: ChemGraph; coeff: number }>) => {
     const map = new Map<number, number>();
     for (const item of items) {

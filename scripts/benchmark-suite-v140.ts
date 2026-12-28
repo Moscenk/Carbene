@@ -21,6 +21,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { Molecule } from 'openchemlib';
 import {
+  analyzeBimolecularFmoWasmSync,
   analyzeDelocalizedPiCoreWasmSync,
   computeConditionSelectivityMapWasmSync,
   computeEhtMoGridF32WasmSync,
@@ -471,6 +472,70 @@ async function main() {
             cm.dominantIndices[2][2] === 1
         );
         return { ok: okMap, actual: `rows=${cm?.dominantIndices.length ?? 0}, [0][0]=${cm?.dominantIndices[0]?.[0]}, [2][2]=${cm?.dominantIndices[2]?.[2]}` };
+      },
+    },
+    {
+      name: 'FMO: Azulene(HOMO) -> C3H3+(LUMO) & no Diels-Alder',
+      fn: () => {
+        const az = smilesToGraph('c1ccc2cccc2cc1', 'az');
+        const cp = smilesToGraph('C1=C[CH+]1', 'cp');
+        const fmo = analyzeBimolecularFmoWasmSync(az, cp);
+        const rxn = runReactionEngineV2WasmSync({
+          reactants: [az, cp],
+          tempK: 298.15,
+          solvent: 'toluene',
+          observationWindowS: 3600,
+          maxCandidates: 6,
+        });
+        const hasDA = Boolean(rxn?.candidates.some((c) => c.candidate.kind === 'diels_alder'));
+        const hasSear = Boolean(rxn?.candidates.some((c) => c.candidate.kind === 'electrophilic_aromatic_substitution'));
+        return {
+          ok: Boolean(fmo && fmo.dominantDirection === 'A_to_B' && !hasDA && hasSear),
+          actual: `dir=${fmo?.dominantDirection}, DA=${hasDA}, SEAr=${hasSear}`,
+        };
+      },
+    },
+    {
+      name: 'Audit: 2-Propanol + BBr3 -> solvolysis (not bare adduct)',
+      fn: () => {
+        const rxn = runReactionEngineV2WasmSync({
+          reactants: [smilesToGraph('CC(C)O', 'ipoh'), smilesToGraph('BrB(Br)Br', 'bbr3')],
+          tempK: 298.15,
+          solvent: 'toluene',
+          observationWindowS: 3600,
+          maxCandidates: 6,
+        });
+        const okRes = Boolean(rxn?.candidates.some((c) => c.candidate.kind === 'solvolysis_halide_elimination'));
+        return { ok: okRes, actual: rxn?.candidates.map((c) => c.candidate.kind).join(',') ?? 'null' };
+      },
+    },
+    {
+      name: 'Audit: n-BuLi + BBr3 -> transmetallation',
+      fn: () => {
+        const rxn = runReactionEngineV2WasmSync({
+          reactants: [smilesToGraph('CCCC[Li]', 'buli'), smilesToGraph('BrB(Br)Br', 'bbr3')],
+          tempK: 298.15,
+          solvent: 'neat',
+          observationWindowS: 3600,
+          maxCandidates: 6,
+        });
+        const okRes = Boolean(rxn?.candidates.some((c) => c.candidate.kind === 'main_group_substitution'));
+        return { ok: okRes, actual: rxn?.candidates.map((c) => c.candidate.kind).join(',') ?? 'null' };
+      },
+    },
+    {
+      name: 'Audit: NaN3 + POCl3 (MeCN, 298K) -> SN2@P + hazard warning',
+      fn: () => {
+        const rxn = runReactionEngineV2WasmSync({
+          reactants: [smilesToGraph('[Na+].[N-]=[N+]=[N-]', 'nan3'), smilesToGraph('O=P(Cl)(Cl)Cl', 'pocl3')],
+          tempK: 298.15,
+          solvent: 'acetonitrile',
+          observationWindowS: 3600,
+          maxCandidates: 6,
+        });
+        const hit = rxn?.candidates.find((c) => c.candidate.kind === 'main_group_substitution');
+        const okRes = Boolean(hit && (hit.candidate.deltaGDaggerKjMol ?? 999) < 80 && hit.candidate.hazardWarning);
+        return { ok: okRes, actual: `kind=${hit?.candidate.kind ?? 'none'}, dG‡=${hit?.candidate.deltaGDaggerKjMol ?? 'none'}` };
       },
     },
   ];

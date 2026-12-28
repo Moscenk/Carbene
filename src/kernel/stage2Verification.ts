@@ -2349,7 +2349,9 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
                   crossCheckedModels.add('Selectivity-Ranker-GNN');
                   const yieldProb = Math.max(0, Math.min(1, selRes.values[0]));
                   cand.score = Math.min(0.995, cand.score * (0.92 + 0.16 * yieldProb));
-                  notes.push(`选择性=${(yieldProb * 100).toFixed(0)}%`);
+                  if ((cand.tracks?.length ?? 0) > 1) {
+                    notes.push(`选择性=${(yieldProb * 100).toFixed(0)}%`);
+                  }
                 }
                 if (hazRes && hazRes.values.length >= 6) {
                   crossCheckedModels.add('Hazard-GNN');
@@ -2359,7 +2361,20 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
                 if (ensRes && ensRes.values.length >= 2) {
                   crossCheckedModels.add('Ensemble-Verifier-GNN');
                   const agree = Math.max(0, Math.min(1, ensRes.values[1]));
-                  notes.push(`仲裁一致性=${(agree * 100).toFixed(0)}%`);
+                  if ((cand.tracks?.length ?? 0) > 1) {
+                    notes.push(`仲裁一致性=${(agree * 100).toFixed(0)}%`);
+                  }
+                }
+                // Honest confidence calibration caps (never display 99.5% on endergonic / out-of-domain / single-track!)
+                if (cand.deltaGKjMol !== null && cand.deltaGSource === 'Benson-GA-Est' && Math.abs(cand.deltaGKjMol) > 450) {
+                  cand.deltaGKjMol = null;
+                  cand.score = Math.min(cand.score, 0.35);
+                  notes.push('Benson-GA 超域(|ΔG|>450 kJ/mol)已置空');
+                } else if (cand.deltaGKjMol !== null && cand.deltaGKjMol > 15) {
+                  cand.score = Math.min(cand.score, 0.28);
+                  notes.push('热力学不利（不可自发）');
+                } else if ((cand.tracks?.length ?? 0) <= 1 && (cand.deltaGKjMol === null || cand.deltaGKjMol > 0)) {
+                  cand.score = Math.min(cand.score, 0.58);
                 }
                 if (notes.length > 0) {
                   cand.consensusNote = cand.consensusNote

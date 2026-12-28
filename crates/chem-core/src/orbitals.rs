@@ -1142,6 +1142,179 @@ pub fn format_mo_grid_as_cube(grid: &MoVolumetricGrid) -> String {
     lines.join("\n")
 }
 
+/// Per-atom frontier orbital contribution entry for bimolecular FMO analysis.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FmoFrontierSite {
+    pub atom_id: u32,
+    pub atomic_num: u8,
+    pub weight: f64,
+    pub phase: i8,
+}
+
+/// Pure-Rust Klopman–Salem bimolecular FMO interaction report.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BimolecularFmoReport {
+    pub reactant_a_homo_ev: Option<f64>,
+    pub reactant_a_lumo_ev: Option<f64>,
+    pub reactant_b_homo_ev: Option<f64>,
+    pub reactant_b_lumo_ev: Option<f64>,
+    pub gap_a_to_b_ev: Option<f64>,
+    pub gap_b_to_a_ev: Option<f64>,
+    pub dominant_direction: String,
+    pub dominant_gap_ev: Option<f64>,
+    pub interaction_regime: String,
+    pub donor_top_sites: Vec<FmoFrontierSite>,
+    pub acceptor_top_sites: Vec<FmoFrontierSite>,
+    pub summary_zh: String,
+}
+
+fn is_high_valent_fluoride_oxidant(graph: &ChemGraph) -> bool {
+    graph.atoms.iter().any(|a| {
+        if !matches!(a.atomic_num, 33 | 51 | 53 | 54 | 15 | 16) {
+            return false;
+        }
+        let f_count = graph
+            .bonds
+            .iter()
+            .filter(|b| {
+                let other_id = if b.from == a.id {
+                    b.to
+                } else if b.to == a.id {
+                    b.from
+                } else {
+                    return false;
+                };
+                graph.atoms.iter().any(|o| o.id == other_id && o.atomic_num == 9)
+            })
+            .count();
+        (matches!(a.atomic_num, 33 | 51 | 53) && f_count >= 4)
+            || (a.atomic_num == 54 && f_count >= 2)
+    })
+}
+
+fn extract_top_sites(level: Option<&MoLevelSummary>, limit: usize) -> Vec<FmoFrontierSite> {
+    let Some(lv) = level else { return Vec::new() };
+    let mut contribs = lv.atom_contribs.clone();
+    contribs.sort_by(|a, b| b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal));
+    contribs
+        .into_iter()
+        .take(limit)
+        .map(|c| FmoFrontierSite {
+            atom_id: c.atom_id,
+            atomic_num: c.atomic_num,
+            weight: (c.weight * 10000.0).round() / 10000.0,
+            phase: c.dominant_phase,
+        })
+        .collect()
+}
+
+/// Analyze Klopman–Salem bimolecular HOMO/LUMO interactions between two molecules using pure-Rust EHT.
+pub fn analyze_bimolecular_fmo(
+    graph_a: &ChemGraph,
+    graph_b: &ChemGraph,
+) -> Result<BimolecularFmoReport, String> {
+    let rep_a = solve_eht_orbitals(graph_a)?;
+    let rep_b = solve_eht_orbitals(graph_b)?;
+
+    let homo_a = rep_a.homo_energy_ev;
+    let lumo_a = rep_a.lumo_energy_ev;
+    let homo_b = rep_b.homo_energy_ev;
+    let lumo_b = rep_b.lumo_energy_ev;
+
+    let gap_a_to_b = match (homo_a, lumo_b) {
+        (Some(ha), Some(lb)) => Some(((lb - ha) * 1000.0).round() / 1000.0),
+        _ => None,
+    };
+    let gap_b_to_a = match (homo_b, lumo_a) {
+        (Some(hb), Some(la)) => Some(((la - hb) * 1000.0).round() / 1000.0),
+        _ => None,
+    };
+
+    let (dominant_direction, dominant_gap_ev) = match (gap_a_to_b, gap_b_to_a) {
+        (Some(ab), Some(ba)) => {
+            if (ab.abs() - ba.abs()).abs() < 0.25 {
+                ("ambiphilic".to_string(), Some(ab.min(ba)))
+            } else if ab.abs() < ba.abs() || (ab < ba && ab > -2.0) {
+                ("A_to_B".to_string(), Some(ab))
+            } else {
+                ("B_to_A".to_string(), Some(ba))
+            }
+        }
+        (Some(ab), None) => ("A_to_B".to_string(), Some(ab)),
+        (None, Some(ba)) => ("B_to_A".to_string(), Some(ba)),
+        (None, None) => ("none".to_string(), None),
+    };
+
+    let (donor_rep, acceptor_rep) = if dominant_direction == "B_to_A" {
+        (&rep_b, &rep_a)
+    } else {
+        (&rep_a, &rep_b)
+    };
+    let acceptor_graph = if dominant_direction == "B_to_A" {
+        graph_a
+    } else {
+        graph_b
+    };
+
+    let donor_homo = donor_rep.homo_index.and_then(|i| donor_rep.levels.get(i));
+    let acceptor_lumo = acceptor_rep.lumo_index.and_then(|i| acceptor_rep.levels.get(i));
+    let donor_top_sites = extract_top_sites(donor_homo, 3);
+    let acceptor_top_sites = extract_top_sites(acceptor_lumo, 3);
+
+    let interaction_regime = if is_high_valent_fluoride_oxidant(acceptor_graph)
+        || is_high_valent_fluoride_oxidant(if dominant_direction == "B_to_A" { graph_b } else { graph_a })
+        || dominant_gap_ev.map(|g| g < 1.8).unwrap_or(false)
+    {
+        "set_oxidation"
+    } else if let Some(g) = dominant_gap_ev {
+        if g < 4.5 {
+            "strong_orbital_control"
+        } else if g < 7.5 {
+            "moderate_fmo"
+        } else {
+            "charge_controlled"
+        }
+    } else {
+        "weak"
+    }
+    .to_string();
+
+    let dir_zh = match dominant_direction.as_str() {
+        "A_to_B" => "A(HOMO) → B(LUMO)",
+        "B_to_A" => "B(HOMO) → A(LUMO)",
+        "ambiphilic" => "双向协同 (HOMO ↔ LUMO)",
+        _ => "无显著前线轨道耦合",
+    };
+    let regime_zh = match interaction_regime.as_str() {
+        "set_oxidation" => "单电子转移/强氧化驱动",
+        "strong_orbital_control" => "强前线轨道控制",
+        "moderate_fmo" => "中等轨道/电荷协同",
+        "charge_controlled" => "静电电荷控制为主",
+        _ => "弱相互作用",
+    };
+    let summary_zh = match dominant_gap_ev {
+        Some(g) => format!("{dir_zh} · ΔE = {g:.2} eV · {regime_zh}"),
+        None => format!("{dir_zh} · {regime_zh}"),
+    };
+
+    Ok(BimolecularFmoReport {
+        reactant_a_homo_ev: homo_a,
+        reactant_a_lumo_ev: lumo_a,
+        reactant_b_homo_ev: homo_b,
+        reactant_b_lumo_ev: lumo_b,
+        gap_a_to_b_ev: gap_a_to_b,
+        gap_b_to_a_ev: gap_b_to_a,
+        dominant_direction,
+        dominant_gap_ev,
+        interaction_regime,
+        donor_top_sites,
+        acceptor_top_sites,
+        summary_zh,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1230,5 +1403,22 @@ mod tests {
         let dl = (rep.levels[l + 1].energy_ev - rep.levels[l].energy_ev).abs();
         assert!(dh < 0.15, "benzene px HOMO degeneracy diff too large: {}", dh);
         assert!(dl < 0.15, "benzene px LUMO degeneracy diff too large: {}", dl);
+    }
+
+    #[test]
+    fn bimolecular_fmo_azulene_cyclopropenyl_picks_azulene_donor() {
+        let azulene = parse_smiles("c1ccc2cccc2cc1", "az").expect("parse azulene");
+        let cp_cat = parse_smiles("C1=C[CH+]1", "cp").expect("parse cp+");
+        let rep = analyze_bimolecular_fmo(&azulene, &cp_cat).expect("fmo az+cp+");
+        assert_eq!(rep.dominant_direction, "A_to_B", "expected Azulene(HOMO) -> C3H3+(LUMO), got {:?}", rep);
+        assert!(!rep.donor_top_sites.is_empty());
+        // Verify top donor sites on Azulene are 5-membered ring CH carbons (not bridgeheads)
+        let top_id = rep.donor_top_sites[0].atom_id;
+        let top_deg = azulene
+            .bonds
+            .iter()
+            .filter(|b| b.from == top_id || b.to == top_id)
+            .count();
+        assert_eq!(top_deg, 2, "expected peripheral CH carbon as top HOMO site on Azulene, got atom {} (deg={})", top_id, top_deg);
     }
 }

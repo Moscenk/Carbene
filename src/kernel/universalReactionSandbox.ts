@@ -1258,6 +1258,32 @@ function deduceMultiReactantMixture(
     competingNodeIds.add(ln.id);
     catalystIds.delete(ln.id);
   }
+  // 强活性有机金属 (C-Li/C-Mg)、主族卤化物 (BX3/AlX3/PX3/POX3/AsF5) 与 N-X 卤代酰亚胺严禁标为「未参与反应的旁观组分」
+  const hyperReactiveNodes = selectedNodes.filter((n) => {
+    if (usedIds.has(n.id)) return false;
+    const g = n.graph;
+    const hasOrganomet = g.bonds.some((b) => {
+      const a1 = g.atoms.find((a) => a.id === b.from);
+      const a2 = g.atoms.find((a) => a.id === b.to);
+      return (a1?.atomic_num === 6 && [3, 12].includes(a2?.atomic_num ?? 0)) || (a2?.atomic_num === 6 && [3, 12].includes(a1?.atomic_num ?? 0));
+    });
+    const hasMgHalide = g.bonds.some((b) => {
+      const a1 = g.atoms.find((a) => a.id === b.from);
+      const a2 = g.atoms.find((a) => a.id === b.to);
+      return ([5, 13, 15, 33].includes(a1?.atomic_num ?? 0) && [9, 17, 35, 53].includes(a2?.atomic_num ?? 0)) ||
+        ([5, 13, 15, 33].includes(a2?.atomic_num ?? 0) && [9, 17, 35, 53].includes(a1?.atomic_num ?? 0));
+    });
+    const hasNX = g.bonds.some((b) => {
+      const a1 = g.atoms.find((a) => a.id === b.from);
+      const a2 = g.atoms.find((a) => a.id === b.to);
+      return (a1?.atomic_num === 7 && [17, 35].includes(a2?.atomic_num ?? 0)) || (a2?.atomic_num === 7 && [17, 35].includes(a1?.atomic_num ?? 0));
+    });
+    return hasOrganomet || hasMgHalide || hasNX;
+  });
+  for (const hn of hyperReactiveNodes) {
+    competingNodeIds.add(hn.id);
+    catalystIds.delete(hn.id);
+  }
 
   // 显式区分未参与主反应的催化剂、次级竞争活性组分与真正惰性旁观物
   const unreacted = selectedNodes.filter((n) => !usedIds.has(n.id));
@@ -1355,10 +1381,77 @@ function deduceMultiReactantMixture(
   return best;
 }
 
+/**
+ * 若多组分物质节点同时包含活性溶质（含金属/杂原子/多重键）与纯饱和烷烃载液（如正己烷 C₆H₁₄），
+ * 则剥离惰性烷烃溶剂碎片，避免把 `n-BuLi in hexane` 误作 `C₁₀H₂₃Li` 投喂给模型。
+ */
+function stripInertAlkaneCarrier(node: CanvasNode): CanvasNode {
+  const g = node.graph;
+  if (g.atoms.length < 5) return node;
+  const adj = new Map<number, number[]>();
+  for (const a of g.atoms) adj.set(a.id, []);
+  for (const b of g.bonds) {
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
+  }
+  const visited = new Set<number>();
+  const comps: number[][] = [];
+  for (const a of g.atoms) {
+    if (visited.has(a.id)) continue;
+    const comp: number[] = [];
+    const stack = [a.id];
+    visited.add(a.id);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      comp.push(u);
+      for (const v of adj.get(u) ?? []) {
+        if (!visited.has(v)) {
+          visited.add(v);
+          stack.push(v);
+        }
+      }
+    }
+    comps.push(comp);
+  }
+  if (comps.length < 2) return node;
+  const atomById = new Map(g.atoms.map((a) => [a.id, a]));
+  const isInertAlkane = (ids: number[]) => {
+    const idSet = new Set(ids);
+    const cCount = ids.filter((id) => atomById.get(id)?.atomic_num === 6).length;
+    if (cCount < 4) return false;
+    if (ids.some((id) => {
+      const z = atomById.get(id)?.atomic_num ?? 0;
+      const q = atomById.get(id)?.formal_charge ?? 0;
+      const r = atomById.get(id)?.radical_electrons ?? 0;
+      return (z !== 6 && z !== 1) || q !== 0 || r !== 0;
+    })) return false;
+    return g.bonds.every((b) => !(idSet.has(b.from) && idSet.has(b.to)) || b.order === 1);
+  };
+  const keptAtomIds = new Set<number>();
+  let strippedAny = false;
+  for (const comp of comps) {
+    if (isInertAlkane(comp)) {
+      strippedAny = true;
+    } else {
+      for (const id of comp) keptAtomIds.add(id);
+    }
+  }
+  if (!strippedAny || keptAtomIds.size === 0) return node;
+  return {
+    ...node,
+    graph: {
+      ...g,
+      atoms: g.atoms.filter((a) => keptAtomIds.has(a.id)),
+      bonds: g.bonds.filter((b) => keptAtomIds.has(b.from) && keptAtomIds.has(b.to)),
+    },
+  };
+}
+
 export function deduceUniverseSandboxReaction(
-  selectedNodes: CanvasNode[],
+  rawSelectedNodes: CanvasNode[],
   rawConditions?: Partial<SandboxReactionConditions>
 ): SandboxDeductionResult {
+  const selectedNodes = rawSelectedNodes.map(stripInertAlkaneCarrier);
   let gated = enforceGlobalConservationGate(
     selectedNodes,
     deduceUniverseSandboxReactionInner(selectedNodes, rawConditions)
@@ -2531,191 +2624,9 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
-  // 6. 无机沉淀：AgNO3 + NaCl / KCl / HCl / Cl- -> AgCl↓ + NaNO3 / KNO3 / HNO3 / NO3-
-  const agno3 = findByFormula(['AgNO3']);
-  const clSource = findByFormula(['ClNa', 'NaCl', 'ClH', 'HCl', 'Cl', 'ClK', 'KCl']);
-  if (agno3 && clSource) {
-    const agcl = buildPresetGraph(
-      'sb-agcl',
-      [
-        { id: 1, z: 47, x: 222, y: 190, formal_charge: 1 },
-        { id: 2, z: 17, x: 298, y: 190, formal_charge: -1, lone_pairs: 4 },
-      ],
-      [],
-      true
-    );
-    const clFormula = computeSummary(clSource.graph).formula;
-    const counterZ =
-      clFormula.includes('Na') ? 11 : clFormula.includes('K') ? 19 : clFormula === 'Cl' ? null : 1;
-    const counterTitle =
-      counterZ === 11
-        ? '硝酸钠 (NaNO₃)'
-        : counterZ === 19
-          ? '硝酸钾 (KNO₃)'
-          : counterZ === 1
-            ? '硝酸 (HNO₃)'
-            : '硝酸根 (NO₃⁻)';
-    const nitrateAtoms: Array<{ id: number; z: number; x: number; y: number; formal_charge?: number; lone_pairs?: number }> = [
-      { id: 1, z: 7, x: 260, y: 190, formal_charge: 1 },
-      { id: 2, z: 8, x: 260, y: 120, lone_pairs: 2 },
-      { id: 3, z: 8, x: 200, y: 225, formal_charge: -1, lone_pairs: 3 },
-      { id: 4, z: 8, x: 320, y: 225, formal_charge: -1, lone_pairs: 3 },
-    ];
-    const nitrateBonds = [
-      { id: 1, from: 1, to: 2, order: 2 },
-      { id: 2, from: 1, to: 3, order: 1 },
-      { id: 3, from: 1, to: 4, order: 1 },
-    ];
-    if (counterZ === 1) {
-      nitrateAtoms[3].formal_charge = 0;
-      nitrateAtoms[3].lone_pairs = 2;
-      nitrateAtoms.push({ id: 5, z: 1, x: 370, y: 225 });
-      nitrateBonds.push({ id: 4, from: 4, to: 5, order: 1 });
-    } else if (counterZ === 11 || counterZ === 19) {
-      nitrateAtoms.push({ id: 5, z: counterZ, x: 140, y: 225, formal_charge: 1 });
-    }
-    const nitrateGraph = buildPresetGraph('sb-nitrate-byprod', nitrateAtoms, nitrateBonds, true);
-
-    return {
-      matched: true,
-      title: '无机离子沉淀反应（Ag⁺ + Cl⁻ → AgCl）',
-      summary: `银离子与氯离子快速结合生成极难溶白色氯化银沉淀（Ksp = 1.8 × 10⁻¹⁰），同时生成伴随产物 ${counterTitle}。`,
-      newNodes: [
-        {
-          tempKey: 'prod_agcl',
-          title: '氯化银',
-          spinLabel: '白色沉淀 · Ksp 1.8×10⁻¹⁰',
-          notes: 'Ag⁺ 与 Cl⁻ 快速离子结合析出白色沉淀',
-          graph: agcl,
-        },
-        {
-          tempKey: 'prod_nitrate',
-          title: counterTitle,
-          notes: '复分解伴随产物（保持原子与电荷守恒）',
-          graph: nitrateGraph,
-        },
-      ],
-      newEdges: [
-        {
-          reactantRefs: [`existing:${agno3.id}`, `existing:${clSource.id}`],
-          productRefs: ['new:prod_agcl', 'new:prod_nitrate'],
-          reagentsText: '水溶液室温',
-          stepLabel: '复分解沉淀',
-          yieldPercent: 99,
-          arrowKind: 'forward',
-        },
-      ],
-    };
-  }
-
-  // 7. 无机产气：HCl + NaHCO3 -> NaCl + H2O + CO2↑
-  const hcl = findByFormula(['ClH', 'HCl']);
-  const nahco3 = findByFormula(['CHNaO3']);
-  if (hcl && nahco3) {
-    const co2 = buildPresetGraph(
-      'sb-co2',
-      [
-        { id: 1, z: 8, x: 188, y: 190, lone_pairs: 2 },
-        { id: 2, z: 6, x: 260, y: 190 },
-        { id: 3, z: 8, x: 332, y: 190, lone_pairs: 2 },
-      ],
-      [
-        { id: 1, from: 1, to: 2, order: 2 },
-        { id: 2, from: 2, to: 3, order: 2 },
-      ],
-      true
-    );
-    const h2oP = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_h2o')!;
-    return {
-      matched: true,
-      title: '酸与碳酸氢盐放气反应（HCl + NaHCO₃ → CO₂ + H₂O）',
-      summary: 'H⁺ 质子化 HCO₃⁻ 生成不稳定碳酸 [H₂CO₃]，迅速分解放出线性 CO₂ 气体与水。',
-      newNodes: [
-        {
-          tempKey: 'prod_co2',
-          title: '二氧化碳',
-          spinLabel: 'sp 线性气体 180°',
-          notes: 'H₂CO₃ 迅速分解逸出大量气泡',
-          graph: co2,
-        },
-        {
-          tempKey: 'prod_h2o',
-          title: '水 (H₂O)',
-          notes: '中和产物',
-          graph: buildPresetGraph('sb-h2o-2', h2oP.atoms, h2oP.bonds, true),
-        },
-        {
-          tempKey: 'prod_nacl',
-          title: '氯化钠 (NaCl)',
-          notes: '中和盐副产物（保持原子守恒）',
-          graph: buildPresetGraph(
-            'sb-nacl-2',
-            [
-              { id: 1, z: 11, x: 222, y: 190, formal_charge: 1 },
-              { id: 2, z: 17, x: 298, y: 190, formal_charge: -1, lone_pairs: 4 },
-            ],
-            [],
-            true
-          ),
-        },
-      ],
-      newEdges: [
-        {
-          reactantRefs: [`existing:${hcl.id}`, `existing:${nahco3.id}`],
-          productRefs: ['new:prod_co2', 'new:prod_h2o', 'new:prod_nacl'],
-          reagentsText: '质子化 → [H₂CO₃] 分解',
-          stepLabel: '复分解反应',
-          yieldPercent: 98,
-          arrowKind: 'forward',
-        },
-      ],
-    };
-  }
-
-  // 8. 无机中和：HCl + MOH/HO- -> H2O + MCl/Cl-（完整保留碱金属旁观阳离子以保证 100% 守恒）
-  if (hcl && oh) {
-    const h2oP = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_h2o')!;
-    const alkaliAtom = oh.graph.atoms.find((a) => a.atomic_num === 11 || a.atomic_num === 19 || a.atomic_num === 3);
-    const saltGraph = alkaliAtom
-      ? buildPresetGraph(
-          'sb-mcl-n',
-          [
-            { id: 1, z: alkaliAtom.atomic_num, x: 220, y: 190, formal_charge: 1, implicit_h: 0, lone_pairs: 0 },
-            { id: 2, z: 17, x: 295, y: 190, formal_charge: -1, implicit_h: 0, lone_pairs: 4 },
-          ],
-          [],
-          true
-        )
-      : buildPresetGraph('sb-cl-n', [{ id: 1, z: 17, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }], [], true);
-    const mSym = alkaliAtom ? (alkaliAtom.atomic_num === 19 ? 'K' : alkaliAtom.atomic_num === 3 ? 'Li' : 'Na') : '';
-    const saltName = alkaliAtom ? `氯化${mSym === 'K' ? '钾' : mSym === 'Li' ? '锂' : '钠'} (${mSym}Cl)` : '氯离子 (Cl⁻)';
-    const neutDeltaG = Number((-0.0083144626 * cond.tempK * Math.LN10 * 14.0).toFixed(1));
-    return {
-      matched: true,
-      stage2Resolved: true,
-      funnelStage: 'Stage 2A',
-      reactionClass: 'acid_base',
-      deltaGKjMol: neutDeltaG,
-      title: alkaliAtom
-        ? `强酸强碱中和反应（HCl + ${mSym}OH → ${mSym}Cl + H₂O）`
-        : '强酸强碱中和反应（HCl + HO⁻ → H₂O + Cl⁻）',
-      summary: `HO⁻ 孤对电子夺取 HCl 的质子，强放热生成水与${saltName}（100% 原子与电荷守恒）。`,
-      newNodes: [
-        { tempKey: 'prod_h2o', title: '水 (H₂O)', notes: '中和产物', graph: buildPresetGraph('sb-h2o-n', h2oP.atoms, h2oP.bonds, true) },
-        { tempKey: 'prod_cl', title: saltName, notes: alkaliAtom ? '中和生成的盐' : '共轭碱', graph: saltGraph },
-      ],
-      newEdges: [
-        {
-          reactantRefs: [`existing:${hcl.id}`, `existing:${oh.id}`],
-          productRefs: ['new:prod_h2o', 'new:prod_cl'],
-          reagentsText: '强放热质子转移',
-          stepLabel: '酸碱中和',
-          yieldPercent: 99,
-          arrowKind: 'forward',
-        },
-      ],
-    };
-  }
+  // [已迁移至纯 Rust 通用引擎] 原硬编码分支 6 (AgNO₃+NaCl)、7 (HCl+NaHCO₃)、8 (HCl+MOH)
+  // 现由 crates/chem-core/src/graph_rxn.rs 的通用 Channel A（布朗斯特酸碱质子转移）与
+  // Channel M（水相离子沉淀与产气酸解，零分子式查表）统一推演。
 
   // 9. 活泼金属遇纯水（严格 H2O）：2 Na + 2 H2O -> 2 NaOH (Na+ OH- 离子对) + H2↑
   const alkaliMetal = findByFormula(['Na', 'K', 'Li']);

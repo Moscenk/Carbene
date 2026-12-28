@@ -924,10 +924,35 @@ function decideStateFromPoints(
   return 'l';
 }
 
+const PHYS_STATE_CACHE = new WeakMap<ChemGraph, Map<string, PhysicalStateResult>>();
+
 /**
  * 依据当前温度（K）与反应介质溶剂实时判断化学物质的物理形态 (s/l/g/aq) 及数据来源（实测值 / 估算值）。
  */
 export function resolvePhysicalState(
+  graph: ChemGraph,
+  tempK: number,
+  solvent: SandboxSolvent,
+  titleHint?: string
+): PhysicalStateResult {
+  const tempKey = Number.isFinite(tempK) ? Math.round(tempK * 10) : 2980;
+  const subKey = `${graph.revision ?? 0}|${graph.atoms.length}|${graph.bonds.length}|${tempKey}|${solvent}|${titleHint ?? ''}|${physchemGnnVersion}`;
+  let bucket = PHYS_STATE_CACHE.get(graph);
+  const hit = bucket?.get(subKey);
+  if (hit) return hit;
+
+  const result = resolvePhysicalStateUncached(graph, tempK, solvent, titleHint);
+  if (!bucket) {
+    bucket = new Map();
+    PHYS_STATE_CACHE.set(graph, bucket);
+  } else if (bucket.size >= 12) {
+    bucket.clear();
+  }
+  bucket.set(subKey, result);
+  return result;
+}
+
+function resolvePhysicalStateUncached(
   graph: ChemGraph,
   tempK: number,
   solvent: SandboxSolvent,

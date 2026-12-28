@@ -60,8 +60,8 @@ pub use coordination::{
     ElectronCountReport, MultiCenterGroup, MultiCenterKind,
 };
 pub use delocalized_pi::{
-    analyze_delocalized_pi_core, AromaticRingCore, DelocalizedPiCoreReport, LinearCumuleneCore,
-    OpenShellClarCore, PiFormulaTermCore,
+    analyze_delocalized_pi_core, aromatic_system_atom_ids, AromaticRingCore,
+    DelocalizedPiCoreReport, LinearCumuleneCore, OpenShellClarCore, PiFormulaTermCore,
 };
 pub use kinetics_ode::{
     compute_condition_selectivity_map, solve_reaction_kinetics_ode, ConditionMapRequest,
@@ -69,8 +69,9 @@ pub use kinetics_ode::{
     KineticsProductCurve,
 };
 pub use orbitals::{
-    compute_eht_mo_grid, format_mo_grid_as_cube, pack_mo_grid_f32, solve_eht_orbitals,
-    EhtMoReport, MoAtomBohr, MoAtomContrib, MoLevelSummary, MoVolumetricGrid,
+    analyze_bimolecular_fmo, compute_eht_mo_grid, format_mo_grid_as_cube, pack_mo_grid_f32,
+    solve_eht_orbitals, BimolecularFmoReport, EhtMoReport, FmoFrontierSite, MoAtomBohr,
+    MoAtomContrib, MoLevelSummary, MoVolumetricGrid,
 };
 pub use descriptors::{
     compute_ertl_tpsa, compute_extended_descriptors, compute_gasteiger_charges,

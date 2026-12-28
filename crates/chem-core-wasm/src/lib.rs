@@ -14,9 +14,9 @@ use chem_core::{
     MolTopology, ReactionSession, RingInfo, VbtSaltRequest, estimate_physchem,
     estimate_vbt_salt_thermo, generate_generic_graph_reactions, generate_iupac_name,
     run_reaction_engine_v2, step_reaction_session, EngineReactionRequest,
-    analyze_delocalized_pi_core, compute_condition_selectivity_map, compute_eht_mo_grid,
-    format_mo_grid_as_cube, pack_mo_grid_f32, solve_eht_orbitals, solve_reaction_kinetics_ode,
-    ConditionMapRequest, KineticsOdeRequest,
+    analyze_bimolecular_fmo, analyze_delocalized_pi_core, compute_condition_selectivity_map,
+    compute_eht_mo_grid, format_mo_grid_as_cube, pack_mo_grid_f32, solve_eht_orbitals,
+    solve_reaction_kinetics_ode, ConditionMapRequest, KineticsOdeRequest,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -552,5 +552,17 @@ pub fn compute_condition_selectivity_map_json(req_json: &str) -> Result<String, 
 pub fn analyze_delocalized_pi_core_json(graph_json: &str) -> Result<String, JsValue> {
     let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
     let rep = analyze_delocalized_pi_core(&graph);
+    serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 纯 Rust Klopman–Salem 双分子前线轨道 (FMO) 相互作用分析器。
+#[wasm_bindgen]
+pub fn analyze_bimolecular_fmo_json(
+    graph_a_json: &str,
+    graph_b_json: &str,
+) -> Result<String, JsValue> {
+    let ga: ChemGraph = serde_json::from_str(graph_a_json).map_err(to_js_err)?;
+    let gb: ChemGraph = serde_json::from_str(graph_b_json).map_err(to_js_err)?;
+    let rep = analyze_bimolecular_fmo(&ga, &gb).map_err(to_js_err)?;
     serde_json::to_string(&rep).map_err(to_js_err)
 }

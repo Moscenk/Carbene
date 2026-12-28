@@ -54,6 +54,7 @@ import {
 } from '../editor2d/MoleculeSvg';
 import { ReactionDetailFrame } from '../ui/ReactionDetailFrame';
 import { ReactionKineticsPanel } from '../ui/ReactionKineticsPanel';
+import { ReactionFmoDiagram } from '../ui/ReactionFmoDiagram';
 import { CbChip, CbDotText } from '../ui/CbChip';
 import { subscribeWidgetPortalHost } from '../ui/widgetPortalHost';
 import {
@@ -110,7 +111,7 @@ import {
   ensureExtendedReactionKbLoaded,
   subscribeReactionKbLoaded,
 } from '../kernel/reactionKnowledgeBase';
-import type { CanvasNode } from '../kernel/types';
+import type { CanvasNode, ChemGraph } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { QuickAddSubstanceModal } from '../ui/QuickAddSubstanceModal';
 import {
@@ -130,7 +131,55 @@ const CARD_H = 250; // 10U (U = 25px)
  * 因此 viewBox 的宽高比必须与卡片可视区一致，否则分子会被缩成一小块、四周留大片空白。
  * 这里把 viewBox 撑到卡片宽高比，再让分子在其中居中。
  */
+const GRAPH_VIEWBOX_CACHE = new WeakMap<ChemGraph, Map<string, string>>();
+
 function computeGraphViewBox(
+  node: CanvasNode,
+  hMode: HydrogenDisplayMode = 'smart',
+  customAtomDisplay?: CustomAtomDisplayOptions,
+  spacingScale = 1,
+  piOpts?: {
+    showDelocalizedPi?: boolean;
+    showLonePairs?: boolean;
+    showFormalCharges?: boolean;
+    showHbdHbaBadges?: boolean;
+  }
+): string {
+  const g = node.graph;
+  const a0 = g.atoms[0];
+  const aN = g.atoms[g.atoms.length - 1];
+  const key = [
+    g.revision ?? 0,
+    g.atoms.length,
+    g.bonds.length,
+    a0 ? `${a0.pos_2d[0].toFixed(1)},${a0.pos_2d[1].toFixed(1)}` : '',
+    aN ? `${aN.pos_2d[0].toFixed(1)},${aN.pos_2d[1].toFixed(1)}` : '',
+    node.kind ?? '',
+    node.structure_kind ?? '',
+    hMode,
+    customAtomDisplay ? JSON.stringify(customAtomDisplay) : '',
+    spacingScale.toFixed(2),
+    piOpts?.showDelocalizedPi ? 1 : 0,
+    piOpts?.showLonePairs === false ? 0 : 1,
+    piOpts?.showFormalCharges === false ? 0 : 1,
+    piOpts?.showHbdHbaBadges === false ? 0 : 1,
+  ].join('|');
+  let bucket = GRAPH_VIEWBOX_CACHE.get(g);
+  const hit = bucket?.get(key);
+  if (hit) return hit;
+
+  const result = computeGraphViewBoxUncached(node, hMode, customAtomDisplay, spacingScale, piOpts);
+  if (!bucket) {
+    bucket = new Map();
+    GRAPH_VIEWBOX_CACHE.set(g, bucket);
+  } else if (bucket.size >= 16) {
+    bucket.clear();
+  }
+  bucket.set(key, result);
+  return result;
+}
+
+function computeGraphViewBoxUncached(
   node: CanvasNode,
   hMode: HydrogenDisplayMode = 'smart',
   customAtomDisplay?: CustomAtomDisplayOptions,
@@ -395,6 +444,7 @@ export const InfiniteCanvas: React.FC = () => {
   const [reactionPortalEl, setReactionPortalEl] = useState<HTMLElement | null>(null);
   useEffect(() => subscribeWidgetPortalHost('reaction', setReactionPortalEl), []);
   const [canvasWidthPx, setCanvasWidthPx] = useState<number>(1200);
+  const [canvasHeightPx, setCanvasHeightPx] = useState<number>(800);
   const autoDgRequestedRef = useRef<Set<string>>(new Set());
   const updateEdgeDetailNote = useWorkspaceStore((s) => s.updateEdgeDetailNote);
   const resetEdgeDetailEdits = useWorkspaceStore((s) => s.resetEdgeDetailEdits);
@@ -441,6 +491,7 @@ export const InfiniteCanvas: React.FC = () => {
   const [showThermoCurve, setShowThermoCurve] = useState(false);
   const [showEnergyProfile, setShowEnergyProfile] = useState(false);
   const [showKineticsOde, setShowKineticsOde] = useState(false);
+  const [showFmoDiagram, setShowFmoDiagram] = useState(false);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'move' | 'pan'>('select');
   type OctantDir = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
   const [moveHoverDir, setMoveHoverDir] = useState<OctantDir | null>(null);
@@ -1847,15 +1898,21 @@ export const InfiniteCanvas: React.FC = () => {
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
-    const updateW = () => setCanvasWidthPx(host.clientWidth || 1200);
-    updateW();
+    const updateSize = () => {
+      setCanvasWidthPx(host.clientWidth || 1200);
+      setCanvasHeightPx(host.clientHeight || 800);
+    };
+    updateSize();
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', updateW);
-      return () => window.removeEventListener('resize', updateW);
+      window.addEventListener('resize', updateSize);
+      return () => window.removeEventListener('resize', updateSize);
     }
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        setCanvasWidthPx(Math.round(entry.contentRect.width));
+        const w = Math.round(entry.contentRect.width);
+        const h = Math.round(entry.contentRect.height);
+        setCanvasWidthPx((prev) => (prev === w ? prev : w));
+        setCanvasHeightPx((prev) => (prev === h ? prev : h));
       }
     });
     ro.observe(host);
@@ -3154,6 +3211,22 @@ export const InfiniteCanvas: React.FC = () => {
                               动力学 ODE
                             </button>
                           )}
+                          {(() => {
+                            const rIds = activeReportEdge?.reactants ?? lastSandboxReport.stage1ReactantIds ?? [];
+                            if (rIds.length < 2) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setShowFmoDiagram((v) => !v)}
+                                className={`border inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium ${
+                                  showFmoDiagram ? 'cb-block-active' : 'cb-btn-secondary'
+                                }`}
+                                title="展开或收起纯 Rust 双分子前线轨道 (FMO) 相互作用能级图"
+                              >
+                                前线轨道 FMO
+                              </button>
+                            );
+                          })()}
                           {activeReportEdge && (
                             <button
                               type="button"
@@ -3422,6 +3495,19 @@ export const InfiniteCanvas: React.FC = () => {
                             channels={odeChannels}
                             defaultTempK={usedCond.tempK ?? 298.15}
                             solventLabel={formatSolventLabelZh(usedCond.solvent, effectiveReportTitle)}
+                          />
+                        );
+                      })()}
+
+                      {showFmoDiagram && (() => {
+                        const rIds = activeReportEdge?.reactants ?? lastSandboxReport.stage1ReactantIds ?? [];
+                        const nodeA = rIds[0] ? doc.nodes.find((n) => n.id === rIds[0]) : undefined;
+                        const nodeB = rIds[1] ? doc.nodes.find((n) => n.id === rIds[1]) : undefined;
+                        if (!nodeA || !nodeB) return null;
+                        return (
+                          <ReactionFmoDiagram
+                            reactantA={{ title: nodeA.title, graph: nodeA.graph }}
+                            reactantB={{ title: nodeB.title, graph: nodeB.graph }}
                           />
                         );
                       })()}
@@ -4192,6 +4278,7 @@ export const InfiniteCanvas: React.FC = () => {
         className="absolute inset-0 origin-top-left"
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          willChange: 'transform',
         }}
       >
         {/* 多反应物/多产物超边（A + B ⟶ C + D）反应箭头与 "+" 徽标层 */}
@@ -5637,16 +5724,29 @@ export const InfiniteCanvas: React.FC = () => {
           });
         })()}
 
-        {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签） */}
+        {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签、视口外裁剪） */}
         {(() => {
           const nuclearNodeIds = new Set<string>();
           const chemicalNodeIds = new Set<string>();
+          const catalystNodeIdSet = new Set<string>();
           for (const e of doc.edges) {
             const isNuclearEdge = isEffectiveNuclearEdge(e, nodeMap);
             const bucket = isNuclearEdge ? nuclearNodeIds : chemicalNodeIds;
             for (const r of e.reactants) bucket.add(r.node_id);
             for (const p of e.products) bucket.add(p.node_id);
+            if (e.catalysts) {
+              for (const c of e.catalysts) catalystNodeIdSet.add(c.node_id);
+            }
           }
+          // 视口裁剪（缓冲外框 = 桌面 1.5 卡 / 移动端 1.0 卡，容器尺寸未知时不做裁剪）
+          const safeZoom = Math.max(0.05, zoom);
+          const enableCull = canvasWidthPx > 0 && canvasHeightPx > 0;
+          const padFactor = canvasWidthPx < 768 ? 1.0 : 1.5;
+          const visMinX = -pan.x / safeZoom - CARD_W * padFactor;
+          const visMinY = -pan.y / safeZoom - CARD_H * padFactor;
+          const visMaxX = (canvasWidthPx - pan.x) / safeZoom + CARD_W * padFactor;
+          const visMaxY = (canvasHeightPx - pan.y) / safeZoom + CARD_H * padFactor;
+
           return doc.nodes
             .filter((node) => !(reagentFeedDisplayMode === 'off' && node.node_role === 'reagent_source'))
             .map((node) => {
@@ -5656,7 +5756,7 @@ export const InfiniteCanvas: React.FC = () => {
           const isTs = node.kind === 'transition_state';
           const isSolventConflict = node.node_role === 'solvent_conflict';
           const isCatalystNode =
-            doc.edges.some((e) => (e.catalysts ?? []).some((c) => c.node_id === node.id)) ||
+            catalystNodeIdSet.has(node.id) ||
             node.node_role === 'ephemeral_catalyst';
           const isPureNuclideOrParticle = isPureNuclideOrParticleGraph(node.graph);
           const isNuclearNode = nuclearNodeIds.has(node.id) || isPureNuclideOrParticle;
@@ -5669,6 +5769,15 @@ export const InfiniteCanvas: React.FC = () => {
           const isDraggingThis = draggingNodeId === node.id;
           const cardDrop =
             dropTarget?.type === 'card' && dropTarget.nodeId === node.id ? dropTarget : null;
+          const isInViewport =
+            !enableCull ||
+            isSelected ||
+            isDraggingThis ||
+            Boolean(cardDrop) ||
+            (node.x + CARD_W >= visMinX &&
+              node.x <= visMaxX &&
+              node.y + CARD_H >= visMinY &&
+              node.y <= visMaxY);
           const semanticBorderColor = isSolventConflict
             ? 'var(--cb-node-border-solvent-conflict)'
             : isTs
@@ -5698,6 +5807,7 @@ export const InfiniteCanvas: React.FC = () => {
                 top: node.y,
                 width: CARD_W,
                 height: CARD_H,
+                contain: 'layout style paint',
                 zIndex: isDraggingThis ? 40 : cardDrop ? 30 : 10,
                 // 选中色对任何卡片类型都优先于语义边框色（催化剂/中间体/TS/溶剂冲突/核素均适用）
                 borderColor: cardDrop
@@ -6025,6 +6135,10 @@ export const InfiniteCanvas: React.FC = () => {
                   {node.graph.atoms.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
                       双击绘制结构
+                    </div>
+                  ) : !isInViewport ? (
+                    <div className="h-full flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-600/80">
+                      {summary.formula}
                     </div>
                   ) : (() => {
                     const cardVb = computeGraphViewBox(
@@ -7757,13 +7871,20 @@ export const InfiniteCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  if (targetReactionEdgeIds.length === 0) return;
-                  setOpenEdgeId(null);
-                  void useWorkspaceStore.getState().deleteReactionEdges(targetReactionEdgeIds);
+                  if (targetReactionEdgeIds.length > 0) {
+                    setOpenEdgeId(null);
+                    void useWorkspaceStore.getState().deleteReactionEdges(targetReactionEdgeIds);
+                  } else if (validBottomSelIds.length > 0) {
+                    void deleteNodesBatch(validBottomSelIds);
+                  }
                 }}
-                disabled={targetReactionEdgeIds.length === 0}
+                disabled={targetReactionEdgeIds.length === 0 && validBottomSelIds.length === 0}
                 className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center cb-text-danger hover:cb-text-danger disabled:opacity-35"
-                title="删除选中反应的全部箭头（保留物质卡片，可 Ctrl+Z 撤销）"
+                title={
+                  targetReactionEdgeIds.length > 0
+                    ? '删除选中反应的全部箭头（保留物质卡片，可 Ctrl+Z 撤销）'
+                    : '删除选中的物质卡片 (Delete，可 Ctrl+Z 撤销)'
+                }
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>

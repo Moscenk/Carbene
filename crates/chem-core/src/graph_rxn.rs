@@ -357,6 +357,7 @@ fn aromatic_atom_id_set(g: &ChemGraph) -> HashSet<u32> {
             }
         }
     }
+    set.extend(crate::delocalized_pi::aromatic_system_atom_ids(g));
     set
 }
 
@@ -1058,6 +1059,127 @@ pub fn generate_generic_graph_reactions_with_speciation(
 
                     for d_site in &donor_sites {
                         for &la_id in &lewis_acceptors {
+                            // Channel B-Solvolysis: 含质子给体 (O-H / N-H / S-H) + 可水解主族卤化物 (Cl/Br/I, 非 BF3)
+                            let donor_atom_opt = donor_g.atoms.iter().find(|a| a.id == d_site.atom_id);
+                            let d_has_protic_h = donor_atom_opt
+                                .map(|da| {
+                                    matches!(da.atomic_num, 7 | 8 | 16)
+                                        && (da.implicit_h > 0
+                                            || donor_g.bonds.iter().any(|b| {
+                                                let o = if b.from == da.id { b.to } else if b.to == da.id { b.from } else { return false };
+                                                donor_g.atoms.iter().any(|x| x.id == o && x.atomic_num == 1)
+                                            }))
+                                })
+                                .unwrap_or(false);
+                            let acceptor_a_z = acceptor_g
+                                .atoms
+                                .iter()
+                                .find(|a| a.id == la_id)
+                                .map(|a| a.atomic_num)
+                                .unwrap_or(0);
+                            let hydrolysable_hal_bond = if d_has_protic_h
+                                && temp_k >= 220.0
+                                && matches!(acceptor_a_z, 5 | 13 | 14 | 15 | 16 | 22)
+                            {
+                                acceptor_g.bonds.iter().find_map(|b| {
+                                    if b.order != 1 {
+                                        return None;
+                                    }
+                                    let other = if b.from == la_id { b.to } else if b.to == la_id { b.from } else { return None };
+                                    let oa = acceptor_g.atoms.iter().find(|x| x.id == other)?;
+                                    if matches!(oa.atomic_num, 17 | 35 | 53) {
+                                        Some((oa.id, oa.atomic_num))
+                                    } else {
+                                        None
+                                    }
+                                })
+                            } else {
+                                None
+                            };
+
+                            if let Some((hal_orig_id, hal_z)) = hydrolysable_hal_bond {
+                                let (mut solv_prod, map0, map1) =
+                                    merge_pair_with_maps(donor_g, acceptor_g);
+                                if let (Some(&d_id), Some(&a_id), Some(&h_id)) = (
+                                    map0.get(&d_site.atom_id),
+                                    map1.get(&la_id),
+                                    map1.get(&hal_orig_id),
+                                ) {
+                                    solv_prod.bonds.retain(|b| {
+                                        !((b.from == a_id && b.to == h_id)
+                                            || (b.to == a_id && b.from == h_id))
+                                    });
+                                    let mut transferred_explicit_h = false;
+                                    if let Some(da) = solv_prod.atoms.iter_mut().find(|a| a.id == d_id) {
+                                        if da.implicit_h > 0 {
+                                            da.implicit_h = da.implicit_h.saturating_sub(1);
+                                        } else if let Some(ehb) = solv_prod.bonds.iter_mut().find(|b| {
+                                            let o = if b.from == d_id { b.to } else if b.to == d_id { b.from } else { return false };
+                                            solv_prod.atoms.iter().any(|x| x.id == o && x.atomic_num == 1)
+                                        }) {
+                                            let h_atom_id = if ehb.from == d_id { ehb.to } else { ehb.from };
+                                            ehb.from = h_id;
+                                            ehb.to = h_atom_id;
+                                            transferred_explicit_h = true;
+                                        }
+                                    }
+                                    if !transferred_explicit_h {
+                                        if let Some(ha) = solv_prod.atoms.iter_mut().find(|a| a.id == h_id) {
+                                            ha.implicit_h = ha.implicit_h.saturating_add(1);
+                                        }
+                                    }
+                                    let next_bid =
+                                        solv_prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                                    solv_prod.bonds.push(BondEdge {
+                                        id: next_bid,
+                                        from: d_id,
+                                        to: a_id,
+                                        order: 1,
+                                        stereo: BondStereo::None,
+                                    });
+                                    refresh_l1_overlays(&mut solv_prod);
+                                    let mut comps = split_connected_components(&solv_prod);
+                                    for c in &mut comps {
+                                        refresh_l1_overlays(c);
+                                    }
+                                    if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                                        let mut smiles_list: Vec<String> =
+                                            comps.iter().map(to_canonical_smiles).collect();
+                                        smiles_list.sort();
+                                        let dedup_key = format!("solv:{}", smiles_list.join("+"));
+                                        if seen_keys.insert(dedup_key) {
+                                            let formulas: Vec<String> =
+                                                comps.iter().map(|c| compute_summary(c).formula).collect();
+                                            let hx_sym = element_by_num(hal_z).symbol;
+                                            let e_sym = element_by_num(acceptor_a_z).symbol;
+                                            out.push(GraphRxnCandidate {
+                                                kind: "solvolysis_halide_elimination".to_string(),
+                                                label: format!(
+                                                    "质子醇解/氨解并脱卤化氢（{} + {} → 酯/酰胺化 + H{}↑）",
+                                                    compute_summary(donor_g).formula,
+                                                    compute_summary(acceptor_g).formula,
+                                                    hx_sym
+                                                ),
+                                                reactant_indices: [i, j],
+                                                catalyst_indices: Vec::new(),
+                                                hazard_warning: Some(format!(
+                                                    "放热释放强腐蚀性 H{}↑ 气体；若 {} 过量且底物为仲/叔醇或烯丙醇，会继续发生 C–O 裂解脱氧卤代或脱水消除。",
+                                                    hx_sym, e_sym
+                                                )),
+                                                product_graph: solv_prod,
+                                                product_graphs: comps,
+                                                product_formulas: formulas,
+                                                product_smiles: smiles_list,
+                                                delta_g_kj_mol: Some(-72.0),
+                                                delta_g_dagger_kj_mol: Some(26.0),
+                                                kinetic: Some("room_temp_feasible".to_string()),
+                                            });
+                                        }
+                                    }
+                                    continue;
+                                }
+                            }
+
                             let (mut product, map0, map1) =
                                 merge_pair_with_maps(donor_g, acceptor_g);
                             let (Some(&d_id), Some(&a_id)) =
@@ -1935,6 +2057,16 @@ pub fn generate_generic_graph_reactions_with_speciation(
                             }
                         })
                         .collect();
+                    let da_fmo_gap: Option<f64> = if !dienophiles.is_empty()
+                        && donor_g.atoms.len() <= 48
+                        && acceptor_g.atoms.len() <= 48
+                    {
+                        crate::orbitals::analyze_bimolecular_fmo(donor_g, acceptor_g)
+                            .ok()
+                            .and_then(|rep| rep.dominant_gap_ev)
+                    } else {
+                        None
+                    };
 
                     for &[d1, d2, d3, d4] in dienes.iter().take(2) {
                         for &(p1, p2) in dienophiles.iter().take(2) {
@@ -2009,7 +2141,20 @@ pub fn generate_generic_graph_reactions_with_speciation(
                             let e_p: f64 = components.iter().map(total_bond_energy_kj).sum();
                             let t_ds = 0.17 * temp_k;
                             let delta_g = (((e_r - e_p) + t_ds) * 10.0).round() / 10.0;
-                            let kin = estimate_kinetic_barrier_bep("cycloaddition", delta_g, temp_k);
+                            let mut kin = estimate_kinetic_barrier_bep("cycloaddition", delta_g, temp_k);
+                            if let Some(gap) = da_fmo_gap {
+                                let adj = if gap <= 6.0 {
+                                    -((6.0 - gap) * 2.0).clamp(0.0, 6.0)
+                                } else if gap >= 11.0 {
+                                    ((gap - 11.0) * 2.5).clamp(0.0, 18.0)
+                                } else {
+                                    0.0
+                                };
+                                if adj.abs() > 0.1 {
+                                    kin.delta_g_dagger_kj_mol =
+                                        (((kin.delta_g_dagger_kj_mol + adj).max(20.0)) * 10.0).round() / 10.0;
+                                }
+                            }
 
                             out.push(GraphRxnCandidate {
                                 kind: "diels_alder".to_string(),
@@ -2897,14 +3042,73 @@ pub fn generate_generic_graph_reactions_with_speciation(
                 }
             }
 
-            // --- Channel L: Electrophilic Aromatic Substitution (SEAr: Halogenation with Lewis acid/phenol + Mixed-Acid Nitration) ---
+            // --- Channel L: Electrophilic Aromatic Substitution (SEAr: Halogenation + FMO-guided Carbocation Attack) ---
             if !acc_arom.is_empty() {
+                let eht_homo_weights: HashMap<u32, f64> = crate::orbitals::solve_eht_orbitals(acceptor_g)
+                    .ok()
+                    .and_then(|rep| rep.homo_index.and_then(|hi| rep.levels.get(hi).cloned()))
+                    .map(|lv| lv.atom_contribs.into_iter().map(|c| (c.atom_id, c.weight)).collect())
+                    .unwrap_or_default();
                 let arom_ch_id = acceptor_g
                     .atoms
                     .iter()
-                    .find(|a| a.atomic_num == 6 && acc_arom.contains(&a.id) && a.implicit_h >= 1)
+                    .filter(|a| a.atomic_num == 6 && acc_arom.contains(&a.id) && a.implicit_h >= 1)
+                    .max_by(|a, b| {
+                        let wa = eht_homo_weights.get(&a.id).copied().unwrap_or(0.0);
+                        let wb = eht_homo_weights.get(&b.id).copied().unwrap_or(0.0);
+                        wa.partial_cmp(&wb).unwrap_or(std::cmp::Ordering::Equal)
+                    })
                     .map(|a| a.id);
                 if let Some(ch_id) = arom_ch_id {
+                    if let Some(c_pos) = donor_g.atoms.iter().find(|a| a.atomic_num == 6 && a.formal_charge == 1) {
+                        let (mut sub_prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                        if let (Some(&e_id), Some(&ar_id)) = (map0.get(&c_pos.id), map1.get(&ch_id)) {
+                            let next_bid = sub_prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                            if let Some(ea) = sub_prod.atoms.iter_mut().find(|a| a.id == e_id) {
+                                ea.formal_charge = ea.formal_charge.saturating_sub(1);
+                            }
+                            if let Some(aa) = sub_prod.atoms.iter_mut().find(|a| a.id == ar_id) {
+                                aa.formal_charge = aa.formal_charge.saturating_add(1);
+                            }
+                            sub_prod.bonds.push(BondEdge {
+                                id: next_bid,
+                                from: ar_id,
+                                to: e_id,
+                                order: 1,
+                                stereo: BondStereo::None,
+                            });
+                            refresh_l1_overlays(&mut sub_prod);
+                            let comps = split_connected_components(&sub_prod);
+                            if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                                let mut smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                                smiles_list.sort();
+                                if seen_keys.insert(format!("fmo_sear_cat:{}", smiles_list.join("+"))) {
+                                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                    out.push(GraphRxnCandidate {
+                                        kind: "electrophilic_aromatic_substitution".to_string(),
+                                        label: format!(
+                                            "前线轨道导向亲电芳香进攻（{} + {}，富电子最高 HOMO 位点 C#{}）",
+                                            compute_summary(acceptor_g).formula,
+                                            compute_summary(donor_g).formula,
+                                            ch_id
+                                        ),
+                                        reactant_indices: [i, j],
+                                        catalyst_indices: Vec::new(),
+                                        hazard_warning: Some(
+                                            "生成的 σ-络合物（Wheland 中间体）在无碱捕获时可逆平衡；若存在亲核碱/溶剂可进一步脱质子芳构化。".to_string(),
+                                        ),
+                                        product_graph: sub_prod,
+                                        product_graphs: comps,
+                                        product_formulas: formulas,
+                                        product_smiles: smiles_list,
+                                        delta_g_kj_mol: Some(-38.0),
+                                        delta_g_dagger_kj_mol: Some(64.0),
+                                        kinetic: Some("moderate".to_string()),
+                                    });
+                                }
+                            }
+                        }
+                    }
                     // L1) Halogenation: Ar-H + X2 (Br2/Cl2) catalyzed by FeX3/AlX3 OR activated by phenolic -OH
                     let is_x2 = donor_g.atoms.len() == 2
                         && donor_g.atoms[0].atomic_num == donor_g.atoms[1].atomic_num
@@ -3781,6 +3985,426 @@ pub fn generate_generic_graph_reactions_with_speciation(
                     kinetic: Some("room_temp_feasible".to_string()),
                 });
             }
+
+            // --- Channel Q: Main-Group Electrophile Nucleophilic Substitution (S_N2@E) ---
+            let mg_electrophile_halide = acceptor_g.bonds.iter().find_map(|b| {
+                if b.order != 1 {
+                    return None;
+                }
+                let a1 = acceptor_g.atoms.iter().find(|a| a.id == b.from)?;
+                let a2 = acceptor_g.atoms.iter().find(|a| a.id == b.to)?;
+                if matches!(a1.atomic_num, 5 | 13 | 14 | 15 | 16 | 33)
+                    && matches!(a2.atomic_num, 17 | 35 | 53)
+                {
+                    Some((a1.id, a1.atomic_num, a2.id, a2.atomic_num))
+                } else if matches!(a2.atomic_num, 5 | 13 | 14 | 15 | 16 | 33)
+                    && matches!(a1.atomic_num, 17 | 35 | 53)
+                {
+                    Some((a2.id, a2.atomic_num, a1.id, a1.atomic_num))
+                } else {
+                    None
+                }
+            });
+            if let Some((e_orig_id, e_z, x_orig_id, x_z)) = mg_electrophile_halide {
+                let organomet_pair = donor_g.bonds.iter().find_map(|b| {
+                    if b.order != 1 {
+                        return None;
+                    }
+                    let a1 = donor_g.atoms.iter().find(|a| a.id == b.from)?;
+                    let a2 = donor_g.atoms.iter().find(|a| a.id == b.to)?;
+                    if a1.atomic_num == 6 && matches!(a2.atomic_num, 3 | 11 | 12 | 19) {
+                        Some((a1.id, Some(a2.id)))
+                    } else if a2.atomic_num == 6 && matches!(a1.atomic_num, 3 | 11 | 12 | 19) {
+                        Some((a2.id, Some(a1.id)))
+                    } else {
+                        None
+                    }
+                });
+                let anionic_nu = donor_g.atoms.iter().find(|a| {
+                    a.formal_charge < 0 && matches!(a.atomic_num, 6 | 7 | 8 | 16)
+                });
+                let nu_spec: Option<(u32, Option<u32>, bool)> = if let Some((c_id, m_opt)) = organomet_pair {
+                    Some((c_id, m_opt, true))
+                } else if let Some(na) = anionic_nu {
+                    let metal_ion = donor_g
+                        .atoms
+                        .iter()
+                        .find(|a| matches!(a.atomic_num, 3 | 11 | 19) && a.formal_charge > 0)
+                        .map(|a| a.id);
+                    Some((na.id, metal_ion, false))
+                } else {
+                    None
+                };
+
+                if let Some((nu_orig_id, metal_opt, is_organomet)) = nu_spec {
+                    let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                    if let (Some(&nu_id), Some(&e_id), Some(&x_id)) = (
+                        map0.get(&nu_orig_id),
+                        map1.get(&e_orig_id),
+                        map1.get(&x_orig_id),
+                    ) {
+                        prod.bonds.retain(|b| !((b.from == e_id && b.to == x_id) || (b.to == e_id && b.from == x_id)));
+                        if let Some(m_orig_id) = metal_opt {
+                            if let Some(&m_id) = map0.get(&m_orig_id) {
+                                prod.bonds.retain(|b| !((b.from == nu_id && b.to == m_id) || (b.to == nu_id && b.from == m_id)));
+                                if is_organomet {
+                                    let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                                    prod.bonds.push(BondEdge {
+                                        id: next_bid,
+                                        from: m_id,
+                                        to: x_id,
+                                        order: 1,
+                                        stereo: BondStereo::None,
+                                    });
+                                } else {
+                                    if let Some(xa) = prod.atoms.iter_mut().find(|a| a.id == x_id) {
+                                        xa.formal_charge = xa.formal_charge.saturating_sub(1);
+                                    }
+                                    if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == nu_id) {
+                                        na.formal_charge = na.formal_charge.saturating_add(1);
+                                    }
+                                }
+                            }
+                        } else {
+                            if let Some(xa) = prod.atoms.iter_mut().find(|a| a.id == x_id) {
+                                xa.formal_charge = xa.formal_charge.saturating_sub(1);
+                            }
+                            if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == nu_id) {
+                                na.formal_charge = na.formal_charge.saturating_add(1);
+                            }
+                        }
+                        let next_bid2 = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                        prod.bonds.push(BondEdge {
+                            id: next_bid2,
+                            from: e_id,
+                            to: nu_id,
+                            order: 1,
+                            stereo: BondStereo::None,
+                        });
+                        refresh_l1_overlays(&mut prod);
+                        let mut comps = split_connected_components(&prod);
+                        for c in &mut comps {
+                            refresh_l1_overlays(c);
+                        }
+                        if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                            let mut smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                            smiles_list.sort();
+                            if seen_keys.insert(format!("sn2e:{}", smiles_list.join("+"))) {
+                                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                let is_azide_sub = donor_g.atoms.iter().filter(|a| a.atomic_num == 7).count() >= 3
+                                    && donor_g.atoms.iter().any(|a| a.atomic_num == 7 && a.formal_charge < 0);
+                                let hazard = if is_azide_sub && e_z == 15 {
+                                    Some("含能磷酰叠氮化物（OP(N₃)₃ 体系）对热、摩擦和撞击极度敏感，严禁浓缩至干或无溶剂加热！请在稀溶液中亚毫摩尔级操作。".to_string())
+                                } else if is_organomet && e_z == 5 {
+                                    Some("强放热转金属化反应！若有机锂足量，会继续连续取代至 B(R)₃（易自燃）及 Li[B(R)₄]。".to_string())
+                                } else {
+                                    None
+                                };
+                                let (dg, barrier, kin_lbl) = if is_organomet {
+                                    (-145.0, 22.0, "room_temp_feasible")
+                                } else {
+                                    (-68.0, 52.0, "room_temp_feasible")
+                                };
+                                out.push(GraphRxnCandidate {
+                                    kind: "main_group_substitution".to_string(),
+                                    label: format!(
+                                        "主族亲核取代 S_N2@{}（{} + {} → 取代产物 + {}⁻ 盐）",
+                                        element_by_num(e_z).symbol,
+                                        compute_summary(donor_g).formula,
+                                        compute_summary(acceptor_g).formula,
+                                        element_by_num(x_z).symbol
+                                    ),
+                                    reactant_indices: [i, j],
+                                    catalyst_indices: Vec::new(),
+                                    hazard_warning: hazard,
+                                    product_graph: prod,
+                                    product_graphs: comps,
+                                    product_formulas: formulas,
+                                    product_smiles: smiles_list,
+                                    delta_g_kj_mol: Some(dg),
+                                    delta_g_dagger_kj_mol: Some(barrier),
+                                    kinetic: Some(kin_lbl.to_string()),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Channel R: Hypervalent Main-Group Fluoride SET Oxidation & Open-Shell Radical Addition ---
+            let is_hypervalent_fluoride = acceptor_g.atoms.iter().any(|a| {
+                if !matches!(a.atomic_num, 33 | 51 | 53 | 54) {
+                    return false;
+                }
+                let f_cnt = acceptor_g.bonds.iter().filter(|b| {
+                    let o = if b.from == a.id { b.to } else if b.to == a.id { b.from } else { return false };
+                    acceptor_g.atoms.iter().any(|x| x.id == o && x.atomic_num == 9)
+                }).count();
+                (matches!(a.atomic_num, 33 | 51 | 53) && f_cnt >= 4) || (a.atomic_num == 54 && f_cnt >= 2)
+            });
+            if is_hypervalent_fluoride && !donor_arom.is_empty() {
+                let donor_homo = crate::orbitals::solve_eht_orbitals(donor_g)
+                    .ok()
+                    .and_then(|r| r.homo_energy_ev)
+                    .unwrap_or(-99.0);
+                if donor_homo > -11.5 && seen_keys.insert(format!("set_ox:{}:{}", i, j)) {
+                    let mut rad_cat = donor_g.clone();
+                    if let Some(target) = rad_cat.atoms.iter_mut().find(|a| donor_arom.contains(&a.id)) {
+                        target.formal_charge = target.formal_charge.saturating_add(1);
+                        target.radical_electrons = target.radical_electrons.saturating_add(1);
+                    }
+                    refresh_l1_overlays(&mut rad_cat);
+                    let f_info = compute_summary(acceptor_g).formula;
+                    let d_info = compute_summary(donor_g).formula;
+                    out.push(GraphRxnCandidate {
+                        kind: "set_oxidative_coupling".to_string(),
+                        label: format!("单电子转移氧化与聚合倾向（{} + {} → [ArH]⁺· + 还原氟化物）", d_info, f_info),
+                        reactant_indices: [i, j],
+                        catalyst_indices: Vec::new(),
+                        hazard_warning: Some(format!(
+                            "强单电子氧化体系！{} 可将富电子芳烃（HOMO≈{:.2} eV）氧化为自由基阳离子并诱发氧化偶联/导电聚合（如 2 ArH + 3 AsF₅ → 2 [ArH]⁺·[AsF₆]⁻ + AsF₃），同时释放腐蚀性 HF。",
+                            f_info, donor_homo
+                        )),
+                        product_graph: rad_cat.clone(),
+                        product_graphs: vec![rad_cat],
+                        product_formulas: vec![format!("{}⁺·", d_info)],
+                        product_smiles: vec![to_canonical_smiles(donor_g)],
+                        delta_g_kj_mol: Some(-95.0),
+                        delta_g_dagger_kj_mol: Some(34.0),
+                        kinetic: Some("room_temp_feasible".to_string()),
+                    });
+                }
+            }
+
+            let is_no2_radical = donor_g.atoms.len() == 3
+                && donor_g.atoms.iter().filter(|a| a.atomic_num == 7).count() == 1
+                && donor_g.atoms.iter().filter(|a| a.atomic_num == 8).count() == 2
+                && donor_g.atoms.iter().any(|a| a.radical_electrons >= 1);
+            if is_no2_radical {
+                if let (Some(n_atom), Some(alkene_b)) = (
+                    donor_g.atoms.iter().find(|a| a.atomic_num == 7),
+                    acceptor_g.bonds.iter().find(|b| {
+                        b.order == 2
+                            && acceptor_g.atoms.iter().any(|a| a.id == b.from && a.atomic_num == 6 && !acc_arom.contains(&a.id))
+                            && acceptor_g.atoms.iter().any(|a| a.id == b.to && a.atomic_num == 6 && !acc_arom.contains(&a.id))
+                    }),
+                ) {
+                    let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                    if let (Some(&n_id), Some(&c1), Some(&c2)) = (
+                        map0.get(&n_atom.id),
+                        map1.get(&alkene_b.from),
+                        map1.get(&alkene_b.to),
+                    ) {
+                        if let Some(bd) = prod.bonds.iter_mut().find(|b| (b.from == c1 && b.to == c2) || (b.to == c1 && b.from == c2)) {
+                            bd.order = 1;
+                        }
+                        if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == n_id) {
+                            na.radical_electrons = na.radical_electrons.saturating_sub(1);
+                        }
+                        if let Some(c2a) = prod.atoms.iter_mut().find(|a| a.id == c2) {
+                            c2a.radical_electrons = c2a.radical_electrons.saturating_add(1);
+                        }
+                        let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                        prod.bonds.push(BondEdge {
+                            id: next_bid,
+                            from: c1,
+                            to: n_id,
+                            order: 1,
+                            stereo: BondStereo::None,
+                        });
+                        refresh_l1_overlays(&mut prod);
+                        let comps = split_connected_components(&prod);
+                        if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                            let mut smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                            smiles_list.sort();
+                            if seen_keys.insert(format!("rad_no2:{}", smiles_list.join("+"))) {
+                                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                out.push(GraphRxnCandidate {
+                                    kind: "radical_addition_nitration".to_string(),
+                                    label: format!("自由基硝化加成（·NO₂ + {} C=C → 硝基烷基自由基中间体）", compute_summary(acceptor_g).formula),
+                                    reactant_indices: [i, j],
+                                    catalyst_indices: Vec::new(),
+                                    hazard_warning: Some("室温下 2·NO₂ ⇌ N₂O₄ 平衡并存：若含羟基可竞争生成亚硝酸酯 (R-ONO)，双键加成后进一步氧化/消去生成硝基烯烃与烯丙位酮/醇副产物。".to_string()),
+                                    product_graph: prod,
+                                    product_graphs: comps,
+                                    product_formulas: formulas,
+                                    product_smiles: smiles_list,
+                                    delta_g_kj_mol: Some(-42.0),
+                                    delta_g_dagger_kj_mol: Some(58.0),
+                                    kinetic: Some("moderate".to_string()),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Channel S: Universal FMO Polar Bond Formation (Fallback when no higher-specificity operator matched) ---
+            let pair_has_candidate = out
+                .iter()
+                .any(|c| c.reactant_indices == [i, j] || c.reactant_indices == [j, i]);
+            let acc_is_strong_acid_s = speciation.species.get(j).map(|s| s.is_strong_acid).unwrap_or(false);
+            let don_is_strong_acid_s = speciation.species.get(i).map(|s| s.is_strong_acid).unwrap_or(false);
+            if !pair_has_candidate
+                && !acc_is_strong_acid_s
+                && !don_is_strong_acid_s
+                && !has_metal_atom(donor_g)
+                && !has_metal_atom(acceptor_g)
+                && donor_g.atoms.len() <= 36
+                && acceptor_g.atoms.len() <= 36
+            {
+                if let Ok(fmo_rep) = crate::orbitals::analyze_bimolecular_fmo(donor_g, acceptor_g) {
+                let min_gap = fmo_rep.dominant_gap_ev.unwrap_or(99.0);
+                let donor_has_anion = donor_g.atoms.iter().any(|a| a.formal_charge < 0);
+                let acceptor_is_lewis_ba = acceptor_g.atoms.iter().any(|a| {
+                    matches!(a.atomic_num, 5 | 13)
+                        && acceptor_g.bonds.iter().filter(|b| b.from == a.id || b.to == a.id).count() <= 3
+                });
+                // Prevent unphysical neutral-neutral zwitterions on weak/deactivated acceptors:
+                // require strong FMO control (ΔE ≤ 4.5 eV) when both species are neutral,
+                // or a genuinely charged donor / electron-deficient B/Al acceptor.
+                let orbital_trigger = (min_gap <= 4.5) || (min_gap <= 6.5 && (donor_has_anion || acceptor_is_lewis_ba));
+                if orbital_trigger && fmo_rep.dominant_direction == "A_to_B" {
+                    let donor_site = fmo_rep.donor_top_sites.iter().find(|s| {
+                        donor_g.atoms.iter().any(|a| {
+                            a.id == s.atom_id
+                                && (a.lone_pairs >= 1 || a.formal_charge < 0)
+                                && !donor_arom.contains(&a.id)
+                                && a.atomic_num > 1
+                        })
+                    });
+                    let donor_is_neutral = donor_site
+                        .and_then(|s| donor_g.atoms.iter().find(|a| a.id == s.atom_id))
+                        .map(|a| a.formal_charge >= 0)
+                        .unwrap_or(true);
+                    let acceptor_site = fmo_rep.acceptor_top_sites.iter().find(|s| {
+                        acceptor_g.atoms.iter().any(|a| {
+                            if a.id != s.atom_id || a.atomic_num <= 1 {
+                                return false;
+                            }
+                            let deg = acceptor_g
+                                .bonds
+                                .iter()
+                                .filter(|b| b.from == a.id || b.to == a.id)
+                                .count();
+                            let is_lewis_def = matches!(a.atomic_num, 5 | 13) && deg <= 3;
+                            if is_lewis_def {
+                                return true;
+                            }
+                            // Neutral donors must not form charge-separated zwitterions on carboxylic/amide/ester C=O
+                            // or small inorganic oxides (SO₂/CO₂) where real reactions are redox/acid-base.
+                            if donor_is_neutral {
+                                if a.atomic_num == 16 || a.atomic_num == 7 {
+                                    return false;
+                                }
+                                if a.atomic_num == 6 {
+                                    let bonded_hetero = acceptor_g.bonds.iter().filter(|b| {
+                                        if b.from != a.id && b.to != a.id { return false; }
+                                        let other = if b.from == a.id { b.to } else { b.from };
+                                        acceptor_g.atoms.iter().any(|oa| oa.id == other && matches!(oa.atomic_num, 7 | 8))
+                                    }).count();
+                                    if bonded_hetero >= 2 {
+                                        return false;
+                                    }
+                                }
+                            }
+                            let has_polar_pi = acceptor_g.bonds.iter().any(|b| {
+                                if b.order < 2 || (b.from != a.id && b.to != a.id) {
+                                    return false;
+                                }
+                                let other = if b.from == a.id { b.to } else { b.from };
+                                acceptor_g.atoms.iter().any(|oa| {
+                                    oa.id == other
+                                        && (pauling_en(oa.atomic_num) > pauling_en(a.atomic_num) + 0.35
+                                            || (a.atomic_num == 6 && oa.atomic_num == 6 && !acc_arom.contains(&a.id)))
+                                })
+                            });
+                            has_polar_pi
+                        })
+                    });
+                    if let (Some(ds), Some(asite)) = (donor_site, acceptor_site) {
+                        let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                        if let (Some(&d_id), Some(&a_id)) =
+                            (map0.get(&ds.atom_id), map1.get(&asite.atom_id))
+                        {
+                            // Open a π bond on the acceptor if present, shifting formal charge onto the more electronegative terminal
+                            let pi_partner = prod
+                                .bonds
+                                .iter()
+                                .position(|b| b.order >= 2 && (b.from == a_id || b.to == a_id))
+                                .map(|bidx| {
+                                    let b = &mut prod.bonds[bidx];
+                                    b.order = b.order.saturating_sub(1).max(1);
+                                    if b.from == a_id { b.to } else { b.from }
+                                });
+                            if let Some(p_id) = pi_partner {
+                                if let Some(da) = prod.atoms.iter_mut().find(|a| a.id == d_id) {
+                                    da.formal_charge = da.formal_charge.saturating_add(1);
+                                }
+                                if let Some(pa) = prod.atoms.iter_mut().find(|a| a.id == p_id) {
+                                    pa.formal_charge = pa.formal_charge.saturating_sub(1);
+                                }
+                            } else {
+                                if let Some(da) = prod.atoms.iter_mut().find(|a| a.id == d_id) {
+                                    da.formal_charge = da.formal_charge.saturating_add(1);
+                                }
+                                if let Some(aa) = prod.atoms.iter_mut().find(|a| a.id == a_id) {
+                                    aa.formal_charge = aa.formal_charge.saturating_sub(1);
+                                }
+                            }
+                            let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                            prod.bonds.push(BondEdge {
+                                id: next_bid,
+                                from: d_id,
+                                to: a_id,
+                                order: 1,
+                                stereo: BondStereo::None,
+                            });
+                            refresh_l1_overlays(&mut prod);
+                            let comps = split_connected_components(&prod);
+                            if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                                let mut smiles_list: Vec<String> =
+                                    comps.iter().map(to_canonical_smiles).collect();
+                                smiles_list.sort();
+                                if seen_keys.insert(format!("fmo_polar:{}", smiles_list.join("+"))) {
+                                    let formulas: Vec<String> =
+                                        comps.iter().map(|c| compute_summary(c).formula).collect();
+                                    let dg_est = (((min_gap - 7.5) * 14.0).clamp(-65.0, -8.0) * 10.0)
+                                        .round()
+                                        / 10.0;
+                                    let kin = estimate_kinetic_barrier_bep(
+                                        "nucleophilic_addition",
+                                        dg_est,
+                                        temp_k,
+                                    );
+                                    out.push(GraphRxnCandidate {
+                                        kind: "fmo_polar_bond_formation".to_string(),
+                                        label: format!(
+                                            "前线轨道极性成键（{} HOMO #{} → {} LUMO #{}，ΔE = {:.2} eV）",
+                                            compute_summary(donor_g).formula,
+                                            ds.atom_id,
+                                            compute_summary(acceptor_g).formula,
+                                            asite.atom_id,
+                                            min_gap
+                                        ),
+                                        reactant_indices: [i, j],
+                                        catalyst_indices: Vec::new(),
+                                        hazard_warning: None,
+                                        product_graph: prod,
+                                        product_graphs: comps,
+                                        product_formulas: formulas,
+                                        product_smiles: smiles_list,
+                                        delta_g_kj_mol: Some(dg_est),
+                                        delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
+                                        kinetic: Some(kin.kinetic_verdict),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+            }
         }
     }
 
@@ -3951,6 +4575,64 @@ mod tests {
             cands.iter().any(|c| c.kind == "diels_alder" && c.product_formulas == vec!["C7H10O"]),
             "Butadiene + acrolein should yield Diels-Alder cyclohexene-carbaldehyde (C7H10O)"
         );
+    }
+
+    #[test]
+    fn test_slice_a_general_operators_audit() {
+        let az_cp = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("az", "c1ccc2cccc2cc1"), mk("cp", "C1=C[CH+]1")],
+            temp_k: 298.15,
+            solvent: "toluene".to_string(),
+            max_candidates: 8,
+        });
+        assert!(
+            !az_cp.iter().any(|c| c.kind == "diels_alder"),
+            "Azulene + C3H3+ MUST NOT trigger Diels-Alder!"
+        );
+        assert!(
+            az_cp.iter().any(|c| c.kind == "electrophilic_aromatic_substitution"),
+            "Azulene + C3H3+ should emit FMO-guided SEAr candidate, got {:?}",
+            az_cp.iter().map(|c| &c.kind).collect::<Vec<_>>()
+        );
+
+        let roh_bbr3 = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("ipoh", "CC(C)O"), mk("bbr3", "BrB(Br)Br")],
+            temp_k: 298.15,
+            solvent: "toluene".to_string(),
+            max_candidates: 8,
+        });
+        assert!(
+            roh_bbr3.iter().any(|c| c.kind == "solvolysis_halide_elimination"),
+            "2-propanol + BBr3 should trigger solvolysis HBr elimination, got {:?}",
+            roh_bbr3.iter().map(|c| &c.kind).collect::<Vec<_>>()
+        );
+
+        let buli_bbr3 = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("buli", "CCCC[Li]"), mk("bbr3", "BrB(Br)Br")],
+            temp_k: 298.15,
+            solvent: "neat".to_string(),
+            max_candidates: 8,
+        });
+        assert!(
+            buli_bbr3.iter().any(|c| c.kind == "main_group_substitution"),
+            "n-BuLi + BBr3 should trigger main_group_substitution, got {:?}",
+            buli_bbr3.iter().map(|c| &c.kind).collect::<Vec<_>>()
+        );
+
+        let nan3_pocl3 = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("nan3", "[Na+].[N-]=[N+]=[N-]"), mk("pocl3", "O=P(Cl)(Cl)Cl")],
+            temp_k: 298.15,
+            solvent: "acetonitrile".to_string(),
+            max_candidates: 8,
+        });
+        let p_sub = nan3_pocl3.iter().find(|c| c.kind == "main_group_substitution");
+        assert!(
+            p_sub.is_some(),
+            "NaN3 + POCl3 in MeCN should trigger main_group_substitution, got {:?}",
+            nan3_pocl3.iter().map(|c| &c.kind).collect::<Vec<_>>()
+        );
+        assert!(p_sub.and_then(|c| c.delta_g_dagger_kj_mol).unwrap_or(999.0) < 80.0);
+        assert!(p_sub.and_then(|c| c.hazard_warning.as_ref()).is_some());
     }
 
     #[test]

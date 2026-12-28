@@ -91,6 +91,10 @@ export function compute_condition_selectivity_map_json(req_json: string): string
  * 纯 Rust 广义大 Clar 与离域 π 体系核心分析器（与桌面端同源单一事实来源）。
  */
 export function analyze_delocalized_pi_core_json(graph_json: string): string;
+/**
+ * 纯 Rust Klopman–Salem 双分子前线轨道 (FMO) 相互作用分析器。
+ */
+export function analyze_bimolecular_fmo_json(graph_a_json: string, graph_b_json: string): string;
 export function analyze_graph_json(graph_json: string, perceive_h: boolean): string;
 export function run_curved_arrows_json(reactant_json: string, arrows_json: string): string;
 export function assign_cip_json(graph_json: string): string;
@@ -133,6 +137,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
   readonly __wbg_wasmmolcontext_free: (a: number, b: number) => void;
+  readonly analyze_bimolecular_fmo_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly analyze_delocalized_pi_core_json: (a: number, b: number) => [number, number, number, number];
   readonly analyze_graph_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly analyze_workstation_json: (a: number, b: number) => [number, number, number, number];
