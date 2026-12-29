@@ -1389,10 +1389,39 @@ pub struct AppUpdateInfo {
     pub current_version: String,
     pub latest_version: String,
     pub has_update: bool,
+    pub current_sha: String,
+    pub latest_sha: Option<String>,
+    /// `"newer_version"` | `"newer_build"` | `"up_to_date"`
+    pub update_reason: String,
+    pub asset_updated_at: Option<String>,
+    pub asset_size: Option<u64>,
     pub release_notes: String,
     pub release_url: String,
     pub download_url: Option<String>,
     pub asset_name: Option<String>,
+}
+
+fn parse_rfc3339_epoch(raw: &str) -> Option<i64> {
+    // Expect YYYY-MM-DDTHH:MM:SSZ (Howard Hinnant civil-from-days inverse, zero deps)
+    let b = raw.trim().as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') {
+        return None;
+    }
+    let s = raw.trim();
+    let y: i64 = s.get(0..4)?.parse().ok()?;
+    let m: i64 = s.get(5..7)?.parse().ok()?;
+    let d: i64 = s.get(8..10)?.parse().ok()?;
+    let hh: i64 = s.get(11..13)?.parse().ok()?;
+    let mm: i64 = s.get(14..16)?.parse().ok()?;
+    let ss: i64 = s.get(17..19)?.parse().ok()?;
+    let y_adj = y - if m <= 2 { 1 } else { 0 };
+    let era = y_adj.div_euclid(400);
+    let yoe = y_adj - era * 400;
+    let m_adj = m + if m > 2 { -3 } else { 9 };
+    let doy = (153 * m_adj + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(days * 86400 + hh * 3600 + mm * 60 + ss)
 }
 
 fn compare_semver(a: &str, b: &str) -> std::cmp::Ordering {
@@ -1518,6 +1547,8 @@ pub async fn check_app_update_impl() -> Result<AppUpdateInfo, String> {
 
     let mut download_url: Option<String> = None;
     let mut asset_name: Option<String> = None;
+    let mut asset_updated_at: Option<String> = None;
+    let mut asset_size: Option<u64> = None;
     if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
         // 优先匹配独立可执行文件 Carbene.exe（无损替换保留全部配置/模型/数据）
         for prefer_exact in [true, false] {
@@ -1536,6 +1567,11 @@ pub async fn check_app_update_impl() -> Result<AppUpdateInfo, String> {
                 if is_match && !url.is_empty() {
                     download_url = Some(url.to_string());
                     asset_name = Some(name.to_string());
+                    asset_updated_at = asset
+                        .get("updated_at")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    asset_size = asset.get("size").and_then(|v| v.as_u64());
                     break;
                 }
             }
@@ -1545,11 +1581,86 @@ pub async fn check_app_update_impl() -> Result<AppUpdateInfo, String> {
         }
     }
 
-    let has_update = compare_semver(&latest, &current) == std::cmp::Ordering::Greater;
+    // Fetch exact tag commit SHA (handles force-updated same-version releases)
+    let current_sha = option_env!("CARBENE_BUILD_SHA").unwrap_or("dev").to_string();
+    let build_epoch: i64 = option_env!("CARBENE_BUILD_EPOCH")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let mut latest_sha: Option<String> = None;
+    let ref_url = format!(
+        "https://api.github.com/repos/Moscenk/Carbene/git/ref/tags/{}",
+        tag_name.trim()
+    );
+    if let Ok(client) = build_updater_client(12, true) {
+        if let Ok(resp) = client
+            .get(&ref_url)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(rj) = resp.json::<serde_json::Value>().await {
+                    let obj_type = rj.pointer("/object/type").and_then(|v| v.as_str()).unwrap_or("");
+                    let obj_sha = rj.pointer("/object/sha").and_then(|v| v.as_str()).unwrap_or("");
+                    if obj_type == "tag" {
+                        if let Some(tag_obj_url) = rj.pointer("/object/url").and_then(|v| v.as_str()) {
+                            if let Ok(tr) = client
+                                .get(tag_obj_url)
+                                .header("Accept", "application/vnd.github+json")
+                                .send()
+                                .await
+                            {
+                                if let Ok(tj) = tr.json::<serde_json::Value>().await {
+                                    if let Some(cs) = tj.pointer("/object/sha").and_then(|v| v.as_str()) {
+                                        latest_sha = Some(cs.chars().take(12).collect());
+                                    }
+                                }
+                            }
+                        }
+                    } else if !obj_sha.is_empty() {
+                        latest_sha = Some(obj_sha.chars().take(12).collect());
+                    }
+                }
+            }
+        }
+    }
+
+    let asset_epoch = asset_updated_at
+        .as_deref()
+        .and_then(parse_rfc3339_epoch)
+        .unwrap_or(0);
+    let cmp = compare_semver(&latest, &current);
+    let update_reason = if cmp == std::cmp::Ordering::Greater {
+        "newer_version".to_string()
+    } else if cmp == std::cmp::Ordering::Equal {
+        let sha_diff = match latest_sha.as_deref() {
+            Some(ls) if current_sha != "dev" && !current_sha.is_empty() => {
+                let lc = current_sha.to_ascii_lowercase();
+                let lr = ls.to_ascii_lowercase();
+                !lr.starts_with(&lc) && !lc.starts_with(&lr)
+            }
+            _ => false,
+        };
+        let ts_newer = build_epoch > 0 && asset_epoch > build_epoch + 180;
+        if sha_diff || ts_newer {
+            "newer_build".to_string()
+        } else {
+            "up_to_date".to_string()
+        }
+    } else {
+        "up_to_date".to_string()
+    };
+    let has_update = update_reason != "up_to_date";
+
     Ok(AppUpdateInfo {
         current_version: current,
         latest_version: latest,
         has_update,
+        current_sha,
+        latest_sha,
+        update_reason,
+        asset_updated_at,
+        asset_size,
         release_notes,
         release_url,
         download_url,
@@ -1558,13 +1669,14 @@ pub async fn check_app_update_impl() -> Result<AppUpdateInfo, String> {
 }
 
 pub async fn download_and_apply_update_impl(
+    app: Option<&tauri::AppHandle>,
     download_url: &str,
     mirror_mode: Option<&str>,
     mirror_urls: Option<&[String]>,
 ) -> Result<String, String> {
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (download_url, mirror_mode, mirror_urls);
+        let _ = (app, download_url, mirror_mode, mirror_urls);
         return Err("一键原地热更新当前仅支持 Windows 桌面端，请前往发布页手动下载安装包。".to_string());
     }
 
@@ -1622,16 +1734,50 @@ pub async fn download_and_apply_update_impl(
                 }
             };
             match client.get(&url).send().await {
-                Ok(resp) if resp.status().is_success() => match resp.bytes().await {
-                    Ok(bytes) if bytes.len() > 1_000_000 && &bytes[0..2] == b"MZ" => {
-                        downloaded = Some(bytes.to_vec());
+                Ok(resp) if resp.status().is_success() => {
+                    use futures_util::StreamExt;
+                    use tauri::Emitter;
+                    let total = resp.content_length().unwrap_or(0);
+                    let mut buf: Vec<u8> = Vec::with_capacity(total.min(64 * 1024 * 1024) as usize);
+                    let mut stream = resp.bytes_stream();
+                    let mut last_pct: u64 = 0;
+                    let mut read_err: Option<String> = None;
+                    while let Some(chunk) = stream.next().await {
+                        match chunk {
+                            Ok(c) => {
+                                buf.extend_from_slice(&c);
+                                if total > 0 {
+                                    let pct = ((buf.len() as u64) * 100 / total).min(100);
+                                    if pct >= last_pct + 2 || pct == 100 {
+                                        last_pct = pct;
+                                        if let Some(a) = app {
+                                            let _ = a.emit(
+                                                "carbene://update-progress",
+                                                serde_json::json!({
+                                                    "downloaded": buf.len(),
+                                                    "total": total,
+                                                    "percent": pct,
+                                                }),
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                read_err = Some(format_reqwest_error(&e));
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(re) = read_err {
+                        errors.push(format!("[{tag}] 读取失败: {re}"));
+                    } else if buf.len() > 1_000_000 && &buf[0..2] == b"MZ" {
+                        downloaded = Some(buf);
                         break;
+                    } else {
+                        errors.push(format!("[{tag}] 下载文件校验失败 ({} B)", buf.len()));
                     }
-                    Ok(bytes) => {
-                        errors.push(format!("[{tag}] 下载文件校验失败 ({} B)", bytes.len()));
-                    }
-                    Err(e) => errors.push(format!("[{tag}] 读取失败: {}", format_reqwest_error(&e))),
-                },
+                }
                 Ok(resp) => errors.push(format!("[{tag}] HTTP {}", resp.status().as_u16())),
                 Err(e) => errors.push(format!("[{tag}] {}", format_reqwest_error(&e))),
             }

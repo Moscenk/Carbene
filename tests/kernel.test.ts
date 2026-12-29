@@ -130,6 +130,7 @@ import {
 import { ALL_TOOLBOX_TOOLS, TOOLBOX_GROUPS } from '../src/ui/toolboxRegistry';
 import fs from 'node:fs';
 import path from 'node:path';
+import { evaluateUpdateStatus } from '../src/services/desktopSystem';
 import { Molecule, ConformerGenerator, ForceFieldMMFF94, Resources } from 'openchemlib';
 import {
   analyzeGraphLocal,
@@ -14940,6 +14941,167 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #210：杂原子高价官能团 IUPAC 回归矩阵（硝基/亚硝基/磺酸/亚砜/磷酸酯/叠氮/异氰酸酯/季铵）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #211：v1.5.1 银催化乙烯环氧化 + 高中课内 PDF 3 项缺口闭环 =====
+  try {
+    const mk211 = (smi: string, id: string) => analyzeGraphLocal(parseSmilesV08(smi, id), true).graph;
+
+    const epoxRep = runReactionEngineV2WasmSync({
+      reactants: [mk211('C=C', 'r211-c2h4'), mk211('O=O', 'r211-o2'), mk211('[Ag]', 'r211-ag')],
+      tempK: 520.0,
+      solvent: 'neat',
+      observationWindowS: 3600,
+      maxCandidates: 8,
+    });
+    if (!epoxRep || !epoxRep.candidates.some((c) => c.candidate.kind === 'catalytic_epoxidation' && c.candidate.productFormulas.includes('C2H4O'))) {
+      throw new Error(`Expected Ag-catalyzed ethylene epoxidation C2H4O, got ${JSON.stringify(epoxRep?.candidates.map((c) => ({ k: c.candidate.kind, f: c.candidate.productFormulas })))}`);
+    }
+
+    const hydRep = runReactionEngineV2WasmSync({
+      reactants: [mk211('C=C', 'r211-c2h4-h'), mk211('O', 'r211-h2o')],
+      tempK: 550.0,
+      solvent: 'water',
+      observationWindowS: 3600,
+      maxCandidates: 8,
+    });
+    if (!hydRep || !hydRep.candidates.some((c) => c.candidate.kind === 'alkene_hydration' && c.candidate.productFormulas.includes('C2H6O'))) {
+      throw new Error(`Expected ethylene hydration C2H6O, got ${JSON.stringify(hydRep?.candidates.map((c) => ({ k: c.candidate.kind, f: c.candidate.productFormulas })))}`);
+    }
+
+    const carbRep = runReactionEngineV2WasmSync({
+      reactants: [mk211('CC(=O)O', 'r211-acoh'), mk211('[Ca+2].[O-]C(=O)[O-]', 'r211-caco3')],
+      tempK: 298.15,
+      solvent: 'water',
+      observationWindowS: 3600,
+      maxCandidates: 8,
+    });
+    if (!carbRep || !carbRep.candidates.some((c) => c.candidate.productFormulas.includes('CO2'))) {
+      throw new Error(`Expected CO2 from AcOH + CaCO3, got ${JSON.stringify(carbRep?.candidates.map((c) => ({ k: c.candidate.kind, f: c.candidate.productFormulas })))}`);
+    }
+
+    const kmno4Rep = runReactionEngineV2WasmSync({
+      reactants: [mk211('[K+].[O-][Mn](=O)(=O)=O', 'r211-kmno4'), mk211('Cl', 'r211-hcl')],
+      tempK: 298.15,
+      solvent: 'water',
+      observationWindowS: 3600,
+      maxCandidates: 8,
+    });
+    if (!kmno4Rep || !kmno4Rep.candidates.some((c) => c.candidate.productFormulas.includes('Cl2') && c.candidate.productFormulas.some((f) => f === 'MnCl2' || f === 'Cl2Mn'))) {
+      throw new Error(`Expected Cl2 + MnCl2 from KMnO4 + HCl, got ${JSON.stringify(kmno4Rep?.candidates.map((c) => ({ k: c.candidate.kind, f: c.candidate.productFormulas })))}`);
+    }
+
+    results.push({
+      name: '回归测试 #211：v1.5.1 银催化乙烯环氧化 + 乙烯水合 + 乙酸碳酸钙 + 高锰酸钾浓盐酸',
+      ok: true,
+      detail: 'Ag/O2->C2H4O | C2H4+H2O->C2H6O | AcOH+CaCO3->CO2 | KMnO4+HCl->Cl2+MnCl2',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #211：v1.5.1 银催化乙烯环氧化 + 乙烯水合 + 乙酸碳酸钙 + 高锰酸钾浓盐酸',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #212：v1.5.1 超大分子（MW > 1000）局部活性区子图抽取引擎护栏 =====
+  try {
+    const macroRsPath = path.resolve(process.cwd(), 'crates/chem-core/src/macromol.rs');
+    const engineRsPath = path.resolve(process.cwd(), 'crates/chem-core/src/engine.rs');
+    if (!fs.existsSync(macroRsPath)) throw new Error('crates/chem-core/src/macromol.rs missing');
+    const macroSrc = fs.readFileSync(macroRsPath, 'utf8');
+    const prodPart = macroSrc.split('#[cfg(test)]')[0] ?? macroSrc;
+    const strippedProd = prodPart.replace(/\/\/.*$/gm, '');
+    if (/\.unwrap\s*\(\s*\)/.test(strippedProd)) {
+      throw new Error('macromol.rs production code must contain zero .unwrap()');
+    }
+    const engineSrc = fs.readFileSync(engineRsPath, 'utf8');
+    if (!engineSrc.includes('macromol::is_macromolecule') || !engineSrc.includes('run_macromol_subgraph_reactions')) {
+      throw new Error('engine.rs must dispatch macromolecules to macromol::run_macromol_subgraph_reactions');
+    }
+    // Live WASM parity check on MW > 1100 Da terminal alkene + HBr
+    const macroSmi = `${'CC'.repeat(42)}C=C`;
+    const macroG = analyzeGraphLocal(parseSmilesV08(macroSmi, 'r212-macro'), true).graph;
+    const hbrG = analyzeGraphLocal(parseSmilesV08('Br', 'r212-hbr'), true).graph;
+    const macroRep = runReactionEngineV2WasmSync({
+      reactants: [macroG, hbrG],
+      tempK: 298.15,
+      solvent: 'dcm',
+      observationWindowS: 3600,
+      maxCandidates: 4,
+    });
+    if (!macroRep || macroRep.candidates.length === 0) {
+      throw new Error('Expected WASM macromolecule subgraph reaction candidate for MW > 1000 alkene + HBr');
+    }
+    if (!macroRep.candidates[0].candidate.label.includes('大分子局部活性区子图抽取')) {
+      throw new Error(`Unexpected macromol label: ${macroRep.candidates[0].candidate.label}`);
+    }
+    results.push({
+      name: '回归测试 #212：v1.5.1 超大分子（MW > 1000）局部活性区子图抽取引擎护栏与 WASM 实测',
+      ok: true,
+      detail: `0 .unwrap() | engine hooked | label=${macroRep.candidates[0].candidate.label}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #212：v1.5.1 超大分子（MW > 1000）局部活性区子图抽取引擎护栏与 WASM 实测',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #213：v1.5.1 版本与同版本覆盖推送（SHA / 时间戳）更新判定 =====
+  try {
+    const u1 = evaluateUpdateStatus({
+      currentVersion: '1.5.0',
+      currentSha: '70a2801abc12',
+      latestVersion: '1.5.1',
+      latestSha: '70a2801abc12',
+    });
+    if (!u1.hasUpdate || u1.reason !== 'newer_version') {
+      throw new Error(`Expected newer_version, got ${JSON.stringify(u1)}`);
+    }
+    const u2 = evaluateUpdateStatus({
+      currentVersion: '1.5.1',
+      currentSha: '70a2801abc12',
+      latestVersion: '1.5.1',
+      latestSha: 'deadbeef9999',
+    });
+    if (!u2.hasUpdate || u2.reason !== 'newer_build') {
+      throw new Error(`Expected newer_build via SHA diff, got ${JSON.stringify(u2)}`);
+    }
+    const u3 = evaluateUpdateStatus({
+      currentVersion: '1.5.1',
+      currentSha: 'dev',
+      latestVersion: '1.5.1',
+      latestSha: 'deadbeef9999',
+      buildEpoch: 1700000000,
+      assetEpoch: 1700000600,
+    });
+    if (!u3.hasUpdate || u3.reason !== 'newer_build') {
+      throw new Error(`Expected newer_build via assetEpoch, got ${JSON.stringify(u3)}`);
+    }
+    const u4 = evaluateUpdateStatus({
+      currentVersion: '1.5.1',
+      currentSha: '70a2801',
+      latestVersion: '1.5.1',
+      latestSha: '70a2801abc12',
+      buildEpoch: 1700000000,
+      assetEpoch: 1700000100,
+    });
+    if (u4.hasUpdate || u4.reason !== 'up_to_date') {
+      throw new Error(`Expected up_to_date for prefix-matching SHA & small delta, got ${JSON.stringify(u4)}`);
+    }
+    results.push({
+      name: '回归测试 #213：v1.5.1 更新判定（SemVer 升级 + 同版本 SHA/时间戳覆盖推送 + 前缀匹配无误报）',
+      ok: true,
+      detail: 'newer_version | newer_build(sha) | newer_build(epoch) | up_to_date',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #213：v1.5.1 更新判定（SemVer 升级 + 同版本 SHA/时间戳覆盖推送 + 前缀匹配无误报）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

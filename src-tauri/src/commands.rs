@@ -1195,11 +1195,13 @@ pub async fn check_app_update() -> Result<crate::sidecar_onnx_suite::AppUpdateIn
 
 #[tauri::command]
 pub async fn download_and_apply_update(
+    app: AppHandle,
     download_url: String,
     mirror_mode: Option<String>,
     mirror_urls: Option<Vec<String>>,
 ) -> Result<String, String> {
     crate::sidecar_onnx_suite::download_and_apply_update_impl(
+        Some(&app),
         &download_url,
         mirror_mode.as_deref(),
         mirror_urls.as_deref(),

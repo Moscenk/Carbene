@@ -297,15 +297,42 @@ export const App: React.FC = () => {
       } catch {
         // ignore recovery failure
       }
-      // 若开启了启动时自动检查更新，静默探测一次新版本并在顶栏状态灯提醒
+      // 若开启了启动时自动检查更新，静默探测一次新版本（含同版本新构建推送）并在顶栏状态灯提醒
+      if (isTauriRuntime()) {
+        import('./services/desktopSystem')
+          .then(({ setMinimizeToTrayNative, listenTrayCheckUpdate }) => {
+            void setMinimizeToTrayNative(useWorkspaceStore.getState().minimizeToTray);
+            void listenTrayCheckUpdate(() => {
+              useWorkspaceStore.getState().setShowThemeModal(true);
+              import('./kernel/kernelBridge')
+                .then(({ checkAppUpdate }) => checkAppUpdate())
+                .then((info) => {
+                  const st = useWorkspaceStore.getState();
+                  if (info.hasUpdate) {
+                    const msg =
+                      info.updateReason === 'newer_build'
+                        ? `发现 v${info.latestVersion} 新构建推送（可在设置中一键更新）`
+                        : `发现新版本 v${info.latestVersion}（可在设置中一键更新）`;
+                    st.flashStatusLight('warning', msg);
+                  } else {
+                    st.flashStatusLight('success', `当前已是最新构建 v${info.currentVersion}`);
+                  }
+                })
+                .catch(() => {});
+            });
+          })
+          .catch(() => {});
+      }
       if (useWorkspaceStore.getState().autoCheckUpdate) {
         import('./kernel/kernelBridge')
           .then(({ checkAppUpdate }) => checkAppUpdate())
           .then((info) => {
             if (info.hasUpdate) {
-              useWorkspaceStore
-                .getState()
-                .flashStatusLight('warning', `发现新版本 v${info.latestVersion}（可在设置中一键更新）`);
+              const msg =
+                info.updateReason === 'newer_build'
+                  ? `发现 v${info.latestVersion} 新构建推送（可在设置中一键更新）`
+                  : `发现新版本 v${info.latestVersion}（可在设置中一键更新）`;
+              useWorkspaceStore.getState().flashStatusLight('warning', msg);
             }
           })
           .catch(() => {});

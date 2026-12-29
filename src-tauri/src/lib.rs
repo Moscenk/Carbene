@@ -1,5 +1,6 @@
 mod ai_proxy;
 mod commands;
+mod desktop_sys;
 mod dispatcher;
 pub mod inorganic_gem;
 mod job_runner;
@@ -71,6 +72,26 @@ pub fn run() {
         .manage(PendingLaunchFile(std::sync::Mutex::new(launch_file)))
         .manage(ComputeDispatcher::default())
         .manage(CubeBlobCache::default())
+        .manage(desktop_sys::MinimizeToTrayState(std::sync::atomic::AtomicBool::new(false)))
+        .setup(|app| {
+            #[cfg(desktop)]
+            {
+                let _ = desktop_sys::init_tray_icon(app);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let minimize = window
+                    .state::<desktop_sys::MinimizeToTrayState>()
+                    .0
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                if minimize {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_runtime_info,
             commands::get_engine_capabilities,
@@ -206,6 +227,10 @@ pub fn run() {
             commands::download_onnx_suite_tier,
             commands::check_app_update,
             commands::download_and_apply_update,
+            desktop_sys::get_autostart_enabled,
+            desktop_sys::set_autostart_enabled,
+            desktop_sys::get_minimize_to_tray,
+            desktop_sys::set_minimize_to_tray,
             commands::save_crash_autosave,
             commands::load_crash_autosave,
             commands::clear_crash_autosave,

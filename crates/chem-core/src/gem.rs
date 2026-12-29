@@ -930,7 +930,7 @@ fn run_single_gem_pass(
             let is_kmno4 = reactant_hills.contains("KMnO4");
             candidates.retain(|sp| {
                 let f = sp.formula_ascii.as_str();
-                !matches!(f, "ClKO4" | "ClNaO4" | "ClHO4" | "O2") && !(is_kmno4 && matches!(f, "ClKO3" | "ClNaO3"))
+                !matches!(f, "ClKO4" | "ClNaO4" | "ClHO4" | "O2" | "O3") && !(is_kmno4 && matches!(f, "ClKO3" | "ClNaO3"))
             });
         }
     }

@@ -12,6 +12,12 @@ import {
 import { formatBytesCompact } from '../kernel/computeEngineScheduler';
 import { isMobileRuntime } from '../kernel/runtimeEdition';
 import {
+  getAutostartEnabled,
+  listenUpdateProgress,
+  setAutostartEnabled,
+  type UpdateProgressPayload,
+} from '../services/desktopSystem';
+import {
   checkAppUpdate,
   clearCrashAutosave,
   downloadAndApplyUpdate,
@@ -225,6 +231,17 @@ export const ThemeModal: React.FC = () => {
   const resetModelMirrorUrls = useWorkspaceStore((s) => s.resetModelMirrorUrls);
   const autoCheckUpdate = useWorkspaceStore((s) => s.autoCheckUpdate);
   const setAutoCheckUpdate = useWorkspaceStore((s) => s.setAutoCheckUpdate);
+  const minimizeToTray = useWorkspaceStore((s) => s.minimizeToTray);
+  const setMinimizeToTray = useWorkspaceStore((s) => s.setMinimizeToTray);
+  const [autostartEnabled, setAutostartState] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressPayload | null>(null);
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void getAutostartEnabled().then(setAutostartState);
+    let unlisten: (() => void) | null = null;
+    void listenUpdateProgress((p) => setUpdateProgress(p)).then((fn) => { unlisten = fn; });
+    return () => { unlisten?.(); };
+  }, []);
   const rememberLastWidgets = useWorkspaceStore((s) => s.rememberLastWidgets);
   const setRememberLastWidgets = useWorkspaceStore((s) => s.setRememberLastWidgets);
   const startupLayoutPref = useWorkspaceStore((s) => s.startupLayoutPref);
@@ -416,11 +433,29 @@ export const ThemeModal: React.FC = () => {
     try {
       const info = await checkAppUpdate();
       setUpdateInfo(info);
-      setUpdateNotice(
-        info.hasUpdate
-          ? `发现新版本 v${info.latestVersion}（当前 v${info.currentVersion}）`
-          : `当前已是最新版本 v${info.currentVersion}`
-      );
+      if (info.hasUpdate) {
+        if (info.updateReason === 'newer_build') {
+          const lSha = info.currentSha ? info.currentSha.slice(0, 7) : 'local';
+          const rSha = info.latestSha ? info.latestSha.slice(0, 7) : 'remote';
+          setUpdateNotice(
+            isEn
+              ? `New build pushed for v${info.latestVersion} (${lSha} → ${rSha})`
+              : `发现 v${info.latestVersion} 新构建推送（${lSha} → ${rSha}）`
+          );
+        } else {
+          setUpdateNotice(
+            isEn
+              ? `New version v${info.latestVersion} available (current v${info.currentVersion})`
+              : `发现新版本 v${info.latestVersion}（当前 v${info.currentVersion}）`
+          );
+        }
+      } else {
+        setUpdateNotice(
+          isEn
+            ? `Up to date: v${info.currentVersion}${info.currentSha ? ` (${info.currentSha.slice(0, 7)})` : ''}`
+            : `当前已是最新构建 v${info.currentVersion}${info.currentSha ? `（${info.currentSha.slice(0, 7)}）` : ''}`
+        );
+      }
     } catch (err) {
       setUpdateNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -435,8 +470,9 @@ export const ThemeModal: React.FC = () => {
       return;
     }
     setApplyingUpdate(true);
-    setUpdateNotice('正在下载新版程序并校验完整性，所有配置/模型/数据文件将完整保留…');
-    startBackgroundTask('app-update', `下载更新 v${updateInfo.latestVersion}`, '原地无损更新，保留配置与数据');
+    setUpdateProgress({ downloaded: 0, total: updateInfo.assetSize ?? 0, percent: 0 });
+    setUpdateNotice(isEn ? 'Downloading update and verifying integrity…' : '正在下载新版程序并校验完整性，所有配置/模型/数据文件将完整保留…');
+    startBackgroundTask('app-update', isEn ? `Download v${updateInfo.latestVersion}` : `下载更新 v${updateInfo.latestVersion}`, isEn ? 'In-place update keeping user data' : '原地无损更新，保留配置与数据');
     try {
       const msg = await downloadAndApplyUpdate(updateInfo.downloadUrl, {
         mirrorMode: modelMirrorMode,
@@ -451,10 +487,11 @@ export const ThemeModal: React.FC = () => {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setUpdateNotice(`更新失败：${msg}`);
+      setUpdateNotice(`${isEn ? 'Update failed: ' : '更新失败：'}${msg}`);
       finishBackgroundTask('app-update', { tone: 'error', message: `更新失败：${msg.slice(0, 40)}` });
     } finally {
       setApplyingUpdate(false);
+      setUpdateProgress(null);
     }
   };
 
@@ -491,7 +528,7 @@ export const ThemeModal: React.FC = () => {
             <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">{isEn ? 'Settings' : '设置'}</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
-              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.0'}
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.1'}
             </span>
           </div>
           <button
@@ -2272,15 +2309,16 @@ export const ThemeModal: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <RefreshCw className="w-3.5 h-3.5 cb-text-accent" />
-                版本与更新
+                {isEn ? 'Version & Updates' : '版本与更新'}
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.0')}
+                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.1')}
+                {updateInfo?.currentSha ? ` · ${updateInfo.currentSha.slice(0, 7)}` : ''}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-200">启动时自动检查更新</span>
+                <span className="text-slate-200">{isEn ? 'Auto-check updates on startup (version & build SHA)' : '启动时自动检查更新（含同版本新构建）'}</span>
                 <button
                   type="button"
                   onClick={() => setAutoCheckUpdate(!autoCheckUpdate)}
@@ -2288,8 +2326,48 @@ export const ThemeModal: React.FC = () => {
                     autoCheckUpdate ? 'cb-block-active' : 'cb-btn-secondary'
                   }`}
                 >
-                  {autoCheckUpdate ? '开' : '关'}
+                  {autoCheckUpdate ? (isEn ? 'On' : '开') : (isEn ? 'Off' : '关')}
                 </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">{isEn ? 'Launch at system startup' : '开机自动启动'}</span>
+                {isTauriRuntime() ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !autostartEnabled;
+                      void setAutostartEnabled(next)
+                        .then((res) => {
+                          setAutostartState(res);
+                          setUpdateNotice(res ? (isEn ? 'Autostart enabled' : '已开启开机自启') : (isEn ? 'Autostart disabled' : '已关闭开机自启'));
+                        })
+                        .catch((err) => setUpdateNotice(err instanceof Error ? err.message : String(err)));
+                    }}
+                    className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                      autostartEnabled ? 'cb-block-active' : 'cb-btn-secondary'
+                    }`}
+                  >
+                    {autostartEnabled ? (isEn ? 'On' : '开') : (isEn ? 'Off' : '关')}
+                  </button>
+                ) : (
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">{isEn ? 'Desktop only' : '仅桌面端支持'}</span>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">{isEn ? 'Minimize to system tray on close' : '关闭窗口时最小化到系统托盘'}</span>
+                {isTauriRuntime() ? (
+                  <button
+                    type="button"
+                    onClick={() => setMinimizeToTray(!minimizeToTray)}
+                    className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                      minimizeToTray ? 'cb-block-active' : 'cb-btn-secondary'
+                    }`}
+                  >
+                    {minimizeToTray ? (isEn ? 'On' : '开') : (isEn ? 'Off' : '关')}
+                  </button>
+                ) : (
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">{isEn ? 'Desktop only' : '仅桌面端支持'}</span>
+                )}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <div className="flex items-center gap-2 shrink-0">
@@ -2300,7 +2378,7 @@ export const ThemeModal: React.FC = () => {
                     className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                    {checkingUpdate ? '检查中…' : '检查更新'}
+                    {checkingUpdate ? (isEn ? 'Checking…' : '检查中…') : (isEn ? 'Check Updates' : '检查更新')}
                   </button>
                   {updateInfo?.hasUpdate && (
                     <button
@@ -2310,11 +2388,23 @@ export const ThemeModal: React.FC = () => {
                       className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      {applyingUpdate ? '正在下载更新…' : `一键更新至 v${updateInfo.latestVersion}`}
+                      {applyingUpdate
+                        ? (isEn ? `Downloading ${updateProgress?.percent ?? 0}%…` : `下载中 ${updateProgress?.percent ?? 0}%…`)
+                        : updateInfo.updateReason === 'newer_build'
+                          ? (isEn ? `Update build (${updateInfo.latestSha?.slice(0, 7) ?? 'latest'})` : `更新至最新构建 (${updateInfo.latestSha?.slice(0, 7) ?? 'latest'})`)
+                          : (isEn ? `Update to v${updateInfo.latestVersion}` : `一键更新至 v${updateInfo.latestVersion}`)}
                     </button>
                   )}
                 </div>
               </div>
+              {applyingUpdate && updateProgress && (
+                <div className="w-full h-1.5 rounded bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-150"
+                    style={{ width: `${Math.min(100, Math.max(2, updateProgress.percent))}%` }}
+                  />
+                </div>
+              )}
               {updateNotice && (
                 <div className="px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200">
                   {updateNotice}

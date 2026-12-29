@@ -430,11 +430,19 @@ impl ReactionEnginePipeline {
     pub fn run(&self, req: &EngineReactionRequest) -> EngineReactionReport {
         let temp_k = req.temp_k.clamp(100.0, 2500.0);
         let obs_s = req.observation_window_s.clamp(1.0, 86400.0 * 30.0);
-        let speciation = solve_speciation(&req.reactants, &req.solvent, temp_k);
+        let mut speciation = solve_speciation(&req.reactants, &req.solvent, temp_k);
 
         let mut raw_candidates: Vec<GraphRxnCandidate> = Vec::new();
-        for op in &self.operators {
-            raw_candidates.extend(op.generate(req, &speciation));
+        let has_macromol = req.reactants.iter().any(crate::macromol::is_macromolecule);
+        if has_macromol && req.reactants.len() >= 2 {
+            speciation.notes.push("检测到超大分子（>48 原子），启用 QM/MM 局部活性区子图抽取与精确回接引擎。".to_string());
+            raw_candidates.extend(crate::macromol::run_macromol_subgraph_reactions(req, |sub_req| {
+                self.run(sub_req)
+            }));
+        } else {
+            for op in &self.operators {
+                raw_candidates.extend(op.generate(req, &speciation));
+            }
         }
 
         let fmo_analysis = if req.reactants.len() >= 2

@@ -1330,6 +1330,7 @@ export interface WorkspaceState {
   modelMirrorUrls: string[];
   /** 是否在启动时自动检查新版本更新 */
   autoCheckUpdate: boolean;
+  minimizeToTray: boolean;
   /** 启动时是否恢复上次启用的画布组件（多功能查看器 / 实验计算 / 草稿纸 / 批量表 / AI 助手） */
   rememberLastWidgets: boolean;
   /** 启动时是否恢复上次设置的「外观显示」选项 */
@@ -1709,6 +1710,7 @@ export interface WorkspaceState {
   setModelMirrorUrls: (urls: string[]) => void;
   resetModelMirrorUrls: () => void;
   setAutoCheckUpdate: (enabled: boolean) => void;
+  setMinimizeToTray: (enabled: boolean) => void;
   setRememberLastWidgets: (enabled: boolean) => void;
   setRememberLastDisplay: (enabled: boolean) => void;
   setAutosaveIntervalSec: (sec: number) => void;
@@ -2759,6 +2761,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // ignore
     }
     return true;
+  })(),
+  minimizeToTray: (() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem('carbene_minimize_to_tray') === 'true';
+    } catch {
+      return false;
+    }
   })(),
   rememberLastWidgets: initialRememberLastWidgets,
   rememberLastDisplay: initialRememberLastDisplay,
@@ -8644,6 +8653,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ autoCheckUpdate: enabled });
     void get().persistCurrentConfig();
   },
+  setMinimizeToTray: (enabled) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_minimize_to_tray', enabled ? 'true' : 'false');
+      }
+    } catch {
+      // ignore
+    }
+    set({ minimizeToTray: enabled });
+    import('../services/desktopSystem')
+      .then((m) => m.setMinimizeToTrayNative(enabled))
+      .catch(() => {});
+    void get().persistCurrentConfig();
+  },
   openLocalChemFileFromDialog: async () => {
     try {
       const opened = await openChemFile();
@@ -9451,6 +9474,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       modelMirrorMode: s.modelMirrorMode,
       modelMirrorUrls: s.modelMirrorUrls,
       autoCheckUpdate: s.autoCheckUpdate,
+      minimizeToTray: s.minimizeToTray,
       rememberLastWidgets: s.rememberLastWidgets,
       rememberLastDisplay: s.rememberLastDisplay,
       autosaveIntervalSec: s.autosaveIntervalSec,
@@ -9592,6 +9616,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (typeof parsed.showHbdHbaBadges === 'boolean') patch.showHbdHbaBadges = parsed.showHbdHbaBadges;
       if (typeof parsed.autoCheckUpdate === 'boolean') {
         st.setAutoCheckUpdate(parsed.autoCheckUpdate);
+      }
+      if (typeof parsed.minimizeToTray === 'boolean') {
+        st.setMinimizeToTray(parsed.minimizeToTray);
       }
       if (typeof parsed.rememberLastWidgets === 'boolean') {
         st.setRememberLastWidgets(parsed.rememberLastWidgets);

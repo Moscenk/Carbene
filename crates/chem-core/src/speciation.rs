@@ -183,7 +183,17 @@ pub fn solve_speciation(
                 .filter(|a| matches!(a.atomic_num, 17 | 35))
                 .count()
                 == 3;
-        if is_tm_catalyst_precursor {
+        let is_ag_epox_cat = g.atoms.len() == 1
+            && g.atoms[0].atomic_num == 47
+            && g.atoms[0].formal_charge == 0;
+        if is_ag_epox_cat {
+            l0b_catalysts.push(CatalystActivationEvent {
+                catalyst_indices: vec![idx],
+                active_species: "Ag(0) 表面氧环氧化催化位点".to_string(),
+                mechanism_class: "silver_epoxidation".to_string(),
+                note: "L0b 识别银催化剂（促进烯烃与 O₂ 选择性 2:1 环氧化）".to_string(),
+            });
+        } else if is_tm_catalyst_precursor {
             l0b_catalysts.push(CatalystActivationEvent {
                 catalyst_indices: vec![idx],
                 active_species: format!("{}(0) 表面催化位点", prof.formula),
@@ -200,7 +210,9 @@ pub fn solve_speciation(
         }
         let is_ox_rad = prof.is_radical && prof.oxidant_e0_v.map(|e| e >= 0.9).unwrap_or(false);
 
-        let role_summary = if is_tm_catalyst_precursor {
+        let role_summary = if is_ag_epox_cat {
+            "银氧化催化剂".to_string()
+        } else if is_tm_catalyst_precursor {
             "过渡金属催化剂".to_string()
         } else if is_lewis_halide_cat {
             "路易斯酸催化剂".to_string()
@@ -234,7 +246,7 @@ pub fn solve_speciation(
             is_strong_acid,
             is_strong_base,
             is_dehydrating_acid: dehyd_acid,
-            is_catalyst_precursor: is_tm_catalyst_precursor || is_lewis_halide_cat,
+            is_catalyst_precursor: is_ag_epox_cat || is_tm_catalyst_precursor || is_lewis_halide_cat,
             is_oxidizing_radical: is_ox_rad,
             max_oxidation_state: max_os,
             role_summary,

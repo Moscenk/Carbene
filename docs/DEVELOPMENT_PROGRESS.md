@@ -1,11 +1,24 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-29 | 当前版本：**`v1.5.0`** | 回归测试：**`210 / 210 PASS`** | Rust `chem-core` 单测：**`99 / 99 PASS`** | `bench:pdf`：**`97.5% (118/121)`**（基线 `81.8%`） | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`dev 96.9%` / `frozen-ood 93.8%` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `TS:Rust`：**`2.28:1`** (`TS=72,523 / Rust=31,863`) | `SECURITY.md` 自动同步 & EN 零泄漏审计通过
+> 更新时间：2026-12-29 | 当前版本：**`v1.5.1`** | 回归测试：**`213 / 213 PASS`** | Rust `chem-core` 单测：**`102 / 102 PASS`** | `bench:pdf`：**`100.0% (121/121)`**（基线 `81.8%`） | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`dev 96.9%` / `frozen-ood 93.8%` / `FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `TS:Rust`：**`2.21:1`** (`TS=72,528 / Rust=32,892`) | `SECURITY.md` 自动同步 & 架构护栏门禁通过
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.5.0）
+## 一、当前已完成进度（v1.1.0 → v1.5.1）
+
+### 0c. `v1.5.1` 高中课内 PDF 满分闭环、银催化乙烯环氧化、超大分子子图引擎与桌面端系统集成
+- **高中课内反应 PDF 满分 `100.0% (121/121)`（0 失败）**：
+  - `KMnO4 / KClO3 + HCl`：纯 Rust `gem.rs` 与桌面端 `inorganic_gem.rs` 排除虚假 `O3` 竞争，并修正 `graph_rxn.rs` `N7` 完整输出 `MnCl2` / `CrCl3` + 旁观盐 `KCl/NaCl` + `Cl2` + `H2O`。
+  - `C2H4 + H2O -> C2H6O`：`graph_rxn.rs` `Channel F` 新增通用烯烃水合加成算子（`alkene_hydration`，高温或 Brønsted 酸催化驱动）。
+  - `AcOH + CaCO3 -> Ca(OAc)2 + CO2 + H2O`：`graph_rxn.rs` `M2` 扩展至弱羧酸（`pKa <= 5.5`）与碳酸盐放气反应，同时保持 `H2S/HCN` 仅限强酸放气护栏。
+- **银催化乙烯环氧化（`2 C2H4 + O2 ->[Ag] 2 C2H4O`）**：`speciation.rs` L0b 新增零价银氧化催化剂识别（`silver_epoxidation`），`graph_rxn.rs` `P2b` 新增通用 2:1 严格守恒催化环氧化算子（附烯丙位 C–H 选择性提醒）。
+- **MW 1000+ 超大分子局部活性区子图抽取引擎（`crates/chem-core/src/macromol.rs`）**：对 `atoms.len() > 48` 的肽链、大环、聚合物端基与多官能团大分子执行 $O(N)$ 活性位扫描去重、半径 2/3 BFS 子图抽取（`<= 26` 重原子）与边界 H 链接封帽（兼容 `collapse_explicit_hydrogens` 隐式氢折叠与高键级封帽）、位阻埋藏修正 `ΔG‡`（`0..+18 kJ/mol`）及精确回接守恒校验，零生产 `.unwrap()`；已在 `engine.rs` 统一调度并经 WASM 与 Rust 单测双端验证。
+- **桌面端系统能力升级（`src-tauri/src/desktop_sys.rs` / `sidecar_onnx_suite.rs` / `src/services/desktopSystem.ts` / `ThemeModal.tsx`）**：
+  - **版本与同版本覆盖推送双检更新器**：`build.rs` 注入 `CARBENE_BUILD_SHA` 与 `CARBENE_BUILD_EPOCH`，远端比对 GitHub tag SHA 及资产 `updated_at`，精准识别 `newer_version` / 同版本覆盖 `newer_build` / `up_to_date`；下载过程通过 `carbene://update-progress` 实时回传进度条。
+  - **开机自动启动**：跨平台支持 Windows 注册表 `HKCU\...\Run`、macOS LaunchAgent 与 Linux `.desktop`。
+  - **最小化到系统托盘**：启用 Tauri `tray-icon` 特性，支持关闭窗口隐藏至托盘、托盘菜单「显示 Carbene / 检查更新 / 退出 Carbene」及设置持久化。
+- **质量与护栏指标**：`tsc --noEmit` 0 错误、`cargo test -p chem-core` **`102/102 PASS`**、回归测试 **`213/213 PASS`**（新增 `#211–#213`）、`bench:pdf` **`100.0% (121/121)`**、`bench:v140` **`100.0% (92/92)`**、`bench:v150` **`95.3% (123/129)`**（`FPR=0`、`ECE=0.0198`）、Rust `chem-core` **32,892 行**（**`0` `.unwrap()`**）、TS 内核 **72,528 行**（上限 `72,550`，`TS:Rust = 2.21:1`）。
 
 ### 0b. `v1.5.0` 纯 Rust 参考库、SCC-EHT/d轨道/Wiberg、ADCR 工具箱、Klopman–Salem v3 与冻结 OOD 基准
 - **高精度参考库（`crates/chem-core/src/reference_db.rs`）**：83 条标准电极电势（含酸/中/碱介质与 Nernst `pH/T`）、57 类 UN GHS 危险性档案与不相容对评估（透传 `ghsCodes` / NFPA 至 `engine.rs`）、48 条 `Ksp` 与 40 个 IUPAC `pKa` 锚点，双端暴露 WASM / Tauri IPC。

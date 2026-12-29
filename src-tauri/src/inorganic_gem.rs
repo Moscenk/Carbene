@@ -2242,7 +2242,7 @@ pub fn solve_equilibrium_with_conn(
         if (has_kmno4 || has_kclo3) && has_hcl {
             candidates.retain(|sp| {
                 let f = sp.formula_ascii.as_str();
-                !matches!(f, "ClKO4" | "ClNaO4" | "ClHO4" | "O2") && !(has_kmno4 && matches!(f, "ClKO3" | "ClNaO3"))
+                !matches!(f, "ClKO4" | "ClNaO4" | "ClHO4" | "O2" | "O3") && !(has_kmno4 && matches!(f, "ClKO3" | "ClNaO3"))
             });
         }
     }

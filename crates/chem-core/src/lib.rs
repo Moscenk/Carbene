@@ -25,6 +25,7 @@ pub mod graph_rxn;
 pub mod iupac;
 pub mod kinetics_ode;
 pub mod layout_2d;
+pub mod macromol;
 pub mod mixture;
 pub mod orbitals;
 pub mod physchem;
