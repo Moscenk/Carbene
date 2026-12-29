@@ -178,7 +178,7 @@ export function buildCondensedFormula(graph: ChemGraph): string {
             if (seen.has(id)) return '';
             seen.add(id);
             const a = atomMap.get(id)!;
-            const sym = a.superatom_label || elementByNum(a.atomic_num).symbol;
+            const sym = a.superatom_canonical || a.superatom_label || elementByNum(a.atomic_num).symbol;
             const kids = heavyAdj(id).filter((n) => n.to !== fromId && !seen.has(n.to));
             // 识别 -COOH
             if (a.atomic_num === 6 && kids.length === 2) {
@@ -276,7 +276,7 @@ export function buildCondensedFormula(graph: ChemGraph): string {
     const emitNode = (u: number, p: number): string => {
       emitted.add(u);
       const a = atomMap.get(u)!;
-      const sym = a.superatom_label || elementByNum(a.atomic_num).symbol;
+      const sym = a.superatom_canonical || a.superatom_label || elementByNum(a.atomic_num).symbol;
       const closures = (ringClosures.get(u) ?? []).join('');
       const base = `${sym}${subH(hCount(u))}${closures}`;
       const kids = heavyAdj(u).filter(
@@ -331,14 +331,14 @@ export function buildCondensedFormula(graph: ChemGraph): string {
   if (spine.length >= 2) {
     const firstZ = atomMap.get(spine[0])?.atomic_num ?? 6;
     const lastZ = atomMap.get(spine[spine.length - 1])?.atomic_num ?? 6;
-    if (firstZ !== 6 && lastZ === 6) spine.reverse();
+    if ((firstZ !== 6 && lastZ === 6) || (atomMap.get(spine[0])?.superatom_canonical !== 'Ph' && atomMap.get(spine[spine.length - 1])?.superatom_canonical === 'Ph')) spine.reverse();
   }
 
   const spineSet = new Set(spine);
 
   const formatSubtree = (id: number, fromId: number): string => {
     const a = atomMap.get(id)!;
-    const sym = a.superatom_label || elementByNum(a.atomic_num).symbol;
+    const sym = a.superatom_canonical || a.superatom_label || elementByNum(a.atomic_num).symbol;
     const kids = heavyAdj(id).filter((n) => n.to !== fromId);
     const base = `${sym}${subH(hCount(id))}`;
     if (kids.length === 0) return base;
@@ -353,7 +353,7 @@ export function buildCondensedFormula(graph: ChemGraph): string {
   for (let i = 0; i < spine.length; i++) {
     const id = spine[i];
     const a = atomMap.get(id)!;
-    const sym = a.superatom_label || elementByNum(a.atomic_num).symbol;
+    const sym = a.superatom_canonical || a.superatom_label || elementByNum(a.atomic_num).symbol;
     const nextId = i + 1 < spine.length ? spine[i + 1] : null;
     const prevId = i > 0 ? spine[i - 1] : null;
 

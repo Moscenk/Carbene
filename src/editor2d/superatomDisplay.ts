@@ -133,6 +133,7 @@ export function contractGraphForSuperatomsDisplay(
       pos_2d: [cx, cy],
       pos_3d: null,
       superatom_label: rep.standaloneLabel,
+      superatom_canonical: rep.standaloneLabel,
     };
     return {
       graph: {
@@ -228,6 +229,7 @@ export function contractGraphForSuperatomsDisplay(
       pos_2d: placed,
       pos_3d: null,
       superatom_label: label,
+      superatom_canonical: hit.displayLabel,
     });
   });
 

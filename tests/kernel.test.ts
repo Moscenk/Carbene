@@ -286,9 +286,14 @@ import { normalizeConsensusSmilesKey } from '../src/kernel/reactionConsensus';
 import {
   clipBondEndpoints,
   computeAtomLabelLayout,
+  computeCenteredDoubleBondLines,
   expandGraphHydrogensForDisplay,
   fukuiToHeatmapColor,
+  splitCircleByOverSegments,
+  splitSegmentByOverSegments,
+  splitSvgPathByOverSegments,
 } from '../src/editor2d/geometry';
+import { contractGraphForSuperatomsDisplay } from '../src/editor2d/superatomDisplay';
 import { MECHANISM_PRESETS } from '../src/kernel/mechanismPresets';
 import { solveHuckelMO } from '../src/kernel/quantumEngine';
 import {
@@ -14760,6 +14765,181 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #207：SECURITY.md 与 package.json 版本一致 + EN 翻译引擎无单字破坏规则',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #208（Zero-Masking 2D Geometry）：精确非对称 AABB 裁剪、纯几何区间断开、零 cb-mol-bg / <mask =====
+  try {
+    const msSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'editor2d', 'MoleculeSvg.tsx'), 'utf8');
+    if (msSrc.includes('cb-mol-bg') || /<mask\b/.test(msSrc) || msSrc.includes('renderLocalCrossingHalos')) {
+      throw new Error('MoleculeSvg.tsx still contains legacy cb-mol-bg white box, <mask>, or renderLocalCrossingHalos');
+    }
+    // Superatom anchor alignment + asymmetric AABB
+    const phAtom = { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0] as [number, number], pos_3d: null };
+    const co2meAtom = { id: 2, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [46, 0] as [number, number], pos_3d: null, superatom_label: 'CO₂Me' };
+    const lCo2me = computeAtomLabelLayout(co2meAtom, [[0, 0]]);
+    if (lCo2me.kind !== 'superatom' || lCo2me.textXOffset <= 0 || lCo2me.boxRight <= Math.abs(lCo2me.boxLeft)) {
+      throw new Error(`CO2Me right-terminal anchor alignment invalid: ${JSON.stringify(lCo2me)}`);
+    }
+    const leftNo2Atom = { id: 3, atomic_num: 7, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [-46, 0] as [number, number], pos_3d: null, superatom_label: 'O₂N' };
+    const lLeftNo2 = computeAtomLabelLayout(leftNo2Atom, [[0, 0]]);
+    if (lLeftNo2.textXOffset >= 0 || Math.abs(lLeftNo2.boxLeft) <= lLeftNo2.boxRight) {
+      throw new Error(`O2N left-terminal anchor alignment invalid: ${JSON.stringify(lLeftNo2)}`);
+    }
+    const clipped = clipBondEndpoints(0, 0, 46, 0, computeAtomLabelLayout(phAtom, [[46, 0]]), lCo2me);
+    if (clipped.x2 > 46 + lCo2me.boxLeft + 0.01) {
+      throw new Error(`Bond pierced CO2Me AABB: x2=${clipped.x2} > ${46 + lCo2me.boxLeft}`);
+    }
+    // Centered double bond flush symmetric trim at visible atom
+    const gDbl = analyzeGraphLocal(parseSmilesV08('O=CO', 'g-dbl-trim'), true).graph;
+    gDbl.atoms[0].pos_2d = [0, 0];
+    gDbl.atoms[1].pos_2d = [46, 0];
+    gDbl.atoms[2].pos_2d = [92, 0];
+    const bCO = gDbl.bonds.find((b) => b.order === 2)!;
+    const dblLines = computeCenteredDoubleBondLines(
+      gDbl, bCO, 0, 0, 46, 0,
+      computeAtomLabelLayout(gDbl.atoms[0], [[46, 0]]),
+      computeAtomLabelLayout(gDbl.atoms[1], [[0, 0], [92, 0]]),
+      3.0
+    );
+    if (Math.abs(dblLines.line1[0] - dblLines.line2[0]) > 0.05 || Math.abs(dblLines.line1[2] - dblLines.line2[2]) > 0.05) {
+      throw new Error(`Centered double bond ends not flush: ${JSON.stringify(dblLines)}`);
+    }
+    // Pure geometric interval splitting (90 deg, 30 deg, multi-crossing, circle, path)
+    const segs90 = splitSegmentByOverSegments(0, 0, 100, 0, [{ x1: 50, y1: -30, x2: 50, y2: 30, strokeW: 2, bondId: 9 }], 2.5, 1);
+    if (segs90.length !== 2 || segs90[0][2] >= 48 || segs90[1][0] <= 52) {
+      throw new Error(`90deg crossing split failed: ${JSON.stringify(segs90)}`);
+    }
+    const segsMulti = splitSegmentByOverSegments(0, 0, 120, 0, [
+      { x1: 35, y1: -20, x2: 35, y2: 20, strokeW: 2, bondId: 9 },
+      { x1: 85, y1: -20, x2: 85, y2: 20, strokeW: 2, bondId: 10 },
+    ], 2.5, 1);
+    if (segsMulti.length !== 3) {
+      throw new Error(`Multi-crossing split expected 3 segments, got ${segsMulti.length}`);
+    }
+    const cSplit = splitCircleByOverSegments(0, 0, 20, [{ x1: -40, y1: 0, x2: 40, y2: 0, strokeW: 2, bondId: 9 }], 2.5);
+    if (!cSplit || !cSplit.includes('A 20.00 20.00')) {
+      throw new Error(`Circle crossing split failed: ${cSplit}`);
+    }
+    const pSplit = splitSvgPathByOverSegments('M 0 0 L 100 0', [{ x1: 50, y1: -20, x2: 50, y2: 20, strokeW: 2, bondId: 9 }], 2.5);
+    if (pSplit === 'M 0 0 L 100 0') {
+      throw new Error('SVG path split did not break crossed line');
+    }
+    results.push({
+      name: '回归测试 #208：Zero-Masking 2D 几何管线（精确非对称 AABB + 区间断开 + 零白框零 mask）',
+      ok: true,
+      detail: 'zeroMask=OK | superatomAnchor=OK | flushDbl=OK | split90/multi/circle/path=OK',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #208：Zero-Masking 2D 几何管线（精确非对称 AABB + 区间断开 + 零白框零 mask）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #209：超原子规范语义解耦（PhCN 绝不反转成 PhNC）+ 直接相连超原子不断键 =====
+  try {
+    const allAbbrs = ['Me', 'Et', 'iPr', 'nPr', 'tBu', 'Ph', 'Bn', 'Ac', 'OMe', 'OEt', 'CN', 'NO2', 'CF3', 'CO2Me', 'OAc', 'OTf', 'Ts', 'Boc'];
+    const pairCases: Array<[string, string, string[]]> = [
+      ['N#Cc1ccccc1', 'PhCN', ['CN', 'NC']],
+      ['[O-][N+](=O)c1ccccc1', 'PhNO₂', ['NO₂', 'O₂N']],
+      ['COc1ccccc1', 'PhOMe', ['OMe', 'MeO']],
+      ['FC(F)(F)c1ccccc1', 'PhCF₃', ['CF₃', 'F₃C']],
+    ];
+    for (const [smi, expectedSub] of pairCases) {
+      const g = analyzeGraphLocal(parseSmilesV08(smi, `sa-${smi}`), true).graph;
+      const smartRes = contractGraphForSuperatomsDisplay(g, { mode: 'smart', enabledAbbrs: allAbbrs });
+      const smartCc = (() => {
+        const seen = new Set<number>();
+        let cnt = 0;
+        for (const a of smartRes.graph.atoms) {
+          if (seen.has(a.id)) continue;
+          cnt++;
+          const st = [a.id];
+          seen.add(a.id);
+          while (st.length) {
+            const u = st.pop()!;
+            for (const b of smartRes.graph.bonds) {
+              const v = b.from === u ? b.to : b.to === u ? b.from : -1;
+              if (v >= 0 && !seen.has(v)) { seen.add(v); st.push(v); }
+            }
+          }
+        }
+        return cnt;
+      })();
+      if (smartCc !== 1) throw new Error(`${smi} smart split into ${smartCc} components!`);
+      const aggRes = contractGraphForSuperatomsDisplay(g, { mode: 'aggressive', enabledAbbrs: allAbbrs });
+      if (aggRes.graph.bonds.length === 0 && aggRes.graph.atoms.length > 1) {
+        throw new Error(`${smi} aggressive dropped connecting bond!`);
+      }
+      const fAgg = formatCardFormulaSubscript(aggRes.graph, 'condensed');
+      if (fAgg.includes('.')) throw new Error(`${smi} condensed formula has spurious dot: ${fAgg}`);
+      if (smi === 'N#Cc1ccccc1' && fAgg.includes('NC')) {
+        throw new Error(`Ph-CN canonical formula polluted by left-flipped 2D label: ${fAgg}`);
+      }
+      if (smi === 'N#Cc1ccccc1' && !fAgg.includes('CN') && !expectedSub.includes('CN')) {
+        throw new Error(`Unexpected Ph-CN formula: ${fAgg}`);
+      }
+    }
+    // Explicitly test left-flipped virtual superatom label vs canonical formula
+    const gLeftCn = {
+      id: 'left-cn-test',
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0] as [number, number], pos_3d: null, superatom_label: 'NC', superatom_canonical: 'CN' },
+        { id: 2, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [46, 0] as [number, number], pos_3d: null, superatom_label: 'Ph', superatom_canonical: 'Ph' },
+      ],
+      bonds: [{ id: 1, from: 1, to: 2, order: 1 as const, stereo: 'None' as const }],
+      overlays: { partial_charges: [], hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    };
+    const fLeft = formatCardFormulaSubscript(gLeftCn, 'condensed');
+    if (fLeft !== 'PhCN') {
+      throw new Error(`Left-flipped NC/Ph rendered formula as ${fLeft} instead of PhCN`);
+    }
+    results.push({
+      name: '回归测试 #209：超原子规范语义解耦（NC—Ph 渲染下分子式保持 PhCN）与直接相连不断键',
+      ok: true,
+      detail: `pairs=${pairCases.length} | leftFlipFormula=${fLeft}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #209：超原子规范语义解耦（NC—Ph 渲染下分子式保持 PhCN）与直接相连不断键',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #210：杂原子高价官能团 IUPAC 回归矩阵（禁止误判为苯甲酸/羧酸） =====
+  try {
+    const hvCases: Array<[string, string]> = [
+      ['[O-][N+](=O)c1ccccc1', '硝基苯'],
+      ['Cc1ccc([N+](=O)[O-])cc1', '4-硝基甲苯'],
+      ['O=Nc1ccccc1', '亚硝基苯'],
+      ['O=S(=O)(O)c1ccccc1', '苯磺酸'],
+      ['CS(=O)C', 'DMSO'],
+      ['COP(=O)(OC)OC', '磷酸三甲酯'],
+      ['[N-]=[N+]=Nc1ccccc1', '叠氮苯'],
+      ['O=C=Nc1ccccc1', '异氰酸苯酯'],
+      ['C[N+](C)(C)C', '四甲基铵'],
+    ];
+    for (const [smi, label] of hvCases) {
+      const g = analyzeGraphLocal(parseSmilesV08(smi, `hv-${label}`), true).graph;
+      const en = generateOfflineIupacName(g);
+      const zh = translateIupacEnToZh(en);
+      if (/benzoic acid|carboxylic acid/i.test(en) || /苯甲酸|羧酸/.test(zh)) {
+        throw new Error(`${label} (${smi}) misnamed as acid: ${en} / ${zh}`);
+      }
+    }
+    results.push({
+      name: '回归测试 #210：杂原子高价官能团 IUPAC 回归矩阵（硝基/亚硝基/磺酸/亚砜/磷酸酯/叠氮/异氰酸酯/季铵）',
+      ok: true,
+      detail: `${hvCases.length}/${hvCases.length} 均未误判为苯甲酸/羧酸`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #210：杂原子高价官能团 IUPAC 回归矩阵（硝基/亚硝基/磺酸/亚砜/磷酸酯/叠氮/异氰酸酯/季铵）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

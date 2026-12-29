@@ -13,7 +13,6 @@ import {
   computeAtomLabelLayout,
   computeLonePairDots,
   getAtomTypographyMetrics,
-  measureArialTextWidth,
   type AtomLabelLayout,
 } from './geometry';
 
@@ -110,33 +109,12 @@ function computeAtomCoreRect(
   layout: AtomLabelLayout
 ): Rect2D | null {
   if (!layout.visible) return null;
-  const m = getAtomTypographyMetrics(layout.labelScale);
-  let minX = x - layout.boxHalfW;
-  let maxX = x + layout.boxHalfW;
-  let minY = y - layout.boxHalfH;
-  let maxY = y + layout.boxHalfH;
-
-  if (layout.implicitH > 0 && layout.hPlacement !== 'none') {
-    const hW = measureArialTextWidth('H', m.F);
-    const subW = layout.implicitH > 1 ? measureArialTextWidth(String(layout.implicitH), m.F_sub) : 0;
-    const hTotalW = hW + subW;
-    if (layout.hPlacement === 'right') {
-      maxX = Math.max(maxX, x + layout.symWidth / 2 + hTotalW + m.pad);
-    } else if (layout.hPlacement === 'left') {
-      minX = Math.min(minX, x - layout.symWidth / 2 - hTotalW - m.pad);
-    } else if (layout.hPlacement === 'top') {
-      const hy = y - (m.H_cap + m.pad);
-      minY = Math.min(minY, hy - m.H_cap / 2 - m.pad);
-      minX = Math.min(minX, x - hTotalW / 2 - m.pad);
-      maxX = Math.max(maxX, x + hTotalW / 2 + m.pad);
-    } else if (layout.hPlacement === 'bottom') {
-      const hy = y + (m.H_cap + m.pad);
-      maxY = Math.max(maxY, hy + m.H_cap / 2 + m.pad);
-      minX = Math.min(minX, x - hTotalW / 2 - m.pad);
-      maxX = Math.max(maxX, x + hTotalW / 2 + m.pad);
-    }
-  }
-  return { minX, minY, maxX, maxY };
+  return {
+    minX: x + layout.boxLeft,
+    minY: y + layout.boxTop,
+    maxX: x + layout.boxRight,
+    maxY: y + layout.boxBottom,
+  };
 }
 
 function buildOpenGapBisectors(bondAngles: number[]): number[] {

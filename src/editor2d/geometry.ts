@@ -161,17 +161,43 @@ export function fukuiToHeatmapColor(val: number, kind: 'nuc' | 'elec'): string {
 }
 
 export type HydrogenPlacement = 'none' | 'right' | 'left' | 'top' | 'bottom';
+export type AtomLabelKind = 'atom' | 'superatom' | 'rgroup' | 'subatomic';
+
+const SUPER_SUB_CHAR_RE = /[₀-₉⁰-⁹⁺⁻]/;
+
+/**
+ * 度量含 Unicode 上下标字符（如 O₂N / CO₂Me / CF₃ / Ph）的真实渲染宽度。
+ */
+export function measureSuperatomTextWidth(
+  text: string,
+  fontSize: number,
+  subFontSize = fontSize * 0.72
+): number {
+  let w = 0;
+  for (const ch of text) {
+    w += measureArialTextWidth(ch, SUPER_SUB_CHAR_RE.test(ch) ? subFontSize : fontSize);
+  }
+  return w;
+}
 
 export interface AtomLabelLayout {
   visible: boolean;
+  kind: AtomLabelKind;
   symbol: string;
   implicitH: number;
   hPlacement: HydrogenPlacement;
-  /** Exact Arial advance width of the heavy-atom symbol at current scale */
+  /** Exact Arial advance width of the heavy-atom / superatom label at current scale */
   symWidth: number;
-  /** Tight half-width / half-height of the heavy-atom box centered at (x, y) for bond clipping */
+  /** Tight symmetric half-width / half-height (backward compatibility) */
   boxHalfW: number;
   boxHalfH: number;
+  /** Exact asymmetric AABB relative to atom anchor (atom.pos_2d[0], atom.pos_2d[1]) */
+  boxLeft: number;
+  boxRight: number;
+  boxTop: number;
+  boxBottom: number;
+  /** Horizontal center shift for rendered superatom text relative to atom.pos_2d[0] */
+  textXOffset: number;
   /** Typography scale used to derive this layout */
   labelScale: number;
   /** Full text string (for backward compatibility / accessibility) */
@@ -343,17 +369,99 @@ export function computeAtomLabelLayout(
   if (atom.atomic_num <= 0) {
     return {
       visible: false,
+      kind: 'subatomic',
       symbol: '',
       implicitH: 0,
       hPlacement: 'none',
       symWidth: 0,
       boxHalfW: 0,
       boxHalfH: 0,
+      boxLeft: 0,
+      boxRight: 0,
+      boxTop: 0,
+      boxBottom: 0,
+      textXOffset: 0,
       labelScale: m.scale,
       text: '',
       hOnLeft: false,
     };
   }
+
+  // R-group 胶囊标签独立分支（与常规原子符号严格互斥）
+  if (atom.r_group_label) {
+    const tag = atom.r_group_label;
+    const pillW = Math.max(m.F * 1.7, measureArialTextWidth(tag, m.F) + m.pad * 2.5);
+    const pillH = m.H_cap + m.pad * 2;
+    const hw = pillW / 2 + m.pad * 0.45;
+    const hh = pillH / 2 + m.pad * 0.45;
+    return {
+      visible: true,
+      kind: 'rgroup',
+      symbol: tag,
+      implicitH: 0,
+      hPlacement: 'none',
+      symWidth: pillW,
+      boxHalfW: hw,
+      boxHalfH: hh,
+      boxLeft: -hw,
+      boxRight: hw,
+      boxTop: -hh,
+      boxBottom: hh,
+      textXOffset: 0,
+      labelScale: m.scale,
+      text: tag,
+      hOnLeft: false,
+    };
+  }
+
+  // 超原子缩写标签独立分支（无背景白框 + 按实际成键字符锚定对齐 + 精确非对称 AABB）
+  if (atom.superatom_label) {
+    const tag = atom.superatom_label;
+    const totalW = measureSuperatomTextWidth(tag, m.F, m.F_sub);
+    const chars = Array.from(tag);
+    let textXOffset = 0;
+    if (neighborCoords.length === 1 && chars.length >= 3) {
+      const [ax, ay] = atom.pos_2d;
+      const dxN = neighborCoords[0][0] - ax;
+      const dyN = neighborCoords[0][1] - ay;
+      const lenN = Math.hypot(dxN, dyN) || 1;
+      const uxN = dxN / lenN;
+      if (uxN < -0.35) {
+        // 键从左侧接入（如 —OMe、—NO₂、—CO₂Me、—OTf）：让首字符靠近成键锚点
+        const firstW = measureSuperatomTextWidth(chars[0], m.F, m.F_sub);
+        textXOffset = Math.max(0, (totalW - firstW) * 0.5);
+      } else if (uxN > 0.35) {
+        // 键从右侧接入（如 MeO—、O₂N—、MeO₂C—、TfO—）：让末字符靠近成键锚点
+        const lastW = measureSuperatomTextWidth(chars[chars.length - 1], m.F, m.F_sub);
+        textXOffset = -Math.max(0, (totalW - lastW) * 0.5);
+      }
+    }
+    const padX = m.pad * 1.15;
+    const padY = m.pad * 1.1;
+    const boxLeft = textXOffset - totalW / 2 - padX;
+    const boxRight = textXOffset + totalW / 2 + padX;
+    const boxTop = -(m.H_cap / 2 + padY);
+    const boxBottom = m.H_cap / 2 + padY;
+    return {
+      visible: true,
+      kind: 'superatom',
+      symbol: tag,
+      implicitH: 0,
+      hPlacement: 'none',
+      symWidth: totalW,
+      boxHalfW: Math.max(Math.abs(boxLeft), Math.abs(boxRight)),
+      boxHalfH: Math.max(Math.abs(boxTop), Math.abs(boxBottom)),
+      boxLeft,
+      boxRight,
+      boxTop,
+      boxBottom,
+      textXOffset,
+      labelScale: m.scale,
+      text: tag,
+      hOnLeft: false,
+    };
+  }
+
   const sym = elementByNum(atom.atomic_num).symbol;
   const deg = neighborCoords.length;
 
@@ -374,12 +482,18 @@ export function computeAtomLabelLayout(
   ) {
     return {
       visible: false,
+      kind: 'atom',
       symbol: sym,
       implicitH: atom.implicit_h,
       hPlacement: 'none',
       symWidth: 0,
       boxHalfW: 0,
       boxHalfH: 0,
+      boxLeft: 0,
+      boxRight: 0,
+      boxTop: 0,
+      boxBottom: 0,
+      textXOffset: 0,
       labelScale: m.scale,
       text: '',
       hOnLeft: false,
@@ -387,19 +501,34 @@ export function computeAtomLabelLayout(
   }
 
   const symWidth = measureArialTextWidth(sym, m.F);
-  const boxHalfW = symWidth / 2 + m.pad;
-  const boxHalfH = m.H_cap / 2 + m.pad;
+  const symHalfW = symWidth / 2 + m.pad;
+  const symHalfH = m.H_cap / 2 + m.pad;
+  let boxLeft = -symHalfW;
+  let boxRight = symHalfW;
+  let boxTop = -symHalfH;
+  let boxBottom = symHalfH;
+  if (atom.isotope != null && atom.isotope > 0) {
+    const isoW = measureArialTextWidth(String(atom.isotope), m.F_sub);
+    boxLeft = Math.min(boxLeft, -(symWidth / 2 + isoW + m.pad * 0.8));
+    boxTop = Math.min(boxTop, -(m.H_cap / 2 + m.F_sub * 0.45 + m.pad));
+  }
   const impH = atom.implicit_h;
 
   if (impH <= 0) {
     return {
       visible: true,
+      kind: 'atom',
       symbol: sym,
       implicitH: 0,
       hPlacement: 'none',
       symWidth,
-      boxHalfW,
-      boxHalfH,
+      boxHalfW: Math.max(Math.abs(boxLeft), Math.abs(boxRight)),
+      boxHalfH: Math.max(Math.abs(boxTop), Math.abs(boxBottom)),
+      boxLeft,
+      boxRight,
+      boxTop,
+      boxBottom,
+      textXOffset: 0,
       labelScale: m.scale,
       text: sym,
       hOnLeft: false,
@@ -439,16 +568,41 @@ export function computeAtomLabelLayout(
     }
   }
 
+  const hW = measureArialTextWidth('H', m.F);
+  const subW = impH > 1 ? measureArialTextWidth(String(impH), m.F_sub) : 0;
+  const hTotalW = hW + subW;
+  if (hPlacement === 'right') {
+    boxRight = Math.max(boxRight, symWidth / 2 + hTotalW + m.pad);
+  } else if (hPlacement === 'left') {
+    boxLeft = Math.min(boxLeft, -(symWidth / 2 + hTotalW + m.pad));
+  } else if (hPlacement === 'top') {
+    const hy = -(m.H_cap + m.pad);
+    boxTop = Math.min(boxTop, hy - m.H_cap / 2 - m.pad);
+    boxLeft = Math.min(boxLeft, -hTotalW / 2 - m.pad);
+    boxRight = Math.max(boxRight, hTotalW / 2 + m.pad);
+  } else if (hPlacement === 'bottom') {
+    const hy = m.H_cap + m.pad;
+    boxBottom = Math.max(boxBottom, hy + m.H_cap / 2 + m.pad);
+    boxLeft = Math.min(boxLeft, -hTotalW / 2 - m.pad);
+    boxRight = Math.max(boxRight, hTotalW / 2 + m.pad);
+  }
+
   const hStr = impH === 1 ? 'H' : `H${impH}`;
   const hOnLeft = hPlacement === 'left';
   return {
     visible: true,
+    kind: 'atom',
     symbol: sym,
     implicitH: impH,
     hPlacement,
     symWidth,
-    boxHalfW,
-    boxHalfH,
+    boxHalfW: Math.max(Math.abs(boxLeft), Math.abs(boxRight)),
+    boxHalfH: Math.max(Math.abs(boxTop), Math.abs(boxBottom)),
+    boxLeft,
+    boxRight,
+    boxTop,
+    boxBottom,
+    textXOffset: 0,
     labelScale: m.scale,
     text: hOnLeft ? `${hStr}${sym}` : `${sym}${hStr}`,
     hOnLeft,
@@ -1563,8 +1717,43 @@ export function formatAtomLabel(
 }
 
 /**
- * 计算化学键线段在可见原子标签外接矩形边界处的精确裁剪端点（Bond Clipping），
- * 使单/双/三键与立体键干净地止于元素符号外缘，避免键线刺穿文字或留下生硬圆洞。
+ * 射线与局部非对称 AABB [boxLeft, boxRight] × [boxTop, boxBottom] 的精确出口参数 t。
+ * 支持平移平行线（如双键/三键副线）从偏移起点 (ox, oy) 出发求交：若未命中 AABB 则返回 0。
+ */
+export function rayAabbExit(
+  layout: AtomLabelLayout | null,
+  ox: number,
+  oy: number,
+  dirX: number,
+  dirY: number,
+  maxLen: number
+): number {
+  if (!layout || !layout.visible) return 0;
+  let tMin = -Infinity;
+  let tMax = Infinity;
+  if (Math.abs(dirX) > 1e-6) {
+    const tx1 = (layout.boxLeft - ox) / dirX;
+    const tx2 = (layout.boxRight - ox) / dirX;
+    tMin = Math.max(tMin, Math.min(tx1, tx2));
+    tMax = Math.min(tMax, Math.max(tx1, tx2));
+  } else if (ox < layout.boxLeft || ox > layout.boxRight) {
+    return 0;
+  }
+  if (Math.abs(dirY) > 1e-6) {
+    const ty1 = (layout.boxTop - oy) / dirY;
+    const ty2 = (layout.boxBottom - oy) / dirY;
+    tMin = Math.max(tMin, Math.min(ty1, ty2));
+    tMax = Math.min(tMax, Math.max(ty1, ty2));
+  } else if (oy < layout.boxTop || oy > layout.boxBottom) {
+    return 0;
+  }
+  if (tMax < Math.max(0, tMin)) return 0;
+  return Math.max(0, Math.min(tMax, maxLen));
+}
+
+/**
+ * 计算化学键线段在可见原子/超原子/R-group 标签精确 AABB 边界处的裁剪端点（Zero-Masking），
+ * 使单/双/三键与立体键干净且垂直地止于符号外缘，绝不刺穿文字也无需背景白框遮盖。
  */
 export function clipBondEndpoints(
   x1: number,
@@ -1580,16 +1769,8 @@ export function clipBondEndpoints(
   const ux = rawDx / rawLen;
   const uy = rawDy / rawLen;
 
-  const rayBoxExit = (layout: AtomLabelLayout | null, dirX: number, dirY: number): number => {
-    if (!layout || !layout.visible) return 0;
-    const tx = Math.abs(dirX) > 1e-4 ? layout.boxHalfW / Math.abs(dirX) : Infinity;
-    const ty = Math.abs(dirY) > 1e-4 ? layout.boxHalfH / Math.abs(dirY) : Infinity;
-    const d = Math.min(tx, ty);
-    return Math.min(d, rawLen * 0.5);
-  };
-
-  const trimA = rayBoxExit(startLayout, ux, uy);
-  const trimB = rayBoxExit(endLayout, -ux, -uy);
+  const trimA = rayAabbExit(startLayout, 0, 0, ux, uy, rawLen * 0.48);
+  const trimB = rayAabbExit(endLayout, 0, 0, -ux, -uy, rawLen * 0.48);
 
   const cx1 = x1 + ux * trimA;
   const cy1 = y1 + uy * trimA;
@@ -1606,6 +1787,359 @@ export function clipBondEndpoints(
     dy,
     len: Math.hypot(dx, dy) || 1,
   };
+}
+
+/**
+ * 对平行偏移键线（双键副线/三键外线）执行精确射线–AABB 裁剪，确保外线不穿入宽标签或孤立原子。
+ */
+export function clipParallelBondLine(
+  rawX1: number,
+  rawY1: number,
+  rawX2: number,
+  rawY2: number,
+  ox: number,
+  oy: number,
+  startLayout: AtomLabelLayout | null,
+  endLayout: AtomLabelLayout | null
+): { x1: number; y1: number; x2: number; y2: number; trimA: number; trimB: number } {
+  const rawDx = rawX2 - rawX1;
+  const rawDy = rawY2 - rawY1;
+  const rawLen = Math.hypot(rawDx, rawDy) || 1;
+  const ux = rawDx / rawLen;
+  const uy = rawDy / rawLen;
+  const trimA = rayAabbExit(startLayout, ox, oy, ux, uy, rawLen * 0.48);
+  const trimB = rayAabbExit(endLayout, ox, oy, -ux, -uy, rawLen * 0.48);
+  return {
+    x1: rawX1 + ox + ux * trimA,
+    y1: rawY1 + oy + uy * trimA,
+    x2: rawX2 + ox - ux * trimB,
+    y2: rawY2 + oy - uy * trimB,
+    trimA,
+    trimB,
+  };
+}
+
+export interface CrossingOverSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  strokeW: number;
+  bondId: number;
+  fromId?: number;
+  toId?: number;
+}
+
+/**
+ * 合并并从 [start, end] 中减去一组挖空区间，返回剩余有效子区间。
+ */
+export function subtractIntervals(
+  intervals: Array<[number, number]>,
+  start = 0,
+  end = 1
+): Array<[number, number]> {
+  if (intervals.length === 0) return end > start ? [[start, end]] : [];
+  const clamped: Array<[number, number]> = [];
+  for (const [a0, b0] of intervals) {
+    const a = Math.max(start, a0);
+    const b = Math.min(end, b0);
+    if (b > a + 1e-6) clamped.push([a, b]);
+  }
+  if (clamped.length === 0) return end > start ? [[start, end]] : [];
+  clamped.sort((p, q) => p[0] - q[0]);
+  const merged: Array<[number, number]> = [clamped[0]];
+  for (let i = 1; i < clamped.length; i++) {
+    const cur = clamped[i];
+    const last = merged[merged.length - 1];
+    if (cur[0] <= last[1] + 1e-6) {
+      if (cur[1] > last[1]) last[1] = cur[1];
+    } else {
+      merged.push(cur);
+    }
+  }
+  const out: Array<[number, number]> = [];
+  let cursor = start;
+  for (const [a, b] of merged) {
+    if (a > cursor + 1e-4) out.push([cursor, a]);
+    cursor = Math.max(cursor, b);
+  }
+  if (end > cursor + 1e-4) out.push([cursor, end]);
+  return out;
+}
+
+/**
+ * 纯几何区间断开：把被前景交叉键穿过的下层线段拆分为若干独立子线段，
+ * 断口端面严格垂直于下层键轴，零背景白框、零 SVG mask。
+ */
+export function splitSegmentByOverSegments(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  overSegments: CrossingOverSegment[],
+  gapPx: number,
+  excludeBondId?: number,
+  excludeAtoms?: Set<number>
+): Array<[number, number, number, number]> {
+  if (overSegments.length === 0) return [[x1, y1, x2, y2]];
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const segLen = Math.hypot(dx, dy);
+  if (segLen < 1e-3) return [];
+  const ux = dx / segLen;
+  const uy = dy / segLen;
+  const sMinX = Math.min(x1, x2);
+  const sMaxX = Math.max(x1, x2);
+  const sMinY = Math.min(y1, y2);
+  const sMaxY = Math.max(y1, y2);
+
+  const cuts: Array<[number, number]> = [];
+  for (const ov of overSegments) {
+    if (excludeBondId !== undefined && ov.bondId === excludeBondId) continue;
+    if (
+      excludeAtoms &&
+      ((ov.fromId !== undefined && excludeAtoms.has(ov.fromId)) ||
+        (ov.toId !== undefined && excludeAtoms.has(ov.toId)))
+    ) {
+      continue;
+    }
+    const pad = ov.strokeW + gapPx + 4;
+    if (
+      Math.max(ov.x1, ov.x2) + pad < sMinX ||
+      Math.min(ov.x1, ov.x2) - pad > sMaxX ||
+      Math.max(ov.y1, ov.y2) + pad < sMinY ||
+      Math.min(ov.y1, ov.y2) - pad > sMaxY
+    ) {
+      continue;
+    }
+    const odx = ov.x2 - ov.x1;
+    const ody = ov.y2 - ov.y1;
+    const ovLen = Math.hypot(odx, ody);
+    if (ovLen < 1e-3) continue;
+    const denom = (x1 - x2) * (ov.y1 - ov.y2) - (y1 - y2) * (ov.x1 - ov.x2);
+    if (Math.abs(denom) < 1e-4) continue;
+    const t = ((x1 - ov.x1) * (ov.y1 - ov.y2) - (y1 - ov.y1) * (ov.x1 - ov.x2)) / denom;
+    const u = -((x1 - x2) * (y1 - ov.y1) - (y1 - y2) * (x1 - ov.x1)) / denom;
+    if (t <= 0.015 || t >= 0.985 || u <= -0.02 || u >= 1.02) continue;
+    const sinTheta = Math.abs(ux * (ody / ovLen) - uy * (odx / ovLen));
+    if (sinTheta < 0.14) continue;
+    const gMax = Math.min(segLen * 0.34, ov.strokeW * 2.4 + gapPx * 2.4);
+    const g = Math.min(gMax, (ov.strokeW * 0.5 + gapPx) / sinTheta);
+    cuts.push([t - g / segLen, t + g / segLen]);
+  }
+  if (cuts.length === 0) return [[x1, y1, x2, y2]];
+  const keep = subtractIntervals(cuts, 0, 1);
+  const out: Array<[number, number, number, number]> = [];
+  for (const [a, b] of keep) {
+    if ((b - a) * segLen > 1.2) {
+      out.push([x1 + dx * a, y1 + dy * a, x1 + dx * b, y1 + dy * b]);
+    }
+  }
+  return out;
+}
+
+/**
+ * 解析计算前景交叉线段对圆 (cx, cy, r) 的精确交点并挖空；
+ * 若无交点返回 null（调用方保留原生 <circle>），否则返回切口垂直于圆弧切线的分段 SVG path。
+ */
+export function splitCircleByOverSegments(
+  cx: number,
+  cy: number,
+  r: number,
+  overSegments: CrossingOverSegment[],
+  gapPx: number
+): string | null {
+  if (overSegments.length === 0 || r < 1) return null;
+  const twoPi = Math.PI * 2;
+  const cuts: Array<[number, number]> = [];
+  for (const ov of overSegments) {
+    const dx = ov.x2 - ov.x1;
+    const dy = ov.y2 - ov.y1;
+    const segLen = Math.hypot(dx, dy);
+    if (segLen < 1e-3) continue;
+    const fx = ov.x1 - cx;
+    const fy = ov.y1 - cy;
+    const A = dx * dx + dy * dy;
+    const B = 2 * (fx * dx + fy * dy);
+    const C = fx * fx + fy * fy - r * r;
+    const disc = B * B - 4 * A * C;
+    if (disc < 0) continue;
+    const sqrtD = Math.sqrt(disc);
+    const ovUx = dx / segLen;
+    const ovUy = dy / segLen;
+    for (const u of [(-B - sqrtD) / (2 * A), (-B + sqrtD) / (2 * A)]) {
+      if (u < -0.01 || u > 1.01) continue;
+      const hx = ov.x1 + dx * u;
+      const hy = ov.y1 + dy * u;
+      let phi = Math.atan2(hy - cy, hx - cx);
+      if (phi < 0) phi += twoPi;
+      const tx = -Math.sin(phi);
+      const ty = Math.cos(phi);
+      const sinTheta = Math.abs(tx * ovUy - ty * ovUx);
+      const g = Math.min(r * 0.8, (ov.strokeW * 0.5 + gapPx) / Math.max(0.22, sinTheta));
+      const dPhi = g / r;
+      if (phi - dPhi < 0) {
+        cuts.push([0, phi + dPhi]);
+        cuts.push([phi - dPhi + twoPi, twoPi]);
+      } else if (phi + dPhi > twoPi) {
+        cuts.push([phi - dPhi, twoPi]);
+        cuts.push([0, phi + dPhi - twoPi]);
+      } else {
+        cuts.push([phi - dPhi, phi + dPhi]);
+      }
+    }
+  }
+  if (cuts.length === 0) return null;
+  const keep = subtractIntervals(cuts, 0, twoPi);
+  const parts: string[] = [];
+  for (const [a, b] of keep) {
+    if ((b - a) * r < 1.2) continue;
+    const x0 = cx + Math.cos(a) * r;
+    const y0 = cy + Math.sin(a) * r;
+    const x1 = cx + Math.cos(b) * r;
+    const y1 = cy + Math.sin(b) * r;
+    const largeArc = b - a > Math.PI ? 1 : 0;
+    parts.push(`M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 ${largeArc} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`);
+  }
+  return parts.join(' ');
+}
+
+function sampleSvgArcPoints(
+  x0: number,
+  y0: number,
+  rxIn: number,
+  ryIn: number,
+  xAxisRotDeg: number,
+  largeArcFlag: number,
+  sweepFlag: number,
+  x1: number,
+  y1: number,
+  steps = 28
+): Array<[number, number]> {
+  let rx = Math.abs(rxIn);
+  let ry = Math.abs(ryIn);
+  if (rx < 1e-4 || ry < 1e-4) return [[x0, y0], [x1, y1]];
+  const rad = (xAxisRotDeg * Math.PI) / 180;
+  const cosP = Math.cos(rad);
+  const sinP = Math.sin(rad);
+  const dx2 = (x0 - x1) * 0.5;
+  const dy2 = (y0 - y1) * 0.5;
+  const x1p = cosP * dx2 + sinP * dy2;
+  const y1p = -sinP * dx2 + cosP * dy2;
+  const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+  if (lam > 1) {
+    const s = Math.sqrt(lam);
+    rx *= s;
+    ry *= s;
+  }
+  const rx2 = rx * rx;
+  const ry2 = ry * ry;
+  const x1p2 = x1p * x1p;
+  const y1p2 = y1p * y1p;
+  const num = Math.max(0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2);
+  const den = rx2 * y1p2 + ry2 * x1p2;
+  const sign = largeArcFlag === sweepFlag ? -1 : 1;
+  const coef = den > 1e-9 ? sign * Math.sqrt(num / den) : 0;
+  const cxp = coef * ((rx * y1p) / ry);
+  const cyp = coef * (-(ry * x1p) / rx);
+  const cx = cosP * cxp - sinP * cyp + (x0 + x1) * 0.5;
+  const cy = sinP * cxp + cosP * cyp + (y0 + y1) * 0.5;
+  const vecAngle = (ux: number, uy: number, vx: number, vy: number) => {
+    const dot = ux * vx + uy * vy;
+    const cross = ux * vy - uy * vx;
+    return Math.atan2(cross, dot);
+  };
+  const theta1 = vecAngle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+  let dTheta = vecAngle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+  if (sweepFlag === 0 && dTheta > 0) dTheta -= Math.PI * 2;
+  if (sweepFlag === 1 && dTheta < 0) dTheta += Math.PI * 2;
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = theta1 + dTheta * (i / steps);
+    const ex = rx * Math.cos(t);
+    const ey = ry * Math.sin(t);
+    pts.push([cosP * ex - sinP * ey + cx, sinP * ex + cosP * ey + cy]);
+  }
+  return pts;
+}
+
+/**
+ * 解析由 MoleculeSvg 生成的离域 π 路径（支持 M/L/A/Z），按前景交叉键做纯几何区间断开。
+ * 若没有交点则返回原始路径字符串 d，避免无谓的细分。
+ */
+export function splitSvgPathByOverSegments(
+  d: string,
+  overSegments: CrossingOverSegment[],
+  gapPx: number
+): string {
+  if (!d || overSegments.length === 0) return d;
+  const tokens = d.match(/[MLAZmlaz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+  if (!tokens) return d;
+  const segs: Array<[number, number, number, number]> = [];
+  let i = 0;
+  let cmd = '';
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  const readNum = () => parseFloat(tokens[i++]);
+  while (i < tokens.length) {
+    if (/^[MLAZmlaz]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+    }
+    if (cmd === 'M' || cmd === 'm') {
+      const x = readNum();
+      const y = readNum();
+      cx = cmd === 'm' ? cx + x : x;
+      cy = cmd === 'm' ? cy + y : y;
+      sx = cx;
+      sy = cy;
+      cmd = cmd === 'm' ? 'l' : 'L';
+    } else if (cmd === 'L' || cmd === 'l') {
+      const x = readNum();
+      const y = readNum();
+      const nx = cmd === 'l' ? cx + x : x;
+      const ny = cmd === 'l' ? cy + y : y;
+      segs.push([cx, cy, nx, ny]);
+      cx = nx;
+      cy = ny;
+    } else if (cmd === 'A' || cmd === 'a') {
+      const rx = readNum();
+      const ry = readNum();
+      const rot = readNum();
+      const laf = readNum();
+      const sf = readNum();
+      const x = readNum();
+      const y = readNum();
+      const nx = cmd === 'a' ? cx + x : x;
+      const ny = cmd === 'a' ? cy + y : y;
+      const pts = sampleSvgArcPoints(cx, cy, rx, ry, rot, laf, sf, nx, ny, 24);
+      for (let k = 0; k < pts.length - 1; k++) {
+        segs.push([pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]]);
+      }
+      cx = nx;
+      cy = ny;
+    } else if (cmd === 'Z' || cmd === 'z') {
+      if (Math.hypot(sx - cx, sy - cy) > 1e-3) segs.push([cx, cy, sx, sy]);
+      cx = sx;
+      cy = sy;
+      cmd = '';
+    } else {
+      i++;
+    }
+  }
+  let anyCut = false;
+  const outParts: string[] = [];
+  for (const [x1, y1, x2, y2] of segs) {
+    const pieces = splitSegmentByOverSegments(x1, y1, x2, y2, overSegments, gapPx);
+    if (pieces.length !== 1 || Math.hypot(pieces[0][0] - x1, pieces[0][1] - y1) > 0.05 || Math.hypot(pieces[0][2] - x2, pieces[0][3] - y2) > 0.05) {
+      anyCut = true;
+    }
+    for (const [px1, py1, px2, py2] of pieces) {
+      outParts.push(`M ${px1.toFixed(2)} ${py1.toFixed(2)} L ${px2.toFixed(2)} ${py2.toFixed(2)}`);
+    }
+  }
+  return anyCut ? outParts.join(' ') : d;
 }
 
 export interface Clean2DAtomPayload {
@@ -3803,23 +4337,44 @@ export function computeCenteredDoubleBondLines(
     return Math.max(-off * 1.15, Math.min(rawLen * 0.28, t));
   };
 
+  const rawX1 = a ? a.pos_2d[0] : x1;
+  const rawY1 = a ? a.pos_2d[1] : y1;
+  const rawX2 = b ? b.pos_2d[0] : x2;
+  const rawY2 = b ? b.pos_2d[1] : y2;
+
+  const c1 = layoutA?.visible
+    ? clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, nx * off, ny * off, layoutA, layoutB)
+    : null;
+  const c2 = layoutA?.visible
+    ? clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, -nx * off, -ny * off, layoutA, layoutB)
+    : null;
+  const d1 = layoutB?.visible
+    ? clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, nx * off, ny * off, layoutA, layoutB)
+    : null;
+  const d2 = layoutB?.visible
+    ? clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, -nx * off, -ny * off, layoutA, layoutB)
+    : null;
+
   const tApos = !layoutA?.visible ? miterOffsetAtVertex(bond.from, bond.to, ux, uy, 1) : 0;
   const tAneg = !layoutA?.visible ? miterOffsetAtVertex(bond.from, bond.to, ux, uy, -1) : 0;
   const tBpos = !layoutB?.visible ? miterOffsetAtVertex(bond.to, bond.from, -ux, -uy, 1) : 0;
   const tBneg = !layoutB?.visible ? miterOffsetAtVertex(bond.to, bond.from, -ux, -uy, -1) : 0;
 
+  const visTrimA = layoutA?.visible && c1 && c2 ? Math.max(c1.trimA, c2.trimA) : 0;
+  const visTrimB = layoutB?.visible && d1 && d2 ? Math.max(d1.trimB, d2.trimB) : 0;
+
   return {
     line1: [
-      x1 + nx * off + ux * tApos,
-      y1 + ny * off + uy * tApos,
-      x2 + nx * off - ux * tBpos,
-      y2 + ny * off - uy * tBpos,
+      (layoutA?.visible ? rawX1 + ux * visTrimA : x1 + ux * tApos) + nx * off,
+      (layoutA?.visible ? rawY1 + uy * visTrimA : y1 + uy * tApos) + ny * off,
+      (layoutB?.visible ? rawX2 - ux * visTrimB : x2 - ux * tBpos) + nx * off,
+      (layoutB?.visible ? rawY2 - uy * visTrimB : y2 - uy * tBpos) + ny * off,
     ],
     line2: [
-      x1 - nx * off + ux * tAneg,
-      y1 - ny * off + uy * tAneg,
-      x2 - nx * off - ux * tBneg,
-      y2 - ny * off - uy * tBneg,
+      (layoutA?.visible ? rawX1 + ux * visTrimA : x1 + ux * tAneg) - nx * off,
+      (layoutA?.visible ? rawY1 + uy * visTrimA : y1 + uy * tAneg) - ny * off,
+      (layoutB?.visible ? rawX2 - ux * visTrimB : x2 - ux * tBneg) - nx * off,
+      (layoutB?.visible ? rawY2 - uy * visTrimB : y2 - uy * tBneg) - ny * off,
     ],
   };
 }

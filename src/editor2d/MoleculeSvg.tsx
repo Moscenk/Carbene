@@ -10,6 +10,7 @@ import {
   ARIAL_FONT_FAMILY,
   chargeToHeatmapColor,
   clipBondEndpoints,
+  clipParallelBondLine,
   computeArrowEndpoints,
   computeAtomLabelLayout,
   computeCenteredDoubleBondLines,
@@ -25,7 +26,11 @@ import {
   measureArialTextWidth,
   resolveAtomDisplayFlags,
   buildForceShowCarbonSet,
+  splitCircleByOverSegments,
+  splitSegmentByOverSegments,
+  splitSvgPathByOverSegments,
   type AtomLabelLayout,
+  type CrossingOverSegment,
   type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
 } from './geometry';
@@ -309,12 +314,12 @@ function computeMoleculeVisualBoundsUncached(
     );
     labelLayouts.set(a.id, layout);
     if (layout.visible) {
-      expand(ax, ay, layout.boxHalfW, layout.boxHalfH);
+      expand(ax + (layout.boxLeft + layout.boxRight) * 0.5, ay + (layout.boxTop + layout.boxBottom) * 0.5, (layout.boxRight - layout.boxLeft) * 0.5, (layout.boxBottom - layout.boxTop) * 0.5);
       obstacles.push({
-        minX: ax - layout.boxHalfW,
-        minY: ay - layout.boxHalfH,
-        maxX: ax + layout.boxHalfW,
-        maxY: ay + layout.boxHalfH,
+        minX: ax + layout.boxLeft,
+        minY: ay + layout.boxTop,
+        maxX: ax + layout.boxRight,
+        maxY: ay + layout.boxBottom,
       });
     } else {
       expand(ax, ay, tm.pad, tm.pad);
@@ -574,8 +579,6 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   onBondPointerEnter,
   onBondPointerLeave,
 }) => {
-  const rawUid = React.useId();
-  const delocCrossingMaskId = `cb-deloc-cut-${rawUid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
   const storeHydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
@@ -1267,18 +1270,8 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   // 检测三维笼状/桥环投影中的非邻接键交叉，记录每条前景键所跨越的背景键线段与线宽，
   // 沿背景键自身方向在精确交点处绘制平头断口（彻底消除斜切锯齿与顶点误切）
   const crossingOverBonds = new Set<number>();
-  const crossingUnderSegmentsByOverBond = new Map<
-    number,
-    Array<{ seg: [number, number, number, number]; strokeW: number }>
-  >();
-  const recordCrossing = (overId: number, underSeg: [number, number, number, number], underStrokeW: number) => {
+  const recordCrossing = (overId: number) => {
     crossingOverBonds.add(overId);
-    let arr = crossingUnderSegmentsByOverBond.get(overId);
-    if (!arr) {
-      arr = [];
-      crossingUnderSegmentsByOverBond.set(overId, arr);
-    }
-    arr.push({ seg: underSeg, strokeW: underStrokeW });
   };
   const isFrontStereoBond = (b: BondEdge) =>
     b.stereo === 'Wedge' || b.stereo === 'Bold' || b.stereo === 'HollowWedge';
@@ -1344,9 +1337,9 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           biOver = midYi >= midYj;
         }
         if (biOver) {
-          recordCrossing(bi.id, [x3, y3, x4, y4], bj.stereo === 'Bold' ? baseStroke * 2.0 : baseStroke);
+          recordCrossing(bi.id);
         } else {
-          recordCrossing(bj.id, [x1, y1, x2, y2], bi.stereo === 'Bold' ? baseStroke * 2.0 : baseStroke);
+          recordCrossing(bj.id);
         }
       }
     }
@@ -1359,7 +1352,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
     crossingOverBonds.size > 0
       ? graph.bonds.filter((b) => crossingOverBonds.has(b.id))
       : [];
-  const bondBridgeHaloColor = 'var(--cb-mol-bg)';
+  const crossingGapPx = Math.max(2.2, baseStroke * 1.15);
   // 离域体系统一渲染标准：纯实线同单键目标线宽 baseStroke，1.0px 标准态间距为 0.10L̄，随线宽等比联动（0.5–2.5px -> 0.05–0.25L̄）
   const DELOC_STROKE = baseStroke;
   const wrapPi = (rad: number) => {
@@ -1382,10 +1375,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
       const l = labelLayouts.get(a.id);
       if (l?.visible) {
         obstacles.push({
-          minX: a.pos_2d[0] - l.boxHalfW,
-          minY: a.pos_2d[1] - l.boxHalfH,
-          maxX: a.pos_2d[0] + l.boxHalfW,
-          maxY: a.pos_2d[1] + l.boxHalfH,
+          minX: a.pos_2d[0] + l.boxLeft,
+          minY: a.pos_2d[1] + l.boxTop,
+          maxX: a.pos_2d[0] + l.boxRight,
+          maxY: a.pos_2d[1] + l.boxBottom,
         });
       }
       for (const [lx, ly] of lonePairsByAtom.get(a.id) ?? []) {
@@ -1456,17 +1449,9 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
     return { cx, cy, apothem, avgEdgeLen, radius };
   };
 
-  // 为前景交叉键构建精确 SVG <mask> 裁剪线段列表：
-  // 统一作用于所有背景离域图形（Clar 圆环 / 椭圆 / 多边形 / 星型弧 / V形弧 / 开放锯齿链），
-  // 断口两侧严格平行于前景键，垂直留白恒为 baseStroke / 2，零斜切、零圆弧法向锯齿。
-  const foregroundMaskSegments: Array<{
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-    strokeW: number;
-  }> = [];
-  if (showDelocalizedPi && foregroundCrossingBonds.length > 0) {
+  // 为前景交叉键构建纯几何区间断开线段列表（零遮罩、零白块、断口严格垂直于下层键轴）
+  const foregroundOverSegments: CrossingOverSegment[] = [];
+  if (foregroundCrossingBonds.length > 0) {
     for (const bond of foregroundCrossingBonds) {
       const a = atomMap.get(bond.from);
       const b = atomMap.get(bond.to);
@@ -1497,12 +1482,13 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
         const effMultiBondGap = bond.stereo === 'Bold' ? multiBondGap + baseStroke * 0.5 : multiBondGap;
         const layout = computeDoubleBondLayout(graph, bond, nx, ny, effMultiBondGap);
         if (layout.mode === 'inner' || bond.stereo === 'Bold') {
-          foregroundMaskSegments.push({ x1, y1, x2, y2, strokeW: mainW });
+          foregroundOverSegments.push({ x1, y1, x2, y2, strokeW: mainW, bondId: bond.id, fromId: bond.from, toId: bond.to });
           const gap = effMultiBondGap * (layout.mode === 'inner' ? layout.side : 1);
-          let ix1 = layoutA?.visible ? x1 + nx * gap : rawX1 + rawDx * layout.trimStart + nx * gap;
-          let iy1 = layoutA?.visible ? y1 + ny * gap : rawY1 + rawDy * layout.trimStart + ny * gap;
-          let ix2 = layoutB?.visible ? x2 + nx * gap : rawX2 - rawDx * layout.trimEnd + nx * gap;
-          let iy2 = layoutB?.visible ? y2 + ny * gap : rawY2 - rawDy * layout.trimEnd + ny * gap;
+          const pClip = clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, nx * gap, ny * gap, layoutA, layoutB);
+          let ix1 = layoutA?.visible ? pClip.x1 : rawX1 + rawDx * layout.trimStart + nx * gap;
+          let iy1 = layoutA?.visible ? pClip.y1 : rawY1 + rawDy * layout.trimStart + ny * gap;
+          let ix2 = layoutB?.visible ? pClip.x2 : rawX2 - rawDx * layout.trimEnd + nx * gap;
+          let iy2 = layoutB?.visible ? pClip.y2 : rawY2 - rawDy * layout.trimEnd + ny * gap;
           const proj = (ix2 - ix1) * (rawDx / rawLen) + (iy2 - iy1) * (rawDy / rawLen);
           if (proj < 2) {
             ix1 = x1 + dx * 0.12 + nx * gap;
@@ -1510,7 +1496,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             ix2 = x1 + dx * 0.88 + nx * gap;
             iy2 = y1 + dy * 0.88 + ny * gap;
           }
-          foregroundMaskSegments.push({ x1: ix1, y1: iy1, x2: ix2, y2: iy2, strokeW: baseStroke });
+          foregroundOverSegments.push({ x1: ix1, y1: iy1, x2: ix2, y2: iy2, strokeW: baseStroke, bondId: bond.id, fromId: bond.from, toId: bond.to });
         } else {
           const { line1, line2 } = computeCenteredDoubleBondLines(
             graph,
@@ -1523,24 +1509,25 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             layoutB,
             multiBondGap * 0.5
           );
-          foregroundMaskSegments.push(
-            { x1: line1[0], y1: line1[1], x2: line1[2], y2: line1[3], strokeW: baseStroke },
-            { x1: line2[0], y1: line2[1], x2: line2[2], y2: line2[3], strokeW: baseStroke }
+          foregroundOverSegments.push(
+            { x1: line1[0], y1: line1[1], x2: line1[2], y2: line1[3], strokeW: baseStroke, bondId: bond.id, fromId: bond.from, toId: bond.to },
+            { x1: line2[0], y1: line2[1], x2: line2[2], y2: line2[3], strokeW: baseStroke, bondId: bond.id, fromId: bond.from, toId: bond.to }
           );
         }
       } else if (bond.order === 3) {
         const off = multiBondGap;
-        foregroundMaskSegments.push(
-          { x1, y1, x2, y2, strokeW: baseStroke },
-          { x1: x1 + nx * off, y1: y1 + ny * off, x2: x2 + nx * off, y2: y2 + ny * off, strokeW: baseStroke },
-          { x1: x1 - nx * off, y1: y1 - ny * off, x2: x2 - nx * off, y2: y2 - ny * off, strokeW: baseStroke }
+        const p1 = clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, nx * off, ny * off, layoutA, layoutB);
+        const p2 = clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, -nx * off, -ny * off, layoutA, layoutB);
+        foregroundOverSegments.push(
+          { x1, y1, x2, y2, strokeW: baseStroke, bondId: bond.id, fromId: bond.from, toId: bond.to },
+          { x1: p1.x1, y1: p1.y1, x2: p1.x2, y2: p1.y2, strokeW: baseStroke, bondId: bond.id, fromId: bond.from, toId: bond.to },
+          { x1: p2.x1, y1: p2.y1, x2: p2.x2, y2: p2.y2, strokeW: baseStroke, bondId: bond.id, fromId: bond.from, toId: bond.to }
         );
       } else {
-        foregroundMaskSegments.push({ x1, y1, x2, y2, strokeW: mainW });
+        foregroundOverSegments.push({ x1, y1, x2, y2, strokeW: mainW, bondId: bond.id, fromId: bond.from, toId: bond.to });
       }
     }
   }
-  const hasDelocCrossingMask = foregroundMaskSegments.length > 0;
 
   /**
    * 通过二分法在以端距 D 为弦的对称圆弧上插入 missingInterior = m - 1 个顶点，
@@ -2046,32 +2033,6 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
 
   return (
     <g fontFamily={ARIAL_FONT_FAMILY}>
-      {hasDelocCrossingMask && (
-        <defs>
-          <mask
-            id={delocCrossingMaskId}
-            maskUnits="userSpaceOnUse"
-            x={-20000}
-            y={-20000}
-            width={40000}
-            height={40000}
-          >
-            <rect x={-20000} y={-20000} width={40000} height={40000} fill="white" />
-            {foregroundMaskSegments.map((seg, idx) => (
-              <line
-                key={`deloc-cut-${idx}`}
-                x1={seg.x1}
-                y1={seg.y1}
-                x2={seg.x2}
-                y2={seg.y2}
-                stroke="black"
-                strokeWidth={seg.strokeW + baseStroke}
-                strokeLinecap="butt"
-              />
-            ))}
-          </mask>
-        </defs>
-      )}
       {/* 1. 电子密度 / 福井指数热图底层光晕 */}
       {activeHeatmapMode !== 'none' && (() => {
         return graph.atoms.map((atom, idx) => {
@@ -2194,87 +2155,51 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
         const isHovered = hoveredBondId === bond.id;
         const strokeColor = isHovered ? 'var(--cb-accent)' : 'var(--cb-bond)';
         const multiBondGap = unifiedMultiBondGap;
-        const underSegments = crossingUnderSegmentsByOverBond.get(bond.id);
+        const isOverBond = crossingOverBonds.has(bond.id);
+        const excludeAtoms = new Set<number>([bond.from, bond.to]);
 
-        // 精准无 Halo 交叉断口（精确平行四边形交集，零硬编码、零锯齿、零误切）：
-        // 1. 断口两侧边严格平行于前景键，与前景键垂直间距恒为 baseStroke / 2；
-        // 2. 断口宽度严格限制在背景键自身宽度内，绝不溢出伤及前景相邻单键；
-        // 3. 背景 Clar 圆圈同步采用 baseStroke / 2 垂直留白。
-        const renderLocalCrossingHalos = (
+        // 纯几何区间断开渲染：下层键在前景交叉键处直接拆成若干独立子线段，
+        // 断口端面严格垂直于下层键轴，零白框、零 SVG mask。
+        const renderSplitLine = (
           lx1: number,
           ly1: number,
           lx2: number,
           ly2: number,
-          lineStrokeW: number,
-          keyPrefix: string
+          sw: number,
+          keyPrefix: string,
+          lineCap: 'round' | 'butt' = 'round',
+          dashArray?: string
         ) => {
-          const isOver = crossingOverBonds.has(bond.id);
-          if (!isOver) return null;
-          const ldx = lx2 - lx1;
-          const ldy = ly2 - ly1;
-          const segLen = Math.hypot(ldx, ldy);
-          if (segLen < 1e-3) return null;
-          const lux = ldx / segLen;
-          const luy = ldy / segLen;
-          const padL = lineStrokeW * 0.5 + baseStroke * 0.5;
-          const els: React.ReactNode[] = [];
-
-          if (underSegments && underSegments.length > 0) {
-            for (let ui = 0; ui < underSegments.length; ui++) {
-              const { seg: [ux1, uy1, ux2, uy2], strokeW: underStrokeW } = underSegments[ui];
-              const udx = ux2 - ux1;
-              const udy = uy2 - uy1;
-              const uLen = Math.hypot(udx, udy);
-              if (uLen < 1e-3) continue;
-              const denom = (lx1 - lx2) * (uy1 - uy2) - (ly1 - ly2) * (ux1 - ux2);
-              if (Math.abs(denom) < 1e-4) continue;
-              const t = ((lx1 - ux1) * (uy1 - uy2) - (ly1 - uy1) * (ux1 - ux2)) / denom;
-              const u = -((lx1 - lx2) * (ly1 - uy1) - (ly1 - ly2) * (lx1 - ux1)) / denom;
-              if (t <= 0.01 || t >= 0.99 || u <= -0.04 || u >= 1.04) continue;
-              const uux = udx / uLen;
-              const uuy = udy / uLen;
-              const sinAng = Math.abs(lux * uuy - luy * uux);
-              if (sinAng < 0.15) continue;
-              const px = lx1 + ldx * t;
-              const py = ly1 + ldy * t;
-              const padU = underStrokeW * 0.5 + 0.6;
-              const a = padU / sinAng;
-              const b = padL / sinAng;
-              const uCross = u * uLen;
-              const b1 = Math.max(-uCross, -b);
-              const b2 = Math.min(uLen - uCross, b);
-              if (b2 <= b1 + 0.3) continue;
-              const p1x = px + a * lux + b2 * uux;
-              const p1y = py + a * luy + b2 * uuy;
-              const p2x = px - a * lux + b2 * uux;
-              const p2y = py - a * luy + b2 * uuy;
-              const p3x = px - a * lux + b1 * uux;
-              const p3y = py - a * luy + b1 * uuy;
-              const p4x = px + a * lux + b1 * uux;
-              const p4y = py + a * luy + b1 * uuy;
-              els.push(
-                <polygon
-                  key={`${keyPrefix}-h-${ui}`}
-                  points={`${p1x.toFixed(2)},${p1y.toFixed(2)} ${p2x.toFixed(2)},${p2y.toFixed(2)} ${p3x.toFixed(2)},${p3y.toFixed(2)} ${p4x.toFixed(2)},${p4y.toFixed(2)}`}
-                  fill={bondBridgeHaloColor}
-                />
-              );
-            }
-          }
-
-          return els.length > 0 ? <>{els}</> : null;
+          const segs =
+            isOverBond || foregroundOverSegments.length === 0
+              ? ([[lx1, ly1, lx2, ly2]] as Array<[number, number, number, number]>)
+              : splitSegmentByOverSegments(lx1, ly1, lx2, ly2, foregroundOverSegments, crossingGapPx, bond.id, excludeAtoms);
+          return segs.map(([sx1, sy1, sx2, sy2], si) => (
+            <line
+              key={`${keyPrefix}-${si}`}
+              x1={sx1}
+              y1={sy1}
+              x2={sx2}
+              y2={sy2}
+              stroke={strokeColor}
+              strokeWidth={sw}
+              strokeLinecap={lineCap}
+              strokeDasharray={dashArray}
+            />
+          ));
         };
 
-        // 依据精确内角平分线公式计算内侧双键副线端点：L_inner / L = 1 - 2k * cot(θ/2)
+        // 依据精确内角平分线公式计算内侧双键副线端点：可见端使用射线–AABB 精确裁剪，隐藏环碳保留严格顶点闭合
         const computeInnerDoubleEndpoints = (
           layout: { side: 1 | -1; trimStart: number; trimEnd: number },
           gapOverride?: number
         ) => {
           const gap = (gapOverride ?? multiBondGap) * layout.side;
-          let ix1 = layoutA?.visible ? x1 + nx * gap : rawX1 + rawDx * layout.trimStart + nx * gap;
-          let iy1 = layoutA?.visible ? y1 + ny * gap : rawY1 + rawDy * layout.trimStart + ny * gap;
-          let ix2 = layoutB?.visible ? x2 + nx * gap : rawX2 - rawDx * layout.trimEnd + nx * gap;
-          let iy2 = layoutB?.visible ? y2 + ny * gap : rawY2 - rawDy * layout.trimEnd + ny * gap;
+          const pClip = clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, nx * gap, ny * gap, layoutA, layoutB);
+          let ix1 = layoutA?.visible ? pClip.x1 : rawX1 + rawDx * layout.trimStart + nx * gap;
+          let iy1 = layoutA?.visible ? pClip.y1 : rawY1 + rawDy * layout.trimStart + ny * gap;
+          let ix2 = layoutB?.visible ? pClip.x2 : rawX2 - rawDx * layout.trimEnd + nx * gap;
+          let iy2 = layoutB?.visible ? pClip.y2 : rawY2 - rawDy * layout.trimEnd + ny * gap;
           const proj = (ix2 - ix1) * (rawDx / rawLen) + (iy2 - iy1) * (rawDy / rawLen);
           if (proj < 2) {
             ix1 = x1 + dx * 0.12 + nx * gap;
@@ -2444,7 +2369,6 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             const pts = `${x1},${y1} ${x2 + wx},${y2 + wy} ${x2 - wx},${y2 - wy}`;
             return (
               <g>
-                {renderLocalCrossingHalos(x1, y1, x2, y2, Math.max(5.0, baseStroke * 2.5), 'wedge')}
                 <polygon points={pts} fill={strokeColor} />
               </g>
             );
@@ -2455,10 +2379,9 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             const pts = `${x1},${y1} ${x2 + wx},${y2 + wy} ${x2 - wx},${y2 - wy}`;
             return (
               <g>
-                {renderLocalCrossingHalos(x1, y1, x2, y2, Math.max(5.5, baseStroke * 2.8), 'hwedge')}
                 <polygon
                   points={pts}
-                  fill="var(--cb-mol-bg)"
+                  fill="none"
                   stroke={strokeColor}
                   strokeWidth={baseStroke}
                   strokeLinejoin="round"
@@ -2567,41 +2490,14 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
               );
               return (
                 <g>
-                  {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke * 2.0, 'bold2-main')}
-                  {renderLocalCrossingHalos(ix1, iy1, ix2, iy2, baseStroke, 'bold2-in')}
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={strokeColor}
-                    strokeWidth={baseStroke * 2.0}
-                    strokeLinecap="round"
-                  />
-                  <line
-                    x1={ix1}
-                    y1={iy1}
-                    x2={ix2}
-                    y2={iy2}
-                    stroke={strokeColor}
-                    strokeWidth={baseStroke}
-                    strokeLinecap="round"
-                  />
+                  {renderSplitLine(x1, y1, x2, y2, baseStroke * 2.0, 'bold2-main')}
+                  {renderSplitLine(ix1, iy1, ix2, iy2, baseStroke, 'bold2-in')}
                 </g>
               );
             }
             return (
               <g>
-                {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke * 2.0, 'bold1')}
-                <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={strokeColor}
-                  strokeWidth={baseStroke * 2.0}
-                  strokeLinecap="round"
-                />
+                {renderSplitLine(x1, y1, x2, y2, baseStroke * 2.0, 'bold1')}
               </g>
             );
           }
@@ -2648,26 +2544,8 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
               const { ix1, iy1, ix2, iy2 } = computeInnerDoubleEndpoints(layout);
               return (
                 <g>
-                  {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke, 'dbl-main')}
-                  {renderLocalCrossingHalos(ix1, iy1, ix2, iy2, baseStroke, 'dbl-in')}
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={strokeColor}
-                    strokeWidth={baseStroke}
-                    strokeLinecap="round"
-                  />
-                  <line
-                    x1={ix1}
-                    y1={iy1}
-                    x2={ix2}
-                    y2={iy2}
-                    stroke={strokeColor}
-                    strokeWidth={baseStroke}
-                    strokeLinecap="round"
-                  />
+                  {renderSplitLine(x1, y1, x2, y2, baseStroke, 'dbl-main')}
+                  {renderSplitLine(ix1, iy1, ix2, iy2, baseStroke, 'dbl-in')}
                 </g>
               );
             }
@@ -2684,83 +2562,36 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             );
             return (
               <g>
-                {renderLocalCrossingHalos(line1[0], line1[1], line1[2], line1[3], baseStroke, 'cdbl-1')}
-                {renderLocalCrossingHalos(line2[0], line2[1], line2[2], line2[3], baseStroke, 'cdbl-2')}
-                <line
-                  x1={line1[0]}
-                  y1={line1[1]}
-                  x2={line1[2]}
-                  y2={line1[3]}
-                  stroke={strokeColor}
-                  strokeWidth={baseStroke}
-                  strokeLinecap="round"
-                />
-                <line
-                  x1={line2[0]}
-                  y1={line2[1]}
-                  x2={line2[2]}
-                  y2={line2[3]}
-                  stroke={strokeColor}
-                  strokeWidth={baseStroke}
-                  strokeLinecap="round"
-                />
+                {renderSplitLine(line1[0], line1[1], line1[2], line1[3], baseStroke, 'cdbl-1')}
+                {renderSplitLine(line2[0], line2[1], line2[2], line2[3], baseStroke, 'cdbl-2')}
               </g>
             );
           }
 
           if (bond.order === 3) {
-            // 线性三键严格 100% 等长绘制，相邻线间距统一为 10% 键长（multiBondGap）
+            // 线性三键可见端同步按精确 AABB 平齐截断，相邻线间距统一为 10% 键长（multiBondGap）
             const off = multiBondGap;
+            const uxR = rawDx / rawLen;
+            const uyR = rawDy / rawLen;
+            const p1 = clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, nx * off, ny * off, layoutA, layoutB);
+            const p2 = clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, -nx * off, -ny * off, layoutA, layoutB);
+            const pC = clipParallelBondLine(rawX1, rawY1, rawX2, rawY2, 0, 0, layoutA, layoutB);
+            const tA = layoutA?.visible ? Math.max(p1.trimA, p2.trimA, pC.trimA) : 0;
+            const tB = layoutB?.visible ? Math.max(p1.trimB, p2.trimB, pC.trimB) : 0;
+            const tx1 = rawX1 + uxR * tA;
+            const ty1 = rawY1 + uyR * tA;
+            const tx2 = rawX2 - uxR * tB;
+            const ty2 = rawY2 - uyR * tB;
             return (
               <g>
-                {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke, 'tri-c')}
-                {renderLocalCrossingHalos(x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, baseStroke, 'tri-p')}
-                {renderLocalCrossingHalos(x1 - nx * off, y1 - ny * off, x2 - nx * off, y2 - ny * off, baseStroke, 'tri-m')}
-                <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={strokeColor}
-                  strokeWidth={baseStroke}
-                  strokeLinecap="round"
-                />
-                <line
-                  x1={x1 + nx * off}
-                  y1={y1 + ny * off}
-                  x2={x2 + nx * off}
-                  y2={y2 + ny * off}
-                  stroke={strokeColor}
-                  strokeWidth={baseStroke}
-                  strokeLinecap="round"
-                />
-                <line
-                  x1={x1 - nx * off}
-                  y1={y1 - ny * off}
-                  x2={x2 - nx * off}
-                  y2={y2 - ny * off}
-                  stroke={strokeColor}
-                  strokeWidth={baseStroke}
-                  strokeLinecap="round"
-                />
+                {renderSplitLine(tx1, ty1, tx2, ty2, baseStroke, 'tri-c')}
+                {renderSplitLine(tx1 + nx * off, ty1 + ny * off, tx2 + nx * off, ty2 + ny * off, baseStroke, 'tri-p')}
+                {renderSplitLine(tx1 - nx * off, ty1 - ny * off, tx2 - nx * off, ty2 - ny * off, baseStroke, 'tri-m')}
               </g>
             );
           }
 
-          return (
-            <g>
-              {renderLocalCrossingHalos(x1, y1, x2, y2, baseStroke, 'sgl')}
-              <line
-                x1={x1}
-                y1={y1}
-                x2={x2}
-                y2={y2}
-                stroke={strokeColor}
-                strokeWidth={baseStroke}
-                strokeLinecap="round"
-              />
-            </g>
-          );
+          return <g>{renderSplitLine(x1, y1, x2, y2, baseStroke, 'sgl')}</g>;
         };
 
         const mx = (rawX1 + rawX2) / 2;
@@ -2842,9 +2673,9 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           <>
             {backgroundBonds.map(renderBondItem)}
 
-            {/* 3a. 全部背景离域大 π 键（芳香环/Clar 圆环/椭圆/多边形 + 环内部分离域/不完整环/V形/星型/开放锯齿链），统一经 SVG <mask> 按前景键平行方向精确裁剪 baseStroke/2 */}
+            {/* 3a. 全部背景离域大 π 键（纯几何区间断开，零 SVG mask、零背景白块） */}
             {showDelocalizedPi && (
-              <g mask={hasDelocCrossingMask ? `url(#${delocCrossingMaskId})` : undefined}>
+              <g>
                 {(delocalizedPi?.aromaticRings ?? []).map((ring, rIdx) => {
                 const pts = ring.atomIds
                   .map((id) => atomMap.get(id)?.pos_2d)
@@ -2994,7 +2825,8 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                       );
                     }
                     segParts.push('Z');
-                    const dPath = segParts.join(' ');
+                    const dPathRaw = segParts.join(' ');
+                    const dPath = splitSvgPathByOverSegments(dPathRaw, foregroundOverSegments, crossingGapPx);
                     return (
                       <g key={`aromatic-ring-${rIdx}`}>
                         <title>{ring.tooltip}</title>
@@ -3003,10 +2835,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           fill="none"
                           stroke="var(--cb-bond)"
                           strokeWidth={DELOC_STROKE}
-                          strokeLinecap="round"
+                          strokeLinecap={dPath === dPathRaw ? 'round' : 'butt'}
                           strokeLinejoin="round"
                         />
-                        <path d={dPath} fill="none" stroke="transparent" strokeWidth={9} />
+                        <path d={dPathRaw} fill="none" stroke="transparent" strokeWidth={9} />
                       </g>
                     );
                   }
@@ -3024,14 +2856,24 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                       return `${(px + inx * targetInset).toFixed(1)},${(py + iny * targetInset).toFixed(1)}`;
                     })
                     .join(' ');
+                  const polySegs = pts.map(([px, py], i): [number, number] => {
+                    const [nx0, ny0] = pts[(i + 1) % nPts];
+                    const dx = nx0 - px;
+                    const dy = ny0 - py;
+                    const len = Math.hypot(dx, dy) || 1;
+                    return [px + (-dy / len) * inwardSign * targetInset, py + (dx / len) * inwardSign * targetInset];
+                  });
+                  const polyDRaw = polySegs.map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`).join(' ') + ' Z';
+                  const polyD = splitSvgPathByOverSegments(polyDRaw, foregroundOverSegments, crossingGapPx);
                   return (
                     <g key={`aromatic-ring-${rIdx}`}>
                       <title>{ring.tooltip}</title>
-                      <polygon
-                        points={insetPts}
+                      <path
+                        d={polyD}
                         fill="none"
                         stroke="var(--cb-bond)"
                         strokeWidth={DELOC_STROKE}
+                        strokeLinecap={polyD === polyDRaw ? 'round' : 'butt'}
                         strokeLinejoin="round"
                       />
                       <polygon points={insetPts} fill="none" stroke="transparent" strokeWidth={9} />
@@ -3083,6 +2925,35 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                   const rx = Math.max(4, a0 * scale);
                   const ry = Math.max(3, b0 * scale);
                   const deg = (theta * 180) / Math.PI;
+                  const ellDRaw =
+                    foregroundOverSegments.length > 0
+                      ? Array.from({ length: 49 }, (_, k) => {
+                          const t = (k / 48) * Math.PI * 2;
+                          const ex = rx * Math.cos(t);
+                          const ey = ry * Math.sin(t);
+                          const wx = cx + cosT * ex - sinT * ey;
+                          const wy = cy + sinT * ex + cosT * ey;
+                          return `${k === 0 ? 'M' : 'L'} ${wx.toFixed(2)} ${wy.toFixed(2)}`;
+                        }).join(' ')
+                      : '';
+                  const ellDSplit = ellDRaw ? splitSvgPathByOverSegments(ellDRaw, foregroundOverSegments, crossingGapPx) : '';
+                  if (ellDRaw && ellDSplit !== ellDRaw) {
+                    return (
+                      <g key={`aromatic-ring-${rIdx}`}>
+                        <title>{ring.tooltip}</title>
+                        <path
+                          d={ellDSplit}
+                          fill="none"
+                          stroke="var(--cb-bond)"
+                          strokeWidth={DELOC_STROKE}
+                          strokeLinecap="butt"
+                        />
+                        <g transform={`rotate(${deg.toFixed(2)} ${cx.toFixed(2)} ${cy.toFixed(2)})`}>
+                          <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="transparent" strokeWidth={9} />
+                        </g>
+                      </g>
+                    );
+                  }
                   return (
                     <g key={`aromatic-ring-${rIdx}`} transform={`rotate(${deg.toFixed(2)} ${cx.toFixed(2)} ${cy.toFixed(2)})`}>
                       <title>{ring.tooltip}</title>
@@ -3100,23 +2971,34 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                   );
                 }
 
-                return (
-                  <g key={`aromatic-ring-${rIdx}`}>
-                    <title>{ring.tooltip}</title>
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={radius}
-                      fill="none"
-                      stroke="var(--cb-bond)"
-                      strokeWidth={DELOC_STROKE}
-                    />
-                    <circle cx={cx} cy={cy} r={radius} fill="none" stroke="transparent" strokeWidth={9} />
-                  </g>
-                );
-              })}
+                  const splitD = splitCircleByOverSegments(cx, cy, radius, foregroundOverSegments, crossingGapPx);
+                  return (
+                    <g key={`aromatic-ring-${rIdx}`}>
+                      <title>{ring.tooltip}</title>
+                      {splitD ? (
+                        <path
+                          d={splitD}
+                          fill="none"
+                          stroke="var(--cb-bond)"
+                          strokeWidth={DELOC_STROKE}
+                          strokeLinecap="butt"
+                        />
+                      ) : (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={radius}
+                          fill="none"
+                          stroke="var(--cb-bond)"
+                          strokeWidth={DELOC_STROKE}
+                        />
+                      )}
+                      <circle cx={cx} cy={cy} r={radius} fill="none" stroke="transparent" strokeWidth={9} />
+                    </g>
+                  );
+                })}
 
-                {/* 3a-2. 环内部分离域 / 不完整环 / V 型 / 星型（统一等边凸多边形补齐：正多边形内切圆弧，非正内切椭圆弧，圆心角=2π×共轭键数/总边数）与开放锯齿链（同步受前景交叉键 <mask> 裁剪） */}
+                {/* 3a-2. 环内部分离域 / 不完整环 / V 型 / 星型与开放锯齿链（纯几何区间断开） */}
                 {(delocalizedPi?.acyclicGroups ?? []).map((grp, gIdx) => {
                   // Case C：≥3 端基星型离域离子（CO₃²⁻、NO₃⁻、SO₄²⁻、PO₄³⁻、RSO₃⁻ 等）
                   if (!grp.orderedAtomIds || grp.orderedAtomIds.length < 3) {
@@ -3182,18 +3064,21 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                     return (
                       <g key={`star-deloc-arcs-${gIdx}`}>
                         <title>{grp.tooltip}</title>
-                        {arcs.map((arc, aIdx) => (
-                          <g key={aIdx}>
-                            <path
-                              d={arc.d}
-                              fill="none"
-                              stroke="var(--cb-bond)"
-                              strokeWidth={DELOC_STROKE}
-                              strokeLinecap="round"
-                            />
-                            <path d={arc.d} fill="none" stroke="transparent" strokeWidth={8} />
-                          </g>
-                        ))}
+                        {arcs.map((arc, aIdx) => {
+                          const arcD = splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx);
+                          return (
+                            <g key={aIdx}>
+                              <path
+                                d={arcD}
+                                fill="none"
+                                stroke="var(--cb-bond)"
+                                strokeWidth={DELOC_STROKE}
+                                strokeLinecap={arcD === arc.d ? 'round' : 'butt'}
+                              />
+                              <path d={arc.d} fill="none" stroke="transparent" strokeWidth={8} />
+                            </g>
+                          );
+                        })}
                       </g>
                     );
                   }
@@ -3212,17 +3097,28 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                     if (ringPts.length < 5) return null;
                     if (grp.bondIds.length >= grp.ringAtomIds.length) {
                       const { cx, cy, radius } = computeRingMetrics(ringPts);
+                      const splitD = splitCircleByOverSegments(cx, cy, radius, foregroundOverSegments, crossingGapPx);
                       return (
                         <g key={`closed-odd-deloc-ring-${gIdx}`}>
                           <title>{grp.tooltip}</title>
-                          <circle
-                            cx={cx}
-                            cy={cy}
-                            r={radius}
-                            fill="none"
-                            stroke="var(--cb-bond)"
-                            strokeWidth={DELOC_STROKE}
-                          />
+                          {splitD ? (
+                            <path
+                              d={splitD}
+                              fill="none"
+                              stroke="var(--cb-bond)"
+                              strokeWidth={DELOC_STROKE}
+                              strokeLinecap="butt"
+                            />
+                          ) : (
+                            <circle
+                              cx={cx}
+                              cy={cy}
+                              r={radius}
+                              fill="none"
+                              stroke="var(--cb-bond)"
+                              strokeWidth={DELOC_STROKE}
+                            />
+                          )}
                           <circle cx={cx} cy={cy} r={radius} fill="none" stroke="transparent" strokeWidth={9} />
                         </g>
                       );
@@ -3234,15 +3130,16 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                       grp.ringAtomIds.length
                     );
                     if (!arc) return null;
+                    const partialD = splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx);
                     return (
                       <g key={`partial-deloc-arc-${gIdx}`}>
                         <title>{grp.tooltip}</title>
                         <path
-                          d={arc.d}
+                          d={partialD}
                           fill="none"
                           stroke="var(--cb-bond)"
                           strokeWidth={DELOC_STROKE}
-                          strokeLinecap="round"
+                          strokeLinecap={partialD === arc.d ? 'round' : 'butt'}
                         />
                         <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
                       </g>
@@ -3313,15 +3210,16 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                         : undefined
                     );
                     if (!arc) return null;
+                    const vArcD = splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx);
                     return (
                       <g key={`acyclic-v-arc-${gIdx}`}>
                         <title>{grp.tooltip}</title>
                         <path
-                          d={arc.d}
+                          d={vArcD}
                           fill="none"
                           stroke="var(--cb-bond)"
                           strokeWidth={DELOC_STROKE}
-                          strokeLinecap="round"
+                          strokeLinecap={vArcD === arc.d ? 'round' : 'butt'}
                         />
                         <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
                       </g>
@@ -3361,15 +3259,16 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           : undefined
                       );
                       if (arc) {
+                        const incD = splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx);
                         return (
                           <g key={`incomplete-ring-arc-${gIdx}`}>
                             <title>{grp.tooltip}</title>
                             <path
-                              d={arc.d}
+                              d={incD}
                               fill="none"
                               stroke="var(--cb-bond)"
                               strokeWidth={DELOC_STROKE}
-                              strokeLinecap="round"
+                              strokeLinecap={incD === arc.d ? 'round' : 'butt'}
                             />
                             <path d={arc.d} fill="none" stroke="transparent" strokeWidth={9} />
                           </g>
@@ -3381,15 +3280,16 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                   if (!isAllSameTurn && hasConsecutiveSameTurn) {
                     const mixedD = buildMixedBendOptionCPath(chainIds, chainPts);
                     if (mixedD) {
+                      const mixedDSplit = splitSvgPathByOverSegments(mixedD, foregroundOverSegments, crossingGapPx);
                       return (
                         <g key={`acyclic-mixed-deloc-${gIdx}`}>
                           <title>{grp.tooltip}</title>
                           <path
-                            d={mixedD}
+                            d={mixedDSplit}
                             fill="none"
                             stroke="var(--cb-bond)"
                             strokeWidth={DELOC_STROKE}
-                            strokeLinecap="round"
+                            strokeLinecap={mixedDSplit === mixedD ? 'round' : 'butt'}
                             strokeLinejoin="round"
                           />
                           <path d={mixedD} fill="none" stroke="transparent" strokeWidth={9} />
@@ -3413,15 +3313,16 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           ? candPos
                           : candNeg;
 
+                  const bestD = splitSvgPathByOverSegments(best.d, foregroundOverSegments, crossingGapPx);
                   return (
                     <g key={`acyclic-deloc-curve-${gIdx}`}>
                       <title>{grp.tooltip}</title>
                       <path
-                        d={best.d}
+                        d={bestD}
                         fill="none"
                         stroke="var(--cb-bond)"
                         strokeWidth={DELOC_STROKE}
-                        strokeLinecap="round"
+                        strokeLinecap={bestD === best.d ? 'round' : 'butt'}
                         strokeLinejoin="round"
                       />
                       <path d={best.d} fill="none" stroke="transparent" strokeWidth={9} />
@@ -3498,10 +3399,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           const l = labelLayouts.get(a.id);
           if (l?.visible) {
             piObstacles.push({
-              minX: a.pos_2d[0] - l.boxHalfW,
-              minY: a.pos_2d[1] - l.boxHalfH,
-              maxX: a.pos_2d[0] + l.boxHalfW,
-              maxY: a.pos_2d[1] + l.boxHalfH,
+              minX: a.pos_2d[0] + l.boxLeft,
+              minY: a.pos_2d[1] + l.boxTop,
+              maxX: a.pos_2d[0] + l.boxRight,
+              maxY: a.pos_2d[1] + l.boxBottom,
             });
           }
           for (const [lx, ly] of lonePairsByAtom.get(a.id) ?? []) {
@@ -4404,8 +4305,8 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
               />
             )}
 
-            {/* 重原子符号（始终严格锚定于成键交点 x, y，完全透明矢量叠加） */}
-            {label.visible && (
+            {/* 重原子符号（始终严格锚定于成键交点 x, y，与超原子/R-group 严格互斥，零背景白框） */}
+            {label.visible && label.kind === 'atom' && (
               <text
                 x={x}
                 y={y + tm.H_cap / 2}
@@ -4421,7 +4322,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             )}
 
             {/* 核素质量数左上标（如 ¹⁴C、²³⁵U、¹⁸O、²H，统一字号 9） */}
-            {label.visible && atom.isotope != null && atom.isotope > 0 && (
+            {label.visible && label.kind === 'atom' && atom.isotope != null && atom.isotope > 0 && (
               <text
                 x={x - symHalfW - tm.pad * 0.5}
                 y={y - tm.H_cap / 2}
@@ -4777,24 +4678,15 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
               );
             })()}
 
-            {/* 折叠超原子缩写 / R-group 标签渲染 (IUPAC GR-2.3 超原子采用干净无框墨色排版，R-group 保留紫色方框) */}
+            {/* 折叠超原子缩写 / R-group 标签渲染 (Zero-Masking：超原子零背景白框 + 按成键字符锚定偏移，R-group 使用半透明紫晕) */}
             {atom.atomic_num > 0 && (atom.r_group_label || atom.superatom_label) && (() => {
               const tag = atom.r_group_label || atom.superatom_label || '';
               const isRg = Boolean(atom.r_group_label);
               if (!isRg) {
-                const textW = measureArialTextWidth(tag, tm.F);
                 return (
                   <g className="pointer-events-none">
-                    <rect
-                      x={x - textW / 2 - tm.pad * 0.4}
-                      y={y - tm.H_cap / 2 - tm.pad * 0.35}
-                      width={textW + tm.pad * 0.8}
-                      height={tm.H_cap + tm.pad * 0.7}
-                      rx={tm.pad * 0.5}
-                      fill="var(--cb-mol-bg)"
-                    />
                     <text
-                      x={x}
+                      x={x + label.textXOffset}
                       y={y + tm.H_cap / 2}
                       textAnchor="middle"
                       fill="var(--cb-ink)"
@@ -4818,7 +4710,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                     width={pillW}
                     height={pillH}
                     rx={tm.pad * 1.4}
-                    fill="var(--cb-mol-bg)"
+                    fill="rgba(168, 85, 247, 0.08)"
                     stroke={tagCol}
                     strokeWidth={1.3}
                   />
@@ -4950,16 +4842,12 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           const [ax, ay] = a.pos_2d;
           const lbl = labelLayouts.get(a.id);
           if (lbl?.visible) {
-            expand(ax, ay, lbl.boxHalfW, lbl.boxHalfH);
-            if (lbl.implicitH > 0) {
-              const hw =
-                measureArialTextWidth('H', tm.F) +
-                (lbl.implicitH > 1 ? measureArialTextWidth(String(lbl.implicitH), tm.F_sub) : 0);
-              if (lbl.hPlacement === 'right') expand(ax + lbl.symWidth / 2 + hw, ay, tm.pad, lbl.boxHalfH);
-              else if (lbl.hPlacement === 'left') expand(ax - lbl.symWidth / 2 - hw, ay, tm.pad, lbl.boxHalfH);
-              else if (lbl.hPlacement === 'top') expand(ax, ay - (tm.H_cap + tm.pad), hw / 2 + tm.pad, tm.H_cap / 2 + tm.pad);
-              else if (lbl.hPlacement === 'bottom') expand(ax, ay + (tm.H_cap + tm.pad), hw / 2 + tm.pad, tm.H_cap / 2 + tm.pad);
-            }
+            expand(
+              ax + (lbl.boxLeft + lbl.boxRight) * 0.5,
+              ay + (lbl.boxTop + lbl.boxBottom) * 0.5,
+              (lbl.boxRight - lbl.boxLeft) * 0.5,
+              (lbl.boxBottom - lbl.boxTop) * 0.5
+            );
           } else {
             expand(ax, ay, tm.pad, tm.pad);
           }

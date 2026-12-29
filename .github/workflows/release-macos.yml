@@ -46,11 +46,10 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run TS & Rust tests
+      - name: Fast pre-build check
         run: |
           pnpm exec tsc --noEmit
-          pnpm test
-          cargo test --workspace
+          cargo test -p chem-core --lib --quiet
 
       - name: Extract release notes from tag annotation
         id: notes

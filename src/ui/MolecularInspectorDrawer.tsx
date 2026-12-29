@@ -1523,8 +1523,8 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
               )}
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-              <span>当前分子不含过渡金属配位中心</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+              <span className="min-w-[140px] flex-1">当前分子不含过渡金属配位中心</span>
               <button
                 type="button"
                 onClick={() => openQuantumModal('cft')}

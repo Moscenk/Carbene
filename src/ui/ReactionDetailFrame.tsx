@@ -22,9 +22,9 @@ export const ReactionDetailFrame: React.FC<ReactionDetailFrameProps> = ({
     {(headerContent || headerActions) && (
       <div
         style={{ backgroundColor: 'var(--cb-surface)', borderColor: 'var(--cb-border)' }}
-        className="min-h-9 px-2.5 py-1 border-b flex items-center justify-between gap-2 shrink-0"
+        className="min-h-9 px-2.5 py-1 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
       >
-        <div className="min-w-0 flex-1 flex items-center gap-1.5">{headerContent}</div>
+        <div className="min-w-[140px] flex-1 flex items-center gap-1.5">{headerContent}</div>
         {headerActions && <div className="flex items-center gap-1 shrink-0">{headerActions}</div>}
       </div>
     )}

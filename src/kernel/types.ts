@@ -72,8 +72,10 @@ export interface AtomNode {
   atom_map_num?: number;
   /** 马库什 R-group 标签 (如 R1, R2) */
   r_group_label?: string;
-  /** 折叠态化学超原子缩写标签 (如 Boc, Ph, OTf, CO2Me) */
+  /** 折叠态化学超原子缩写标签 (如 Boc, Ph, OTf, CO2Me；仅用于 2D 朝向展示，可左翻为 NC/O₂N/MeO) */
   superatom_label?: string;
+  /** 超原子规范化学缩写（与 2D 左右朝向解耦，供缩合分子式/命名/搜索使用，如 CN/NO₂/OMe） */
+  superatom_canonical?: string;
   /** 增强立体化学基团标注 (ABS / OR1 / AND1) */
   enhanced_stereo?: EnhancedStereoTag;
   /**
