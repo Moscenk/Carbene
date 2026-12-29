@@ -69,8 +69,8 @@ const CUSTOM_FIELD_GROUPS: Array<{
     fields: [
       { key: 'nodeBorderCatalyst', label: '催化剂卡片与催化箭头', desc: '催化剂/原位活化卡片边框、催化激活/再生箭头及箭头头部的统一颜色' },
       { key: 'nodeBorderSolventConflict', label: '溶剂冲突卡片与冲突箭头', desc: '高危不相容预警卡片边框及对应反应箭头的统一颜色' },
-      { key: 'nodeBorderIntermediate', label: '中间体卡片与标注', desc: '反应中间体虚线卡片边框、连接符与中间体标注的统一颜色' },
-      { key: 'nodeBorderTransitionState', label: '过渡态卡片与 TS 标注', desc: 'TS‡ 过渡态卡片边框与 TS1‡/TS2‡ 标注的统一颜色' },
+      { key: 'nodeBorderIntermediate', label: '中间体 / 自由基边框与标注', desc: '反应中间体虚线框、开壳层自由基（无括号）与标注的统一橙色' },
+      { key: 'nodeBorderTransitionState', label: '过渡态卡片与 TS 标注', desc: 'TS‡ 过渡态卡片边框与 TS1‡/TS2‡ 标注色（默认与中间体统一为橙色）' },
       { key: 'nodeBorderPhoton', label: '光波卡与光化学标记', desc: '光化学激发光源卡片边框与 hν 标记的统一颜色' },
       { key: 'arrowDefault', label: '常规卡片与反应箭头', desc: '未选中常规物质卡片边框与常规反应箭头必须完全相同的统一色' },
       { key: 'arrowActive', label: '选中状态色', desc: '所有被选中的物质卡片（含催化剂/中间体/TS/核素等）与反应箭头统一高亮色' },
@@ -320,6 +320,7 @@ export const ThemeModal: React.FC = () => {
   const [configNotice, setConfigNotice] = useState<string>('');
   type SettingsTabId = 'appearance' | 'canvas' | 'units' | 'compute' | 'network' | 'data';
   const [activeTab, setActiveTab] = useState<SettingsTabId>('appearance');
+  const [settingsSearch, setSettingsSearch] = useState('');
   const [mirrorDrafts, setMirrorDrafts] = useState<string[]>(modelMirrorUrls);
   const isMobile = isMobileRuntime(runtimePlatform);
 
@@ -358,6 +359,49 @@ export const ThemeModal: React.FC = () => {
     { id: 'network', label: isEn ? 'Network' : '网络', icon: <Globe className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'data', label: isEn ? 'System' : '系统', icon: <Database className="w-3.5 h-3.5 shrink-0" /> },
   ];
+  const SETTINGS_SEARCH_INDEX: Array<{
+    id: string;
+    tab: SettingsTabId;
+    titleZh: string;
+    titleEn: string;
+    keywords: string;
+  }> = [
+    { id: 'lang', tab: 'appearance', titleZh: '界面语言（中文 / English）', titleEn: 'Interface Language', keywords: 'language locale zh en 语言 英文 中文' },
+    { id: 'theme', tab: 'appearance', titleZh: '主题配色与鲜明/朴素基调', titleEn: 'Theme Palette & Vivid/Plain Tone', keywords: 'theme dark light color palette 主题 暗夜 暖白 配色 鲜明 朴素' },
+    { id: 'scale', tab: 'appearance', titleZh: '界面缩放与文字缩放', titleEn: 'UI & Text Scale', keywords: 'scale zoom font text 缩放 字号 字体' },
+    { id: 'layout', tab: 'appearance', titleZh: '屏幕布局（自动 / 竖屏 / 横屏）', titleEn: 'Viewport Layout Mode', keywords: 'layout portrait landscape mobile 布局 竖屏 横屏 移动' },
+    { id: 'formula', tab: 'canvas', titleZh: '卡片分子式与外文名显示', titleEn: 'Card Formula & Subtitle Mode', keywords: 'formula hill mw 分子式 简式 实验式 分子量' },
+    { id: 'hmode', tab: 'canvas', titleZh: '2D 原子与氢显示模式', titleEn: '2D Atom & Hydrogen Display', keywords: 'hydrogen atom smart full 氢 展开 简化 自定义' },
+    { id: 'superatom', tab: 'canvas', titleZh: '超原子缩写（Ph / Me / Et / Ac / t-Bu 等）', titleEn: 'Superatom Abbreviations', keywords: 'superatom ph me et ac t-bu 缩写 超原子 苯' },
+    { id: 'aromaticity', tab: 'canvas', titleZh: '芳香性显示风格（原创 / Kekulé / Robinson / Thiele / Clar / Clar+）', titleEn: 'Aromaticity Display Style', keywords: 'aromaticity clar thiele robinson kekule original pi 芳香 clar thiele robinson kekule 原创 大π' },
+    { id: 'stroke', tab: 'canvas', titleZh: '粗细倍率（键 / 离域弧 / 箭头 / 方括号）', titleEn: 'Line Thickness Scale', keywords: 'stroke width thickness bold 粗细 线宽 倍率' },
+    { id: 'halflife', tab: 'canvas', titleZh: '反应动力学观察窗（半衰期阈值）', titleEn: 'Reaction Half-Life Threshold', keywords: 'half life barrier kinetics 半衰期 能垒 动力学 阈值' },
+    { id: 'isomer-batch', tab: 'canvas', titleZh: '构造异构枚举分批数量（50 / 100 / 200）', titleEn: 'Isomer Enumeration Batch Size', keywords: 'isomer batch 50 100 200 异构 分批' },
+    { id: 'reagent-feed', tab: 'canvas', titleZh: '左侧原料汇总与分流线', titleEn: 'Reactant Feed Lines', keywords: 'feed line reagent 原料 分流 汇总' },
+    { id: 'status-dur', tab: 'canvas', titleZh: '状态指示灯停留时长', titleEn: 'Status Light Duration', keywords: 'status light duration 指示灯 时长' },
+    { id: 'units', tab: 'units', titleZh: '单位制（温度 / 压强 / 物质的量 / 质量 / 能量）', titleEn: 'Units (Temp / Pressure / Energy)', keywords: 'unit celsius kelvin atm bar kcal kj 单位 温度 压强 能量' },
+    { id: 'export', tab: 'units', titleZh: '期刊导出预设 / DPI / 背景色', titleEn: 'Journal Export Preset / DPI / Background', keywords: 'export acs rsc nature angewandte dpi png svg 导出 期刊 分辨率' },
+    { id: 'autosave', tab: 'units', titleZh: '自动保存与撤销步数上限', titleEn: 'Autosave & Undo Limit', keywords: 'autosave undo close 保存 自动 撤销 关闭' },
+    { id: '3d-lowpower', tab: 'compute', titleZh: '3D 渲染风格与低功耗模式', titleEn: '3D Render Style & Low Power', keywords: '3d low power render 3dmol 低功耗 抗锯齿' },
+    { id: 'xtb', tab: 'compute', titleZh: 'GFN2-xTB / OpenBabel / Python 本地引擎路径', titleEn: 'GFN2-xTB / OpenBabel Paths', keywords: 'xtb obabel openbabel python 引擎 路径 加速' },
+    { id: 'auto-dg', tab: 'compute', titleZh: '自动计算反应 ΔG', titleEn: 'Auto-Compute ΔG', keywords: 'delta g thermo auto 热力学 自动' },
+    { id: 'proxy', tab: 'network', titleZh: '网络代理设置', titleEn: 'Network Proxy', keywords: 'proxy http socks 代理 网络' },
+    { id: 'mirrors', tab: 'network', titleZh: '模型下载加速镜像', titleEn: 'Model Download Mirrors', keywords: 'mirror download github 镜像 下载' },
+    { id: 'update', tab: 'data', titleZh: '检查与下载更新（含同版本新推送）', titleEn: 'Check & Download Updates', keywords: 'update version sha 更新 检查 下载' },
+    { id: 'tray-autostart', tab: 'data', titleZh: '开机自启与最小化到系统托盘', titleEn: 'Autostart & Minimize to Tray', keywords: 'autostart tray startup minimize 开机 自启 托盘 最小化' },
+    { id: 'favorites', tab: 'data', titleZh: '独立导出 / 导入 / 清空收藏夹', titleEn: 'Export / Import / Clear Favorites', keywords: 'favorite backup export import 收藏 备份 导出 导入' },
+    { id: 'config-io', tab: 'data', titleZh: '导出 / 导入完整配置文件与重置设置', titleEn: 'Export / Import Config & Reset', keywords: 'config json reset portable 配置 导入 导出 重置 便携' },
+  ];
+  const matchedSettingsSearch = settingsSearch.trim()
+    ? SETTINGS_SEARCH_INDEX.filter((item) => {
+        const q = settingsSearch.trim().toLowerCase();
+        return (
+          item.titleZh.toLowerCase().includes(q) ||
+          item.titleEn.toLowerCase().includes(q) ||
+          item.keywords.toLowerCase().includes(q)
+        );
+      })
+    : [];
 
   if (!open) return null;
   const activeTheme = resolveTheme(themeId, customColors);
@@ -529,18 +573,59 @@ export const ThemeModal: React.FC = () => {
         className="cb-bauhaus-card w-full max-w-4xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <Settings className="w-4 h-4 cb-text-accent" />
             <span className="text-sm font-semibold text-slate-100">{isEn ? 'Settings' : '设置'}</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
-              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.2'}
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.0'}
             </span>
+          </div>
+          <div className="relative flex-1 max-w-xs">
+            <input
+              type="search"
+              value={settingsSearch}
+              onChange={(e) => setSettingsSearch(e.target.value)}
+              placeholder={isEn ? 'Search settings…' : '搜索设置项（如 Clar / 粗细 / 托盘）…'}
+              aria-label={isEn ? 'Search settings' : '搜索设置项'}
+              className="w-full h-7 px-2.5 text-xs bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-slate-100 placeholder:text-slate-500 outline-none focus:border-[color:var(--cb-accent)]"
+            />
+            {settingsSearch.trim().length > 0 && (
+              <div className="absolute left-0 right-0 top-8 z-30 max-h-60 overflow-y-auto bg-slate-900 border border-slate-700 shadow-xl">
+                {matchedSettingsSearch.length === 0 ? (
+                  <div className="px-3 py-2 text-[11px] text-slate-400">
+                    {isEn ? 'No matching settings' : '未找到匹配的设置项'}
+                  </div>
+                ) : (
+                  matchedSettingsSearch.map((item) => {
+                    const tabMeta = SETTINGS_TABS.find((t) => t.id === item.tab);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(item.tab);
+                          setSettingsSearch('');
+                        }}
+                        className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 text-xs border-b border-slate-800/60 last:border-b-0"
+                      >
+                        <span className="text-slate-100 truncate">
+                          {isEn ? item.titleEn : item.titleZh}
+                        </span>
+                        <span className="shrink-0 text-[10px] px-1.5 py-0.5 bg-slate-800 text-slate-300">
+                          {tabMeta?.label ?? item.tab}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="cb-btn-ghost p-1 text-slate-400 hover:text-slate-100"
+            className="cb-btn-ghost p-1 text-slate-400 hover:text-slate-100 shrink-0"
             title="关闭设置（Esc）"
           >
             <X className="w-4 h-4" />
@@ -560,7 +645,7 @@ export const ThemeModal: React.FC = () => {
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex items-center gap-2 px-2.5 py-2 text-xs whitespace-nowrap shrink-0 text-left transition-colors ${
                     active
-                      ? 'cb-major-active font-semibold'
+                      ? 'cb-block-active font-semibold'
                       : 'cb-btn-ghost text-slate-300'
                   }`}
                 >
@@ -594,7 +679,7 @@ export const ThemeModal: React.FC = () => {
           <section>
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Languages className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                <Languages className="w-3.5 h-3.5 cb-text-accent" />
                 {isEn ? 'Interface Language' : '界面语言'}
               </div>
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
@@ -629,7 +714,7 @@ export const ThemeModal: React.FC = () => {
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Monitor className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                <Monitor className="w-3.5 h-3.5 cb-text-accent" />
                 {isEn ? 'Screen Layout' : '屏幕布局'}
               </div>
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
@@ -669,7 +754,7 @@ export const ThemeModal: React.FC = () => {
                 type="button"
                 onClick={() => setStyleTone('vivid')}
                 className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  styleTone === 'vivid' ? 'cb-major-active' : 'cb-btn-secondary'
+                  styleTone === 'vivid' ? 'cb-block-active' : 'cb-btn-secondary'
                 }`}
               >
                 {isEn ? 'Vivid' : '鲜明'}
@@ -678,7 +763,7 @@ export const ThemeModal: React.FC = () => {
                 type="button"
                 onClick={() => setStyleTone('plain')}
                 className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  styleTone === 'plain' ? 'cb-major-active' : 'cb-btn-secondary'
+                  styleTone === 'plain' ? 'cb-block-active' : 'cb-btn-secondary'
                 }`}
               >
                 {isEn ? 'Plain' : '朴素'}
@@ -723,7 +808,7 @@ export const ThemeModal: React.FC = () => {
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
                       {active && (
-                        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                        <Check className="w-3.5 h-3.5 shrink-0 cb-text-accent" />
                       )}
                     </div>
                   </button>
@@ -735,7 +820,7 @@ export const ThemeModal: React.FC = () => {
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2.5">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Maximize className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                <Maximize className="w-3.5 h-3.5 cb-text-accent" />
                 界面缩放
               </div>
               <button
@@ -753,12 +838,11 @@ export const ThemeModal: React.FC = () => {
             <div className="bg-slate-950/60 px-3 py-2.5 mb-2">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-100">
-                  <Maximize className="w-3 h-3" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                  <Maximize className="w-3 h-3 cb-text-accent" />
                   整体缩放
                 </div>
                 <span
-                  className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  style={{ color: 'var(--cb-bauhaus-red)' }}
+                  className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent"
                 >
                   {Math.round(uiScale * 100)}%
                 </span>
@@ -788,7 +872,7 @@ export const ThemeModal: React.FC = () => {
                 value={Math.round(uiScale * 100)}
                 onChange={(e) => setUiScale(Number(e.target.value) / 100)}
                 className="w-full cursor-pointer"
-                style={{ accentColor: 'var(--cb-bauhaus-red)' }}
+                style={{ accentColor: 'var(--cb-accent)' }}
                 aria-label="整体缩放"
               />
             </div>
@@ -797,12 +881,11 @@ export const ThemeModal: React.FC = () => {
             <div className="bg-slate-950/60 px-3 py-2.5">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-100">
-                  <Type className="w-3 h-3" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                  <Type className="w-3 h-3 cb-text-accent" />
                   文字大小
                 </div>
                 <span
-                  className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  style={{ color: 'var(--cb-bauhaus-red)' }}
+                  className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent"
                 >
                   {Math.round(textScale * 100)}%
                 </span>
@@ -832,7 +915,7 @@ export const ThemeModal: React.FC = () => {
                 value={Math.round(textScale * 100)}
                 onChange={(e) => setTextScale(Number(e.target.value) / 100)}
                 className="w-full cursor-pointer"
-                style={{ accentColor: 'var(--cb-bauhaus-red)' }}
+                style={{ accentColor: 'var(--cb-accent)' }}
                 aria-label="文字大小"
               />
             </div>
@@ -1202,7 +1285,8 @@ export const ThemeModal: React.FC = () => {
 
           {/* 工作区与默认布局（无冗余停靠策略） */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0 cb-text-accent" />
               工作区与默认布局
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
@@ -1274,7 +1358,8 @@ export const ThemeModal: React.FC = () => {
 
           {/* 启动记忆与自动保存（从旧数据栏归入「画布」） */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <RefreshCw className="w-3.5 h-3.5 shrink-0 cb-text-accent" />
               启动记忆与自动保存
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
@@ -1443,7 +1528,7 @@ export const ThemeModal: React.FC = () => {
           )}
           {/* 画布与关闭 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">画布与关闭</div>
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><LayoutGrid className="w-3.5 h-3.5 shrink-0 cb-text-accent" />画布与关闭</div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">关闭行为</span>
@@ -1500,7 +1585,7 @@ export const ThemeModal: React.FC = () => {
           </section>
           {/* 3D 查看器 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">3D 查看器</div>
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><Monitor className="w-3.5 h-3.5 shrink-0 cb-text-accent" />3D 查看器</div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">默认样式</span>
@@ -1540,7 +1625,7 @@ export const ThemeModal: React.FC = () => {
                 <>
           {/* 单位制 */}
           <section className="space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">单位制</div>
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><SlidersHorizontal className="w-3.5 h-3.5 shrink-0 cb-text-accent" />单位制</div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">温度</span>
@@ -1631,7 +1716,7 @@ export const ThemeModal: React.FC = () => {
           </section>
           {/* 2D 与导出 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">2D 与导出</div>
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><Download className="w-3.5 h-3.5 shrink-0 cb-text-accent" />2D 与导出</div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">默认期刊风格</span>
@@ -2204,7 +2289,7 @@ export const ThemeModal: React.FC = () => {
           {!isMobile && (
           <section className="space-y-2 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-200">便携模式</span>
+              <span className="text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"><FolderOpen className="w-3.5 h-3.5 shrink-0 cb-text-accent" />便携模式</span>
               <span
                 className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
                   portableInfo?.isPortable ? 'cb-pill-success' : 'cb-btn-secondary'
@@ -2321,7 +2406,7 @@ export const ThemeModal: React.FC = () => {
           </section>
           {/* 数据与重置 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">数据与重置</div>
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><Database className="w-3.5 h-3.5 shrink-0 cb-text-accent" />数据与重置</div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 flex flex-wrap items-center gap-2">
               {isTauriRuntime() && (
                 <>
@@ -2374,7 +2459,7 @@ export const ThemeModal: React.FC = () => {
                 {isEn ? 'Version & Updates' : '版本与更新'}
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.2')}
+                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.0')}
                 {updateInfo?.currentSha ? ` · ${updateInfo.currentSha.slice(0, 7)}` : ''}
               </span>
             </div>

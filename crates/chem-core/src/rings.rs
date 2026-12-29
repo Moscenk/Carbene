@@ -211,6 +211,71 @@ pub fn perceive_rings_and_aromaticity(graph: &ChemGraph, topo: &MolTopology) -> 
         }
     }
 
+    // 3b. Pass 3: 2-core non-small-ring shortest-cycle macrocycle discovery (11..=26: annulenes, porphyrins, chlorins, corroles, phthalocyanines)
+    let mut small_ring_bond = vec![false; m];
+    for (cand, _) in &candidates {
+        if cand.len() <= 8 {
+            for k in 0..cand.len() {
+                if let Some(edge) = topo.neighbors(cand[k]).iter().find(|e| e.to == cand[(k + 1) % cand.len()]) {
+                    small_ring_bond[edge.bond_idx] = true;
+                }
+            }
+        }
+    }
+    let mut macro_candidates: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
+    for (bi, bond) in graph.bonds.iter().enumerate() {
+        if small_ring_bond[bi] {
+            continue;
+        }
+        let (Some(u), Some(v)) = (topo.atom_index(bond.from), topo.atom_index(bond.to)) else {
+            continue;
+        };
+        if pruned[u] || pruned[v] || graph.atoms[u].atomic_num > 18 || graph.atoms[v].atomic_num > 18 {
+            continue;
+        }
+        let mut mdist = vec![u32::MAX; n];
+        let mut mprev = vec![usize::MAX; n];
+        let mut mq = VecDeque::from([u]);
+        mdist[u] = 0;
+        let mut found = false;
+        while let Some(cur) = mq.pop_front() {
+            if mdist[cur] >= 25 {
+                continue;
+            }
+            for e in topo.neighbors(cur) {
+                if e.bond_idx == bi || pruned[e.to] || graph.atoms[e.to].atomic_num > 18 || mdist[e.to] != u32::MAX {
+                    continue;
+                }
+                mdist[e.to] = mdist[cur] + 1;
+                mprev[e.to] = cur;
+                if e.to == v {
+                    found = true;
+                    break;
+                }
+                mq.push_back(e.to);
+            }
+            if found {
+                break;
+            }
+        }
+        if found {
+            let mut cyc = Vec::new();
+            let mut cur = v;
+            while cur != usize::MAX {
+                cyc.push(cur);
+                cur = mprev[cur];
+            }
+            if (11..=26).contains(&cyc.len()) {
+                let mut key = cyc.clone();
+                key.sort_unstable();
+                if seen_ring_keys.insert(key.clone()) {
+                    macro_candidates.push((cyc, key));
+                }
+            }
+        }
+    }
+    candidates.extend(macro_candidates);
+
     // 4. 按环大小稳定排序，利用按主元位索引的精确 GF(2) XOR 线性基筛出严格最小环基（SSSR，大小 = circuit_rank）
     candidates.sort_by(|(ra, ka), (rb, kb)| ra.len().cmp(&rb.len()).then_with(|| ka.cmp(kb)));
     let n_words = m.div_ceil(64);
@@ -291,11 +356,11 @@ pub fn perceive_rings_and_aromaticity(graph: &ChemGraph, topo: &MolTopology) -> 
         }
     }
 
-    // 5. Hückel 4n+2 芳香性判定（覆盖 5/6/7 元单环与稠环，兼容稠环共享双键）
+    // 5. Hückel 4n+2 芳香性判定（覆盖 5/6/7 元单环、稠环与 11..=26 元共轭大环如轮烯/卟啉/酞菁）
     info.ring_is_aromatic = vec![false; info.rings.len()];
     for (r_idx, ring) in info.rings.iter().enumerate() {
         let rlen = ring.len();
-        if !(5..=7).contains(&rlen) {
+        if !((5..=7).contains(&rlen) || (11..=26).contains(&rlen)) {
             continue;
         }
         let mut pi_electrons = 0u32;

@@ -1128,7 +1128,7 @@ function buildTetrahedralLewisCounterion(
         diagnostics: [],
       },
     },
-    title: `配阴离子 ${formula}`,
+    title: formula,
     iupacEn,
     formula,
   };

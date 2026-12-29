@@ -10,11 +10,11 @@
 
 ## 中文
 
-### 1. 开源许可（纯 AGPL-3.0）
+### 1. 开源与商业双重许可（AGPL-3.0 + Commercial）
 
-Carbene 基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源（详见 [COPYING](COPYING)）。
+Carbene 社区版基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 100% 全功能开源（详见 [COPYING](COPYING)）。
 
-本项目**不设置商业双重许可保留条款**，采用最简单的开源社区通行规则（**Inbound = Outbound**）：你提交的代码、数据或文档贡献，默认与仓库保持一致，按 **AGPL-3.0** 开源共享，无需签署额外的 CLA。
+为保持未来闭源 **OEM / SDK 组件集成**与**企业合规商业授权**的清晰版权链路，项目采用 **AGPL-3.0 + Commercial 双许可模式**。在合并您的首个 Pull Request 前，请确认签署 [贡献者许可协议（CLA.md）](CLA.md)，保留您自身版权的同时授予维护者以 AGPL-3.0 及商业许可协议再许可的权利。
 
 ---
 
@@ -38,13 +38,12 @@ pnpm tauri dev            # 完整桌面端模式
 
 ---
 
-### 3. 贡献者声明（DCO）
+### 3. 贡献者许可协议与来源声明（CLA + DCO）
 
-本项目采用 **Developer Certificate of Origin 1.1**（DCO），而非 CLA。完整文本见 [DCO](DCO)。
+为支持社区全功能开源与商业双重许可并存，本项目同时采用 **[CLA.md](CLA.md)** 与 **Developer Certificate of Origin 1.1（[DCO](DCO)）**：
 
-**为什么不签 CLA**：CLA 要求贡献者签署法律文件、转让或授权版权，通常用于保留未来闭源商业双授权的可能。Carbene 是纯 AGPL-3.0 项目，没有商业双授权计划，因此不需要 CLA。AGPL 的 inbound=outbound 已经保证「贡献的代码也以 AGPL 发布」。
-
-**DCO 只需一行**：在提交信息末尾加 `Signed-off-by`，声明你有权提交该代码并同意以本项目许可证发布。
+- **首次 PR 签署 CLA**：在 Pull Request 评论区回复 `I have read the CLA Document and I hereby sign the CLA.`（您仍保留完整版权，仅授予维护者 AGPL-3.0 与商业再许可授权）；
+- **每次提交附带 DCO 签名**：在提交信息末尾加 `Signed-off-by`，声明提交来源合法。
 
 ```bash
 git commit -s -m "fix: 修正某某化学误判"
@@ -64,13 +63,13 @@ Signed-off-by: Your Name <you@example.com>
 
 ### 4. 版本号规则（重要）
 
-本项目采用语义化版本 `MAJOR.MINOR.PATCH`，但**当前处于 0.x 阶段**，含义约定如下：
+本项目采用语义化版本 `MAJOR.MINOR.PATCH`：
 
 | 改动类型 | 版本位 | 示例 | 判断标准 |
 |---|---|---|---|
-| 修 Bug、文案、样式微调、依赖升级 | **PATCH** | 0.4.0 → 0.4.1 | 用户感知不到新能力 |
-| 新增用户可见功能 / 显著能力提升 | **MINOR** | 0.4.1 → 0.5.0 | 有新的可用功能或明显改进 |
-| 不兼容变更、里程碑 | **MAJOR** | 0.x → 1.0.0 | 破坏性改动或正式版 |
+| 修 Bug、文案、样式微调、依赖升级 | **PATCH** | 1.5.1 → 1.5.2 | 用户感知不到新能力 |
+| 新增用户可见功能 / 显著能力提升 | **MINOR** | 1.5.2 → 1.6.0 | 有新的可用功能或明显改进 |
+| 不兼容变更、里程碑 | **MAJOR** | 1.x → 2.0.0 | 破坏性改动或重大架构跃迁 |
 
 **不要为每次提交都发版**。只有构成「一次可描述的改进」时才升版本号；一天内连续发多个 MINOR 版本通常说明改动应合并为一次发布。
 
@@ -119,11 +118,11 @@ node scripts/bump-version.mjs 0.4.2
 
 Thanks for your interest in improving Carbene! Bug reports, chemistry fixes, mechanism/substance additions, and UI improvements are all welcome.
 
-### License (AGPL-3.0, Inbound = Outbound)
+### License (Dual Licensing: AGPL-3.0 + Commercial)
 
-Carbene is licensed under the **GNU Affero General Public License v3.0** (see [COPYING](COPYING)).
+The Carbene community edition is 100% full-featured open source under the **GNU Affero General Public License v3.0** (see [COPYING](COPYING)).
 
-There is **no CLA and no commercial dual-license reservation**. All contributions submitted via pull request are accepted under the same **AGPL-3.0** license as the project itself.
+To keep future closed-source **OEM/SDK integration** and **enterprise compliance licensing** legally clean, Carbene uses a **dual-licensing model (AGPL-3.0 + Commercial)**. Before your first Pull Request is merged, please confirm the Contributor License Agreement in [CLA.md](CLA.md), which lets you keep full copyright while granting the Maintainer the right to sublicense under both AGPL-3.0 and commercial terms.
 
 ### Development setup & required checks
 
@@ -145,13 +144,12 @@ pnpm tauri dev            # Desktop app
 
 See [README.md](README.md) for full build and packaging instructions.
 
-### Developer Certificate of Origin (DCO)
+### Contributor License Agreement & DCO (CLA + DCO)
 
-This project uses the **Developer Certificate of Origin 1.1** (DCO), not a CLA. Full text: [DCO](DCO).
+This project requires both the **[CLA.md](CLA.md)** (once per contributor) and the **Developer Certificate of Origin 1.1** ([DCO](DCO)) on commits:
 
-**Why no CLA.** A CLA asks contributors to sign a legal document transferring or licensing copyright, usually to keep the door open for a closed-source commercial dual license. Carbene is plain AGPL-3.0 with no dual-licensing plan, so a CLA would add friction for no benefit. AGPL's inbound=outbound already ensures contributed code stays AGPL.
-
-**DCO costs one line.** Append a `Signed-off-by` trailer to your commit message, certifying you have the right to submit the code under the project's license.
+- **First PR — CLA acceptance**: reply `I have read the CLA Document and I hereby sign the CLA.` in the PR comment thread (you keep your copyright; you grant the Maintainer AGPL-3.0 and commercial sublicensing rights).
+- **Every commit — DCO sign-off**: append a `Signed-off-by` trailer certifying provenance.
 
 ```bash
 git commit -s -m "fix: correct a chemistry misjudgement"
@@ -169,13 +167,13 @@ Most editors and IDEs add this automatically; you can also enable it globally wi
 
 ### Versioning rules (important)
 
-This project uses semantic versioning `MAJOR.MINOR.PATCH`, but we are in the **0.x phase**, where the convention is:
+This project uses semantic versioning `MAJOR.MINOR.PATCH`:
 
 | Change type | Bump | Example | Test |
 |---|---|---|---|
-| Bug fix, copy tweak, minor styling, dependency bump | **PATCH** | 0.4.0 → 0.4.1 | Users gain no new capability |
-| New user-visible feature or clear capability improvement | **MINOR** | 0.4.1 → 0.5.0 | There is something new to use |
-| Breaking change or milestone | **MAJOR** | 0.x → 1.0.0 | Incompatible or "1.0 ready" |
+| Bug fix, copy tweak, minor styling, dependency bump | **PATCH** | 1.5.1 → 1.5.2 | Users gain no new capability |
+| New user-visible feature or clear capability improvement | **MINOR** | 1.5.2 → 1.6.0 | There is something new to use |
+| Breaking change or milestone | **MAJOR** | 1.x → 2.0.0 | Incompatible or major architectural shift |
 
 **Do not cut a release for every commit.** Bump only when you have one describable improvement. Several MINOR releases in a single day usually means those changes should have shipped together.
 

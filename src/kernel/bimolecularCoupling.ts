@@ -701,118 +701,116 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
     return (adj.get(id)?.length ?? 0) >= 2;
   });
 
-  // 两阶段搜索简单环：
-  // 阶段 1 优先完整搜完 3–7 元基本小环（确保六螺烯等大型稠环的每个 6 元苯环都不会被长路径步数截断）；
-  // 阶段 2 再搜索 8–10 元大环外周（覆盖薁 / [10] 轮烯等 10π 体系）。
+  // 两阶段DFS搜索3-10元简单环 + 第3阶段O(V+E) 2-core最短大环BFS（11-26元：轮烯/卟啉/酞菁等）
+  const evaluateRingPath = (path: number[]) => {
+    const key = [...path].sort((a, b) => a - b).join(',');
+    if (seenRingKeys.has(key)) return;
+    seenRingKeys.add(key);
+    const ringSet = new Set(path);
+    let piTotal = 0, conjugated = true, exoDoubleCount = 0, hasEmptyPOrbital = false;
+    for (const aid of path) {
+      const contrib = atomPiContribution(aid, ringSet);
+      if (contrib === null) { conjugated = false; break; }
+      if (contrib === 0) hasEmptyPOrbital = true;
+      piTotal += contrib;
+      const hasCrossConjExoDouble = (adj.get(aid) ?? []).some((ne) => {
+        if (ringSet.has(ne.to) || ne.bond.order < 2) return false;
+        const exoAtom = atomMap.get(ne.to);
+        if (!exoAtom) return false;
+        return exoAtom.atomic_num !== 6 ? true : (adj.get(ne.to)?.length ?? 0) <= 1;
+      });
+      if (hasCrossConjExoDouble) exoDoubleCount += 1;
+    }
+    const bondIds: number[] = [];
+    let hasInRingPiBond = false;
+    for (let i = 0; i < path.length; i++) {
+      const bd = bondByPair.get(`${path[i]}-${path[(i + 1) % path.length]}`);
+      if (bd) {
+        bondIds.push(bd.id);
+        if (bd.order >= 2 || bd.is_aromatic) hasInRingPiBond = true;
+      }
+    }
+    const hasFusedRingPiBond = hasInRingPiBond || path.some((aid) => (adj.get(aid) ?? []).some((e) => !ringSet.has(e.to) && (e.bond.order >= 2 || e.bond.is_aromatic) && ringBondIds.has(e.bond.id)));
+    if (!hasFusedRingPiBond && !hasEmptyPOrbital) conjugated = false;
+    let classification: HuckelRingClass = 'nonaromatic';
+    if (conjugated && piTotal >= 2) {
+      if ((piTotal - 2) % 4 === 0 && exoDoubleCount <= 1) classification = 'aromatic';
+      else if (piTotal % 4 === 0 && exoDoubleCount === 0) classification = path.length <= 7 ? 'antiaromatic' : 'nonaromatic';
+    }
+    rings.push({ atomIds: [...path], bondIds, size: path.length, piElectrons: conjugated ? piTotal : 0, classification });
+  };
   const runRingDfsPass = (minLen: number, maxLen: number, maxSteps: number) => {
     let dfsSteps = 0;
     for (const startId of ringCandidateIds) {
       if (dfsSteps >= maxSteps) break;
       const path: number[] = [startId];
       const inPath = new Set<number>([startId]);
-
       const dfs = (cur: number) => {
         if (++dfsSteps > maxSteps) return;
         for (const e of adj.get(cur) ?? []) {
           const nxt = e.to;
-          if (nxt === startId && path.length >= minLen) {
-            // 规范化环键（避免正反两遍重复记录）
-            const key = [...path].sort((a, b) => a - b).join(',');
-            if (!seenRingKeys.has(key)) {
-              seenRingKeys.add(key);
-              const ringSet = new Set(path);
-              let piTotal = 0;
-              let conjugated = true;
-              let exoDoubleCount = 0;
-              let hasEmptyPOrbital = false;
-              for (const aid of path) {
-                const contrib = atomPiContribution(aid, ringSet);
-                if (contrib === null) {
-                  conjugated = false;
-                  break;
-                }
-                if (contrib === 0) hasEmptyPOrbital = true;
-                piTotal += contrib;
-                const nbs = adj.get(aid) ?? [];
-                // 仅将真正的环外交叉共轭双键（C=O / C=S / C=N 醌类/内酯，或端基非环 =CH₂）计入 exoDoubleCount；
-                // 稠环芳烃（如六螺烯、菲、䓛、苯并芘）中属于相邻稠环的 C=C 共享/延伸双键不破坏该六元环的芳香性。
-                const hasCrossConjExoDouble = nbs.some((ne) => {
-                  if (ringSet.has(ne.to) || ne.bond.order < 2) return false;
-                  const exoAtom = atomMap.get(ne.to);
-                  if (!exoAtom) return false;
-                  if (exoAtom.atomic_num !== 6) return true; // C=O / C=S / C=N 等杂原子环外双键
-                  // 环外 C=C：仅当外侧碳为端基（度 <= 1，如 =CH2 富烯/亚甲基环己二烯）时视为交叉共轭
-                  return (adj.get(ne.to)?.length ?? 0) <= 1;
-                });
-                if (hasCrossConjExoDouble) {
-                  exoDoubleCount += 1;
-                }
-              }
-              const bondIds: number[] = [];
-              let hasInRingPiBond = false;
-              for (let i = 0; i < path.length; i++) {
-                const u = path[i];
-                const v = path[(i + 1) % path.length];
-                const bd = bondByPair.get(`${u}-${v}`);
-                if (bd) {
-                  bondIds.push(bd.id);
-                  if (bd.order >= 2 || bd.is_aromatic) hasInRingPiBond = true;
-                }
-              }
-              // 稠环芳烃/杂芳烃（如卵苯、咔唑中心五元环、三亚苯中心环）在特定 Kekulé 式下可能所有 C=C 双键
-              // 均落在相邻稠环内，但环碳本身仍通过相邻环内双键保持 sp² 杂化与连续 p 轨道共轭；
-              // 而纯饱和单键杂原子环（如 P4S3、P4、S5）既无环内 π 键也无相邻环内 π 键，绝非芳香环。
-              const hasFusedRingPiBond =
-                hasInRingPiBond ||
-                path.some((aid) =>
-                  (adj.get(aid) ?? []).some(
-                    (e) =>
-                      !ringSet.has(e.to) &&
-                      (e.bond.order >= 2 || e.bond.is_aromatic) &&
-                      ringBondIds.has(e.bond.id)
-                  )
-                );
-              if (!hasFusedRingPiBond && !hasEmptyPOrbital) {
-                conjugated = false;
-              }
-              let classification: HuckelRingClass = 'nonaromatic';
-              if (conjugated && piTotal >= 2) {
-                if ((piTotal - 2) % 4 === 0 && exoDoubleCount <= 1) {
-                  // 4n + 2：芳香性（仅排除明显离面大环与多环外双键交叉共轭体系）
-                  classification = 'aromatic';
-                } else if (piTotal % 4 === 0 && exoDoubleCount === 0) {
-                  // 4n：仅无环外双键破坏闭合回路的小平面环（<=7 元，如环丁二烯 4π、Cp+ 4π）为反芳香性；
-                  // 苯醌/DDQ/内酯等含环外双键的交叉共轭环归为 nonaromatic。
-                  classification = path.length <= 7 ? 'antiaromatic' : 'nonaromatic';
-                }
-              }
-              rings.push({
-                atomIds: [...path],
-                bondIds,
-                size: path.length,
-                piElectrons: conjugated ? piTotal : 0,
-                classification,
-              });
-            }
-            continue;
-          }
-          if (nxt <= startId || inPath.has(nxt)) continue;
-          if (path.length >= maxLen) continue;
-          if ((adj.get(nxt)?.length ?? 0) < 2) continue;
-          path.push(nxt);
-          inPath.add(nxt);
-          dfs(nxt);
-          path.pop();
-          inPath.delete(nxt);
+          if (nxt === startId && path.length >= minLen) { evaluateRingPath(path); continue; }
+          if (nxt <= startId || inPath.has(nxt) || path.length >= maxLen || (adj.get(nxt)?.length ?? 0) < 2) continue;
+          path.push(nxt); inPath.add(nxt); dfs(nxt); path.pop(); inPath.delete(nxt);
         }
       };
       dfs(startId);
     }
   };
-
   runRingDfsPass(3, 7, 12000);
   runRingDfsPass(8, 10, 4000);
-
+  // 阶段3：2-core中不属于3-8元小环的共价键（如[18]轮烯键、卟啉/酞菁C_α-C_meso桥键）求最短大环（11-26元）
+  const coreDeg = new Map<number, number>();
+  const inCore = new Set<number>();
+  const pruneQ: number[] = [];
+  for (const a of graph.atoms) {
+    if (a.atomic_num <= 1 || a.atomic_num > 18) continue;
+    const d = (adj.get(a.id) ?? []).filter((e) => { const z = atomMap.get(e.to)?.atomic_num ?? 0; return z > 1 && z <= 18; }).length;
+    coreDeg.set(a.id, d); inCore.add(a.id);
+    if (d <= 1) pruneQ.push(a.id);
+  }
+  while (pruneQ.length > 0) {
+    const u = pruneQ.pop()!;
+    if (!inCore.delete(u)) continue;
+    for (const e of adj.get(u) ?? []) {
+      if (!inCore.has(e.to)) continue;
+      const nd = (coreDeg.get(e.to) ?? 1) - 1;
+      coreDeg.set(e.to, nd);
+      if (nd <= 1) pruneQ.push(e.to);
+    }
+  }
+  const macroPaths: number[][] = [];
+  for (const b of graph.bonds) {
+    if (ringBondIds.has(b.id) || !inCore.has(b.from) || !inCore.has(b.to)) continue;
+    const prev = new Map<number, number>([[b.from, -1]]);
+    const dist = new Map<number, number>([[b.from, 0]]);
+    const bfsQ: number[] = [b.from];
+    let found = false;
+    while (bfsQ.length > 0 && !found) {
+      const cur = bfsQ.shift()!;
+      const cd = dist.get(cur)!;
+      if (cd >= 25) continue;
+      for (const e of adj.get(cur) ?? []) {
+        if (e.bond.id === b.id || !inCore.has(e.to) || dist.has(e.to)) continue;
+        dist.set(e.to, cd + 1); prev.set(e.to, cur);
+        if (e.to === b.to) { found = true; break; }
+        bfsQ.push(e.to);
+      }
+    }
+    if (found) {
+      const cyc: number[] = [];
+      let cur = b.to;
+      while (cur !== -1) { cyc.push(cur); cur = prev.get(cur) ?? -1; }
+      if (cyc.length >= 11 && cyc.length <= 26) {
+        macroPaths.push(cyc);
+        for (let i = 0; i < cyc.length; i++) {
+          const bd = bondByPair.get(`${cyc[i]}-${cyc[(i + 1) % cyc.length]}`);
+          if (bd) ringBondIds.add(bd.id);
+        }
+      }
+    }
+  }
+  for (const cyc of macroPaths) evaluateRingPath(cyc);
   return rings;
 }
 

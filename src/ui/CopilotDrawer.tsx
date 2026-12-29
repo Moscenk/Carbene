@@ -1908,11 +1908,7 @@ export const CopilotDrawer: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                           className="w-full px-2 py-1 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] hover:bg-[var(--cb-surface-alt)] text-left"
                         >
                           <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <span
-                              style={{ backgroundColor: dotColor }}
-                              className="w-1.5 h-1.5 rounded-full shrink-0"
-                            />
-                            <Wrench className="w-2.5 h-2.5 shrink-0 text-[var(--cb-ink-muted)]" />
+                            <Wrench className="w-2.5 h-2.5 shrink-0" style={{ color: dotColor }} />
                             <span className="truncate font-mono text-[var(--cb-ink)]">{tr.badge}</span>
                           </span>
                           {isOpen ? (

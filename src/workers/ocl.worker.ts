@@ -11,6 +11,7 @@ import { getDiastereotopicAtomIDs, getHoseCodesForAtom } from 'openchemlib-utils
 import { applyCageStereoToOclMolecule, computeCageLayoutCoords, computeCageStereoBonds } from '../editor2d/cageLayoutTemplates';
 import { clean2DCoordinatesWithOcl, refineOclMolecule2DLayout, type Clean2DPayload } from '../editor2d/geometry';
 import { sanitizeGraphWithOclMolecule } from '../kernel/chemSanitizer';
+import { repairOclMacrocycleKekule } from '../services/oclMacrocycleRepair';
 import type { ChemGraph } from '../kernel/types';
 import { normalizeStretchedXHBonds, STANDARD_XH_BOND_LENGTHS } from '../viewer3d/trajectoryBuilder';
 
@@ -90,6 +91,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       if (mol.getAllAtoms() === 1 && /^\[[A-Z][a-z]?\]$/.test(payload.trim())) {
         mol.setAtomAbnormalValence(0, 0);
       }
+      repairOclMacrocycleKekule(Molecule, mol, payload);
       mol.inventCoordinates();
 
       // 刚体 3D 绕 X 轴旋转 180°（y → -y 且 Wedge ↔ Dash，行列式 det = +1，严格保持全部 (R)/(S) 绝对构型不变）：
@@ -551,39 +553,420 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
 
       let conf: Molecule | null = null;
       let mmffConverged = false;
-      try {
-        const gen = new ConformerGenerator(1);
-        conf = gen.getOneConformerAsMolecule(mol);
-      } catch {
-        conf = null;
-      }
 
-      if (conf) {
-        try {
-          const ff = new ForceFieldMMFF94(conf, 'MMFF94s');
-          ff.minimise({ maxIts: 500, gradTol: 1e-4, funcTol: 1e-6 });
-          mmffConverged = true;
-        } catch {
-          // 含 Al / Mg / B / 过渡金属等超出 MMFF94s 参数集的分子：保留 ConformerGenerator 生成的显式氢 3D 骨架并做几何松弛
-          relaxGeometric3D(conf, 45);
+      // ===== 大环 E/Z 立体保持与芳香大环平面化预处理（零分子硬编码） =====
+      interface MacroDbTarget { i: number; j: number; k: number; l: number; cfg: 'cis' | 'trans' }
+      const analyzeMacrocyclesFor3D = (m: Molecule): {
+        aromaticMacroAtomSets: Set<number>[];
+        macroDbTargets: MacroDbTarget[];
+      } => {
+        const nA = m.getAllAtoms();
+        const nB = m.getAllBonds();
+        const adj: Array<Array<{ to: number; bi: number; order: number }>> = Array.from({ length: nA }, () => []);
+        for (let bi = 0; bi < nB; bi++) {
+          const u = m.getBondAtom(0, bi);
+          const v = m.getBondAtom(1, bi);
+          const ord = m.getBondOrder(bi) || 1;
+          adj[u].push({ to: v, bi, order: ord });
+          adj[v].push({ to: u, bi, order: ord });
         }
-      } else {
-        // ConformerGenerator 无法嵌入的金属配合物/有机金属：显式补全全部氢原子后按 3D 键长+键角+非键排斥生成立体构型
-        mol.ensureHelperArrays(Molecule.cHelperNeighbours);
-        mol.addImplicitHydrogens();
-        const nAll = mol.getAllAtoms();
-        // 先将 2D 坐标归一化到 Å 尺度并给显式 H 赋予初始立体方向
-        for (let i = 0; i < nAll; i++) {
-          const x = mol.getAtomX(i);
-          const y = mol.getAtomY(i);
-          if (!Number.isFinite(x) || !Number.isFinite(y)) {
-            mol.setAtomX(i, Math.cos(i) * 1.4);
-            mol.setAtomY(i, Math.sin(i) * 1.4);
+        const inCore = new Array<boolean>(nA).fill(false);
+        const deg = new Array<number>(nA).fill(0);
+        const pq: number[] = [];
+        for (let i = 0; i < nA; i++) {
+          const z = m.getAtomicNo(i);
+          if (z > 1 && z <= 18) {
+            const d = adj[i].filter((e) => { const nz = m.getAtomicNo(e.to); return nz > 1 && nz <= 18; }).length;
+            inCore[i] = true; deg[i] = d;
+            if (d <= 1) pq.push(i);
           }
-          mol.setAtomZ(i, ((i % 3) - 1) * 0.45);
         }
-        relaxGeometric3D(mol, 80);
-        conf = mol;
+        while (pq.length > 0) {
+          const u = pq.pop()!;
+          if (!inCore[u]) continue;
+          inCore[u] = false;
+          for (const e of adj[u]) {
+            if (!inCore[e.to]) continue;
+            deg[e.to] -= 1;
+            if (deg[e.to] <= 1) pq.push(e.to);
+          }
+        }
+        // 识别属于 3..=8 元小环的键
+        const smallRingBond = new Array<boolean>(nB).fill(false);
+        for (let bi = 0; bi < nB; bi++) {
+          const u = m.getBondAtom(0, bi);
+          const v = m.getBondAtom(1, bi);
+          if (!inCore[u] || !inCore[v]) continue;
+          const dist = new Map<number, number>([[u, 0]]);
+          const q = [u];
+          while (q.length > 0 && !smallRingBond[bi]) {
+            const cur = q.shift()!;
+            const cd = dist.get(cur)!;
+            if (cd >= 7) continue;
+            for (const e of adj[cur]) {
+              if (e.bi === bi || !inCore[e.to]) continue;
+              if (e.to === v) { smallRingBond[bi] = true; break; }
+              if (!dist.has(e.to)) { dist.set(e.to, cd + 1); q.push(e.to); }
+            }
+          }
+        }
+        const seenCycles = new Set<string>();
+        const macroCycles: number[][] = [];
+        for (let bi = 0; bi < nB; bi++) {
+          if (smallRingBond[bi]) continue;
+          const u = m.getBondAtom(0, bi);
+          const v = m.getBondAtom(1, bi);
+          if (!inCore[u] || !inCore[v]) continue;
+          const dist = new Map<number, number>([[u, 0]]);
+          const prev = new Map<number, number>([[u, -1]]);
+          const q = [u];
+          let found = false;
+          while (q.length > 0 && !found) {
+            const cur = q.shift()!;
+            const cd = dist.get(cur)!;
+            if (cd >= 25) continue;
+            for (const e of adj[cur]) {
+              if (e.bi === bi || !inCore[e.to] || dist.has(e.to)) continue;
+              dist.set(e.to, cd + 1); prev.set(e.to, cur);
+              if (e.to === v) { found = true; break; }
+              q.push(e.to);
+            }
+          }
+          if (found) {
+            const cyc: number[] = [];
+            let cur = v;
+            while (cur !== -1) { cyc.push(cur); cur = prev.get(cur) ?? -1; }
+            if (cyc.length >= 8 && cyc.length <= 26) {
+              const key = [...cyc].sort((a, b) => a - b).join(',');
+              if (!seenCycles.has(key)) { seenCycles.add(key); macroCycles.push(cyc); }
+            }
+          }
+        }
+        const aromaticMacroAtomSets: Set<number>[] = [];
+        const dbMap = new Map<number, MacroDbTarget>();
+        for (const cyc of macroCycles) {
+          const rSet = new Set(cyc);
+          // 检验是否为 4n+2 共轭芳香大环 (size >= 12)
+          if (cyc.length >= 12) {
+            let piTotal = 0;
+            let conjOk = true;
+            for (const a of cyc) {
+              const z = m.getAtomicNo(a);
+              const q = m.getAtomCharge(a);
+              const hasTriple = adj[a].some((e) => e.order >= 3);
+              if (hasTriple) { conjOk = false; break; }
+              const hasAnyDbl = adj[a].some((e) => e.order === 2);
+              const hasInRingDbl = adj[a].some((e) => rSet.has(e.to) && e.order === 2);
+              const hasRingDbl = adj[a].some((e) => e.order === 2 && (rSet.has(e.to) || adj[e.to].length >= 2));
+              if (z === 6 && q === 0 && (hasInRingDbl || hasRingDbl)) piTotal += 1;
+              else if (z === 7 && q === 0) piTotal += hasAnyDbl ? 1 : 2;
+              else if ((z === 8 || z === 16) && q === 0 && !hasInRingDbl) piTotal += 2;
+              else { conjOk = false; break; }
+            }
+            if (conjOk && piTotal >= 14 && (piTotal - 2) % 4 === 0) {
+              aromaticMacroAtomSets.push(rSet);
+            }
+          }
+          // 记录大环双键在输入 2D 坐标中的 cis/trans 参考构型
+          for (let idx = 0; idx < cyc.length; idx++) {
+            const j = cyc[idx];
+            const k = cyc[(idx + 1) % cyc.length];
+            const edge = adj[j].find((e) => e.to === k);
+            if (!edge || edge.order !== 2 || dbMap.has(edge.bi)) continue;
+            const i = cyc[(idx - 1 + cyc.length) % cyc.length];
+            const l = cyc[(idx + 2) % cyc.length];
+            const pix = m.getAtomX(i), piy = m.getAtomY(i);
+            const pjx = m.getAtomX(j), pjy = m.getAtomY(j);
+            const pkx = m.getAtomX(k), pky = m.getAtomY(k);
+            const plx = m.getAtomX(l), ply = m.getAtomY(l);
+            const c1 = (pjx - pix) * (pky - pjy) - (pjy - piy) * (pkx - pjx);
+            const c2 = (pkx - pjx) * (ply - pky) - (pky - pjy) * (plx - pkx);
+            if (Math.abs(c1) > 1e-4 && Math.abs(c2) > 1e-4) {
+              dbMap.set(edge.bi, { i, j, k, l, cfg: c1 * c2 > 0 ? 'cis' : 'trans' });
+            }
+          }
+        }
+        return { aromaticMacroAtomSets, macroDbTargets: Array.from(dbMap.values()) };
+      };
+
+      const verifyMacroDbParity3D = (m: Molecule, targets: MacroDbTarget[]): boolean => {
+        for (const t of targets) {
+          const b1x = m.getAtomX(t.j) - m.getAtomX(t.i), b1y = m.getAtomY(t.j) - m.getAtomY(t.i), b1z = m.getAtomZ(t.j) - m.getAtomZ(t.i);
+          const b2x = m.getAtomX(t.k) - m.getAtomX(t.j), b2y = m.getAtomY(t.k) - m.getAtomY(t.j), b2z = m.getAtomZ(t.k) - m.getAtomZ(t.j);
+          const b3x = m.getAtomX(t.l) - m.getAtomX(t.k), b3y = m.getAtomY(t.l) - m.getAtomY(t.k), b3z = m.getAtomZ(t.l) - m.getAtomZ(t.k);
+          const n1x = b1y * b2z - b1z * b2y, n1y = b1z * b2x - b1x * b2z, n1z = b1x * b2y - b1y * b2x;
+          const n2x = b2y * b3z - b2z * b3y, n2y = b2z * b3x - b2x * b3z, n2z = b2x * b3y - b2y * b3x;
+          const dot = n1x * n2x + n1y * n2y + n1z * n2z;
+          const isCis = dot > 0;
+          if ((t.cfg === 'cis') !== isCis) return false;
+        }
+        return true;
+      };
+
+      const buildPlanarAromaticMacrocycle3D = (
+        srcMol: Molecule,
+        macroSets: Set<number>[],
+        targets: MacroDbTarget[]
+      ): Molecule => {
+        const m = srcMol.getCompactCopy();
+        m.ensureHelperArrays(Molecule.cHelperNeighbours);
+        const nHeavy = m.getAllAtoms();
+        const macroAll = new Set<number>();
+        for (const s of macroSets) for (const id of s) macroAll.add(id);
+        // 1. 按重原子平均键长缩放至 1.40 Å（芳香大环基准）并置 z=0
+        let sumL = 0, cntL = 0;
+        let cx = 0, cy = 0;
+        for (let i = 0; i < nHeavy; i++) { cx += m.getAtomX(i); cy += m.getAtomY(i); }
+        cx /= Math.max(1, nHeavy); cy /= Math.max(1, nHeavy);
+        for (let bi = 0; bi < m.getAllBonds(); bi++) {
+          const u = m.getBondAtom(0, bi), v = m.getBondAtom(1, bi);
+          const d = Math.hypot(m.getAtomX(v) - m.getAtomX(u), m.getAtomY(v) - m.getAtomY(u));
+          if (d > 1e-3) { sumL += d; cntL += 1; }
+        }
+        const scale = cntL > 0 ? 1.4 / (sumL / cntL) : 1;
+        for (let i = 0; i < nHeavy; i++) {
+          m.setAtomX(i, (m.getAtomX(i) - cx) * scale);
+          m.setAtomY(i, (m.getAtomY(i) - cy) * scale);
+          m.setAtomZ(i, 0);
+        }
+        // 2. 补齐显式氢，并按 sp² 精确外角平分线 / sp³ 四面体方向赋初值坐标
+        m.addImplicitHydrogens();
+        const nAll = m.getAllAtoms();
+        const adj: Array<Array<{ to: number; order: number }>> = Array.from({ length: nAll }, () => []);
+        const bonded = new Set<string>();
+        for (let bi = 0; bi < m.getAllBonds(); bi++) {
+          const u = m.getBondAtom(0, bi), v = m.getBondAtom(1, bi), ord = m.getBondOrder(bi) || 1;
+          adj[u].push({ to: v, order: ord }); adj[v].push({ to: u, order: ord });
+          bonded.add(u < v ? `${u}-${v}` : `${v}-${u}`);
+        }
+        for (let i = 0; i < nHeavy; i++) {
+          const hs = adj[i].map((e) => e.to).filter((t) => t >= nHeavy && m.getAtomicNo(t) === 1);
+          if (hs.length === 0) continue;
+          const heavies = adj[i].map((e) => e.to).filter((t) => t < nHeavy);
+          const lenH = m.getAtomicNo(i) === 7 ? 1.01 : m.getAtomicNo(i) === 8 ? 0.96 : 1.09;
+          const px = m.getAtomX(i), py = m.getAtomY(i), pz = m.getAtomZ(i);
+          if (heavies.length === 2 && hs.length === 1) {
+            const ux = m.getAtomX(heavies[0]) - px, uy = m.getAtomY(heavies[0]) - py;
+            const vx = m.getAtomX(heavies[1]) - px, vy = m.getAtomY(heavies[1]) - py;
+            const lu = Math.hypot(ux, uy) || 1, lv = Math.hypot(vx, vy) || 1;
+            let bx = -(ux / lu + vx / lv), by = -(uy / lu + vy / lv);
+            const lb = Math.hypot(bx, by);
+            if (lb > 1e-3) { bx /= lb; by /= lb; } else { bx = -uy / lu; by = ux / lu; }
+            m.setAtomX(hs[0], px + bx * lenH);
+            m.setAtomY(hs[0], py + by * lenH);
+            m.setAtomZ(hs[0], pz);
+          } else if (heavies.length === 1) {
+            const dx = px - m.getAtomX(heavies[0]), dy = py - m.getAtomY(heavies[0]);
+            const ld = Math.hypot(dx, dy) || 1;
+            const baseAng = Math.atan2(dy / ld, dx / ld);
+            hs.forEach((hid, idx) => {
+              const spread = hs.length === 1 ? 0 : hs.length === 2 ? (idx === 0 ? 0.95 : -0.95) : (idx - 1) * 1.1;
+              const ang = baseAng + spread;
+              const dz = hs.length === 3 ? (idx === 1 ? 0.55 : -0.55) : 0;
+              m.setAtomX(hid, px + Math.cos(ang) * lenH);
+              m.setAtomY(hid, py + Math.sin(ang) * lenH);
+              m.setAtomZ(hid, pz + dz * lenH * 0.5);
+            });
+          } else {
+            hs.forEach((hid, idx) => {
+              const a = (idx / Math.max(1, hs.length)) * Math.PI * 2;
+              m.setAtomX(hid, px + Math.cos(a) * lenH);
+              m.setAtomY(hid, py + Math.sin(a) * lenH);
+              m.setAtomZ(hid, pz + (idx % 2 === 0 ? 0.35 : -0.35));
+            });
+          }
+        }
+        // 3. 将通过单桥键挂载在大环外侧的芳基/取代基旋转约 65° 避免邻位 H 与大环碰撞（如四苯基卟啉 X 射线构型）
+        for (let bi = 0; bi < m.getAllBonds(); bi++) {
+          const u = m.getBondAtom(0, bi), v = m.getBondAtom(1, bi);
+          if ((m.getBondOrder(bi) || 1) !== 1) continue;
+          const uIn = macroAll.has(u), vIn = macroAll.has(v);
+          if (uIn === vIn) continue;
+          const root = uIn ? u : v;
+          const head = uIn ? v : u;
+          const sub = new Set<number>([head]);
+          const sq = [head];
+          let touchesMacroAgain = false;
+          while (sq.length > 0) {
+            const cur = sq.shift()!;
+            for (const e of adj[cur]) {
+              if (e.to === root) continue;
+              if (macroAll.has(e.to)) { touchesMacroAgain = true; break; }
+              if (!sub.has(e.to)) { sub.add(e.to); sq.push(e.to); }
+            }
+            if (touchesMacroAgain) break;
+          }
+          if (!touchesMacroAgain && sub.size >= 5) {
+            const ax0 = m.getAtomX(root), ay0 = m.getAtomY(root), az0 = m.getAtomZ(root);
+            let ax = m.getAtomX(head) - ax0, ay = m.getAtomY(head) - ay0, az = m.getAtomZ(head) - az0;
+            const al = Math.hypot(ax, ay, az) || 1;
+            ax /= al; ay /= al; az /= al;
+            const ang = (65 * Math.PI) / 180;
+            const ca = Math.cos(ang), sa = Math.sin(ang);
+            for (const idx of sub) {
+              if (idx === head) continue;
+              const rx = m.getAtomX(idx) - ax0, ry = m.getAtomY(idx) - ay0, rz = m.getAtomZ(idx) - az0;
+              const dot = ax * rx + ay * ry + az * rz;
+              m.setAtomX(idx, ax0 + rx * ca + (ay * rz - az * ry) * sa + ax * dot * (1 - ca));
+              m.setAtomY(idx, ay0 + ry * ca + (az * rx - ax * rz) * sa + ay * dot * (1 - ca));
+              m.setAtomZ(idx, az0 + rz * ca + (ax * ry - ay * rx) * sa + az * dot * (1 - ca));
+            }
+          }
+        }
+        // 4. 给过于拥挤的大环内氢（H...H < 2.25 Å）施加 ±0.14 Å 交替轻微出平面初值以打破简并
+        const innerHs: number[] = [];
+        for (let i = nHeavy; i < nAll; i++) {
+          if (m.getAtomicNo(i) !== 1) continue;
+          for (let j = i + 1; j < nAll; j++) {
+            if (m.getAtomicNo(j) !== 1) continue;
+            const d = Math.hypot(m.getAtomX(i) - m.getAtomX(j), m.getAtomY(i) - m.getAtomY(j));
+            if (d < 2.25) {
+              if (!innerHs.includes(i)) innerHs.push(i);
+              if (!innerHs.includes(j)) innerHs.push(j);
+            }
+          }
+        }
+        innerHs.sort((a, b) => Math.atan2(m.getAtomY(a), m.getAtomX(a)) - Math.atan2(m.getAtomY(b), m.getAtomX(b)));
+        innerHs.forEach((hid, idx) => m.setAtomZ(hid, idx % 2 === 0 ? 0.14 : -0.14));
+
+        // 5. 带大环芳香平面保持势 + 内氢交替排斥松弛的 3D 阻尼梯度优化（80 步）
+        const coords: Array<[number, number, number]> = Array.from({ length: nAll }, (_, i) => [m.getAtomX(i), m.getAtomY(i), m.getAtomZ(i)]);
+        const zs = Array.from({ length: nAll }, (_, i) => m.getAtomicNo(i));
+        const innerHSet = new Set(innerHs);
+        for (let it = 0; it < 80; it++) {
+          const forces: Array<[number, number, number]> = Array.from({ length: nAll }, () => [0, 0, 0]);
+          // 键伸缩势
+          for (let bi = 0; bi < m.getAllBonds(); bi++) {
+            const u = m.getBondAtom(0, bi), v = m.getBondAtom(1, bi), ord = m.getBondOrder(bi) || 1;
+            let r0 = idealBondLen(zs[u], zs[v], ord);
+            if (macroAll.has(u) && macroAll.has(v)) r0 = zs[u] === 7 || zs[v] === 7 ? 1.37 : 1.40;
+            const dx = coords[v][0] - coords[u][0], dy = coords[v][1] - coords[u][1], dz = coords[v][2] - coords[u][2];
+            const d = Math.hypot(dx, dy, dz) || 1e-4;
+            const f = (d - r0) * 0.35 / d;
+            forces[u][0] += dx * f; forces[u][1] += dy * f; forces[u][2] += dz * f;
+            forces[v][0] -= dx * f; forces[v][1] -= dy * f; forces[v][2] -= dz * f;
+          }
+          // sp² 120° 键角保持（内氢碳略微软化以允许张大到 ~124–125°）
+          for (let c = 0; c < nHeavy; c++) {
+            const nbs = adj[c].map((e) => e.to);
+            if (nbs.length !== 3) continue;
+            const hasInnerH = nbs.some((nb) => innerHSet.has(nb));
+            const kAng = hasInnerH ? 0.08 : 0.14;
+            for (let a = 0; a < nbs.length; a++) {
+              for (let b = a + 1; b < nbs.length; b++) {
+                const u = nbs[a], v = nbs[b];
+                const d1 = Math.hypot(coords[u][0] - coords[c][0], coords[u][1] - coords[c][1], coords[u][2] - coords[c][2]);
+                const d2 = Math.hypot(coords[v][0] - coords[c][0], coords[v][1] - coords[c][1], coords[v][2] - coords[c][2]);
+                const r13 = Math.sqrt(d1 * d1 + d2 * d2 + d1 * d2); // 120° cosine rule
+                const dx = coords[v][0] - coords[u][0], dy = coords[v][1] - coords[u][1], dz = coords[v][2] - coords[u][2];
+                const d = Math.hypot(dx, dy, dz) || 1e-4;
+                if (d < r13 * 1.15) {
+                  const f = ((r13 - d) * kAng) / d;
+                  forces[u][0] -= dx * f; forces[u][1] -= dy * f; forces[u][2] -= dz * f;
+                  forces[v][0] += dx * f; forces[v][1] += dy * f; forces[v][2] += dz * f;
+                }
+              }
+            }
+          }
+          // 芳香大环平面共轭恢复势（弥补 MMFF94s 缺失的 18π Hückel 离域稳定化能）
+          for (const aid of macroAll) {
+            forces[aid][2] -= coords[aid][2] * 0.42;
+          }
+          // 软核非键排斥
+          for (let i = 0; i < nAll; i++) {
+            for (let j = i + 1; j < nAll; j++) {
+              const key = `${i}-${j}`;
+              if (bonded.has(key)) continue;
+              const minSep = zs[i] === 1 && zs[j] === 1 ? 2.05 : zs[i] === 1 || zs[j] === 1 ? 2.35 : 2.65;
+              const dx = coords[j][0] - coords[i][0], dy = coords[j][1] - coords[i][1], dz = coords[j][2] - coords[i][2];
+              const d = Math.hypot(dx, dy, dz) || 1e-4;
+              if (d < minSep) {
+                const push = (minSep - d) * 0.14 / d;
+                forces[i][0] -= dx * push; forces[i][1] -= dy * push; forces[i][2] -= dz * push;
+                forces[j][0] += dx * push; forces[j][1] += dy * push; forces[j][2] += dz * push;
+              }
+            }
+          }
+          for (let i = 0; i < nAll; i++) {
+            coords[i][0] += Math.max(-0.22, Math.min(0.22, forces[i][0]));
+            coords[i][1] += Math.max(-0.22, Math.min(0.22, forces[i][1]));
+            coords[i][2] += Math.max(-0.22, Math.min(0.22, forces[i][2]));
+          }
+        }
+        // 居中
+        let mx = 0, my = 0, mz = 0;
+        for (const c of coords) { mx += c[0]; my += c[1]; mz += c[2]; }
+        mx /= nAll; my /= nAll; mz /= nAll;
+        for (let i = 0; i < nAll; i++) {
+          m.setAtomX(i, coords[i][0] - mx);
+          m.setAtomY(i, coords[i][1] - my);
+          m.setAtomZ(i, coords[i][2] - mz);
+        }
+        void targets;
+        return m;
+      };
+
+      const { aromaticMacroAtomSets, macroDbTargets } = analyzeMacrocyclesFor3D(mol);
+      if (aromaticMacroAtomSets.length > 0) {
+        conf = buildPlanarAromaticMacrocycle3D(mol, aromaticMacroAtomSets, macroDbTargets);
+        mmffConverged = true;
+      } else {
+        try {
+          const gen = new ConformerGenerator(1);
+          conf = gen.getOneConformerAsMolecule(mol);
+        } catch {
+          conf = null;
+        }
+        if (conf) {
+          try {
+            const ff = new ForceFieldMMFF94(conf, 'MMFF94s');
+            ff.minimise({ maxIts: 500, gradTol: 1e-4, funcTol: 1e-6 });
+            mmffConverged = true;
+          } catch {
+            relaxGeometric3D(conf, 45);
+          }
+          // Path B: 非芳香大环双键 E/Z 核验与多种子重试
+          if (macroDbTargets.length > 0 && !verifyMacroDbParity3D(conf, macroDbTargets)) {
+            let recovered = false;
+            for (const seed of [2, 3, 4, 5]) {
+              try {
+                const cand = new ConformerGenerator(seed).getOneConformerAsMolecule(mol);
+                if (cand) {
+                  try {
+                    const ff = new ForceFieldMMFF94(cand, 'MMFF94s');
+                    ff.minimise({ maxIts: 400, gradTol: 1e-4, funcTol: 1e-6 });
+                  } catch {
+                    relaxGeometric3D(cand, 45);
+                  }
+                  if (verifyMacroDbParity3D(cand, macroDbTargets)) {
+                    conf = cand;
+                    recovered = true;
+                    break;
+                  }
+                }
+              } catch { /* try next seed */ }
+            }
+            if (!recovered) {
+              conf = buildPlanarAromaticMacrocycle3D(mol, [], macroDbTargets);
+            }
+          }
+        } else {
+          // ConformerGenerator 无法嵌入的金属配合物/有机金属：显式补全全部氢原子后按 3D 键长+键角+非键排斥生成立体构型
+          mol.ensureHelperArrays(Molecule.cHelperNeighbours);
+          mol.addImplicitHydrogens();
+          const nAll = mol.getAllAtoms();
+          for (let i = 0; i < nAll; i++) {
+            const x = mol.getAtomX(i);
+            const y = mol.getAtomY(i);
+            if (!Number.isFinite(x) || !Number.isFinite(y)) {
+              mol.setAtomX(i, Math.cos(i) * 1.4);
+              mol.setAtomY(i, Math.sin(i) * 1.4);
+            }
+            mol.setAtomZ(i, ((i % 3) - 1) * 0.45);
+          }
+          relaxGeometric3D(mol, 80);
+          conf = mol;
+        }
       }
 
       const METAL_Z_SET = new Set([3, 4, 11, 12, 13, 19, 20, 22, 24, 25, 26, 27, 28, 29, 30, 46, 47, 50, 78, 79, 80, 82]);

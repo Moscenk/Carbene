@@ -762,6 +762,7 @@ export interface WorkspaceState {
 
   // 3D 与 L3 xTB 状态
   active3DSdf: string;
+  active3DTargetKey: string | null;
   active3DSource: 'MMFF94s' | 'GFN2-xTB' | 'GFN-FF' | 'Web-UFF/EEQ' | null;
   active3DError: string | null;
   /** 当前在多功能查看器中查看的瞬态反应中间体（非画布持久节点） */
@@ -2221,6 +2222,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   textScale: initialThemePersisted.textScale ?? 1,
 
   active3DSdf: '',
+  active3DTargetKey: null,
   active3DSource: null,
   active3DError: null,
   inspectedIntermediate: null,
@@ -10325,7 +10327,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       ? { title: inspectedIntermediate.title, graph: inspectedIntermediate.graph }
       : doc.nodes.find((n) => n.id === activeNodeId);
     if (!target || target.graph.atoms.length === 0) {
-      set({ active3DSdf: '', active3DSource: null, active3DError: null, is3DLoading: false });
+      set({ active3DSdf: '', active3DTargetKey: null, active3DSource: null, active3DError: null, is3DLoading: false });
       return;
     }
 
@@ -10334,6 +10336,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (target.graph.atoms.every((a) => a.atomic_num <= 0)) {
       set({
         active3DSdf: '',
+        active3DTargetKey: null,
         active3DSource: null,
         active3DError: null,
         is3DLoading: false,
@@ -10345,6 +10348,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (target.graph.sdf_3d && target.graph.sdf_3d.includes('V2000')) {
       set({
         active3DSdf: target.graph.sdf_3d,
+        active3DTargetKey: targetKey,
         active3DSource: isTauriRuntime() ? 'GFN2-xTB' : 'Web-UFF/EEQ',
         active3DError: null,
         is3DLoading: false,
@@ -10357,6 +10361,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!hasImplicitH && target.graph.atoms.every((a) => a.pos_3d !== null)) {
       set({
         active3DSdf: exportV2000Molfile(target.graph, target.title),
+        active3DTargetKey: targetKey,
         active3DSource: isTauriRuntime() ? 'GFN2-xTB' : 'Web-UFF/EEQ',
         active3DError: null,
         is3DLoading: false,
@@ -10364,7 +10369,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
-    set({ active3DSdf: '', active3DSource: null, is3DLoading: true, active3DError: null });
+    set({ active3DSdf: '', active3DTargetKey: null, active3DSource: null, is3DLoading: true, active3DError: null });
     try {
       const mol2d = exportV2000Molfile(target.graph, target.title);
       const sdf3d = await molfileTo3DSdfWorker(mol2d);
@@ -10375,6 +10380,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (jobId !== latest3DJobId || latestKey !== targetKey) return;
       set({
         active3DSdf: sdf3d,
+        active3DTargetKey: targetKey,
         active3DSource: 'MMFF94s',
         active3DError: null,
         is3DLoading: false,
@@ -10387,6 +10393,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (jobId !== latest3DJobId || latestKey !== targetKey) return;
       set({
         active3DSdf: '',
+        active3DTargetKey: null,
         active3DSource: null,
         active3DError: err instanceof Error ? err.message : String(err),
         is3DLoading: false,

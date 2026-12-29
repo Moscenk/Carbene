@@ -2130,3 +2130,17 @@ svg.lucide[class*='cb-tier-'] {
 :root[data-theme-mode='dark'] .cb-btn-kinetics-solid svg.lucide {
   stroke: url(#cb-ig-ink) !important;
 }
+
+/* v1.6.0 移动端触控热区自适应：仅 coarse pointer（触屏）放大到 >= 40×40 px，不影响桌面端紧凑排版 */
+.cb-touch-state-label {
+  display: none;
+}
+@media (pointer: coarse) {
+  .cb-touch-target {
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  .cb-touch-state-label {
+    display: inline-block;
+  }
+}

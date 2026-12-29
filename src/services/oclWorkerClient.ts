@@ -38,14 +38,16 @@ function getWorker(): Worker {
 }
 
 async function smilesTo2DMolfileMainThread(smiles: string): Promise<string> {
-  const [{ Molecule }, { refineOclMolecule2DLayout }] = await Promise.all([
+  const [{ Molecule }, { refineOclMolecule2DLayout }, { repairOclMacrocycleKekule }] = await Promise.all([
     import('openchemlib'),
     import('../editor2d/geometry'),
+    import('./oclMacrocycleRepair'),
   ]);
   const mol = Molecule.fromSmiles(smiles);
   if (mol && mol.getAllAtoms() === 1 && /^\[[A-Z][a-z]?\]$/.test(smiles.trim())) {
     mol.setAtomAbnormalValence(0, 0);
   }
+  if (mol) repairOclMacrocycleKekule(Molecule, mol, smiles);
   mol.inventCoordinates();
   refineOclMolecule2DLayout(Molecule, mol);
   return mol.toMolfile();

@@ -83,6 +83,7 @@ fn build_force_field_terms(
     graph: &ChemGraph,
     topo: &MolTopology,
     rings: &crate::rings::RingInfo,
+    seed_2d: Option<&[[f64; 2]]>,
 ) -> ForceFieldTerms {
     let n = graph.atoms.len();
     let atomic_nums: Vec<u8> = graph.atoms.iter().map(|a| a.atomic_num).collect();
@@ -155,6 +156,28 @@ fn build_force_field_terms(
         );
     }
 
+    // 预索引大环双键（ringSize >= 8）及其所属环内邻接原子，供从 2D 坐标推断 E/Z 锁定势
+    let mut macro_db_neighbors: HashMap<u32, (usize, usize, bool)> = HashMap::new();
+    for (r_idx, r) in rings.rings.iter().enumerate() {
+        if r.len() < 8 {
+            continue;
+        }
+        let is_arom_macro = rings.ring_is_aromatic.get(r_idx).copied().unwrap_or(false) && r.len() >= 12;
+        for pos_i in 0..r.len() {
+            let j = r[pos_i];
+            let k = r[(pos_i + 1) % r.len()];
+            let Some(edge) = topo.neighbors(j).iter().find(|e| e.to == k) else {
+                continue;
+            };
+            if edge.order == 2 {
+                let i = r[(pos_i + r.len() - 1) % r.len()];
+                let l = r[(pos_i + 2) % r.len()];
+                let bid = graph.bonds[edge.bond_idx].id;
+                macro_db_neighbors.entry(bid).or_insert((i, l, is_arom_macro));
+            }
+        }
+    }
+
     // 二面角扭转项（每个内部键取一对代表性扭转四元组以保持势能均衡）
     let mut torsion_terms: Vec<TorsionTerm> = Vec::new();
     for b in &graph.bonds {
@@ -197,8 +220,9 @@ fn build_force_field_terms(
         let norm = 1.0 / (pairs.len() as f64);
 
         if b.order == 2 || both_arom {
-            // 双键/芳环：强 2 重共面势 E = 0.5 * V * (1 - cos(2*phi))
-            let barrier = if both_arom { 10.0 } else { 14.0 } * norm;
+            // 双键/芳环：强 2 重共面势 E = 0.5 * V * (1 - cos(2*phi))；芳香大环增强至 18.0 防止 MMFF/UFF 式弯曲折叠
+            let is_arom_macro_bond = macro_db_neighbors.get(&b.id).map(|x| x.2).unwrap_or(false);
+            let barrier = if is_arom_macro_bond { 18.0 } else if both_arom { 10.0 } else { 14.0 } * norm;
             for &(i, l) in &pairs {
                 torsion_terms.push(TorsionTerm {
                     i,
@@ -211,8 +235,10 @@ fn build_force_field_terms(
                 });
             }
             // 若显式标注顺反构型，优先使用 ref_from / ref_to（否则取最高原子序数参考对）加 1 重势锁定 Cis/Trans
+            let mut locked_explicit = false;
             if let Some(&(cfg, ref_i, ref_l)) = db_stereo_map.get(&b.id) {
                 if matches!(cfg, DoubleBondConfig::Cis | DoubleBondConfig::Trans) {
+                    locked_explicit = true;
                     let chosen = match (ref_i, ref_l) {
                         (Some(ri), Some(rl)) if ri != k && rl != j && ri != rl => Some((ri, rl)),
                         _ => pairs
@@ -235,6 +261,29 @@ fn build_force_field_terms(
                             period: 1.0,
                             sign,
                         });
+                    }
+                }
+            }
+            // 大环双键若无显式顺反标记，则直接从 2D 参考坐标推断 cis/trans 并施加 1 重锁定势（修复 [18]轮烯 3Z+6E 错排）
+            if !locked_explicit && b.order == 2 {
+                if let (Some(&(i_ref, l_ref, _)), Some(s2)) = (macro_db_neighbors.get(&b.id), seed_2d) {
+                    if i_ref < s2.len() && j < s2.len() && k < s2.len() && l_ref < s2.len() {
+                        let c1 = (s2[j][0] - s2[i_ref][0]) * (s2[k][1] - s2[j][1])
+                            - (s2[j][1] - s2[i_ref][1]) * (s2[k][0] - s2[j][0]);
+                        let c2 = (s2[k][0] - s2[j][0]) * (s2[l_ref][1] - s2[k][1])
+                            - (s2[k][1] - s2[j][1]) * (s2[l_ref][0] - s2[k][0]);
+                        if c1.abs() > 1e-4 && c2.abs() > 1e-4 {
+                            let sign = if c1 * c2 > 0.0 { -1.0 } else { 1.0 };
+                            torsion_terms.push(TorsionTerm {
+                                i: i_ref,
+                                j,
+                                k,
+                                l: l_ref,
+                                barrier: 14.0,
+                                period: 1.0,
+                                sign,
+                            });
+                        }
                     }
                 }
             }
@@ -422,8 +471,8 @@ pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conform
 
     let topo = MolTopology::from_graph(graph);
     let rings = perceive_rings_and_aromaticity(graph, &topo);
-    let terms = build_force_field_terms(graph, &topo, &rings);
     let seed_2d = normalized_2d_seed_angstrom(graph);
+    let terms = build_force_field_terms(graph, &topo, &rings, Some(&seed_2d));
 
     let mut pos: Vec<[f64; 3]> = Vec::with_capacity(n);
     for (i, atom) in graph.atoms.iter().enumerate() {
@@ -484,8 +533,8 @@ pub fn generate_3d_conformers(
 
     let topo = MolTopology::from_graph(&base_graph);
     let rings = perceive_rings_and_aromaticity(&base_graph, &topo);
-    let terms = build_force_field_terms(&base_graph, &topo, &rings);
     let seed_2d = normalized_2d_seed_angstrom(&base_graph);
+    let terms = build_force_field_terms(&base_graph, &topo, &rings, Some(&seed_2d));
     let iters = max_iters.clamp(10, 400);
     let target_count = count.clamp(1, 32);
     let trials = (target_count * 2).min(48);
@@ -1157,7 +1206,7 @@ mod tests {
         generate_2d_coords(&mut g);
         let topo = MolTopology::from_graph(&g);
         let rings = perceive_rings_and_aromaticity(&g, &topo);
-        let terms = build_force_field_terms(&g, &topo, &rings);
+        let terms = build_force_field_terms(&g, &topo, &rings, None);
         assert!(!terms.torsion_terms.is_empty());
 
         let pos = vec![
@@ -1201,5 +1250,61 @@ mod tests {
         for w in ens.windows(2) {
             assert!(w[0].energy <= w[1].energy + 1e-6);
         }
+    }
+
+    #[test]
+    fn test_annulene18_preserves_3z_6e_and_planarity() {
+        let mut g = parse_smiles("C1=CC=CC=CC=CC=CC=CC=CC=CC=C1", "annulene18").unwrap();
+        // 按理想 D6h 120° 转向构造标准 Z-E-E × 3 平面 2D 坐标
+        let turns_deg: [f64; 18] = [
+            60.0, 60.0, -60.0, 60.0, 60.0, -60.0,
+            60.0, 60.0, -60.0, 60.0, 60.0, -60.0,
+            60.0, 60.0, -60.0, 60.0, 60.0, -60.0,
+        ];
+        let mut x = 0.0_f64;
+        let mut y = 0.0_f64;
+        let mut ang = 0.0_f64;
+        for (idx, a) in g.atoms.iter_mut().enumerate() {
+            a.pos_2d = [x * 46.0, y * 46.0];
+            x += ang.cos();
+            y += ang.sin();
+            ang += turns_deg[idx].to_radians();
+        }
+        let topo = MolTopology::from_graph(&g);
+        let rings = perceive_rings_and_aromaticity(&g, &topo);
+        assert!(
+            rings.rings.iter().enumerate().any(|(i, r)| r.len() == 18 && rings.ring_is_aromatic[i]),
+            "Expected 18-membered aromatic ring in [18]annulene"
+        );
+        let rep = generate_3d_conformer(&mut g, 160);
+        assert!(rep.atom_count == 18);
+        let z_mean = g.atoms.iter().map(|a| a.pos_3d.unwrap()[2]).sum::<f64>() / 18.0;
+        let z_rms = (g.atoms.iter().map(|a| (a.pos_3d.unwrap()[2] - z_mean).powi(2)).sum::<f64>() / 18.0).sqrt();
+        assert!(z_rms < 0.25, "[18]annulene should stay planar, got z_rms={z_rms}");
+
+        // 统计 9 根双键的 3D 顺反构型（必须保持 3Z + 6E）
+        let mut n_cis = 0usize;
+        let mut n_trans = 0usize;
+        let n = g.atoms.len();
+        for idx in 0..n {
+            let j = idx;
+            let k = (idx + 1) % n;
+            let is_dbl = topo.neighbors(j).iter().any(|e| e.to == k && e.order == 2);
+            if !is_dbl { continue; }
+            let i = (idx + n - 1) % n;
+            let l = (idx + 2) % n;
+            let pi = g.atoms[i].pos_3d.unwrap();
+            let pj = g.atoms[j].pos_3d.unwrap();
+            let pk = g.atoms[k].pos_3d.unwrap();
+            let pl = g.atoms[l].pos_3d.unwrap();
+            let b1 = [pj[0]-pi[0], pj[1]-pi[1], pj[2]-pi[2]];
+            let b2 = [pk[0]-pj[0], pk[1]-pj[1], pk[2]-pj[2]];
+            let b3 = [pl[0]-pk[0], pl[1]-pk[1], pl[2]-pk[2]];
+            let n1 = [b1[1]*b2[2]-b1[2]*b2[1], b1[2]*b2[0]-b1[0]*b2[2], b1[0]*b2[1]-b1[1]*b2[0]];
+            let n2 = [b2[1]*b3[2]-b2[2]*b3[1], b2[2]*b3[0]-b2[0]*b3[2], b2[0]*b3[1]-b2[1]*b3[0]];
+            let dot = n1[0]*n2[0] + n1[1]*n2[1] + n1[2]*n2[2];
+            if dot > 0.0 { n_cis += 1; } else { n_trans += 1; }
+        }
+        assert_eq!((n_cis, n_trans), (3, 6), "Expected 3Z + 6E in [18]annulene, got ({n_cis}, {n_trans})");
     }
 }

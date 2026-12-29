@@ -1,11 +1,21 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-29 | 当前版本：**`v1.5.2`** | 回归测试：**`216 / 216 PASS`** | Rust `chem-core` 单测：**`105 / 105 PASS`** | 桌面 `inorganic_gem` 单测：**`6 / 6 PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`dev 96.9%` / `frozen-ood 93.8%` / `FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `TS:Rust`：**`1.99:1`** (`TS=72,528 / Rust=36,527`) | `SECURITY.md` & 单一事实源架构护栏通过
-> 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
+> 更新时间：2026-12-29 | 当前版本：**`v1.6.0`** | 回归测试：**`230 / 230 PASS`** | Rust `chem-core` 单测：**`111 / 111 PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `LICENSE_AUDIT: PASS`（0 GPL/AGPL/NC/SA） | `SECURITY.md` & 单一事实源架构护栏通过
+> 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`，合规扫描见 `docs/LICENSE_COMPLIANCE_AUDIT.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.5.2）
+## 一、当前已完成进度（v1.1.0 → v1.6.0）
+
+### 0e. `v1.6.0` 双许可合规前置、Layer 0 形态预处理/范式分流与桌面/移动端效率升级
+- **开源 + 商业双许可合规三件套**：
+  - 新增双语贡献者许可协议 [CLA.md](../CLA.md)（个人保留版权、明确授予 AGPL-3.0 及闭源 OEM/商业再许可权），并将 [CONTRIBUTING.md](../CONTRIBUTING.md) 更新为 `CLA + DCO` 双轨确认与 `1.x` 版本规范；
+  - 在 [README.md](../README.md) 中英文授权区补充商业 / OEM / 企业合规授权说明与联系入口；
+  - 新增自动化协议审计脚本 `scripts/audit-licenses.mjs`（`pnpm run audit:licenses`：`npm 90` 包 `0` 强传染、`Cargo 562` 外部 Crate 中已缓存 `422` 项 `0` 强传染）、数据/32 模型解耦清单 [LICENSE_COMPLIANCE_AUDIT.md](LICENSE_COMPLIANCE_AUDIT.md) 并同步刷新 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)。
+- **纯 Rust Layer 0 形态预处理与 Layer 1 物理范式分流（`crates/chem-core/src/speciation.rs`）**：新增 `WaterStabilityWindow`（Nernst 析氢/析氧电位随 `(pH, T)` 计算）、`AqueousEquilibriumHint`（`hydrolysis_window` / 联动 `reference_db::all_ksp_entries` 的 `ksp_precipitation` / 典型 `complexation_log_beta`）与 `paradigm` 6 类物理范式自动路由，零生产 `.unwrap()`，且不增加 TS `src/kernel/*.ts` 行数。
+- **桌面端与移动端 UI 效率升级**：设置中心顶部新增跨 6 分类实时搜索框（`ThemeModal.tsx`）；画布新增贴合 90% 中性 + 品牌蓝/警示红色阶规范的选中上下文悬浮微工具条（`InfiniteCanvas.tsx`）；新增 `@media (pointer: coarse)` 触控热区自适应（`>= 40×40 px`）及 5 态多功能按钮触屏微标签。
+- **9 项视觉、命名、3D 与设置标准化修复**：自由基改用橙色活性边框并取消方括号，剥离 `(自由基)` 与 `配阴离子/反应物/产物` 等角色前缀（消除 `[ 配阴离子 [BrAlCl₃]⁻ ]` 双层括号）；过渡态默认色由青色统一为中间体橙色（`#EA580C` / `#FB923C`）；修复亚铁氰化钾前缀化学计量数字误下标（`K₄[Fe(CN)₆]` / `K₄[Fe(CN)₆]·3H₂O`）；强化单环与稠环正多边形重建（`2.5°` / `3.0°` 角偏差触发、全弦弹簧与 `hasHealthy2DCoords` 升级）修复 BINAP 等畸变环；`cardNaming.ts` 识别中文系统名确保俗名居主标题（`联萘双膦`）、系统名居副标题；`getAllSubstances()` 按 SMILES/英文名合并去重单质（如 `溴`/`液溴`）；`Mol3DViewer` 与 `delocalizedPi3D.ts` 新增 `active3DTargetKey`、陈旧 SDF 原子数守卫与双瓣无交叉配对修复薁 3D 异常；设置弹窗全部小节标题图标与按钮色阶统一为 `cb-text-accent` + `cb-block-active`。
+- **通用大环芳香性、3D 大环 E/Z 平面化与装饰小方块清理**：TS `bimolecularCoupling.ts` 与 Rust `rings.rs` 均新增 O(V+E) 2-core 非小环最短大环发现（11–26 元，完整覆盖 `[14]/[18]/[22]` 轮烯、卟吩/TAPP、二氢卟酚、咕啉与酞菁）；`delocalizedPi.ts` 赋予大环芳香体系更高 Clar 权重（`120`）并对称定域外侧 `C_β=C_β` 双键（`[18]轮烯` 环心标 `Π₁₈¹⁸`、卟吩标 `Π₁₆¹⁸`、TAPP 标 `Π₁₆¹⁸ + 4Π₆⁶`）；2D/3D 同步绘制平滑内缩闭合大环 π 圈并隐藏芳香键上的 `(E)/(Z)` 角标；`ocl.worker.ts` 与 Rust `conformer_3d.rs` 补齐大环双键 2D→3D E/Z 立体锁定与芳香大环平面化松弛（保持 `[18]轮烯` 精确 `3Z+6E` 与平面度）；清除 4 处因全局 `border-radius: 0` 压扁为小方块的装饰性圆点。
 
 ### 0d. `v1.5.2` Phase A 架构瘦身、单一事实源 GEM 统一、BINAP 正多边形修复、刷新提速与 Web CI 全自动 WASM 同步
 - **BINAP 与孤立单环正多边形重建（`src/editor2d/geometry.ts`）**：新增 `regularizeMonocyclicRings2D()`（针对与其他 3–8 元环零共享顶点的畸变单环执行等边正多边形重建，单外环桥键 `-Ph` 自动沿外键对称对齐并刚性随动悬挂子图），同步将 `symmetrizePlanarFusedRings2D` 触发阈值自 `1.25` 收紧至 `1.08` 并优化管线顺序；BINAP 全部 8 个六元环由 OCL 原始 **`1.576×`** 畸变统一修复至 **`1.000–1.002×`** 且 **`0` 交叉**。

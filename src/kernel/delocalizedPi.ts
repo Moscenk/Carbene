@@ -379,18 +379,10 @@ function analyzeDelocalizedPiSystemsUncached(graph: ChemGraph): DelocalizedPiAna
     if (ring.size > 7 && ring.atomIds.every((id) => coveredAtoms.has(id))) {
       continue;
     }
-    // 真实立体化学共平面性约束：
-    // 1. 若分子已有真实 3D 构象（pos_3d），直接以 3D 离面 RMS 与二面角扭转判定共平面性：
-    //    - 轮烯衍生物若通过桥联/炔键或空间修饰避开位阻并在 3D 中共平面，将正确判为芳香环；
-    //    - 扭曲出平面的 [10] 轮烯或 3D 笼环将被直接排除。
-    // 2. 若尚无 3D 坐标（纯 2D 绘制态），对 8–12 元单环轮烯回退到拓扑刚性检查（允许内部稠合键、1–2 原子桥联或 sp 炔键）。
     const planarity3D = evaluateRingPlanarity3D(ring.atomIds, atomMap);
     if (planarity3D) {
-      if (ring.size >= 8 && ring.size <= 12) {
-        if (!planarity3D.isPlanar) continue;
-      } else if (planarity3D.rmsAngstrom > 0.45) {
-        continue;
-      }
+      if (ring.size >= 8 && ring.size <= 12) { if (!planarity3D.isPlanar) continue; }
+      else if (planarity3D.rmsAngstrom > (ring.size >= 14 ? 0.55 : 0.45)) continue;
     } else if (ring.size >= 8 && ring.size <= 12) {
       const ringAtomSet = new Set(ring.atomIds);
       const ringBondSet = new Set(ring.bondIds);
@@ -624,6 +616,7 @@ function analyzeDelocalizedPiSystemsUncached(graph: ChemGraph): DelocalizedPiAna
 
   // 将 selectedRings 按共享原子划分为稠环连通分量
   const clarBondOrderOverrides = new Map<number, 1 | 2>();
+  const macroLocalizedBondIds = new Set<number>();
   const clarMigrationArrows: ClarMigrationArrow[] = [];
   let openShellClar: OpenShellClarInfo | null = null;
   const finalSelectedRings: typeof selectedRings = [];
@@ -650,47 +643,36 @@ function analyzeDelocalizedPiSystemsUncached(graph: ChemGraph): DelocalizedPiAna
     }
 
     const compRings = compIdx.map((idx) => selectedRings[idx]);
-    const compAtomSet = new Set<number>();
-    const compBondIdSet = new Set<number>();
+    const compAtomSet = new Set<number>(), compBondIdSet = new Set<number>();
     const atomRingFreq = new Map<number, number>();
     for (const r of compRings) {
-      for (const aid of r.atomIds) {
-        compAtomSet.add(aid);
-        atomRingFreq.set(aid, (atomRingFreq.get(aid) ?? 0) + 1);
-      }
+      for (const aid of r.atomIds) { compAtomSet.add(aid); atomRingFreq.set(aid, (atomRingFreq.get(aid) ?? 0) + 1); }
       for (const bid of r.bondIds) compBondIdSet.add(bid);
     }
-
-    const compOnePiAtoms = Array.from(compAtomSet).filter((id) => contributesOnePi(atomMap.get(id)));
-    const compEdges: Array<{ id: number; u: number; v: number }> = [];
-    for (const b of graph.bonds) {
-      if (compBondIdSet.has(b.id) && compAtomSet.has(b.from) && compAtomSet.has(b.to)) {
-        compEdges.push({ id: b.id, u: b.from, v: b.to });
+    // 大环芳香体系（如卟啉/二氢卟酚/酞菁）将相邻共轭五元环并入残余匹配域，保证外侧 C_β=C_β 键级对称归一
+    const macroRingsInComp = compRings.filter((r) => r.size >= 12 && r.classification === 'aromatic');
+    if (macroRingsInComp.length > 0) {
+      for (const mr of macroRingsInComp) {
+        const mrSet = new Set(mr.atomIds);
+        for (const hr of allHuckelRings) {
+          if (hr.size !== 5) continue;
+          if (hr.atomIds.filter((id) => mrSet.has(id)).length < 2) continue;
+          for (const aid of hr.atomIds) { compAtomSet.add(aid); atomRingFreq.set(aid, (atomRingFreq.get(aid) ?? 0) + 1); }
+          for (const bid of hr.bondIds) compBondIdSet.add(bid);
+        }
       }
     }
-
-    // 广义 Clar 候选环（Glidewell–Lloyd + EzReson）：覆盖所有元数的 4n+2 独立芳香环（3/5/6/7/... 元、杂芳环、BN 掺杂、Baird T₁）
-    // 按芳香稳定化能分级打分：6元全碳(100) > 6元吡啶氮杂(90) > 6元BN掺杂(75) > 5元Cp⁻/吡咯(65) > 5元噻吩/硒吩(55) > 3/7元碳环离子(50) > 5元呋喃(45) > 其他4n+2外周(30)
+    const compOnePiAtoms = Array.from(compAtomSet).filter((id) => contributesOnePi(atomMap.get(id)));
+    const compEdges: Array<{ id: number; u: number; v: number }> = [];
+    for (const b of graph.bonds) { if (compBondIdSet.has(b.id) && compAtomSet.has(b.from) && compAtomSet.has(b.to)) compEdges.push({ id: b.id, u: b.from, v: b.to }); }
     const ringStabScore = (r: (typeof compRings)[number]): number => {
+      if (r.size >= 12 && r.piElectrons >= 14) return 120;
       const atoms = r.atomIds.map((id) => atomMap.get(id)).filter((x): x is AtomNode => Boolean(x));
-      if (r.size === 6) {
-        if (atoms.every((a) => a.atomic_num === 6)) return 100;
-        const hasB = atoms.some((a) => a.atomic_num === 5);
-        const hasN = atoms.some((a) => a.atomic_num === 7);
-        if (hasB && hasN) return 75;
-        return 90;
-      }
-      if (r.size === 5) {
-        if (atoms.every((a) => a.atomic_num === 6)) return 65;
-        if (atoms.some((a) => a.atomic_num === 7)) return 65;
-        if (atoms.some((a) => a.atomic_num === 16 || a.atomic_num === 34)) return 55;
-        if (atoms.some((a) => a.atomic_num === 8)) return 45;
-        return 50;
-      }
-      if ((r.size === 3 || r.size === 7) && atoms.every((a) => a.atomic_num === 6)) return 50;
-      return 30;
+      if (r.size === 6) return atoms.every((a) => a.atomic_num === 6) ? 100 : (atoms.some((a) => a.atomic_num === 5) && atoms.some((a) => a.atomic_num === 7)) ? 75 : 90;
+      if (r.size === 5) return (atoms.every((a) => a.atomic_num === 6) || atoms.some((a) => a.atomic_num === 7)) ? 65 : atoms.some((a) => a.atomic_num === 16 || a.atomic_num === 34) ? 55 : atoms.some((a) => a.atomic_num === 8) ? 45 : 50;
+      return (r.size === 3 || r.size === 7) && atoms.every((a) => a.atomic_num === 6) ? 50 : 30;
     };
-    const candidates = compRings
+    const candidatesAll = compRings
       .filter(
         (r) =>
           r.size >= 3 &&
@@ -705,6 +687,9 @@ function analyzeDelocalizedPiSystemsUncached(graph: ChemGraph): DelocalizedPiAna
         outerScore: r.atomIds.filter((id) => (atomRingFreq.get(id) ?? 0) === 1).length,
       }))
       .sort((a, b) => b.stabScore - a.stabScore || b.outerScore - a.outerScore);
+    const macroAtoms = new Set<number>();
+    for (const c of candidatesAll) if (c.ring.size >= 12 && c.ring.classification === 'aromatic') for (const id of c.ring.atomIds) macroAtoms.add(id);
+    const candidates = macroAtoms.size > 0 ? candidatesAll.filter((c) => c.ring.size >= 12 || !c.ring.atomIds.some((id) => macroAtoms.has(id))) : candidatesAll;
 
     if (candidates.length === 0) {
       for (const r of compRings) finalSelectedRings.push(r);
@@ -1322,12 +1307,10 @@ function analyzeDelocalizedPiSystemsUncached(graph: ChemGraph): DelocalizedPiAna
     for (const ci of chosenSol.indices) {
       for (const bid of candidates[ci].ring.bondIds) coveredBondIds.add(bid);
     }
+    const hasChosenMacro = chosenSol.indices.some((ci) => candidates[ci].ring.size >= 12);
     for (const e of compEdges) {
-      if (coveredBondIds.has(e.id)) {
-        clarBondOrderOverrides.set(e.id, 1);
-      } else {
-        clarBondOrderOverrides.set(e.id, chosenSol.matching.has(e.id) ? 2 : 1);
-      }
+      clarBondOrderOverrides.set(e.id, coveredBondIds.has(e.id) ? 1 : chosenSol.matching.has(e.id) ? 2 : 1);
+      if (hasChosenMacro) macroLocalizedBondIds.add(e.id);
     }
   }
 
@@ -1969,7 +1952,7 @@ function analyzeDelocalizedPiSystemsUncached(graph: ChemGraph): DelocalizedPiAna
   }
 
   // 快照纯 Clar 多环覆盖键（在合并用户自定义单个大 π 环之前），确保单个自定义环仍保持 inside-ring
-  const clarMultiRingBondIds = new Set(clarBondOrderOverrides.keys());
+  const clarMultiRingBondIds = new Set(Array.from(clarBondOrderOverrides.keys()).filter((bid) => !macroLocalizedBondIds.has(bid)));
 
   // 3. 合并用户在 2D/3D 编辑器中手动创建的自定义大 π 键 / 一键芳香化体系
   for (const cp of graph.custom_pi_systems ?? []) {

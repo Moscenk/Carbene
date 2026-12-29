@@ -136,6 +136,9 @@ export function buildCondensedFormula(graph: ChemGraph): string {
     // 识别经典氰合铁酸盐与同类过渡金属配合物盐
     if (summary.formula === 'C6FeK3N6') return 'K₃[Fe(CN)₆]';
     if (summary.formula === 'C6FeK4N6') return 'K₄[Fe(CN)₆]';
+    if (summary.formula === 'C6H6FeK4N6O3') return 'K₄[Fe(CN)₆]·3H₂O';
+    if (/^C6FeK4N6$/i.test(summary.formula.replace(/[^A-Za-z0-9]/g, ''))) return 'K₄[Fe(CN)₆]';
+    if (/^C6FeN6$/i.test(summary.formula.replace(/[^A-Za-z0-9]/g, ''))) return '[Fe(CN)₆]';
     const subStrs = compLists.map((ids) => {
       const idSet = new Set(ids);
       const subAtoms = graph.atoms.filter((a) => {

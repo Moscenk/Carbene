@@ -127,10 +127,6 @@ export const MissingWidgetsButton: React.FC<MissingWidgetsButtonProps> = ({ slot
         title={`有 ${missing.length} 个子组件不在当前栏（点击复原或全部归位）`}
       >
         <Plus className="w-3.5 h-3.5" />
-        <span
-          style={{ backgroundColor: 'var(--cb-accent)' }}
-          className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full"
-        />
       </button>
       {open && (
         <div

@@ -38,9 +38,10 @@ and coarse 3D seed coordinates. 3Dmol.js renders conformers over WebGL.
 
 | Component | Version | License | Project |
 |---|---|---|---|
-| React | 18.3.1 | MIT | <https://github.com/facebook/react> |
-| React DOM | 18.3.1 | MIT | <https://github.com/facebook/react> |
-| Zustand | 5.1.0 | MIT | <https://github.com/pmndrs/zustand> |
+| React | 19.3.1 | MIT | <https://github.com/facebook/react> |
+| React DOM | 19.3.1 | MIT | <https://github.com/facebook/react> |
+| Zustand | 5.0.3 | MIT | <https://github.com/pmndrs/zustand> |
+| `onnxruntime-web` | 1.31.1 | MIT | <https://github.com/microsoft/onnxruntime> |
 | lucide-react | 0.469.0 | ISC | <https://github.com/lucide-icons/lucide> |
 
 ### Bundled Fonts
@@ -53,13 +54,14 @@ and coarse 3D seed coordinates. 3Dmol.js renders conformers over WebGL.
 
 | Component | Version | License | Project |
 |---|---|---|---|
-| Vite | 5.4.21 | MIT | <https://github.com/vitejs/vite> |
-| TypeScript | 5.9.3 | Apache-2.0 | <https://github.com/microsoft/TypeScript> |
-| Tailwind CSS | 3.4.x | MIT | <https://github.com/tailwindlabs/tailwindcss> |
+| Vite | 8.4.4 | MIT | <https://github.com/vitejs/vite> |
+| TypeScript | 7.x | Apache-2.0 | <https://github.com/microsoft/TypeScript> |
+| Tailwind CSS | 4.3.5 | MIT | <https://github.com/tailwindlabs/tailwindcss> |
+| `lightningcss` (via Tailwind CSS v4) | 1.33.0 | **MPL-2.0** | <https://github.com/parcel-bundler/lightningcss> |
 
 ### Rust crates
 
-The Rust dependency tree is declared in `Cargo.lock`. Core crate licenses in use:
+The Rust dependency tree is declared in `Cargo.lock` and verified via `pnpm run audit:licenses` (full breakdown in [docs/LICENSE_COMPLIANCE_AUDIT.md](docs/LICENSE_COMPLIANCE_AUDIT.md)). Core crate licenses in use:
 
 | Crate | License |
 |---|---|
@@ -69,6 +71,7 @@ The Rust dependency tree is declared in `Cargo.lock`. Core crate licenses in use
 | `rusqlite` (bundled SQLite) | MIT — SQLite itself is Public Domain |
 | `arboard` | MIT OR Apache-2.0 |
 | `thiserror` | MIT OR Apache-2.0 |
+| `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext`, `selectors` (transitive) | **MPL-2.0** (file-level weak copyleft; commercial-safe with attribution) |
 
 ---
 

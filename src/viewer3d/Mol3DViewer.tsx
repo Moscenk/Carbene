@@ -339,6 +339,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
   const active3DSdf = useWorkspaceStore((s) => s.active3DSdf);
+  const active3DTargetKey = useWorkspaceStore((s) => s.active3DTargetKey);
   const active3DSource = useWorkspaceStore((s) => s.active3DSource);
   const active3DError = useWorkspaceStore((s) => s.active3DError);
   const is3DLoading = useWorkspaceStore((s) => s.is3DLoading);
@@ -1042,7 +1043,16 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       return;
     }
 
-    if (!active3DSdf) {
+    const currentTargetKey = inspectedIntermediate
+      ? `int:${inspectedIntermediate.id}`
+      : `node:${activeNode?.id ?? ''}`;
+    const sdfCountsLine = active3DSdf.split(/\r?\n/)[3] ?? '';
+    const sdfAtomCount = sdfCountsLine.includes('V2000') ? parseInt(sdfCountsLine.slice(0, 3).trim(), 10) || 0 : 0;
+    const isStaleSdf =
+      !active3DSdf ||
+      (active3DTargetKey !== null && active3DTargetKey !== currentTargetKey) ||
+      (activeNode?.graph && sdfAtomCount > 0 && sdfAtomCount < activeNode.graph.atoms.length);
+    if (isStaleSdf) {
       viewer.render();
       return;
     }
@@ -1079,6 +1089,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     activeVibFrames,
     vibFrame,
     active3DSdf,
+    active3DTargetKey,
+    inspectedIntermediate,
     customCubeData,
     customCubeIsoval,
     applyStyle,
@@ -1623,9 +1635,6 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 <span className="truncate">
                   {isXtbRunning ? '计算中…' : isTauriRuntime() ? '调用计算引擎优化' : '轻量优化'}
                 </span>
-                {isTauriRuntime() && xtbReady === true && !isXtbRunning && (
-                  <span className="w-1.5 h-1.5 rounded-full cb-bg-success-solid shrink-0" />
-                )}
               </button>
               {isTauriRuntime() && (
                 <button

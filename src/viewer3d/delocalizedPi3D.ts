@@ -133,6 +133,7 @@ export function renderDelocalizedPi3DOverlay(
       y?: number;
       z?: number;
     }>) ?? [];
+    if (modelAtoms.length < graph.atoms.length) return;
     for (let i = 0; i < modelAtoms.length; i++) {
       const a = modelAtoms[i];
       const idx = typeof a.index === 'number' ? a.index : typeof a.serial === 'number' ? a.serial - 1 : i;
@@ -141,7 +142,7 @@ export function renderDelocalizedPi3DOverlay(
       }
     }
   } catch {
-    // fallback below
+    return;
   }
   for (const a of graph.atoms) {
     if (!posByAtomId.has(a.id) && a.pos_3d) {
@@ -291,24 +292,24 @@ export function renderDelocalizedPi3DOverlay(
         lobeEndpoints.push({ start: ptAt(aStart), end: ptAt(aEnd) });
       }
       if (lobeEndpoints.length === 2) {
-        viewer.addCylinder({
-          start: lobeEndpoints[0].end,
-          end: lobeEndpoints[1].start,
-          radius: rPi,
-          fromCap: 1,
-          toCap: 1,
-          color: piColor,
-          opacity: 0.92,
-        });
-        viewer.addCylinder({
-          start: lobeEndpoints[1].end,
-          end: lobeEndpoints[0].start,
-          radius: rPi,
-          fromCap: 1,
-          toCap: 1,
-          color: piColor,
-          opacity: 0.92,
-        });
+        const [e0, e1] = lobeEndpoints;
+        const dCross = vLen(vSub(e0.end, e1.start)) + vLen(vSub(e0.start, e1.end));
+        const dSame = vLen(vSub(e0.end, e1.end)) + vLen(vSub(e0.start, e1.start));
+        const pairs: Array<[Vec3, Vec3]> =
+          dCross <= dSame
+            ? [[e0.end, e1.start], [e1.end, e0.start]]
+            : [[e0.end, e1.end], [e0.start, e1.start]];
+        for (const [ps, pe] of pairs) {
+          viewer.addCylinder({
+            start: ps,
+            end: pe,
+            radius: rPi,
+            fromCap: 1,
+            toCap: 1,
+            color: piColor,
+            opacity: 0.92,
+          });
+        }
         continue;
       }
     }
@@ -316,6 +317,65 @@ export function renderDelocalizedPi3DOverlay(
     const geom = computeRing3D(ring.atomIds);
     if (!geom) continue;
     const { center, radius, uAxis, vAxis } = geom;
+    const normal = vNorm(vCross(uAxis, vAxis));
+
+    if (nR >= 12) {
+      // 大环芳香体系（如 [18] 轮烯 / 卟啉 / 酞菁）：沿局部环平面内法向缩进 0.38 Å 并用二次中点 Bézier 平滑闭合
+      const ringPts = ring.atomIds
+        .map((id) => posByAtomId.get(id))
+        .filter((p): p is Vec3 => Boolean(p));
+      if (ringPts.length >= 12) {
+        const insetPts: Vec3[] = [];
+        for (let i = 0; i < ringPts.length; i++) {
+          const pPrev = ringPts[(i - 1 + ringPts.length) % ringPts.length];
+          const pCur = ringPts[i];
+          const pNext = ringPts[(i + 1) % ringPts.length];
+          const e1 = vNorm(vSub(pCur, pPrev));
+          const e2 = vNorm(vSub(pNext, pCur));
+          const n1 = vCross(normal, e1);
+          const n2 = vCross(normal, e2);
+          let inDir = vAdd(n1, n2);
+          const toCenter = vSub(center, pCur);
+          if (vLen(inDir) < 1e-3) inDir = toCenter;
+          inDir = vNorm(inDir);
+          if (vDot(inDir, toCenter) < 0) inDir = vScale(inDir, -1);
+          // 保持在平均环平面附近，避免局部起伏折角过尖
+          const cosHalf = Math.max(0.5, Math.abs(vDot(inDir, n1)) || 1);
+          const off = Math.min(0.52, 0.38 / cosHalf);
+          insetPts.push(vAdd(pCur, vScale(inDir, off)));
+        }
+        const smoothPts: Vec3[] = [];
+        const samplesPerEdge = 3;
+        for (let i = 0; i < insetPts.length; i++) {
+          const v0 = insetPts[(i - 1 + insetPts.length) % insetPts.length];
+          const v1 = insetPts[i];
+          const v2 = insetPts[(i + 1) % insetPts.length];
+          const m0 = vScale(vAdd(v0, v1), 0.5);
+          const m1 = vScale(vAdd(v1, v2), 0.5);
+          for (let s = 0; s < samplesPerEdge; s++) {
+            const t = s / samplesPerEdge;
+            const u = 1 - t;
+            smoothPts.push({
+              x: u * u * m0.x + 2 * u * t * v1.x + t * t * m1.x,
+              y: u * u * m0.y + 2 * u * t * v1.y + t * t * m1.y,
+              z: u * u * m0.z + 2 * u * t * v1.z + t * t * m1.z,
+            });
+          }
+        }
+        for (let s = 0; s < smoothPts.length; s++) {
+          viewer.addCylinder({
+            start: smoothPts[s],
+            end: smoothPts[(s + 1) % smoothPts.length],
+            radius: rPi,
+            fromCap: 1,
+            toCap: 1,
+            color: piColor,
+            opacity: 0.92,
+          });
+        }
+        continue;
+      }
+    }
 
     const segs = 24;
     for (let s = 0; s < segs; s++) {

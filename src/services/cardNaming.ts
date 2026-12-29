@@ -95,6 +95,17 @@ function splitAliases(raw?: string | null): string[] {
  *  - node.common_name 与主标题不同的别名（中文优先，可能是中文标准名/别名；英文别名归为英文常用名）。
  * 若名称与离线生成的系统名完全相同，则它同时属于“常用名”和“系统名”两类。
  */
+function looksLikeSystematicZh(text: string): boolean {
+  const t = clean(text);
+  return /^(?:\d|[NRSEZ]-|顺-|反-)|(?:\d'|\d,\d|双\(|三\(|四\(|二环\[|三环\[|螺\[|-\d+-)/.test(t);
+}
+
+function stripRoleAndRadicalAffixes(text: string): string {
+  return clean(text)
+    .replace(/^(?:配阴离子|反应物|产物|副产物)\s+/u, '')
+    .replace(/\s*[（(](?:自由基|radical)[）)]\s*/giu, '');
+}
+
 export function buildCardNameCandidates(node: CanvasNode): CardNameCandidateSet {
   const graph = node.graph;
   const formula = computeSummary(graph).formula;
@@ -114,12 +125,14 @@ export function buildCardNameCandidates(node: CanvasNode): CardNameCandidateSet 
 
   const sys = pure ? {} : getGeneratedSystematicNames(graph, formula);
 
-  const titleRaw = pure ? clean(node.title) : stripFormulaSuffixFromTitle(clean(node.title));
+  const titleRaw = stripRoleAndRadicalAffixes(
+    pure ? clean(node.title) : stripFormulaSuffixFromTitle(clean(node.title))
+  );
   let titleIsSysZh = false;
   let titleIsSysEn = false;
 
   const normalizeForGraph = (text: string, isZh: boolean): string | null => {
-    let t = clean(text);
+    let t = stripRoleAndRadicalAffixes(text);
     if (!t) return null;
     if (!pure && netCharge !== 0) {
       t = isZh ? ensureIonTitleZh(t, netCharge) : ensureIonNameEn(t, netCharge);
@@ -138,11 +151,12 @@ export function buildCardNameCandidates(node: CanvasNode): CardNameCandidateSet 
     const t = normalizeForGraph(titleRaw, isZh);
     if (t) {
       if (isZh) {
-        titleIsSysZh = Boolean(sys.zh && norm(sys.zh) === norm(t));
-        // 数据源/词典给出的主标题（如「高锰酸钾」）本身就是最常用展示名，即使与系统名一致也应留在 commonZh 第一位，
-        // 避免把过时/次要俗名（如「灰锰氧」）反客为主顶上主标题；俗名放到左下角副标题即可。
-        pushUnique(candidates.commonZh, t);
-        if (titleIsSysZh) pushUnique(candidates.systematicZh, t);
+        titleIsSysZh = Boolean((sys.zh && norm(sys.zh) === norm(t)) || looksLikeSystematicZh(t));
+        if (titleIsSysZh) {
+          pushUnique(candidates.systematicZh, t);
+        } else {
+          pushUnique(candidates.commonZh, t);
+        }
       } else {
         titleIsSysEn = Boolean(sys.en && norm(sys.en) === norm(t));
         pushUnique(candidates.commonEn, t);
@@ -157,13 +171,18 @@ export function buildCardNameCandidates(node: CanvasNode): CardNameCandidateSet 
     if (t) pushUnique(candidates.systematicEn, t);
   }
 
-  // common_name（别名/俗名）：当主标题已是首选名时，中文别名（如「灰锰氧」「赤血盐」「乙酰水杨酸」）归入副标题槽位
+  // common_name（别名/俗名）：非系统化的中文俗名（如「联萘双膦」）优先进入 commonZh 主标题，
+  // 系统化中文名（如「2,2'-双(二苯膦)-1,1'-联萘」）归入 systematicZh 副标题槽位
   for (const part of splitAliases(node.common_name)) {
     const isZh = ZH_RE.test(part);
     const t = normalizeForGraph(part, isZh);
     if (!t) continue;
     if (isZh) {
-      pushUnique(candidates.systematicZh, t);
+      if (!looksLikeSystematicZh(t) && candidates.commonZh.length === 0) {
+        pushUnique(candidates.commonZh, t);
+      } else {
+        pushUnique(candidates.systematicZh, t);
+      }
     } else {
       // 英文别名（如 [6]helicene / hexahelicene 中的次要名）优先作为常用名；与标题重复时由 selector 跳过
       pushUnique(candidates.commonEn, t);

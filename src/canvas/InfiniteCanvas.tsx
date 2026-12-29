@@ -5309,10 +5309,6 @@ export const InfiniteCanvas: React.FC = () => {
                         : '关联物质已移除或化学计量数已变更，点击按最新体系重新配平并恢复实线')
                     }
                   >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${isMissingReactant ? 'cb-bg-danger-solid' : 'cb-bg-warn-solid'}`}
-                      aria-hidden="true"
-                    />
                     <span>{pillText}</span>
                   </button>
                 );
@@ -5802,11 +5798,16 @@ export const InfiniteCanvas: React.FC = () => {
               node.x <= visMaxX &&
               node.y + CARD_H >= visMinY &&
               node.y <= visMaxY);
-          const semanticBorderColor = isSolventConflict
+    const isRadicalNode =
+      !isIntermediate &&
+      !isTs &&
+      !node.graph.atoms.some((a) => a.atomic_num <= 0) &&
+      node.graph.atoms.some((a) => (a.radical_electrons ?? 0) > 0);
+    const semanticBorderColor = isSolventConflict
             ? 'var(--cb-node-border-solvent-conflict)'
             : isTs
               ? 'var(--cb-node-border-ts)'
-              : isIntermediate
+              : isIntermediate || isRadicalNode
                 ? 'var(--cb-node-border-intermediate)'
                 : isCatalystNode
                   ? 'var(--cb-node-border-catalyst)'
@@ -5964,7 +5965,15 @@ export const InfiniteCanvas: React.FC = () => {
                     </button>
                       {(() => {
                         const resolvedCardName = resolveCardNames(node, nameDisplayLocale);
-                        const cleanNodeTitle = resolvedCardName.title;
+                        const cleanNodeTitle = resolvedCardName.title
+                          .replace(/^(?:配阴离子|反应物|产物|副产物)\s+/u, '')
+                          .replace(/\s*[（(](?:自由基|radical)[）)]\s*/giu, '')
+                          .trim();
+                        const alreadyBracketed = /^\[.+\][⁰¹²³⁴⁵⁶⁷⁸⁹+\-⁺⁻]*$/u.test(cleanNodeTitle);
+                        const displayNodeTitle =
+                          isIntermediate || isTs
+                            ? `${alreadyBracketed ? cleanNodeTitle : `[ ${cleanNodeTitle} ]`}${isTs ? '‡' : ''}`
+                            : cleanNodeTitle;
                         const distinctCommon = formatDistinctCommonName(
                           node.common_name,
                           cleanNodeTitle,
@@ -5983,7 +5992,7 @@ export const InfiniteCanvas: React.FC = () => {
                               .join('\n')}
                             className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate select-text cursor-text"
                           >
-                            {isIntermediate || isTs ? `[ ${cleanNodeTitle} ]${isTs ? '‡' : ''}` : cleanNodeTitle}
+                            {displayNodeTitle}
                           </span>
                         );
                       })()}
@@ -7171,6 +7180,108 @@ export const InfiniteCanvas: React.FC = () => {
       )}
 
       {/* 画布自定义右键上下文菜单 */}
+      {/* v1.6.0 画布选中上下文悬浮微工具条（90% 中性 + 品牌蓝主 CTA + 警示红删除） */}
+      {!draggingNodeId && !marqueeBox && !canvasCtxMenu && (() => {
+        const ids =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id))
+            : activeNodeId && doc.nodes.some((n) => n.id === activeNodeId)
+              ? [activeNodeId]
+              : [];
+        if (ids.length === 0 || openEdgeId) return null;
+        const nodes = doc.nodes.filter((n) => ids.includes(n.id));
+        if (nodes.length === 0) return null;
+        const minX = Math.min(...nodes.map((n) => n.x));
+        const maxX = Math.max(...nodes.map((n) => n.x + CARD_W));
+        const minY = Math.min(...nodes.map((n) => n.y));
+        const screenX = Math.max(120, Math.min(window.innerWidth - 180, ((minX + maxX) * 0.5) * zoom + pan.x));
+        const screenY = Math.max(58, minY * zoom + pan.y - 40);
+        return (
+          <div
+            data-testid="canvas-context-micro-toolbar"
+            className="pointer-events-auto absolute z-20 -translate-x-1/2 flex items-center gap-1 px-1.5 py-1 bg-[var(--cb-surface)] border border-[color:var(--cb-border)] shadow-md"
+            style={{ left: screenX, top: screenY }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {nodes.length === 1 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openNodeEditor(nodes[0].id)}
+                  className="cb-touch-target h-6 px-2 text-[11px] font-medium bg-[var(--cb-accent)] text-white inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  {nameDisplayLocale === 'en' ? 'Edit 2D' : '编辑 2D'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => duplicateNodes([nodes[0].id])}
+                  className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Copy className="w-3 h-3" />
+                  {nameDisplayLocale === 'en' ? 'Copy' : '复制'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void useWorkspaceStore.getState().favoriteNodeById(nodes[0].id);
+                  }}
+                  className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  {nameDisplayLocale === 'en' ? 'Save' : '收藏'}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void openPredictWithNodes(ids)}
+                  className="cb-touch-target h-6 px-2 text-[11px] font-medium bg-[var(--cb-accent)] text-white inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Play className="w-3 h-3" />
+                  {nameDisplayLocale === 'en' ? 'Predict' : '自动推演'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMacroLabModal(true, ids)}
+                  className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <FlaskConical className="w-3 h-3" />
+                  {nameDisplayLocale === 'en' ? 'Macro' : '宏观实验'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const avgY = Math.round(nodes.reduce((s, n) => s + n.y, 0) / nodes.length);
+                    const sorted = [...nodes].sort((a, b) => a.x - b.x || a.y - b.y);
+                    let cursorX = sorted[0].x;
+                    moveNodesBatch(
+                      sorted.map((n, idx) => {
+                        const targetX = idx === 0 ? n.x : Math.max(n.x, cursorX + 276);
+                        cursorX = targetX;
+                        return { nodeId: n.id, x: Math.round(targetX), y: avgY };
+                      })
+                    );
+                  }}
+                  className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <AlignCenterHorizontal className="w-3 h-3" />
+                  {nameDisplayLocale === 'en' ? 'Align' : '对齐'}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => void deleteNodesBatch(ids)}
+              className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] cb-text-danger inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <Trash2 className="w-3 h-3" />
+              {nameDisplayLocale === 'en' ? 'Delete' : '删除'}
+            </button>
+          </div>
+        );
+      })()}
+
       {canvasCtxMenu && (
         <div
           data-layer="overlay"
@@ -7917,7 +8028,18 @@ export const InfiniteCanvas: React.FC = () => {
                     setShowQuickAddModal(true);
                   }
                 }}
-                className="cb-btn-ghost-accent h-7 w-7 inline-flex items-center justify-center"
+                className="cb-btn-ghost-accent cb-touch-target h-7 px-1.5 min-w-[28px] inline-flex items-center justify-center gap-1"
+                aria-label={
+                  isBottomEdgeMode
+                    ? bottomIsSolventConflictEdge
+                      ? '更换溶剂'
+                      : '更新条件'
+                    : bottomAllMarked
+                      ? '清除标记'
+                      : validBottomSelIds.length >= 2
+                        ? '顺序连接'
+                        : '添加物质'
+                }
                 title={
                   isBottomEdgeMode
                     ? bottomIsSolventConflictEdge
@@ -7945,6 +8067,17 @@ export const InfiniteCanvas: React.FC = () => {
                 ) : (
                   <Plus className="w-3.5 h-3.5" />
                 )}
+                <span className="cb-touch-state-label text-[10px] font-medium whitespace-nowrap">
+                  {isBottomEdgeMode
+                    ? bottomIsSolventConflictEdge
+                      ? nameDisplayLocale === 'en' ? 'Solvent' : '换溶剂'
+                      : nameDisplayLocale === 'en' ? 'Re-run' : '重算'
+                    : bottomAllMarked
+                      ? nameDisplayLocale === 'en' ? 'Clear' : '清标'
+                      : validBottomSelIds.length >= 2
+                        ? nameDisplayLocale === 'en' ? 'Link' : '连接'
+                        : nameDisplayLocale === 'en' ? 'Add' : '添加'}
+                </span>
               </button>
               <button
                 type="button"
@@ -8040,7 +8173,7 @@ export const InfiniteCanvas: React.FC = () => {
             }
           }}
           disabled={selectedNodeIds.length === 0 && !activeNodeId}
-          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+          className="cb-btn-ghost cb-touch-target h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
           title="聚焦选中卡片到视口居中（快捷键 Shift+F）"
         >
           <Crosshair className="w-3.5 h-3.5" />
@@ -8059,7 +8192,7 @@ export const InfiniteCanvas: React.FC = () => {
               setZoom(0.95);
             }
           }}
-          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+          className="cb-btn-ghost cb-touch-target h-7 w-7 inline-flex items-center justify-center"
           title="适应全部卡片到视口居中（快捷键 F）"
         >
           <Maximize2 className="w-3.5 h-3.5" />
@@ -8295,10 +8428,10 @@ export const InfiniteCanvas: React.FC = () => {
                         <path d="M140 106 L140 132 M135 126 L140 133 L145 126" stroke="#0284c7" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
                         <path d="M112 78 L80 78 M86 73 L79 78 L86 83" stroke="#0284c7" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
                         <path d="M168 78 L200 78 M194 73 L201 78 L194 83" stroke="#0284c7" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                        <path d="M120 58 L98 36 M98 44 L97 35 L106 36" stroke="#0891b2" strokeWidth="1.4" fill="none" strokeLinecap="round" />
-                        <path d="M160 58 L182 36 M174 36 L183 35 L182 44" stroke="#0891b2" strokeWidth="1.4" fill="none" strokeLinecap="round" />
-                        <path d="M120 98 L98 120 M106 120 L97 121 L98 112" stroke="#0891b2" strokeWidth="1.4" fill="none" strokeLinecap="round" />
-                        <path d="M160 98 L182 120 M182 112 L183 121 L174 120" stroke="#0891b2" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                        <path d="M120 58 L98 36 M98 44 L97 35 L106 36" stroke="#ea580c" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                        <path d="M160 58 L182 36 M174 36 L183 35 L182 44" stroke="#ea580c" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                        <path d="M120 98 L98 120 M106 120 L97 121 L98 112" stroke="#ea580c" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                        <path d="M160 98 L182 120 M182 112 L183 121 L174 120" stroke="#ea580c" strokeWidth="1.4" fill="none" strokeLinecap="round" />
                         {/* 高亮按住光标示例 */}
                         <circle cx="216" cy="40" r="5" fill="#d97706" />
                         <text x="216" y="28" textAnchor="middle" fill="#b45309" fontSize="9" fontWeight="600">按住左键</text>

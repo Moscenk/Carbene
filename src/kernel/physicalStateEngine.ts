@@ -132,23 +132,22 @@ const SUBSCRIPT_TO_ASCII: Record<string, string> = Object.fromEntries(
 export function formatFormulaSubscript(formula: string): string {
   const s = formula.trim();
   if (!s) return '';
-  let out = '';
-  let afterCaret = false;
+  let out = '', afterCaret = false;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (ch === '^') {
-      afterCaret = true;
-      continue;
-    }
+    if (ch === '^') { afterCaret = true; continue; }
     if (afterCaret) {
       out += ch;
       if (ch === '+' || ch === '-' || ch === ' ') afterCaret = false;
       continue;
     }
-    if (ch >= '0' && ch <= '9') {
-      out += SUBSCRIPT_MAP[ch] ?? ch;
+    const isPrefixCount = ch >= '0' && ch <= '9' && (i === 0 || /[\s·•]/.test(s[i - 1])) && /^\d+\s+[A-Za-z[\](]/.test(s.slice(i));
+    if (isPrefixCount) {
+      const m = /^\d+/.exec(s.slice(i))![0];
+      out += m;
+      i += m.length - 1;
     } else {
-      out += ch;
+      out += ch >= '0' && ch <= '9' ? (SUBSCRIPT_MAP[ch] ?? ch) : ch;
     }
   }
   return out;

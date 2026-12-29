@@ -2713,9 +2713,10 @@ function cleanSingleComponent2DWithOcl(
     const unfoldedStericPre = resolveStericOverlaps2D(atoms, bonds, out, TARGET_BOND_PX, strictParityOnly);
     const symmetrized = symmetrizePlanarFusedRings2D(atoms, bonds, out, strictParityOnly);
     const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, out, TARGET_BOND_PX, strictParityOnly);
+    const regularizedMonoPost = regularizeMonocyclicRings2D(atoms, bonds, out, TARGET_BOND_PX, strictParityOnly);
     const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, out, BOND_LEN, parityVerifier);
     const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, out, parityVerifier);
-    if (refinedRings || symmetrized || regularizedMono || compactedChain || unfoldedStericPre || unfoldedSteric || foldedU || flippedZigzag) {
+    if (refinedRings || symmetrized || regularizedMono || regularizedMonoPost || compactedChain || unfoldedStericPre || unfoldedSteric || foldedU || flippedZigzag) {
       const nPts = Object.values(out);
       const rMinX = Math.min(...nPts.map((p) => p[0]));
       const rMaxX = Math.max(...nPts.map((p) => p[0]));
@@ -2902,9 +2903,10 @@ export function refineOclMolecule2DLayout(
   const unfoldedStericPre = resolveStericOverlaps2D(atoms, bonds, coords, actualAvgBondLen, strictParityOnly);
   const symmetrized = symmetrizePlanarFusedRings2D(atoms, bonds, coords, strictParityOnly);
   const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, coords, actualAvgBondLen, strictParityOnly);
+  const regularizedMonoPost = regularizeMonocyclicRings2D(atoms, bonds, coords, actualAvgBondLen, strictParityOnly);
   const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, coords, actualAvgBondLen, parityVerifier);
   const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, coords, parityVerifier);
-  if (!refinedRings && !symmetrized && !regularizedMono && !compactedChain && !unfoldedStericPre && !unfoldedSteric && !foldedU && !flippedZigzag) return false;
+  if (!refinedRings && !symmetrized && !regularizedMono && !regularizedMonoPost && !compactedChain && !unfoldedStericPre && !unfoldedSteric && !foldedU && !flippedZigzag) return false;
 
   for (let i = 0; i < n; i++) {
     const p = coords[i + 1];
@@ -3037,7 +3039,33 @@ export function symmetrizePlanarFusedRings2D(
     if (bls.length === 0) continue;
     const avgL = bls.reduce((s, v) => s + v, 0) / bls.length;
     const lenRatio0 = Math.max(...bls) / Math.max(1e-3, Math.min(...bls));
-    if (!hasPeri566 && lenRatio0 <= 1.08) continue;
+    let maxRingRadRatio = 1;
+    let maxRingAngleDev = 0;
+    for (const rIdx of compR) {
+      const r = rings[rIdx];
+      const rk = r.length;
+      if (rk < 3) continue;
+      const rcx = r.reduce((s, id) => s + coords[id][0], 0) / rk;
+      const rcy = r.reduce((s, id) => s + coords[id][1], 0) / rk;
+      let rMin = Infinity, rMax = 0;
+      const idealDeg = ((rk - 2) * 180) / rk;
+      for (let i = 0; i < rk; i++) {
+        const pPrev = coords[r[(i - 1 + rk) % rk]];
+        const pCur = coords[r[i]];
+        const pNext = coords[r[(i + 1) % rk]];
+        const rad = Math.hypot(pCur[0] - rcx, pCur[1] - rcy);
+        if (rad < rMin) rMin = rad;
+        if (rad > rMax) rMax = rad;
+        const v1x = pPrev[0] - pCur[0], v1y = pPrev[1] - pCur[1];
+        const v2x = pNext[0] - pCur[0], v2y = pNext[1] - pCur[1];
+        const dot = (v1x * v2x + v1y * v2y) / Math.max(1e-6, Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y));
+        const deg = (Math.acos(Math.max(-1, Math.min(1, dot))) * 180) / Math.PI;
+        const dev = Math.abs(deg - idealDeg);
+        if (dev > maxRingAngleDev) maxRingAngleDev = dev;
+      }
+      maxRingRadRatio = Math.max(maxRingRadRatio, rMax / Math.max(1e-3, rMin));
+    }
+    if (!hasPeri566 && lenRatio0 <= 1.04 && maxRingRadRatio <= 1.04 && maxRingAngleDev <= 3.0) continue;
 
     let cx = 0, cy = 0;
     for (const id of blockAtoms) { cx += coords[id][0]; cy += coords[id][1]; }
@@ -3124,13 +3152,19 @@ export function symmetrizePlanarFusedRings2D(
       for (const id of blockAtoms) forces.set(id, [0, 0]);
       // 等键长弹簧
       for (const b of blockBonds) springPair(forces, b.from, b.to, avgL, 0.22);
-      // 各环正多边形 2-hop 弦长弹簧（均分迫位 5 元环 12° 角亏损）
+      // 各环正多边形全部非邻接弦长弹簧（确保稠合 5/6/7 元环均收敛为正多边形）
       for (const rIdx of compR) {
         const r = rings[rIdx];
         const k = r.length;
-        const chord2 = 2 * avgL * Math.cos(Math.PI / k);
-        for (let i = 0; i < k; i++) {
-          springPair(forces, r[i], r[(i + 2) % k], chord2, 0.09);
+        const rCircK = avgL / (2 * Math.sin(Math.PI / k));
+        const maxHop = k >= 5 ? Math.floor(k / 2) : 2;
+        for (let m = 2; m <= maxHop; m++) {
+          const chordM = 2 * rCircK * Math.sin((m * Math.PI) / k);
+          const kSpring = m === 2 ? 0.11 : 0.06;
+          for (let i = 0; i < k; i++) {
+            if (m * 2 === k && i >= k / 2) break;
+            springPair(forces, r[i], r[(i + m) % k], chordM, kSpring);
+          }
         }
       }
       // 轻度非键排斥防塌陷
@@ -3318,7 +3352,20 @@ export function regularizeMonocyclicRings2D(
     }
     const lenRatio = maxL / Math.max(1e-3, minL);
     const radRatio = maxR / Math.max(1e-3, minR);
-    if (lenRatio <= 1.03 && radRatio <= 1.03) continue;
+    const idealDeg = ((k - 2) * 180) / k;
+    let maxAngleDev = 0;
+    for (let i = 0; i < k; i++) {
+      const pPrev = pts[(i - 1 + k) % k];
+      const pCur = pts[i];
+      const pNext = pts[(i + 1) % k];
+      const v1x = pPrev[0] - pCur[0], v1y = pPrev[1] - pCur[1];
+      const v2x = pNext[0] - pCur[0], v2y = pNext[1] - pCur[1];
+      const dot = (v1x * v2x + v1y * v2y) / Math.max(1e-6, Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y));
+      const deg = (Math.acos(Math.max(-1, Math.min(1, dot))) * 180) / Math.PI;
+      const dev = Math.abs(deg - idealDeg);
+      if (dev > maxAngleDev) maxAngleDev = dev;
+    }
+    if (lenRatio <= 1.03 && radRatio <= 1.03 && maxAngleDev <= 2.5) continue;
 
     const rSet = new Set(r);
     const step = (2 * Math.PI) / k;

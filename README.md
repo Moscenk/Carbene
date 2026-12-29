@@ -38,7 +38,16 @@
 
 ---
 
-## v1.5.0 更新摘要
+## v1.6.0 更新摘要
+
+- **社区开源 + 商业双许可合规就绪（`AGPL-3.0 + Commercial`）**：新增双语贡献者许可协议 [CLA.md](CLA.md)（保留个人版权并明确商业再许可权），更新 [CONTRIBUTING.md](CONTRIBUTING.md) 为 `CLA + DCO` 机制；新增自动化依赖协议审计脚本 `scripts/audit-licenses.mjs`（`pnpm run audit:licenses`，`npm 90/90` 与 `Cargo 422/422` 已缓存依赖 **0 GPL/AGPL/NC/SA**）与数据/模型解耦清单 [docs/LICENSE_COMPLIANCE_AUDIT.md](docs/LICENSE_COMPLIANCE_AUDIT.md)；同步刷新 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
+- **纯 Rust 反应引擎 Layer 0 形态预处理与 Layer 1 物理范式分流（`crates/chem-core/src/speciation.rs`）**：新增 Nernst 水稳定窗口（`WaterStabilityWindow`）、水相形态提示（`hydrolysis_window`、`ksp_precipitation` 关联 `reference_db::lookup_ksp`、`complexation_log_beta`）与 Layer 1 物理范式自动分流。
+- **桌面与移动端效率升级**：设置弹窗顶部新增跨 6 分类实时搜索框，画布选中物质卡片新增贴合色阶规范的上下文悬浮微工具条，移动端触控设备自适应放大热区至 `>= 40×40 px`。
+- **视觉、命名、3D 与设置标准化修复**：自由基改用橙色活性边框并去除冗余方括号与角色前缀（修复双层 `[ [BrAlCl₃]⁻ ]`）；过渡态与中间体统一橙色色阶（`#EA580C` / `#FB923C`）；修复亚铁氰化钾前缀计量数下标（`K₄[Fe(CN)₆]`）；升级 BINAP/稠环正多边形重建与刷新健康检测；中文俗名优先为主标题、系统名为副标题；合并单质重复条目（如 `溴`/`液溴`）；加固 3D 离域环原子数与双瓣无交叉守卫（修复薁 3D 错位）；统一设置中心标题图标与按钮色阶。
+- **通用大环芳香性、3D 大环 E/Z 平面化与界面清理**：纯图论发现 `11–26` 元共轭大环（`[18]轮烯` 环心 `Π₁₈¹⁸`、卟吩 `Π₁₆¹⁸`、TAPP `Π₁₆¹⁸ + 4Π₆⁶` 及对称 `C_β=C_β` 定域），2D/3D 同步绘制平滑内缩闭合大环 π 圈并隐藏芳香键 `(E)/(Z)` 角标；修复 `ocl.worker.ts` 与纯 Rust `conformer_3d.rs` 大环 E/Z 错排与非平面塌缩；移除 4 处因全局直角规则变成小方块的装饰圆点。
+
+<details>
+<summary><strong>v1.5.0–v1.5.2 更新摘要</strong></summary>
 
 - **纯 Rust 高精度参考数据库（`crates/chem-core/src/reference_db.rs`）**：内置并双端暴露（WASM + Tauri IPC）四大权威底座——**83 条标准电极电势半反应**、**57 类 UN GHS 危险性档案与不相容试剂对评估器**、**48 种难溶盐 `Ksp`** 与 **40 个 IUPAC `pKa` 参考锚点**。
 - **SCC-EHT 全价轨道引擎与 3d/4d/5d 过渡金属 d 轨道（`orbitals.rs`）**：12×12 Gauss–Legendre 重叠积分 + 阻尼 SCC-EHT，输出 **Löwdin Wiberg 键级**（`[1.03, 1.44, 2.02, 2.87]`）、凝聚 Fukui $f^-/f^+$、自由基自旋密度与 SET 电位估算。
@@ -46,6 +55,8 @@
 - **通用无机 Lewis SMILES 合成器、水相 GEM 偶联与氧化还原前置门控**：在 `crates/chem-core/src/gem.rs` 实现纯 Rust `synthesize_inorganic_smiles`（消除 `[Na+].[Na+].[O].[O].[O].[Si]` 裸原子碎片，并移除 TS 冗余查表）；桌面端 `src-tauri/src/inorganic_gem.rs` 共享 `chem_core::gem::is_water_unstable_product` 并补齐 `H₂O(l)` 溶剂池偶联（`Si + NaOH(water)` → `Na₂SiO₃ + H₂`，杜绝 `NaH`）；新增氧化还原前置门控（`Fe(OH)₂ + 浓 HNO₃` 拦截假酸碱盐 `FeH₃O₂⁺`）、`pKa-Eq` 能垒同步、`Si + HF(DMSO)` 表面钝化与经皮剧毒警示。**23 页高中化学方程式 PDF 121 例真实全链路基准**：由 **`81.8% (99/121)`** 提升至 **`97.5% (118/121)`**（**`+15.7%`**，8/10 章节达 `100.0%`）。
 - **2D 超原子缩写修复、`Πₘⁿ` 严格水平居中与 100% EN/ZH 双语界面**：修复自定义/智能模式下先展开后合并导致的裁剪与失效（`HNO₃` 简单无机护栏）、去除 `[OMe·Me]` 冗余拼接、严格按全分子渲染包围盒居中 `Πₘⁿ` 并增加系数空格（`2 Π₅⁶` / `10 Π₆⁶`）、重设计不遮挡的 `反应物不全` 提示胶囊；修复 `locale` 启动未读取 `localStorage` 的持久化 Bug，补齐全工作台/设置/引擎/周期表 118 元素/工具箱英文 UI 并通过无头 Edge 实时 DOM **零泄漏审计（`0 leaks`）**；`SECURITY.md` 版本表接入 `scripts/bump-version.mjs` 自动同步与 CI 护栏校验。
 - **全链路质量指标**：`BENCH_V140` **`100.0% (92/92)`**、`BENCH_V150` **`95.3% (123/129)`**（`dev=96.9%` / `frozen-ood=93.8%` / `FPR=0` / `ECE=0.0198`）、`BENCH_PDF` **`97.5% (118/121)`**、TS 回归 **`207 / 207 PASS`**、Rust `chem-core` **`99 / 99 PASS`**（生产代码 `0` 处 `.unwrap()`）、`TS:Rust = 2.28:1`。
+
+</details>
 
 <details>
 <summary><strong>v1.4.2 更新摘要</strong></summary>
@@ -595,9 +606,11 @@ pnpm tauri build
 > **提示**：若只想编译单个便携版 `carbene.exe`，先执行 `pnpm build` 生成 `dist/`，再执行：
 > `cargo build --release -p carbene --features custom-protocol`
 
-### 开源协议与安全政策
+### 开源与商业双重许可 / 安全政策
 
-- 基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源，详见 [COPYING](COPYING)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) 与 [SECURITY.md](SECURITY.md)。
+- **社区开源版**：基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 100% 全功能开源，详见 [COPYING](COPYING)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) 与 [SECURITY.md](SECURITY.md)。
+- **商业 / OEM / 企业授权**：如需将 `chem-core`（Rust / WASM 计算内核）或 2D/3D React 化学编辑器以**闭源方式集成至商业产品（ELN / LIMS / AI4Science / 教育 SaaS）**、获取企业级合规采购授权（零 AGPL 要求）或定制 SLA 支持，请通过 [GitHub Issues](https://github.com/Moscenk/Carbene/issues) / Discussions（标注 `commercial`）联系维护者 **Moscenk** 洽谈商业许可。
+- **贡献与合规**：参与代码贡献前请查阅 [CLA.md](CLA.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)；Cargo/npm 依赖协议扫描与数据/模型解耦清单见 [docs/LICENSE_COMPLIANCE_AUDIT.md](docs/LICENSE_COMPLIANCE_AUDIT.md)。
 
 ---
 
@@ -927,6 +940,8 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
-### License & Security
+### Dual Licensing (AGPL-3.0 + Commercial) & Security
 
-Released under **AGPL-3.0**. See [COPYING](COPYING), [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), and [SECURITY.md](SECURITY.md).
+- **Community Edition**: 100% full-featured open source under **AGPL-3.0**. See [COPYING](COPYING), [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), and [SECURITY.md](SECURITY.md).
+- **Commercial / OEM / Enterprise Licensing**: If you wish to embed `chem-core` (Rust/WASM engine) or the 2D/3D React chemistry editor in a closed-source commercial product (ELN, LIMS, AI4Science, or EdTech SaaS), require zero-AGPL enterprise compliance licensing, or need dedicated SLA support, please contact maintainer **Moscenk** via [GitHub Issues](https://github.com/Moscenk/Carbene/issues) / Discussions (tagged `commercial`).
+- **Contributions & Compliance**: External PRs require [CLA.md](CLA.md) acceptance alongside DCO sign-off ([CONTRIBUTING.md](CONTRIBUTING.md)). Full Cargo/npm license audit & data/model decoupling manifest: [docs/LICENSE_COMPLIANCE_AUDIT.md](docs/LICENSE_COMPLIANCE_AUDIT.md).

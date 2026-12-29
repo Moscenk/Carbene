@@ -8,7 +8,35 @@
 
 use crate::graph::ChemGraph;
 use crate::reactivity::{compute_atom_oxidation_states, profile_species, SpeciesReactivityProfile};
+use crate::reference_db::all_ksp_entries;
 use serde::{Deserialize, Serialize};
+
+const R_GAS_J_MOL_K: f64 = 8.314_462_618;
+const FARADAY_C_MOL: f64 = 96_485.332_12;
+
+/// Layer 0 Nernst thermodynamic stability window of liquid water at `(pH, temp_k)`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaterStabilityWindow {
+    pub ph: f64,
+    /// Lower bound: `2H+ + 2e- -> H2` (`E_H2 = -slope * pH`)
+    pub e_h2_evolution_v: f64,
+    /// Upper bound: `O2 + 4H+ + 4e- -> 2H2O` (`E_O2 = 1.229 - slope * pH`)
+    pub e_o2_evolution_v: f64,
+    pub note: String,
+}
+
+/// Layer 0 aqueous speciation hint derived from Nernst window, `reference_db::all_ksp_entries`, and `log β`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AqueousEquilibriumHint {
+    /// `"hydrolysis_window"` | `"ksp_precipitation"` | `"complexation_log_beta"`
+    pub kind: String,
+    pub species_indices: Vec<usize>,
+    pub detail: String,
+    #[serde(default)]
+    pub log_k: Option<f64>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +81,15 @@ pub struct SpeciationReport {
     /// L0b recognized active catalysts & pre-activation events
     #[serde(default)]
     pub l0b_catalysts: Vec<CatalystActivationEvent>,
+    /// Layer 0 Nernst water-stability window (present for aqueous media)
+    #[serde(default)]
+    pub water_stability_window: Option<WaterStabilityWindow>,
+    /// Layer 0 hydrolysis / Ksp precipitation / log β complexation hints
+    #[serde(default)]
+    pub aqueous_hints: Vec<AqueousEquilibriumHint>,
+    /// Layer 1 physical paradigm routing label
+    #[serde(default)]
+    pub paradigm: String,
     pub notes: Vec<String>,
 }
 
@@ -292,10 +329,214 @@ pub fn solve_speciation(
         None
     };
 
+    let water_stability_window = if is_water {
+        let ph = estimated_ph.unwrap_or(7.0);
+        let slope = (R_GAS_J_MOL_K * temp_k.max(200.0) / FARADAY_C_MOL) * std::f64::consts::LN_10;
+        let e_h2 = (-slope * ph * 1000.0).round() / 1000.0;
+        let e_o2 = ((1.229 - slope * ph) * 1000.0).round() / 1000.0;
+        Some(WaterStabilityWindow {
+            ph,
+            e_h2_evolution_v: e_h2,
+            e_o2_evolution_v: e_o2,
+            note: format!("水稳定窗口（pH={ph:.1}, {temp_k:.1} K）：析氢 {e_h2:.3} V ~ 析氧 {e_o2:.3} V vs SHE"),
+        })
+    } else {
+        None
+    };
+
+    // Layer 0 aqueous speciation hints (hydrolysis window, Ksp precipitation, log β complexation)
+    let mut aqueous_hints: Vec<AqueousEquilibriumHint> = Vec::new();
+    let has_strong_base_aq = is_water && estimated_ph.unwrap_or(7.0) >= 12.0;
+    let has_carbon_org = reactants
+        .iter()
+        .any(|g| g.atoms.iter().filter(|a| a.atomic_num == 6).count() >= 1 && g.atoms.iter().any(|a| a.atomic_num == 1 || a.implicit_h > 0));
+    let mut present_cations: Vec<(&'static str, usize)> = Vec::new();
+    let mut present_anions: Vec<(&'static str, usize)> = Vec::new();
+    let mut nh3_idx: Option<usize> = None;
+    let mut cn_idx: Option<usize> = None;
+    let mut oh_idx: Option<usize> = None;
+    let mut cl_idx: Option<usize> = None;
+    for (idx, g) in reactants.iter().enumerate() {
+        let prof = profile_species(g);
+        let is_single_si = g.atoms.len() == 1 && g.atoms[0].atomic_num == 14 && g.atoms[0].formal_charge == 0;
+        let is_active_metal = g.atoms.len() == 1
+            && matches!(g.atoms[0].atomic_num, 3 | 11 | 12 | 19 | 20 | 37 | 55 | 56)
+            && g.atoms[0].formal_charge == 0;
+        if is_water && (prof.is_strong_hydride || is_active_metal) {
+            aqueous_hints.push(AqueousEquilibriumHint {
+                kind: "hydrolysis_window".to_string(),
+                species_indices: vec![idx],
+                detail: format!("{} 电位低于水相析氢边界，遇水不可逆水解/放氢（禁生成稳定 NaH/LiAlH₄）", prof.formula),
+                log_k: None,
+            });
+        } else if has_strong_base_aq && is_single_si {
+            aqueous_hints.push(AqueousEquilibriumHint {
+                kind: "hydrolysis_window".to_string(),
+                species_indices: vec![idx],
+                detail: "强碱水相（pH ≥ 12）下元素 Si 发生水解氧化生成硅酸根并放出 H₂（避免虚假氢化钠路径）".to_string(),
+                log_k: None,
+            });
+        }
+        // Check NH3 / CN- / OH- / Cl- ligands
+        let heavy_n = g.atoms.iter().filter(|a| a.atomic_num == 7).count();
+        let heavy_c = g.atoms.iter().filter(|a| a.atomic_num == 6).count();
+        let heavy_o = g.atoms.iter().filter(|a| a.atomic_num == 8).count();
+        let heavy_cl = g.atoms.iter().filter(|a| a.atomic_num == 17).count();
+        if heavy_n == 1 && g.atoms.len() == 1 && g.atoms[0].formal_charge == 0 {
+            nh3_idx = Some(idx);
+        }
+        if g.atoms.iter().any(|a| a.atomic_num == 7 && a.formal_charge == -1) && heavy_c == 1 && heavy_n == 1 {
+            cn_idx = Some(idx);
+        }
+        if g.atoms.iter().any(|a| a.atomic_num == 8 && a.formal_charge == -1) && heavy_o >= 1 {
+            oh_idx = Some(idx);
+            present_anions.push(("OH-", idx));
+        }
+        if g.atoms.iter().any(|a| a.atomic_num == 17 && a.formal_charge == -1) && heavy_cl >= 1 {
+            cl_idx = Some(idx);
+            present_anions.push(("Cl-", idx));
+        }
+        if g.atoms.iter().any(|a| a.atomic_num == 35 && a.formal_charge == -1) {
+            present_anions.push(("Br-", idx));
+        }
+        if g.atoms.iter().any(|a| a.atomic_num == 53 && a.formal_charge == -1) {
+            present_anions.push(("I-", idx));
+        }
+        if g.atoms.iter().any(|a| a.atomic_num == 16 && a.formal_charge == -2) && heavy_o == 0 {
+            present_anions.push(("S2-", idx));
+        }
+        if heavy_c == 1 && heavy_o == 3 && g.atoms.iter().any(|a| a.formal_charge < 0) {
+            present_anions.push(("CO3^2-", idx));
+        }
+        if g.atoms.iter().any(|a| a.atomic_num == 16) && heavy_o == 4 {
+            present_anions.push(("SO4^2-", idx));
+        }
+        for a in &g.atoms {
+            let cat = match (a.atomic_num, a.formal_charge) {
+                (47, 1) => Some("Ag+"),
+                (56, 2) => Some("Ba2+"),
+                (20, 2) => Some("Ca2+"),
+                (12, 2) => Some("Mg2+"),
+                (82, 2) => Some("Pb2+"),
+                (29, 2) => Some("Cu2+"),
+                (26, 3) => Some("Fe3+"),
+                (26, 2) => Some("Fe2+"),
+                (13, 3) => Some("Al3+"),
+                (30, 2) => Some("Zn2+"),
+                (25, 2) => Some("Mn2+"),
+                (28, 2) => Some("Ni2+"),
+                _ => None,
+            };
+            if let Some(c) = cat {
+                present_cations.push((c, idx));
+            }
+        }
+    }
+
+    if is_water && !present_cations.is_empty() {
+        let ksp_table = all_ksp_entries();
+        let mut seen_ksp: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for &(cat, c_idx) in &present_cations {
+            for &(an, a_idx) in &present_anions {
+                if let Some(entry) = ksp_table.iter().find(|e| e.cation == cat && e.anion == an) {
+                    if seen_ksp.insert(entry.formula.clone()) {
+                        aqueous_hints.push(AqueousEquilibriumHint {
+                            kind: "ksp_precipitation".to_string(),
+                            species_indices: if c_idx == a_idx { vec![c_idx] } else { vec![c_idx, a_idx] },
+                            detail: format!("水相难溶盐沉淀平衡：{}（{}，pKsp = {:.2}）", entry.formula, entry.color_zh, entry.p_ksp_298),
+                            log_k: Some(-entry.p_ksp_298),
+                        });
+                    }
+                }
+            }
+            // Typical aqueous cumulative stability constants (log β)
+            if let Some(ni) = nh3_idx {
+                let cplx = match cat {
+                    "Ag+" => Some(("[Ag(NH3)2]+", 7.20)),
+                    "Cu2+" => Some(("[Cu(NH3)4]2+", 12.60)),
+                    "Zn2+" => Some(("[Zn(NH3)4]2+", 9.46)),
+                    _ => None,
+                };
+                if let Some((lbl, log_b)) = cplx {
+                    aqueous_hints.push(AqueousEquilibriumHint {
+                        kind: "complexation_log_beta".to_string(),
+                        species_indices: if c_idx == ni { vec![c_idx] } else { vec![c_idx, ni] },
+                        detail: format!("氨配位络合平衡：{lbl}（log β ≈ {log_b:.2}）"),
+                        log_k: Some(log_b),
+                    });
+                }
+            }
+            if let Some(oi) = oh_idx {
+                let amph = match cat {
+                    "Al3+" => Some(("[Al(OH)4]-", 33.00)),
+                    "Zn2+" => Some(("[Zn(OH)4]2-", 15.50)),
+                    _ => None,
+                };
+                if let Some((lbl, log_b)) = amph {
+                    aqueous_hints.push(AqueousEquilibriumHint {
+                        kind: "complexation_log_beta".to_string(),
+                        species_indices: if c_idx == oi { vec![c_idx] } else { vec![c_idx, oi] },
+                        detail: format!("强碱过量两性羟基配位：{lbl}（log β₄ ≈ {log_b:.2}）"),
+                        log_k: Some(log_b),
+                    });
+                }
+            }
+            if let (Some(cni), "Ag+") = (cn_idx, cat) {
+                aqueous_hints.push(AqueousEquilibriumHint {
+                    kind: "complexation_log_beta".to_string(),
+                    species_indices: if c_idx == cni { vec![c_idx] } else { vec![c_idx, cni] },
+                    detail: "氰根强络合平衡：[Ag(CN)2]-（log β₂ ≈ 20.50）".to_string(),
+                    log_k: Some(20.50),
+                });
+            }
+            if let (Some(cli), "Fe3+") = (cl_idx, cat) {
+                aqueous_hints.push(AqueousEquilibriumHint {
+                    kind: "complexation_log_beta".to_string(),
+                    species_indices: if c_idx == cli { vec![c_idx] } else { vec![c_idx, cli] },
+                    detail: "氯配位弱络合：[FeCl4]- / [FeCl]2+（log β₁ ≈ 1.48）".to_string(),
+                    log_k: Some(1.48),
+                });
+            }
+        }
+    }
+
+    // Layer 1 physical paradigm routing
+    let has_macromol = reactants.iter().any(|g| g.atoms.len() > 48);
+    let has_catalyst = !l0b_catalysts.is_empty();
+    let has_radical = species.iter().any(|s| s.is_oxidizing_radical)
+        || reactants.iter().any(|g| g.atoms.iter().any(|a| a.radical_electrons > 0));
+    let has_conjugated_diene = reactants.iter().any(|g| {
+        g.bonds.iter().filter(|b| b.order == 2).count() >= 2
+            && g.atoms.iter().all(|a| matches!(a.atomic_num, 1 | 6 | 7 | 8))
+    });
+    let has_dienophile = reactants.len() >= 2
+        && reactants.iter().any(|g| g.bonds.iter().any(|b| b.order >= 2));
+    let has_strong_ionic_pair = species.iter().any(|s| s.is_strong_acid || s.is_strong_base);
+    let paradigm = if has_macromol {
+        "macromol_local_active"
+    } else if has_catalyst {
+        "catalytic_cycle"
+    } else if !has_carbon_org || (is_water && (!aqueous_hints.is_empty() || has_strong_ionic_pair)) {
+        "ionic_aqueous_equilibrium"
+    } else if has_radical {
+        "open_shell_radical"
+    } else if has_conjugated_diene && has_dienophile && !has_strong_ionic_pair {
+        "pericyclic_concerted"
+    } else {
+        "polar_closed_shell"
+    }
+    .to_string();
+
     if is_dehydrating_medium {
         notes.push("检测到无水/低水活度强脱水含氧酸介质（a_w ≈ 0），优先考虑强脱水酸酐生成与剧烈放热风险。".to_string());
     } else if is_water && estimated_ph.map(|p| p <= 2.0).unwrap_or(false) {
         notes.push("强酸性水相介质（pH < 2），促进质子化与水相外层氧化还原。".to_string());
+    }
+    if let Some(ref win) = water_stability_window {
+        notes.push(win.note.clone());
+    }
+    for hint in aqueous_hints.iter().take(3) {
+        notes.push(hint.detail.clone());
     }
 
     SpeciationReport {
@@ -310,6 +551,75 @@ pub fn solve_speciation(
         estimated_ph,
         species,
         l0b_catalysts,
+        water_stability_window,
+        aqueous_hints,
+        paradigm,
         notes,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::smiles::parse_smiles;
+
+    fn mk(smi: &str, id: &str) -> ChemGraph {
+        let mut g = parse_smiles(smi, id).expect("valid smiles");
+        g.perceive_implicit_h_and_lone_pairs();
+        g
+    }
+
+    #[test]
+    fn water_stability_window_nernst_ph_bounds() {
+        let acid = solve_speciation(&[mk("Cl", "hcl")], "water", 298.15);
+        let neut = solve_speciation(&[mk("O", "h2o")], "water", 298.15);
+        let base = solve_speciation(&[mk("[Na+].[OH-]", "naoh")], "water", 298.15);
+        let wa = acid.water_stability_window.expect("acid window");
+        let wn = neut.water_stability_window.expect("neutral window");
+        let wb = base.water_stability_window.expect("base window");
+        assert!(wa.e_h2_evolution_v > wn.e_h2_evolution_v);
+        assert!(wn.e_h2_evolution_v > wb.e_h2_evolution_v);
+        assert!((wn.e_o2_evolution_v - wn.e_h2_evolution_v - 1.229).abs() < 0.005);
+    }
+
+    #[test]
+    fn si_naoh_water_triggers_hydrolysis_hint_and_ionic_paradigm() {
+        let rep = solve_speciation(&[mk("[Si]", "si"), mk("[Na+].[OH-]", "naoh")], "water", 298.15);
+        assert!(rep.aqueous_hints.iter().any(|h| h.kind == "hydrolysis_window"));
+        assert_eq!(rep.paradigm, "ionic_aqueous_equilibrium");
+    }
+
+    #[test]
+    fn ag_nh3_complexation_and_fe_oh_ksp_hints() {
+        let ag_rep = solve_speciation(&[mk("[Ag+]", "ag"), mk("N", "nh3")], "water", 298.15);
+        assert!(ag_rep
+            .aqueous_hints
+            .iter()
+            .any(|h| h.kind == "complexation_log_beta" && h.detail.contains("Ag(NH3)2")));
+
+        let fe_rep = solve_speciation(&[mk("[Fe+3]", "fe"), mk("[OH-]", "oh")], "water", 298.15);
+        assert!(fe_rep
+            .aqueous_hints
+            .iter()
+            .any(|h| h.kind == "ksp_precipitation" && h.detail.contains("Fe(OH)3")));
+    }
+
+    #[test]
+    fn layer1_paradigm_classification() {
+        let cat = solve_speciation(&[mk("C=C", "et"), mk("[Pd]", "pd")], "etoh", 298.15);
+        assert_eq!(cat.paradigm, "catalytic_cycle");
+
+        let peri = solve_speciation(&[mk("C=CC=C", "diene"), mk("C=CC=O", "acr")], "toluene", 298.15);
+        assert_eq!(peri.paradigm, "pericyclic_concerted");
+
+        let polar = solve_speciation(&[mk("CCBr", "etbr"), mk("CCO", "etoh")], "dmso", 298.15);
+        assert_eq!(polar.paradigm, "polar_closed_shell");
+
+        let mut big = mk("CCBr", "big");
+        for id in 10..60u32 {
+            big.atoms.push(crate::graph::AtomNode::new(id, 6, 0.0, 0.0));
+        }
+        let macro_rep = solve_speciation(&[big, mk("Br", "hbr")], "dcm", 298.15);
+        assert_eq!(macro_rep.paradigm, "macromol_local_active");
     }
 }

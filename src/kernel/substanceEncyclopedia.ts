@@ -772,9 +772,9 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   },
   {
     id: 'binap',
-    nameZh: '2,2\'-双(二苯膦)-1,1\'-联萘 (BINAP)',
+    nameZh: '联萘双膦',
     nameEn: 'BINAP',
-    aliases: ['BINAP', '联萘双膦'],
+    aliases: ['BINAP', "2,2'-双(二苯膦)-1,1'-联萘", "2,2'-bis(diphenylphosphino)-1,1'-binaphthyl"],
     cas: '98327-87-8',
     category: '催化与金属试剂',
     formula: 'C₄₄H₃₂P₂',
@@ -2240,31 +2240,29 @@ hydrateExtra();
 
 export function getAllSubstances(): SubstanceEntry[] {
   const map = new Map<string, SubstanceEntry>();
-  const seenCas = new Set<string>();
-  const seenNames = new Set<string>();
-  const isMixtureOrSolutionName = (zh: string): boolean =>
-    /^(?:浓|稀|饱和|医用|\d+%)/.test(zh) ||
-    /溶液|水溶液|氨水|双氧水|王水|食人鱼|洗液|斐林|银氨|溴水|碘酒|碘酊|福尔马林|盐水|缓冲液|石油醚|钯碳|雷尼镍|碱石灰|铝热剂|空气|合成气/.test(
-      zh
-    );
-  const addUnique = (raw: SubstanceEntry, alreadySanitized = false) => {
+  const seenCas = new Set<string>(), seenNames = new Set<string>();
+  const seenPureSmiles = new Map<string, SubstanceEntry>(), seenPureEn = new Map<string, SubstanceEntry>();
+  const isMixtureOrSolutionName = (zh: string): boolean => /^(?:浓|稀|饱和|医用|\d+%)/.test(zh) || /溶液|水溶液|氨水|双氧水|王水|食人鱼|洗液|斐林|银氨|溴水|碘酒|碘酊|福尔马林|盐水|缓冲液|石油醚|钯碳|雷尼镍|碱石灰|铝热剂|空气|合成气/.test(zh);
+  const mergeAliases = (dst: SubstanceEntry, src: SubstanceEntry) => { dst.aliases = Array.from(new Set([...(dst.aliases || []), src.nameZh, ...(src.aliases || [])].map((x) => x.trim()).filter((x) => x && x !== dst.nameZh))); };
+  const addUnique = (raw: SubstanceEntry, alreadySanitized = false, isElemFallback = false) => {
     if (map.has(raw.id)) return;
     const item = alreadySanitized ? raw : sanitizeSubstanceEntry(raw);
-    const zhKey = item.nameZh.trim().toLowerCase();
-    // 同名中文去重：确保手工精选的溶液/混合物优先覆盖扩展包中的自动收录占位词条
-    if (zhKey && seenNames.has(zhKey)) return;
-    const casKey = (item.cas || '').trim().toLowerCase();
-    // 同 CAS 号去重（保留靠前的手工精选条目，但允许浓/稀/溶液/混合物变体与纯物质共存）
+    const zhKey = item.nameZh.trim().toLowerCase(), casKey = (item.cas || '').trim().toLowerCase();
+    const smiKey = (item.smiles || '').trim(), enKey = (item.nameEn || '').trim().toLowerCase();
     const isVariant = isMixtureOrSolutionName(item.nameZh.trim());
+    if (zhKey && seenNames.has(zhKey)) return;
     if (casKey && !isVariant && seenCas.has(casKey)) return;
+    if (isElemFallback && !isVariant) { const dup = (smiKey && seenPureSmiles.get(smiKey)) || (enKey && seenPureEn.get(enKey)); if (dup) { mergeAliases(dup, item); return; } }
     map.set(item.id, item);
     if (zhKey) seenNames.add(zhKey);
     if (casKey && !isVariant) seenCas.add(casKey);
+    if (!isVariant && smiKey && !seenPureSmiles.has(smiKey)) seenPureSmiles.set(smiKey, item);
+    if (!isVariant && enKey && !seenPureEn.has(enKey)) seenPureEn.set(enKey, item);
   };
-  for (const s of BUILTIN_SUBSTANCES) addUnique(s, false);
-  for (const s of PERIODIC_ELEMENTAL_SUBSTANCES) addUnique(s, false);
-  for (const s of extendedSubstances) addUnique(s, true);
-  for (const s of extraSubstances) addUnique(s, false);
+  for (const s of BUILTIN_SUBSTANCES) addUnique(s, false, false);
+  for (const s of PERIODIC_ELEMENTAL_SUBSTANCES) addUnique(s, false, true);
+  for (const s of extendedSubstances) addUnique(s, true, false);
+  for (const s of extraSubstances) addUnique(s, false, false);
   return Array.from(map.values());
 }
 

@@ -1421,6 +1421,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
       }
     }
     for (const bond of graph.bonds) {
+      if (showDelocalizedPi && delocalizedPi?.aromaticBondIds.has(bond.id)) continue;
       const cfg = cipBondMap.get(bond.id);
       if (!cfg) continue;
       const a1 = atomMap.get(bond.from);
@@ -2746,6 +2747,72 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                   }
                   const inwardSign = signedArea2 >= 0 ? 1 : -1;
                   const nPts = pts.length;
+                  if (nPts >= 12) {
+                    const insetVerts: Array<[number, number]> = [];
+                    for (let i = 0; i < nPts; i++) {
+                      const pPrev = pts[(i - 1 + nPts) % nPts];
+                      const pCur = pts[i];
+                      const pNext = pts[(i + 1) % nPts];
+                      const e1x = pCur[0] - pPrev[0];
+                      const e1y = pCur[1] - pPrev[1];
+                      const l1 = Math.hypot(e1x, e1y) || 1;
+                      const e2x = pNext[0] - pCur[0];
+                      const e2y = pNext[1] - pCur[1];
+                      const l2 = Math.hypot(e2x, e2y) || 1;
+                      const n1x = (-e1y / l1) * inwardSign;
+                      const n1y = (e1x / l1) * inwardSign;
+                      const n2x = (-e2y / l2) * inwardSign;
+                      const n2y = (e2x / l2) * inwardSign;
+                      let bx = n1x + n2x;
+                      let by = n1y + n2y;
+                      const bLen = Math.hypot(bx, by);
+                      let shiftX = 0;
+                      let shiftY = 0;
+                      const maxOff = Math.min(unifiedMultiBondGap, Math.min(l1, l2) * 0.42);
+                      if (bLen > 1e-3) {
+                        bx /= bLen;
+                        by /= bLen;
+                        const cosHalf = Math.max(0.45, n1x * bx + n1y * by);
+                        const effOff = Math.min(maxOff * 1.45, unifiedMultiBondGap / cosHalf);
+                        shiftX = bx * effOff;
+                        shiftY = by * effOff;
+                      } else {
+                        shiftX = n1x * maxOff;
+                        shiftY = n1y * maxOff;
+                      }
+                      insetVerts.push([pCur[0] + shiftX, pCur[1] + shiftY]);
+                    }
+                    const mStart: [number, number] = [
+                      (insetVerts[nPts - 1][0] + insetVerts[0][0]) * 0.5,
+                      (insetVerts[nPts - 1][1] + insetVerts[0][1]) * 0.5,
+                    ];
+                    const parts: string[] = [`M ${mStart[0].toFixed(2)} ${mStart[1].toFixed(2)}`];
+                    for (let i = 0; i < nPts; i++) {
+                      const v = insetVerts[i];
+                      const vNext = insetVerts[(i + 1) % nPts];
+                      const midX = (v[0] + vNext[0]) * 0.5;
+                      const midY = (v[1] + vNext[1]) * 0.5;
+                      parts.push(`Q ${v[0].toFixed(2)} ${v[1].toFixed(2)} ${midX.toFixed(2)} ${midY.toFixed(2)}`);
+                    }
+                    parts.push('Z');
+                    const dMacroRaw = parts.join(' ');
+                    const dMacro = splitSvgPathByOverSegments(dMacroRaw, foregroundOverSegments, crossingGapPx);
+                    return (
+                      <g key={`aromatic-ring-${rIdx}`}>
+                        <title>{ring.tooltip}</title>
+                        <path
+                          d={dMacro}
+                          fill="none"
+                          stroke="var(--cb-bond)"
+                          strokeWidth={DELOC_STROKE}
+                          strokeDasharray={ringDashStyle ? `${(DELOC_STROKE * 3).toFixed(2)} ${(DELOC_STROKE * 3).toFixed(2)}` : undefined}
+                          strokeLinecap={dMacro === dMacroRaw && !ringDashStyle ? 'round' : 'butt'}
+                          strokeLinejoin="round"
+                        />
+                        <path d={dMacroRaw} fill="none" stroke="transparent" strokeWidth={9} />
+                      </g>
+                    );
+                  }
                   const concaveIndices: number[] = [];
                   for (let i = 0; i < nPts; i++) {
                     const pPrev = pts[(i - 1 + nPts) % nPts];
@@ -3588,47 +3655,88 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
               let innerR = radius;
 
               if (!isConvex) {
-                let signedArea2 = 0;
-                for (let i = 0; i < pts.length; i++) {
-                  const [x0, y0] = pts[i];
-                  const [x1, y1] = pts[(i + 1) % pts.length];
-                  signedArea2 += x0 * y1 - x1 * y0;
-                }
-                const inwardSign = signedArea2 >= 0 ? 1 : -1;
-                const nPts = pts.length;
-                const concaveIdx: number[] = [];
-                for (let i = 0; i < nPts; i++) {
-                  const pPrev = pts[(i - 1 + nPts) % nPts];
-                  const pCur = pts[i];
-                  const pNext = pts[(i + 1) % nPts];
-                  const cross =
-                    (pCur[0] - pPrev[0]) * (pNext[1] - pCur[1]) -
-                    (pCur[1] - pPrev[1]) * (pNext[0] - pCur[0]);
-                  if (cross * inwardSign < -1e-3) concaveIdx.push(i);
-                }
-                if (concaveIdx.length >= 2) {
-                  let bestLobe: { cx: number; cy: number; r: number } | null = null;
-                  for (let c = 0; c < concaveIdx.length; c++) {
-                    const startIdx = concaveIdx[c];
-                    const endIdx = concaveIdx[(c + 1) % concaveIdx.length];
-                    const chainPts: Array<[number, number]> = [];
-                    let idx = startIdx;
-                    for (let step = 0; step <= nPts; step++) {
-                      chainPts.push(pts[idx]);
-                      if (idx === endIdx) break;
-                      idx = (idx + 1) % nPts;
-                    }
-                    if (chainPts.length < 3) continue;
-                    const lm = computeRingMetrics(chainPts);
-                    const lr = Math.max(4, lm.apothem - unifiedMultiBondGap);
-                    if (!bestLobe || lr > bestLobe.r) {
-                      bestLobe = { cx: lm.cx, cy: lm.cy, r: lr };
+                let placedHollowCenter = false;
+                if (pts.length >= 12) {
+                  // 射线法判断质心是否落在空心大环多边形内部且与各边及外部原子均保持足够净距
+                  let inside = false;
+                  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+                    const xi = pts[i][0], yi = pts[i][1];
+                    const xj = pts[j][0], yj = pts[j][1];
+                    if ((yi > cy) !== (yj > cy) && cx < ((xj - xi) * (cy - yi)) / (yj - yi + 1e-9) + xi) {
+                      inside = !inside;
                     }
                   }
-                  if (bestLobe) {
-                    targetX = bestLobe.cx;
-                    targetY = bestLobe.cy;
-                    innerR = bestLobe.r;
+                  if (inside) {
+                    let minEdgeDist = Infinity;
+                    for (let i = 0; i < pts.length; i++) {
+                      const p1 = pts[i];
+                      const p2 = pts[(i + 1) % pts.length];
+                      const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+                      const l2 = dx * dx + dy * dy;
+                      const t = l2 > 1e-6 ? Math.max(0, Math.min(1, ((cx - p1[0]) * dx + (cy - p1[1]) * dy) / l2)) : 0;
+                      const d = Math.hypot(cx - (p1[0] + dx * t), cy - (p1[1] + dy * t));
+                      if (d < minEdgeDist) minEdgeDist = d;
+                    }
+                    const ringIdSet = new Set(sys.ringAtomIds);
+                    let blockedByOtherAtom = false;
+                    for (const a of graph.atoms) {
+                      if (ringIdSet.has(a.id)) continue;
+                      if (Math.hypot(a.pos_2d[0] - cx, a.pos_2d[1] - cy) < unifiedMultiBondGap * 2.2) {
+                        blockedByOtherAtom = true;
+                        break;
+                      }
+                    }
+                    if (!blockedByOtherAtom && minEdgeDist > unifiedMultiBondGap * 1.5) {
+                      targetX = cx;
+                      targetY = cy;
+                      innerR = Math.min(minEdgeDist - unifiedMultiBondGap, radius * 0.72);
+                      placedHollowCenter = true;
+                    }
+                  }
+                }
+                if (!placedHollowCenter) {
+                  let signedArea2 = 0;
+                  for (let i = 0; i < pts.length; i++) {
+                    const [x0, y0] = pts[i];
+                    const [x1, y1] = pts[(i + 1) % pts.length];
+                    signedArea2 += x0 * y1 - x1 * y0;
+                  }
+                  const inwardSign = signedArea2 >= 0 ? 1 : -1;
+                  const nPts = pts.length;
+                  const concaveIdx: number[] = [];
+                  for (let i = 0; i < nPts; i++) {
+                    const pPrev = pts[(i - 1 + nPts) % nPts];
+                    const pCur = pts[i];
+                    const pNext = pts[(i + 1) % nPts];
+                    const cross =
+                      (pCur[0] - pPrev[0]) * (pNext[1] - pCur[1]) -
+                      (pCur[1] - pPrev[1]) * (pNext[0] - pCur[0]);
+                    if (cross * inwardSign < -1e-3) concaveIdx.push(i);
+                  }
+                  if (concaveIdx.length >= 2) {
+                    let bestLobe: { cx: number; cy: number; r: number } | null = null;
+                    for (let c = 0; c < concaveIdx.length; c++) {
+                      const startIdx = concaveIdx[c];
+                      const endIdx = concaveIdx[(c + 1) % concaveIdx.length];
+                      const chainPts: Array<[number, number]> = [];
+                      let idx = startIdx;
+                      for (let step = 0; step <= nPts; step++) {
+                        chainPts.push(pts[idx]);
+                        if (idx === endIdx) break;
+                        idx = (idx + 1) % nPts;
+                      }
+                      if (chainPts.length < 3) continue;
+                      const lm = computeRingMetrics(chainPts);
+                      const lr = Math.max(4, lm.apothem - unifiedMultiBondGap);
+                      if (!bestLobe || lr > bestLobe.r) {
+                        bestLobe = { cx: lm.cx, cy: lm.cy, r: lr };
+                      }
+                    }
+                    if (bestLobe) {
+                      targetX = bestLobe.cx;
+                      targetY = bestLobe.cy;
+                      innerR = bestLobe.r;
+                    }
                   }
                 }
               } else {

@@ -102,6 +102,78 @@ export function hasHealthy2DCoords(graph: ChemGraph): boolean {
     if (d > maxBl) maxBl = d;
   }
   if (maxBl > 0 && maxBl / Math.max(1e-3, minBl) > 1.8) return false;
+  // Also reject visibly skewed 3–8 membered rings so Refresh automatically snaps legacy distorted cards
+  if (heavy.length <= 64) {
+    const heavyIds = new Set(heavy.map((a) => a.id));
+    const adj = new Map<number, number[]>();
+    const edgeSet = new Set<string>();
+    const ek = (u: number, v: number) => (u < v ? `${u},${v}` : `${v},${u}`);
+    for (const a of heavy) adj.set(a.id, []);
+    for (const b of graph.bonds) {
+      if (b.bond_style === 'Dashed' || b.bond_style === 'Dative') continue;
+      if (heavyIds.has(b.from) && heavyIds.has(b.to)) {
+        adj.get(b.from)!.push(b.to);
+        adj.get(b.to)!.push(b.from);
+        edgeSet.add(ek(b.from, b.to));
+      }
+    }
+    const seenRings = new Set<string>();
+    const dfs = (start: number, cur: number, pathIds: number[], vis: Set<number>): boolean => {
+      const len = pathIds.length;
+      if (len > 8) return true;
+      for (const nb of adj.get(cur) ?? []) {
+        if (nb === start && len >= 3) {
+          let chord = false;
+          for (let i = 0; i < len && !chord; i++) {
+            for (let j = i + 2; j < len; j++) {
+              if (i === 0 && j === len - 1) continue;
+              if (edgeSet.has(ek(pathIds[i], pathIds[j]))) chord = true;
+            }
+          }
+          if (!chord) {
+            const key = [...pathIds].sort((x, y) => x - y).join(',');
+            if (!seenRings.has(key)) {
+              seenRings.add(key);
+              const pts = pathIds.map((id) => byId.get(id)!.pos_2d);
+              let minL = Infinity, maxL = 0, rMin = Infinity, rMax = 0;
+              const rcx = pts.reduce((s, p) => s + p[0], 0) / len;
+              const rcy = pts.reduce((s, p) => s + p[1], 0) / len;
+              const idealDeg = ((len - 2) * 180) / len;
+              for (let i = 0; i < len; i++) {
+                const pPrev = pts[(i - 1 + len) % len];
+                const pCur = pts[i];
+                const pNext = pts[(i + 1) % len];
+                const d = Math.hypot(pNext[0] - pCur[0], pNext[1] - pCur[1]);
+                if (d < minL) minL = d;
+                if (d > maxL) maxL = d;
+                const rad = Math.hypot(pCur[0] - rcx, pCur[1] - rcy);
+                if (rad < rMin) rMin = rad;
+                if (rad > rMax) rMax = rad;
+                const v1x = pPrev[0] - pCur[0], v1y = pPrev[1] - pCur[1];
+                const v2x = pNext[0] - pCur[0], v2y = pNext[1] - pCur[1];
+                const dot = (v1x * v2x + v1y * v2y) / Math.max(1e-6, Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y));
+                const deg = (Math.acos(Math.max(-1, Math.min(1, dot))) * 180) / Math.PI;
+                if (Math.abs(deg - idealDeg) > 4.0) return false;
+              }
+              if (maxL / Math.max(1e-3, minL) > 1.05 || rMax / Math.max(1e-3, rMin) > 1.05) return false;
+            }
+          }
+        } else if (nb > start && !vis.has(nb) && len < 8) {
+          vis.add(nb);
+          pathIds.push(nb);
+          if (!dfs(start, nb, pathIds, vis)) return false;
+          pathIds.pop();
+          vis.delete(nb);
+        }
+      }
+      return true;
+    };
+    for (const a of heavy) {
+      if ((adj.get(a.id)?.length ?? 0) >= 2 && !dfs(a.id, a.id, [a.id], new Set([a.id]))) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 

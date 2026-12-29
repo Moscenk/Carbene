@@ -78,7 +78,7 @@ export function resolveSemanticNodeBorders(theme: ThemePalette): {
     catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#2DD4BF' : '#0D9488'),
     solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#FB7185' : '#DC2626'),
     intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#FB923C' : '#EA580C'),
-    transitionState: theme.nodeBorderTransitionState || (theme.isDark ? '#22D3EE' : '#0891B2'),
+    transitionState: theme.nodeBorderTransitionState || (theme.isDark ? '#FB923C' : '#EA580C'),
     photon: theme.nodeBorderPhoton || (theme.isDark ? DEFAULT_NODE_BORDER_PHOTON_DARK : DEFAULT_NODE_BORDER_PHOTON_LIGHT),
   };
 }

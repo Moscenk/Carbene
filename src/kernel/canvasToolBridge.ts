@@ -6,6 +6,7 @@
  */
 
 import { Molecule } from 'openchemlib';
+import { repairOclMacrocycleKekule } from '../services/oclMacrocycleRepair';
 import { analyzeGraphLocal, elementByNum } from './localKernel';
 import { buildNuclideCanvasNode } from './nuclearChemEngine';
 import { PERIODIC_ELEMENTS } from './periodicTableData';
@@ -13,6 +14,7 @@ import type { CanvasNode, ChemGraph, ReactionEdge } from './types';
 
 function buildGraphFromSmilesSync(smiles: string, id: string): ChemGraph {
   const mol = Molecule.fromSmiles(smiles);
+  repairOclMacrocycleKekule(Molecule, mol, smiles);
   mol.inventCoordinates();
   mol.ensureHelperArrays(Molecule.cHelperNeighbours);
   const atoms: ChemGraph['atoms'] = [];

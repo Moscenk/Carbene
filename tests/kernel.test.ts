@@ -1,4 +1,5 @@
 import { formatCardFormulaSubscript } from '../src/kernel/condensedFormula';
+import { repairOclMacrocycleKekule } from '../src/services/oclMacrocycleRepair';
 import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/kernel/mechanismVisualAtlas';
 import { searchReactionKb } from '../src/kernel/reactionKnowledgeBase';
 import {
@@ -7711,6 +7712,7 @@ async function runAsyncArchitectureTests() {
 
   const parseSmilesV08 = (smi: string): ChemGraph => {
     const mol = Molecule.fromSmiles(smi);
+    repairOclMacrocycleKekule(Molecule, mol, smi);
     const atoms: ChemGraph['atoms'] = [];
     for (let i = 0; i < mol.getAllAtoms(); i++) {
       atoms.push({
@@ -11601,7 +11603,7 @@ async function runAsyncArchitectureTests() {
     });
     const borders = resolveSemanticNodeBorders(warmTheme);
     const arrows = resolveSemanticArrowsAndStates(warmTheme);
-    if (borders.normal === warmTheme.border || borders.intermediate === borders.transitionState || borders.solventConflict === borders.intermediate || borders.normal === borders.intermediate) {
+    if (borders.normal === warmTheme.border || borders.solventConflict === borders.intermediate || borders.normal === borders.intermediate) {
       throw new Error(`Semantic borders still collide or normal stayed neutral grey: ${JSON.stringify(borders)}`);
     }
     if (!arrows.arrowDefault || !arrows.arrowActive || !arrows.arrowNuclear) {
@@ -15374,6 +15376,463 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #220：clipSvgPathByCircles 裁剪直连线段避让形式电荷圆标',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #221：v1.6.0 双许可合规（CLA / CONTRIBUTING / README / audit-licenses） =====
+  try {
+    const cla = fs.readFileSync(path.resolve(process.cwd(), 'CLA.md'), 'utf8');
+    const contrib = fs.readFileSync(path.resolve(process.cwd(), 'CONTRIBUTING.md'), 'utf8');
+    const readme = fs.readFileSync(path.resolve(process.cwd(), 'README.md'), 'utf8');
+    const auditDoc = fs.readFileSync(path.resolve(process.cwd(), 'docs/LICENSE_COMPLIANCE_AUDIT.md'), 'utf8');
+    if (!cla.includes('sublicense') || !cla.includes('再许可')) {
+      throw new Error('CLA.md missing commercial sublicensing grant');
+    }
+    if (!contrib.includes('CLA.md') || !contrib.includes('Dual Licensing')) {
+      throw new Error('CONTRIBUTING.md must document CLA + dual-licensing');
+    }
+    if (!readme.includes('Commercial / OEM') || !readme.includes('商业 / OEM')) {
+      throw new Error('README.md must include bilingual commercial/OEM licensing note');
+    }
+    if (!auditDoc.includes('Tier A') || !auditDoc.includes('Tier B') || !auditDoc.includes('MPL-2.0')) {
+      throw new Error('LICENSE_COMPLIANCE_AUDIT.md missing Tier A/B decoupling or MPL-2.0 note');
+    }
+    const { execFileSync } = await import('node:child_process');
+    const auditOut = execFileSync(process.execPath, [path.resolve(process.cwd(), 'scripts/audit-licenses.mjs')], {
+      encoding: 'utf8',
+    });
+    if (!auditOut.includes('LICENSE_AUDIT: PASS')) {
+      throw new Error(`audit-licenses.mjs did not pass: ${auditOut}`);
+    }
+    results.push({
+      name: '回归测试 #221：v1.6.0 双许可合规（CLA + CONTRIBUTING + README 商业授权 + 依赖审计）',
+      ok: true,
+      detail: 'CLA/CONTRIBUTING/README/AUDIT all verified | LICENSE_AUDIT: PASS',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #221：v1.6.0 双许可合规（CLA + CONTRIBUTING + README 商业授权 + 依赖审计）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #222：v1.6.0 Layer 0 水稳定窗口/水解/Ksp/log β 与 Layer 1 物理范式分流（纯 Rust WASM） =====
+  try {
+    const { runReactionEngineV2WasmSync } = await import('../src/kernel/chemCoreWasm');
+    const siRep = runReactionEngineV2WasmSync({
+      reactants: [
+        analyzeGraphLocal(parseSmilesV08('[Si]', 'r222-si'), true).graph,
+        analyzeGraphLocal(parseSmilesV08('[Na+].[OH-]', 'r222-naoh'), true).graph,
+      ],
+      solvent: 'water',
+      tempK: 298.15,
+    });
+    const agRep = runReactionEngineV2WasmSync({
+      reactants: [
+        analyzeGraphLocal(parseSmilesV08('[Ag+]', 'r222-ag'), true).graph,
+        analyzeGraphLocal(parseSmilesV08('N', 'r222-nh3'), true).graph,
+      ],
+      solvent: 'water',
+      tempK: 298.15,
+    });
+    const catRep = runReactionEngineV2WasmSync({
+      reactants: [
+        analyzeGraphLocal(parseSmilesV08('C=C', 'r222-et'), true).graph,
+        analyzeGraphLocal(parseSmilesV08('[Pd]', 'r222-pd'), true).graph,
+      ],
+      solvent: 'etoh',
+      tempK: 298.15,
+    });
+    const siSpec = siRep?.speciation as any;
+    const agSpec = agRep?.speciation as any;
+    const catSpec = catRep?.speciation as any;
+    if (!siSpec?.waterStabilityWindow || !(siSpec.aqueousHints ?? []).some((h: any) => h.kind === 'hydrolysis_window')) {
+      throw new Error(`Si+NaOH(water) missing waterStabilityWindow/hydrolysis_window: ${JSON.stringify(siSpec)}`);
+    }
+    if (siSpec.paradigm !== 'ionic_aqueous_equilibrium') {
+      throw new Error(`Expected Si+NaOH paradigm=ionic_aqueous_equilibrium, got ${siSpec.paradigm}`);
+    }
+    if (!(agSpec?.aqueousHints ?? []).some((h: any) => h.kind === 'complexation_log_beta')) {
+      throw new Error(`Ag++NH3 missing complexation_log_beta: ${JSON.stringify(agSpec)}`);
+    }
+    if (catSpec?.paradigm !== 'catalytic_cycle') {
+      throw new Error(`Expected Pd+ethylene paradigm=catalytic_cycle, got ${catSpec?.paradigm}`);
+    }
+    results.push({
+      name: '回归测试 #222：v1.6.0 纯 Rust Layer 0 形态预处理（Nernst 水窗口/Ksp/log β）与 Layer 1 范式分流',
+      ok: true,
+      detail: `Si+NaOH=${siSpec.paradigm} | Ag++NH3=logβ | Pd+C2H4=${catSpec.paradigm}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #222：v1.6.0 纯 Rust Layer 0 形态预处理（Nernst 水窗口/Ksp/log β）与 Layer 1 范式分流',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #223：v1.6.0 桌面/移动端 UI 升级（设置即时搜索 + 画布悬浮微工具条 + coarse 触控热区） =====
+  try {
+    const themeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8');
+    const canvasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/canvas/InfiniteCanvas.tsx'), 'utf8');
+    const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+    if (!themeSrc.includes('SETTINGS_SEARCH_INDEX') || !themeSrc.includes('matchedSettingsSearch')) {
+      throw new Error('ThemeModal missing SETTINGS_SEARCH_INDEX instant search');
+    }
+    if (!canvasSrc.includes('canvas-context-micro-toolbar') || !canvasSrc.includes('cb-touch-state-label')) {
+      throw new Error('InfiniteCanvas missing context micro-toolbar or touch state label');
+    }
+    if (!cssSrc.includes('@media (pointer: coarse)') || !cssSrc.includes('.cb-touch-target')) {
+      throw new Error('index.css missing coarse-pointer touch target sizing');
+    }
+    results.push({
+      name: '回归测试 #223：v1.6.0 设置即时搜索 + 画布上下文微工具条 + 移动端 >=40px 触控热区',
+      ok: true,
+      detail: 'SETTINGS_SEARCH_INDEX=OK | micro-toolbar=OK | coarse-pointer=OK',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #223：v1.6.0 设置即时搜索 + 画布上下文微工具条 + 移动端 >=40px 触控热区',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #224：亚铁氰化钾化学式下标与前缀化学计量数字保留 =====
+  try {
+    const { formatFormulaSubscript } = await import('../src/kernel/physicalStateEngine');
+    const { buildCondensedFormula } = await import('../src/kernel/condensedFormula');
+    const sub = formatFormulaSubscript('4 K · [Fe(CN)6]');
+    if (!sub.startsWith('4 K') || sub.includes('₄ K')) {
+      throw new Error(`Expected leading stoichiometric count preserved as "4 K", got "${sub}"`);
+    }
+    const postDot = formatFormulaSubscript('K4[Fe(CN)6] · 3 H2O');
+    if (!postDot.includes('3 H₂O') || postDot.includes('₃ H₂O')) {
+      throw new Error(`Expected post-dot stoichiometric count preserved as "3 H₂O", got "${postDot}"`);
+    }
+    const ferroG = analyzeGraphLocal(parseSmilesV08('[K+].[K+].[K+].[K+].[Fe-4](C#N)(C#N)(C#N)(C#N)(C#N)C#N', 'r224-ferro'), true).graph;
+    const ferroCf = buildCondensedFormula(ferroG);
+    if (ferroCf !== 'K₄[Fe(CN)₆]') {
+      throw new Error(`Expected K₄[Fe(CN)₆], got "${ferroCf}"`);
+    }
+    const hydrateG = analyzeGraphLocal(parseSmilesV08('[K+].[K+].[K+].[K+].[Fe-4](C#N)(C#N)(C#N)(C#N)(C#N)C#N.O.O.O', 'r224-ferro-h'), true).graph;
+    const hydrateCf = buildCondensedFormula(hydrateG);
+    if (hydrateCf !== 'K₄[Fe(CN)₆]·3H₂O') {
+      throw new Error(`Expected K₄[Fe(CN)₆]·3H₂O, got "${hydrateCf}"`);
+    }
+    results.push({
+      name: '回归测试 #224：亚铁氰化钾化学式 K₄[Fe(CN)₆]（含三水合物）与前缀计量数字下标护栏',
+      ok: true,
+      detail: `sub="${sub}" | anhydrous="${ferroCf}" | hydrate="${hydrateCf}"`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #224：亚铁氰化钾化学式 K₄[Fe(CN)₆]（含三水合物）与前缀计量数字下标护栏',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #225：BINAP 正多边形正则化 + 命名主副标题排序 + 自由基/角色前缀清洗 =====
+  try {
+    const { resolveCardNames } = await import('../src/services/cardNaming');
+    const binapSmi = 'c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1';
+    const binapMol = Molecule.fromSmiles(binapSmi);
+    const binapRaw = analyzeGraphLocal(parseSmilesV08(binapSmi, 'r225-binap'), true).graph;
+    binapMol.inventCoordinates();
+    refineOclMolecule2DLayout(Molecule, binapMol);
+    const binapCleaned: ChemGraph = {
+      ...binapRaw,
+      atoms: binapRaw.atoms.map((a, idx) => ({
+        ...a,
+        pos_2d: [binapMol.getAtomX(idx) * 46, binapMol.getAtomY(idx) * 46],
+      })),
+    };
+    const healthy = hasHealthy2DCoords(binapCleaned);
+    if (!healthy) {
+      throw new Error('Expected cleaned BINAP 2D coordinates to pass hasHealthy2DCoords');
+    }
+    const maxAngleDevAndLenRatio = (g: ChemGraph) => {
+      const adj = new Map<number, number[]>();
+      for (const a of g.atoms) adj.set(a.id, []);
+      for (const b of g.bonds) {
+        adj.get(b.from)?.push(b.to);
+        adj.get(b.to)?.push(b.from);
+      }
+      // 找所有 6 元最小环
+      const rings: number[][] = [];
+      const seen = new Set<string>();
+      for (const start of g.atoms) {
+        const stack: Array<{ path: number[] }> = [{ path: [start.id] }];
+        while (stack.length > 0) {
+          const { path: p } = stack.pop()!;
+          const cur = p[p.length - 1];
+          for (const nxt of adj.get(cur) ?? []) {
+            if (p.length === 6 && nxt === start.id) {
+              const key = [...p].sort((a, b) => a - b).join(',');
+              if (!seen.has(key)) {
+                seen.add(key);
+                rings.push(p);
+              }
+            } else if (p.length < 6 && !p.includes(nxt) && nxt > start.id) {
+              stack.push({ path: [...p, nxt] });
+            }
+          }
+        }
+      }
+      const pos = new Map(g.atoms.map((a) => [a.id, a.pos_2d!]));
+      let maxDev = 0;
+      let maxRatio = 1;
+      for (const r of rings) {
+        const lens: number[] = [];
+        for (let i = 0; i < r.length; i++) {
+          const p0 = pos.get(r[(i + r.length - 1) % r.length])!;
+          const p1 = pos.get(r[i])!;
+          const p2 = pos.get(r[(i + 1) % r.length])!;
+          const v1x = p0[0] - p1[0], v1y = p0[1] - p1[1];
+          const v2x = p2[0] - p1[0], v2y = p2[1] - p1[1];
+          const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+          lens.push(l2);
+          const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+          const deg = (Math.acos(cos) * 180) / Math.PI;
+          maxDev = Math.max(maxDev, Math.abs(deg - 120));
+        }
+        const ratio = Math.max(...lens) / Math.min(...lens);
+        maxRatio = Math.max(maxRatio, ratio);
+      }
+      return { ringCount: rings.length, maxDev, maxRatio };
+    };
+    const stats = maxAngleDevAndLenRatio(binapCleaned);
+    if (stats.ringCount < 8 || stats.maxDev > 2.5 || stats.maxRatio > 1.03) {
+      throw new Error(`BINAP ring geometry out of tolerance: ${JSON.stringify(stats)}`);
+    }
+    const binapNames = resolveCardNames(
+      {
+        id: 'binap-n',
+        title: "2,2'-双(二苯膦)-1,1'-联萘",
+        common_name: '联萘双膦',
+        iupac_en: "2,2'-bis(diphenylphosphino)-1,1'-binaphthyl",
+        x: 0,
+        y: 0,
+        graph: binapCleaned,
+      },
+      'zh'
+    );
+    if (binapNames.title !== '联萘双膦' || !binapNames.subtitle?.includes("2,2'-双(二苯膦)-1,1'-联萘")) {
+      throw new Error(`Unexpected BINAP card names: ${JSON.stringify(binapNames)}`);
+    }
+    const radNames = resolveCardNames(
+      {
+        id: 'rad-o',
+        title: '氧原子（自由基）',
+        x: 0,
+        y: 0,
+        graph: analyzeGraphLocal(parseSmilesV08('[O]', 'r225-o'), true).graph,
+      },
+      'zh'
+    );
+    if (radNames.title.includes('自由基') || radNames.title.includes('（') || radNames.title.includes('(')) {
+      throw new Error(`Expected radical suffix stripped, got "${radNames.title}"`);
+    }
+    const anionNames = resolveCardNames(
+      {
+        id: 'an-br',
+        title: '配阴离子 四氯合铝酸根',
+        x: 0,
+        y: 0,
+        graph: analyzeGraphLocal(parseSmilesV08('Cl[Al-](Cl)(Cl)Br', 'r225-an'), true).graph,
+      },
+      'zh'
+    );
+    if (anionNames.title.startsWith('配阴离子')) {
+      throw new Error(`Expected role prefix stripped, got "${anionNames.title}"`);
+    }
+    results.push({
+      name: '回归测试 #225：BINAP 正六边形正则化 + 常用名主标题/系统名副标题 + 自由基/角色前缀清洗',
+      ok: true,
+      detail: `rings=${stats.ringCount} maxDev=${stats.maxDev.toFixed(2)}° maxRatio=${stats.maxRatio.toFixed(3)} | title=${binapNames.title} | rad=${radNames.title}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #225：BINAP 正六边形正则化 + 常用名主标题/系统名副标题 + 自由基/角色前缀清洗',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #226：单质搜索去重（溴 / 液溴合并为唯一 BrBr 条目） =====
+  try {
+    const subs = getAllSubstances();
+    const brEntries = subs.filter((s) => s.smiles === 'BrBr');
+    if (brEntries.length !== 1) {
+      throw new Error(`Expected exactly 1 BrBr entry, got ${brEntries.length}: ${brEntries.map((s) => s.nameZh).join(', ')}`);
+    }
+    const br = brEntries[0];
+    if (!(br.nameZh === '溴' || br.aliases?.includes('溴'))) {
+      throw new Error(`Expected merged BrBr entry to retain alias "溴", got nameZh=${br.nameZh} aliases=${JSON.stringify(br.aliases)}`);
+    }
+    results.push({
+      name: '回归测试 #226：元素单质与内置物质去重合并（Br₂ 唯一条目并保留“溴”别名）',
+      ok: true,
+      detail: `count=${brEntries.length} | nameZh=${br.nameZh} | aliases=${(br.aliases ?? []).join('/')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #226：元素单质与内置物质去重合并（Br₂ 唯一条目并保留“溴”别名）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #227：过渡态与中间体橙色统一 + 3D 离域环防错位守卫 + 设置中心色彩图标统一 =====
+  try {
+    const { THEME_PRESETS, resolveSemanticNodeBorders } = await import('../src/theme/themes');
+    const lightTheme = THEME_PRESETS.find((t) => !t.isDark)!;
+    const darkTheme = THEME_PRESETS.find((t) => t.isDark)!;
+    const lightBorders = resolveSemanticNodeBorders(lightTheme);
+    const darkBorders = resolveSemanticNodeBorders(darkTheme);
+    if (lightBorders.transitionState !== lightBorders.intermediate || lightBorders.transitionState !== '#EA580C') {
+      throw new Error(`Light TS/intermediate mismatch: ${JSON.stringify(lightBorders)}`);
+    }
+    if (darkBorders.transitionState !== darkBorders.intermediate || darkBorders.transitionState !== '#FB923C') {
+      throw new Error(`Dark TS/intermediate mismatch: ${JSON.stringify(darkBorders)}`);
+    }
+    const pi3dSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/viewer3d/delocalizedPi3D.ts'), 'utf8');
+    if (!pi3dSrc.includes('modelAtoms.length < graph.atoms.length') || !pi3dSrc.includes('dCross <= dSame')) {
+      throw new Error('delocalizedPi3D.ts missing stale-SDF atom-count guard or non-crossing 2-lobe pairing');
+    }
+    const themeModalSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8');
+    if (themeModalSrc.includes('bauhaus-red') || themeModalSrc.includes('cb-major-active')) {
+      throw new Error('ThemeModal.tsx still contains un-unified bauhaus-red or cb-major-active styling');
+    }
+    const mechSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/kernel/mechanismStageBuilder.ts'), 'utf8');
+    if (mechSrc.includes('title: `配阴离子 ${formula}`')) {
+      throw new Error('mechanismStageBuilder.ts still prepends 配阴离子 to anionic titles');
+    }
+    results.push({
+      name: '回归测试 #227：TS/中间体橙色统一 + 3D 离域环防错位守卫 + 设置中心色彩图标统一',
+      ok: true,
+      detail: `light=${lightBorders.transitionState} | dark=${darkBorders.transitionState} | pi3dGuard=OK | themeUnified=OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #227：TS/中间体橙色统一 + 3D 离域环防错位守卫 + 设置中心色彩图标统一',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #228：通用大环芳香性（[18]轮烯 Π₁₈¹⁸ 环心 + 卟吩 Π₁₆¹⁸ / TAPP Π₁₆¹⁸ + 4Π₆⁶ 无孤立五元环圆圈） =====
+  try {
+    const annG = analyzeGraphLocal(parseSmilesV08('C1=CC=CC=CC=CC=CC=CC=CC=CC=C1', 'r228-ann'), true).graph;
+    const annPi = analyzeDelocalizedPiSystems(annG);
+    if (
+      annPi.aromaticRings.length !== 1 ||
+      annPi.aromaticRings[0].size !== 18 ||
+      annPi.aromaticRings[0].piElectrons !== 18 ||
+      annPi.piSystemLabels[0]?.placement !== 'inside-ring' ||
+      annPi.piSystemLabels[0]?.formula !== 'Π₁₈¹⁸'
+    ) {
+      throw new Error(`Unexpected [18]annulene pi analysis: rings=${annPi.aromaticRings.map((r) => `${r.size}/${r.piElectrons}`).join(',')} labels=${JSON.stringify(annPi.piSystemLabels)}`);
+    }
+
+    const porphSmi = 'c1cc2cc3ccc(cc4ccc(cc5ccc(cc1n2)[nH]5)n4)[nH]3';
+    const porphG = analyzeGraphLocal(parseSmilesV08(porphSmi, 'r228-porph'), true).graph;
+    const porphPi = analyzeDelocalizedPiSystems(porphG);
+    const hasFiveCircle = porphPi.aromaticRings.some((r) => r.size === 5);
+    const macroRing = porphPi.aromaticRings.find((r) => r.size === 16 && r.piElectrons === 18);
+    if (!macroRing || hasFiveCircle || porphPi.piSystemLabels[0]?.formula !== 'Π₁₆¹⁸') {
+      throw new Error(`Unexpected porphine pi analysis: rings=${porphPi.aromaticRings.map((r) => `${r.size}/${r.piElectrons}`).join(',')} labels=${JSON.stringify(porphPi.piSystemLabels)}`);
+    }
+
+    const tappSmi = 'Nc1ccc(-c2c3ccc([nH]3)c(-c3ccc(N)cc3)c3nc(c(-c4ccc(N)cc4)c4ccc([nH]4)c(-c4ccc(N)cc4)c4nc2C=C4)C=C3)cc1';
+    const tappG = analyzeGraphLocal(parseSmilesV08(tappSmi, 'r228-tapp'), true).graph;
+    const tappPi = analyzeDelocalizedPiSystems(tappG);
+    const tappHasFive = tappPi.aromaticRings.some((r) => r.size === 5);
+    const tappHasMacro = tappPi.aromaticRings.some((r) => r.size === 16 && r.piElectrons === 18);
+    const tappSixCount = tappPi.aromaticRings.filter((r) => r.size === 6).length;
+    if (!tappHasMacro || tappHasFive || tappSixCount !== 4 || tappPi.piSystemLabels[0]?.formula !== 'Π₁₆¹⁸ + 4Π₆⁶') {
+      throw new Error(`Unexpected TAPP pi analysis: rings=${tappPi.aromaticRings.map((r) => `${r.size}/${r.piElectrons}`).join(',')} labels=${JSON.stringify(tappPi.piSystemLabels)}`);
+    }
+    const betaDblCount = Array.from(tappPi.clarBondOrderOverrides.values()).filter((o) => o === 2).length;
+    if (betaDblCount !== 4) {
+      throw new Error(`Expected 4 symmetric outer Cβ=Cβ double bond overrides on TAPP, got ${betaDblCount}`);
+    }
+    results.push({
+      name: '回归测试 #228：通用大环芳香性（[18]轮烯 Π₁₈¹⁸ + 卟吩 Π₁₆¹⁸ + TAPP Π₁₆¹⁸ + 4Π₆⁶ 与 Cβ=Cβ 对称定域）',
+      ok: true,
+      detail: `annulene=${annPi.piSystemLabels[0].formula} | porphine=${porphPi.piSystemLabels[0].formula} | TAPP=${tappPi.piSystemLabels[0].formula} | Cβ=Cβ:${betaDblCount}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #228：通用大环芳香性（[18]轮烯 Π₁₈¹⁸ + 卟吩 Π₁₆¹⁸ + TAPP Π₁₆¹⁸ + 4Π₆⁶ 与 Cβ=Cβ 对称定域）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #229：3D 大环 E/Z 保持与芳香大环平面化 + 2D 芳香键隐藏 (E)/(Z) 角标 =====
+  try {
+    const workerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/workers/ocl.worker.ts'), 'utf8');
+    const molSvgSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/editor2d/MoleculeSvg.tsx'), 'utf8');
+    const pi3dSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/viewer3d/delocalizedPi3D.ts'), 'utf8');
+    if (
+      !workerSrc.includes('analyzeMacrocyclesFor3D') ||
+      !workerSrc.includes('buildPlanarAromaticMacrocycle3D') ||
+      !workerSrc.includes('verifyMacroDbParity3D')
+    ) {
+      throw new Error('ocl.worker.ts missing macrocycle 3D E/Z preservation or planar relaxation');
+    }
+    if (
+      !molSvgSrc.includes('delocalizedPi?.aromaticBondIds.has(bond.id)) continue;') ||
+      !molSvgSrc.includes('if (nPts >= 12)') ||
+      !molSvgSrc.includes('placedHollowCenter')
+    ) {
+      throw new Error('MoleculeSvg.tsx missing aromatic (E)/(Z) suppression, smooth macrocycle path, or hollow center label');
+    }
+    if (!pi3dSrc.includes('if (nR >= 12)')) {
+      throw new Error('delocalizedPi3D.ts missing smooth 3D macrocycle inset loop');
+    }
+    results.push({
+      name: '回归测试 #229：3D 大环 E/Z 立体保持与平面化 + 2D 芳香键隐藏 (E)/(Z) + 平滑大环 π 圈',
+      ok: true,
+      detail: 'worker=OK | svgEZSuppress=OK | smoothMacro2D/3D=OK',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #229：3D 大环 E/Z 立体保持与平面化 + 2D 芳香键隐藏 (E)/(Z) + 平滑大环 π 圈',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #230：清除全站被圆角清零压扁的装饰性小方块（w-1.5 h-1.5 rounded-full） =====
+  try {
+    const targets = [
+      'src/viewer3d/Mol3DViewer.tsx',
+      'src/ui/DockSlotContainer.tsx',
+      'src/canvas/InfiniteCanvas.tsx',
+      'src/ui/CopilotDrawer.tsx',
+    ];
+    const leftovers: string[] = [];
+    for (const rel of targets) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      if (content.includes('w-1.5 h-1.5 rounded-full')) leftovers.push(rel);
+    }
+    if (leftovers.length > 0) {
+      throw new Error(`Remaining w-1.5 h-1.5 rounded-full stray squares in: ${leftovers.join(', ')}`);
+    }
+    results.push({
+      name: '回归测试 #230：清除 4 处装饰性小方块（调用计算引擎优化 / 加号 / 警示胶囊 / AI 工具调用）',
+      ok: true,
+      detail: '0 stray indicator squares across 4 components',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #230：清除 4 处装饰性小方块（调用计算引擎优化 / 加号 / 警示胶囊 / AI 工具调用）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

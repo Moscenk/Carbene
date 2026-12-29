@@ -88,6 +88,9 @@ pub struct DelocalizedPiCoreReport {
 }
 
 fn ring_stab_score(graph: &ChemGraph, ring: &[usize]) -> i32 {
+    if ring.len() >= 12 {
+        return 120;
+    }
     if ring.len() == 6 {
         if ring.iter().all(|&i| graph.atoms[i].atomic_num == 6) {
             return 100;
@@ -568,6 +571,16 @@ pub fn analyze_delocalized_pi_core(graph: &ChemGraph) -> DelocalizedPiCoreReport
             })
             .collect();
         cands.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
+        let macro_atoms: HashSet<usize> = cands
+            .iter()
+            .filter(|&&(ri, _, _)| raw_rings[ri].len() >= 12)
+            .flat_map(|&(ri, _, _)| raw_rings[ri].iter().copied())
+            .collect();
+        if !macro_atoms.is_empty() {
+            cands.retain(|&(ri, _, _)| {
+                raw_rings[ri].len() >= 12 || raw_rings[ri].iter().all(|a| !macro_atoms.contains(a))
+            });
+        }
 
         let mut max_cnt = 0usize;
         let mut best_stab = -1i32;
