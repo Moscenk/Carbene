@@ -29,7 +29,9 @@ jobs:
           JOBS_JSON="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs")"
           SHOULD_RETRY="$(echo "$JOBS_JSON" | node -e '
             const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
-            const failed = (data.jobs || []).filter(j => j.conclusion === "failure");
+            const failed = (data.jobs || []).filter(
+              j => j.conclusion === "failure" || j.conclusion === "cancelled"
+            );
             // 仅当失败 job 未获取到机器或未执行任何实际 step（典型特征：GitHub 公共 runner 15 分钟未分配到机器，
             // runner_id/runner_name 为空，或 steps conclusion 为 null/skipped/queued）时才自动重试；
             // 真实代码或测试报错不盲目重试。
