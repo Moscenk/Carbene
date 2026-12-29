@@ -41,8 +41,8 @@
   <text x="94" y="48" class="brand">Carbene</text>
   <text x="94" y="70" class="tagline">本地优先的化学工作台 · 纯 Rust 六边形 chem-core (L0a/L0b–L5) 内核、二层整栏页签工作区与 56.7 万库</text>
   <rect x="938" y="24" width="150" height="30" fill="#181715" />
-  <text x="1013" y="43" text-anchor="middle" class="ver">v1.5.0</text>
-  <text x="1088" y="72" text-anchor="end" class="tiny">AGPL-3.0 · carbene.pages.dev · github.com/Moscenk/Carbene</text>
+  <text x="1013" y="43" text-anchor="middle" class="ver">v1.6.0</text>
+  <text x="1088" y="72" text-anchor="end" class="tiny">AGPL-3.0 / Commercial · carbene.pages.dev · github.com/Moscenk/Carbene</text>
   <line x1="32" y1="92" x2="1088" y2="92" stroke="#DDD6C7" />
 
   <!-- 01 Pipeline -->
@@ -166,5 +166,5 @@
   <!-- Footer -->
   <line x1="32" y1="712" x2="1088" y2="712" stroke="#DDD6C7" />
   <text x="32" y="732" class="tiny">本地优先 · 离线可用 · 零 Python 运行时 · 第一性原理物态引擎 · 六套主题</text>
-  <text x="1088" y="732" text-anchor="end" class="tiny">Carbene v1.5.0 · Moscenk/Carbene · AGPL-3.0</text>
+  <text x="1088" y="732" text-anchor="end" class="tiny">Carbene v1.6.0 · Moscenk/Carbene · AGPL-3.0 / Commercial</text>
 </svg>
