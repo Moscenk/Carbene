@@ -1,5 +1,5 @@
 ; Carbene Windows NSIS 安装与卸载钩子
-; 1. 安装后弹出组件勾选页（Lite / Standard 默认 / Extended 安装期下载+SHA256校验 + 可选用户 PATH）
+; 1. 安装后弹出组件勾选页（Lite / Standard 默认 / Full 安装期下载+SHA256校验 + 可选用户 PATH）
 ;    静默安装（/S）自动走 Standard 默认且不阻塞。
 ; 2. 卸载时干净移除曾写入当前用户 PATH 的 Carbene 与 GFN2-xTB 目录并广播 WM_SETTINGCHANGE。
 

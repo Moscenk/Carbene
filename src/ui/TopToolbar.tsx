@@ -515,15 +515,15 @@ export const TopToolbar: React.FC = () => {
       : 'Web';
   const editionTier = edition.id === 'web-demo'
     ? 'Demo'
-    : edition.id.endsWith('-extended')
-      ? 'Extended'
+    : edition.id.endsWith('-full')
+      ? 'Full'
       : edition.id.endsWith('-standard')
         ? 'Standard'
         : 'Lite';
   const editionTierClass =
     editionTier === 'Demo'
       ? 'cb-tier-demo'
-      : editionTier === 'Extended'
+      : editionTier === 'Full'
         ? 'cb-tier-gold'
         : editionTier === 'Standard'
           ? 'cb-tier-silver'

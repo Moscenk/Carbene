@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$InstallDir,
-    [ValidateSet('lite', 'standard', 'extended', '')]
+    [ValidateSet('lite', 'standard', 'full', 'extended', '')]
     [string]$Edition = '',
     [switch]$AddPath,
     [switch]$Silent
@@ -96,7 +96,7 @@ function Show-ComponentDialog {
     $form.Controls.Add($rbStd)
 
     $rbExt = New-Object System.Windows.Forms.RadioButton
-    $rbExt.Text = '扩展版 (Extended) — 标准版 + 安装期下载 GFN2-xTB 与 ReactionT5v2 INT8（Rust 原生推理，零 Python）'
+    $rbExt.Text = '完整版 (Full) — 标准版 + 安装期下载 GFN2-xTB 与 ReactionT5v2 INT8（Rust 原生推理，零 Python）'
     $rbExt.Location = New-Object System.Drawing.Point(24, 124)
     $rbExt.Size = New-Object System.Drawing.Size(445, 42)
     $form.Controls.Add($rbExt)
@@ -109,7 +109,7 @@ function Show-ComponentDialog {
     $form.Controls.Add($cbPath)
 
     $note = New-Object System.Windows.Forms.Label
-    $note.Text = '提示：扩展版需联网下载约 230 MB 组件（零 Python 依赖），请保持网络畅通。'
+    $note.Text = '提示：完整版需联网下载约 230 MB 组件（零 Python 依赖），请保持网络畅通。'
     $note.ForeColor = [System.Drawing.Color]::DimGray
     $note.Location = New-Object System.Drawing.Point(24, 224)
     $note.Size = New-Object System.Drawing.Size(445, 24)
@@ -124,7 +124,7 @@ function Show-ComponentDialog {
     $form.Controls.Add($btnOk)
 
     $null = $form.ShowDialog()
-    $chosen = if ($rbLite.Checked) { 'lite' } elseif ($rbExt.Checked) { 'extended' } else { 'standard' }
+    $chosen = if ($rbLite.Checked) { 'lite' } elseif ($rbExt.Checked) { 'full' } else { 'standard' }
     return @{ Edition = $chosen; AddPath = [bool]$cbPath.Checked }
 }
 
@@ -145,7 +145,7 @@ try {
         Remove-Item -Force -ErrorAction SilentlyContinue $kbRes
         Remove-Item -Force -ErrorAction SilentlyContinue $kbData
     } else {
-        # Standard / Extended 确保 data/kb/carbene_core.sqlite 到位
+        # Standard / Full 确保 data/kb/carbene_core.sqlite 到位
         New-Item -ItemType Directory -Force -Path $kbDataDir | Out-Null
         if ((Test-Path $kbRes) -and -not (Test-Path $kbData)) {
             Move-Item -Force $kbRes $kbData
@@ -160,7 +160,7 @@ try {
         }
     }
 
-    if ($Edition -eq 'extended') {
+    if ($Edition -eq 'full' -or $Edition -eq 'extended') {
         $sidecarDir = Join-Path $InstallDir 'sidecar'
         $xtbDir = Join-Path $sidecarDir 'xtb'
         $modelDir = Join-Path $sidecarDir 'models\ReactionT5v2-forward'

@@ -71,8 +71,8 @@ jobs:
             echo ""
             echo "### 构建产物 / Build artifacts"
             echo ""
-            printf -- "- Windows 便携版三档：\n  - \`Carbene-%s-windows-x64-portable-lite.zip\`（轻量核心版，预置 16 个本地 ONNX 化学模型，与 Web 端体系同步，零 Python 依赖，<45 MB）\n  - \`Carbene-%s-windows-x64-portable-standard.zip\`（标准版，默认推荐，含 52w 离线核心库 + 24 个本地 ONNX 化学模型）\n  - \`Carbene-%s-windows-x64-portable-extended.zip\`（完整扩展版，含 GFN2-xTB + 32 个本地 ONNX 模型：含 ReactionT5v2-forward INT8 与全套科研级 GNN，纯 Rust 原生推理零 Python，开箱即用）\n" "$VER_NUM" "$VER_NUM" "$VER_NUM"
-            echo '- Windows 安装包：`-setup.exe`（NSIS 组件安装器，支持勾选 Lite / Standard / Extended 与添加到用户 PATH） / `.msi`'
+            printf -- "- Windows 便携版三档：\n  - \`Carbene-%s-windows-x64-portable-lite.zip\`（轻量核心版，预置 16 个本地 ONNX 化学模型，与 Web 端体系同步，零 Python 依赖，<45 MB）\n  - \`Carbene-%s-windows-x64-portable-standard.zip\`（标准版，默认推荐，含 52w 离线核心库 + 24 个本地 ONNX 化学模型）\n  - \`Carbene-%s-windows-x64-portable-full.zip\`（完整版，含 GFN2-xTB + 32 个本地 ONNX 模型：含 ReactionT5v2-forward INT8 与全套科研级 GNN，纯 Rust 原生推理零 Python，开箱即用）\n" "$VER_NUM" "$VER_NUM" "$VER_NUM"
+            echo '- Windows 安装包：`-setup.exe`（NSIS 组件安装器，支持勾选 Lite / Standard / Full 与添加到用户 PATH） / `.msi`'
             echo '- macOS: `.dmg`（Apple Silicon / Intel）'
             echo '- Linux: `.AppImage` / `.deb` / `.rpm`'
             printf -- '- Android: `Carbene-%s-android-arm64.apk`（Tauri v2 arm64 原生应用，预置 `libonnxruntime.so`，由 Android 构建流水线自动附加）\n' "$VER_NUM"

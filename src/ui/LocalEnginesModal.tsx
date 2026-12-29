@@ -200,15 +200,15 @@ export const LocalEnginesModal: React.FC = () => {
                       : 'Web';
                   const tierLabel = edition.id === 'web-demo'
                     ? 'Demo'
-                    : edition.id.endsWith('-extended')
-                      ? 'Extended'
+                    : edition.id.endsWith('-full')
+                      ? 'Full'
                       : edition.id.endsWith('-standard')
                         ? 'Standard'
                         : 'Lite';
                   const tierClass =
                     tierLabel === 'Demo'
                       ? 'cb-tier-demo'
-                      : tierLabel === 'Extended'
+                      : tierLabel === 'Full'
                         ? 'cb-tier-gold'
                         : tierLabel === 'Standard'
                           ? 'cb-tier-silver'
@@ -354,11 +354,11 @@ export const LocalEnginesModal: React.FC = () => {
                     <button
                       type="button"
                       disabled={Boolean(downloadingSuiteTier || downloadingSuiteKey)}
-                      onClick={() => handleDownloadTier('extended', 'Extended 全部 31 GNN')}
+                      onClick={() => handleDownloadTier('extended', 'Full 全部 31 GNN')}
                       className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      {downloadingSuiteTier === 'extended' ? '正在下载全部 GNN…' : <CbDotText text={`一键补齐全部 GNN · 缺 ${extGnnMissing}`} />}
+                      {downloadingSuiteTier === 'extended' ? '正在下载全部 GNN…' : <CbDotText text={`一键补齐 Full 全部 GNN · 缺 ${extGnnMissing}`} />}
                     </button>
                   )}
                 </div>
@@ -370,7 +370,7 @@ export const LocalEnginesModal: React.FC = () => {
                   ['all', '全部'],
                   ['lite', 'Lite'],
                   ['standard', 'Standard'],
-                  ['extended', 'Extended'],
+                  ['extended', 'Full'],
                 ] as const).map(([key, lbl]) => (
                   <button
                     key={key}

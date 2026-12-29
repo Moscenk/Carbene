@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Build Android arm64 APK (Mobile Lite/Standard/Extended ready)
+    name: Build Android arm64 APK (Mobile Lite/Standard/Full ready)
     runs-on: ubuntu-latest
 
     steps:
@@ -83,7 +83,7 @@ jobs:
           path: ~/.cache/ort-android
           key: ort-android-1.22.0-arm64-v8a
 
-      - name: Bundle Android arm64 ONNX Runtime (libonnxruntime.so) for Mobile Extended
+      - name: Bundle Android arm64 ONNX Runtime (libonnxruntime.so) for Mobile Full
         shell: bash
         run: |
           ORT_VER="1.22.0"

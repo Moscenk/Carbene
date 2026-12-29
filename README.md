@@ -353,9 +353,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **16 / 24 / 32 三档本地 ONNX 模型矩阵（纯 Rust `ort` 原生推理，彻底零 Python 运行时依赖；全部外置于 `sidecar/models/`，主程序 `Carbene.exe` 体积零增长）**：
   - **Lite 档（16 个模型，便携包 `< 50 MB`，同步 Web Demo 能力）**：内置 `GraphEdit-BE`、`RetroEdit-BE`、`Physchem-GNN`、`Reactivity-GNN`、`Barrier-GNN`、`Spectra-GNN`、`Condition-GNN`、`Thermo-GNN`、`Selectivity-Ranker-GNN`、`pKa-AcidBase-GNN`、`Redox-Potential-GNN`、`Solubility-Phase-GNN`、`PartialCharge-Dipole-GNN`、`Color-Optical-GNN`、`Hazard-GNN`、`Balancing-Stoich-GNN`，覆盖正向/逆合成图编辑、理化、能垒、波谱、热力学、酸碱/氧化还原、安全与配平；
   - **Standard 档（24 个模型 = Lite 16 + 8，搭配 56.7 万 `carbene_core.sqlite` 离线库）**：追加 `FrontierOrbital-GNN`、`Conformer-Strain-GNN`、`Mechanism-Step-GNN`、`Coordination-Ligand-GNN`、`Catalyst-Solvent-GNN`、`NamedReaction-Classifier`、`Forward-Ranker-Mini`、`Retro-Planner-Mini`；
-  - **Extended 档（32 个模型 = Standard 24 + 8，搭配 `GFN2-xTB` 量子引擎）**：追加 `ReactionT5v2-forward INT8`（预训练 Seq2Seq 反应大模型，SHA-256 校验）与 `TransitionState-3D-GNN`、`Kinetics-Arrhenius-GNN`、`Photochem-Excited-GNN`、`Catalyst-Turnover-GNN`、`Polymer-Network-GNN`、`SolidState-Crystal-GNN`、`Ensemble-Verifier-GNN`。
+  - **Full 档（32 个模型 = Standard 24 + 8，搭配 `GFN2-xTB` 量子引擎）**：追加 `ReactionT5v2-forward INT8`（预训练 Seq2Seq 反应大模型，SHA-256 校验）与 `TransitionState-3D-GNN`、`Kinetics-Arrhenius-GNN`、`Photochem-Excited-GNN`、`Catalyst-Turnover-GNN`、`Polymer-Network-GNN`、`SolidState-Crystal-GNN`、`Ensemble-Verifier-GNN`。
 - **引擎中心 32 模型统筹 UI 与一键下载**：
-  - `LocalEnginesModal` 升级为四档页签（`全部 32` / `Lite & Web 16` / `Standard +8` / `Extended +8`）+ 化学领域标签筛选，支持**整档一键批量下载**与**单模型一键下载**，自动从 GitHub Release 拉取并校验至 `sidecar/models/`。
+  - `LocalEnginesModal` 升级为四档页签（`全部 32` / `Lite & Web 16` / `Standard +8` / `Full +8`）+ 化学领域标签筛选，支持**整档一键批量下载**与**单模型一键下载**，自动从 GitHub Release 拉取并校验至 `sidecar/models/`。
 - **多模型交叉核查共识与简洁/完整分层候选界面**：
   - Stage 2 多轨生成（Top-10 候选）并行接入 `Barrier-GNN`、`Selectivity-Ranker-GNN`、`Hazard-GNN` 与 `Ensemble-Verifier-GNN` 交叉核查并结合 RRF 共识与物理守恒门控统一排序；
   - **简洁模式**默认仅显示可能性最高 **#1 候选**，支持手动点击下拉展开查看更多（最多 **10 种**）；**完整模式**默认按可能性从高到低展示**前 10 种候选**及各模型核查明细（`ΔG` / `ΔG‡` / 轨道共识 / 交叉核查备注）。
@@ -502,7 +502,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 按溶剂介电常数分级判定质子转移：极性溶剂（$\varepsilon \ge 15$）以 $\Delta\text{p}K_a \ge 2.0$ 触发，低极性/非极性/无溶剂（$\varepsilon < 15$）按成盐 **Rule of 3（$\Delta\text{p}K_a \ge 3.0$）** 触发，并区分「正向主导平衡」与「近定量成盐」；
   - 系统性修复 2-氨基噻唑/2-氨基嘧啶等杂芳胺碱性误判，并在双分子亲核胺位点排除 6π 吡咯/吲哚 NH、磺酰胺、硫代酰胺与磷酰胺。
 - **全平台实时分级徽标、复合反应 DAG 分流与 Android ARM64（v0.6.1–v0.6.2）**：
-  - 首页顶栏与本地引擎中心按运行形态和补充包状态实时显示 **`Web Demo`**、**`Desktop / Mobile Lite · Standard · Extended`**；支持复合反应 `split_ratio` / `excess_independent` / `priority_cascade` 分流扇出、V2000 `M  RAD` 自由基读写与 Android ARM64 原生 ONNX 推理（`Carbene-0.6.2-android-arm64.apk`）。
+  - 首页顶栏与本地引擎中心按运行形态和补充包状态实时显示 **`Web Demo`**、**`Desktop / Mobile Lite · Standard · Full`**；支持复合反应 `split_ratio` / `excess_independent` / `priority_cascade` 分流扇出、V2000 `M  RAD` 自由基读写与 Android ARM64 原生 ONNX 推理（`Carbene-0.6.2-android-arm64.apk`）。
 
 </details>
 
@@ -566,8 +566,8 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **三档发行版与 Windows NSIS 组件安装器（模型全部外置 `sidecar/models/`，主程序体积零增长）**：
   - **Lite 轻量核心版（16 模型）**（`portable-lite.zip`，`< 50 MB`）：核心程序 + `onnxruntime.dll` + 16 个轻量本地 ONNX 模型（含双头 `Physchem-GNN-v2`，同步 Web Demo 能力），不含 56.7 万离线 SQLite 库 / xTB / T5 权重；
   - **Standard 标准版（24 模型，默认推荐）**（`portable-standard.zip`）：Lite 16 + 8 个进阶化学 ONNX 模型 + 完整 `data/kb/carbene_core.sqlite`（56.7 万物质 + 12 张参考表）；
-  - **Extended 完整扩展版（32 模型）**（`portable-extended.zip`）：Standard 24 + 8 个科研级 ONNX 模型（含 `ReactionT5v2-forward INT8`）+ 预置 `GFN2-xTB`，**纯 Rust 原生推理（`ort` + `tokenizers`），彻底零 Python 依赖**，开箱即用；
-  - **Windows NSIS 安装包（`-setup.exe`）**：安装期提供 Lite / Standard（默认）/ Extended 组件勾选（Extended 自动下载并做 SHA-256 校验），以及可选「添加到当前用户 `PATH`」（卸载时自动干净清理）。Rust 后端优先读取 `<exe_dir>/data` 与 `<exe_dir>/sidecar`，再回退 `%APPDATA%`。
+  - **Full 完整版（32 模型）**（`portable-full.zip`）：Standard 24 + 8 个科研级 ONNX 模型（含 `ReactionT5v2-forward INT8`）+ 预置 `GFN2-xTB`，**纯 Rust 原生推理（`ort` + `tokenizers`），彻底零 Python 依赖**，开箱即用；
+  - **Windows NSIS 安装包（`-setup.exe`）**：安装期提供 Lite / Standard（默认）/ Full 组件勾选（Full 自动下载并做 SHA-256 校验），以及可选「添加到当前用户 `PATH`」（卸载时自动干净清理）。Rust 后端优先读取 `<exe_dir>/data` 与 `<exe_dir>/sidecar`，再回退 `%APPDATA%`。
 
 ---
 
@@ -577,10 +577,10 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 |---|---|---|
 | 2D 绘图（碳链/弯箭头/304+模板）、3D、波谱、25+189 机理图谱、ELN/矢量导出 | ✅ **开箱即用** | 零配置，全程离线 |
 | Tier 0 极速化学百科与快速加料（10,000+ 条） | ✅ **开箱即用** | 内置精选库，优先 `< 2 ms` 内存检索；未命中可联网查 PubChem |
-| Tier 1 全量离线核心库 v2.0.0（567,468 条物质 + 12 张参考表） | 🔘 **Standard/Extended 直带** | Standard 与 Extended 便携包及 NSIS 标准版直接附带于 `data/kb/`；Lite 版可在化学百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip`（自动 SHA-256 校验） |
-| 本地 ONNX 模型矩阵（16 / 24 / 32 模型） | ✅ **分档预置 / 🔘 引擎中心一键下载** | Lite 预置 16 模型（`< 50 MB`）、Standard 预置 24 模型、Extended 预置全部 32 模型；所有模型外置于 `sidecar/models/`，支持在「引擎」中心按档位批量或单模型一键下载，纯 Rust `ort` 推理零 Python 依赖 |
-| 离线正向反应大模型（ReactionT5v2 INT8 ONNX） | 🔘 **Extended 预置 / 一键安装（152 MB）** | Extended 版开箱即用；其它版本在顶栏「引擎」中心点击一键下载模型权重，**由 Rust 原生 `ort` + `tokenizers` 直接加载 `onnxruntime.dll` 推理**（彻底零 Python / PyTorch 依赖，CPU 约 `0.33 秒`/次） |
-| GFN2-xTB 构象优化 / 福井热图 / 频率动画 | 🔘 **Extended 预置 / 一键安装** | Extended 版预置在 `sidecar/xtb/`；其它版本在顶栏「引擎」中心一键下载安装 |
+| Tier 1 全量离线核心库 v2.0.0（567,468 条物质 + 12 张参考表） | 🔘 **Standard/Full 直带** | Standard 与 Full 便携包及 NSIS 标准版直接附带于 `data/kb/`；Lite 版可在化学百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip`（自动 SHA-256 校验） |
+| 本地 ONNX 模型矩阵（16 / 24 / 32 模型） | ✅ **分档预置 / 🔘 引擎中心一键下载** | Lite 预置 16 模型（`< 50 MB`）、Standard 预置 24 模型、Full 预置全部 32 模型；所有模型外置于 `sidecar/models/`，支持在「引擎」中心按档位批量或单模型一键下载，纯 Rust `ort` 推理零 Python 依赖 |
+| 离线正向反应大模型（ReactionT5v2 INT8 ONNX） | 🔘 **Full 预置 / 一键安装（152 MB）** | Full 版开箱即用；其它版本在顶栏「引擎」中心点击一键下载模型权重，**由 Rust 原生 `ort` + `tokenizers` 直接加载 `onnxruntime.dll` 推理**（彻底零 Python / PyTorch 依赖，CPU 约 `0.33 秒`/次） |
+| GFN2-xTB 构象优化 / 福井热图 / 频率动画 | 🔘 **Full 预置 / 一键安装** | Full 版预置在 `sidecar/xtb/`；其它版本在顶栏「引擎」中心一键下载安装 |
 | OpenBabel / ORCA DFT 直跑 | ⚠️ **需自备** | 引擎中心填写可执行文件路径或放入 `data/binaries/`（ORCA 因授权协议限制不可再分发） |
 | AI 副驾驶 | ⚠️ **需自备模型** | 填写自己的 Gemini / DeepSeek / OpenAI 兼容 API，或本地 Ollama / vLLM 地址 |
 
@@ -622,7 +622,7 @@ pnpm tauri build
 
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
-Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-full.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
 
 ### What's New in v1.3.2
 
@@ -751,10 +751,10 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 - **16 / 24 / 32 Local ONNX Model Matrix (Pure Rust `ort`, Zero Python Runtime, External `sidecar/models/` Storage)**:
   - **Lite (16 models, `< 50 MB` portable ZIP, synced with Web Demo)**: `GraphEdit-BE`, `RetroEdit-BE`, `Physchem-GNN`, `Reactivity-GNN`, `Barrier-GNN`, `Spectra-GNN`, `Condition-GNN`, `Thermo-GNN`, `Selectivity-Ranker-GNN`, `pKa-AcidBase-GNN`, `Redox-Potential-GNN`, `Solubility-Phase-GNN`, `PartialCharge-Dipole-GNN`, `Color-Optical-GNN`, `Hazard-GNN`, `Balancing-Stoich-GNN`.
   - **Standard (24 models = Lite 16 + 8, paired with 567k `carbene_core.sqlite`)**: adds `FrontierOrbital-GNN`, `Conformer-Strain-GNN`, `Mechanism-Step-GNN`, `Coordination-Ligand-GNN`, `Catalyst-Solvent-GNN`, `NamedReaction-Classifier`, `Forward-Ranker-Mini`, `Retro-Planner-Mini`.
-  - **Extended (32 models = Standard 24 + 8, paired with `GFN2-xTB`)**: adds `ReactionT5v2-forward INT8` (SHA-256 verified) plus `TransitionState-3D-GNN`, `Kinetics-Arrhenius-GNN`, `Photochem-Excited-GNN`, `Catalyst-Turnover-GNN`, `Polymer-Network-GNN`, `SolidState-Crystal-GNN`, `Ensemble-Verifier-GNN`.
+  - **Full (32 models = Standard 24 + 8, paired with `GFN2-xTB`)**: adds `ReactionT5v2-forward INT8` (SHA-256 verified) plus `TransitionState-3D-GNN`, `Kinetics-Arrhenius-GNN`, `Photochem-Excited-GNN`, `Catalyst-Turnover-GNN`, `Polymer-Network-GNN`, `SolidState-Crystal-GNN`, `Ensemble-Verifier-GNN`.
   - All models are stored externally in `sidecar/models/` so `Carbene.exe` size never grows when downloading additional models.
 - **Unified 32-Model Engine Hub & One-Click Downloads (`LocalEnginesModal`)**:
-  - Organizes all 32 models by edition tier (`All 32 / Lite & Web 16 / Standard +8 / Extended +8`) and chemistry domain chips, with **one-click tier batch downloads** and **per-model one-click downloads** directly from GitHub Releases.
+  - Organizes all 32 models by edition tier (`All 32 / Lite & Web 16 / Standard +8 / Full +8`) and chemistry domain chips, with **one-click tier batch downloads** and **per-model one-click downloads** directly from GitHub Releases.
 - **Multi-Model Cross-Verification & Tiered Candidate Reporting**:
   - Combines multi-track candidate generation (Top-10) with parallel `Barrier-GNN`, `Selectivity-Ranker-GNN`, `Hazard-GNN`, and `Ensemble-Verifier-GNN` cross-checks and RRF consensus.
   - **Simple Mode** displays the **#1 highest-probability candidate** by default with a manual dropdown to expand up to **10 ranked candidates**; **Full / Audit Mode** displays **top 10 candidates ranked high-to-low** by default with rich cross-check metrics.
@@ -894,7 +894,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Applies dielectric-aware proton-transfer thresholds ($\Delta\text{p}K_a \ge 2.0$ in polar solvents with $\varepsilon \ge 15$; **Rule of 3** $\Delta\text{p}K_a \ge 3.0$ in low-polarity/non-polar/neat media) with accurate 1:1 thermodynamic equilibrium conversion percentages.
   - Fixes heteroaromatic amine basicity (`2-aminothiazole`, `2-aminopyrimidine`) and excludes aromatic 6π pyrrole/indole NH, sulfonamide, thioamide, and phosphoramide nitrogens from nucleophilic amine coupling.
 - **Real-Time Multi-Platform Edition Badges, Compound Reaction DAG & Android ARM64 (v0.6.1–v0.6.2)**:
-  - Live **`Web Demo`** / **`Desktop & Mobile Lite · Standard · Extended`** badges, multi-branch reactant stoichiometry allocation (`split_ratio`, `excess_independent`, `priority_cascade`), MDL V2000 `M  RAD` radical round-trip, and pure-Rust ZIP + native `libonnxruntime.so` Android ARM64 APK builds (`Carbene-0.6.2-android-arm64.apk`).
+  - Live **`Web Demo`** / **`Desktop & Mobile Lite · Standard · Full`** badges, multi-branch reactant stoichiometry allocation (`split_ratio`, `excess_independent`, `priority_cascade`), MDL V2000 `M  RAD` radical round-trip, and pure-Rust ZIP + native `libonnxruntime.so` Android ARM64 APK builds (`Carbene-0.6.2-android-arm64.apk`).
 
 </details>
 
@@ -923,10 +923,10 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 |---|---|---|
 | 2D drawing (`K` carbon chain, `304+` templates), 3D conformers, spectroscopy, `50+189` mechanisms, ELN export | ✅ **Ready** | Zero configuration, fully offline |
 | Tier 0 fast compound picker & encyclopedia (`10,035` curated + `97` mixtures) | ✅ **Ready** | Built in (`< 2 ms` priority fast path, 3-dimension Chinese taxonomy); falls back to PubChem online |
-| Tier 1 Core offline DB v2.0.0 (`567,468` compounds + 12 reference tables) | 🔘 **Standard / Extended** | Bundled in `portable-standard.zip`, `portable-extended.zip` and NSIS Standard; Lite can import `carbene-tier1-core-v2.0.0.zip` (SHA-256 verified) |
-| Local ONNX Model Matrix (16 / 24 / 32 models) | ✅ **Tier-bundled / 🔘 One-click in Engine Center** | Lite bundles 16 models (`< 50 MB`), Standard 24, Extended all 32; stored externally in `sidecar/models/` with tier batch and per-model one-click downloads (pure Rust `ort`, zero Python) |
-| Offline forward reaction model (`ReactionT5v2 INT8 ONNX`) | 🔘 **Extended / One click (`152 MB`)** | Pre-bundled in Extended; other editions download model weights in Engine Center and run **natively in Rust via `ort` + `tokenizers` + `onnxruntime.dll`** (`0.33 s`/prediction on CPU, zero Python/PyTorch) |
-| GFN2-xTB optimization / `--alpb` / Fukui heatmaps / vibrations | 🔘 **Extended / One click** | Pre-bundled in Extended (`sidecar/xtb/`); other editions one-click install in Engine Center |
+| Tier 1 Core offline DB v2.0.0 (`567,468` compounds + 12 reference tables) | 🔘 **Standard / Full** | Bundled in `portable-standard.zip`, `portable-full.zip` and NSIS Standard; Lite can import `carbene-tier1-core-v2.0.0.zip` (SHA-256 verified) |
+| Local ONNX Model Matrix (16 / 24 / 32 models) | ✅ **Tier-bundled / 🔘 One-click in Engine Center** | Lite bundles 16 models (`< 50 MB`), Standard 24, Full all 32; stored externally in `sidecar/models/` with tier batch and per-model one-click downloads (pure Rust `ort`, zero Python) |
+| Offline forward reaction model (`ReactionT5v2 INT8 ONNX`) | 🔘 **Full / One click (`152 MB`)** | Pre-bundled in Full; other editions download model weights in Engine Center and run **natively in Rust via `ort` + `tokenizers` + `onnxruntime.dll`** (`0.33 s`/prediction on CPU, zero Python/PyTorch) |
+| GFN2-xTB optimization / `--alpb` / Fukui heatmaps / vibrations | 🔘 **Full / One click** | Pre-bundled in Full (`sidecar/xtb/`); other editions one-click install in Engine Center |
 | OpenBabel / ORCA DFT | ⚠️ **Bring your own** | Set binary path in Engine Center or place inside `data/binaries/` (ORCA license prohibits redistribution) |
 | AI Copilot | ⚠️ **Bring your own model** | Configure Gemini / DeepSeek / OpenAI-compatible API or local Ollama / vLLM |
 

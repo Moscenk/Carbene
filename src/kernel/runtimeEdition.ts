@@ -11,10 +11,10 @@ export type RuntimeEditionId =
   | 'web-demo'
   | 'desktop-lite'
   | 'desktop-standard'
-  | 'desktop-extended'
+  | 'desktop-full'
   | 'mobile-lite'
   | 'mobile-standard'
-  | 'mobile-extended';
+  | 'mobile-full';
 
 export function isMobileRuntime(platform?: string | null): boolean {
   const p = (platform ?? '').toLowerCase();
@@ -34,10 +34,10 @@ export interface RuntimeEditionInfo {
     | 'Web Demo'
     | 'Desktop Lite'
     | 'Desktop Standard'
-    | 'Desktop Extended'
+    | 'Desktop Full'
     | 'Mobile Lite'
     | 'Mobile Standard'
-    | 'Mobile Extended';
+    | 'Mobile Full';
   shortDesc: string;
   tooltip: string;
   installedCount: number;
@@ -59,7 +59,7 @@ export interface RuntimeEditionInput {
  * 实时计算当前 Carbene 运行版本分级：
  * - 浏览器环境：恒为 `Web Demo`（chem-core WASM + 10k 精选库 + Lite 16 模型体系）
  * - 桌面端 / 移动端（Tauri）：基于「56 万条核心库容量（实测 ≥ 50 万条）」与「本地 32 模型套件」两项指标实时分级：
- *   - `Extended`：已安装 56 万条完整库 且 32/32 本地模型全满
+ *   - `Full`：已安装 56 万条完整库 且 32/32 本地模型全满
  *   - `Standard`：已安装 56 万条完整库 且 已安装 ≥ 16/32 本地模型
  *   - `Lite`：未安装 56 万条完整库 或 本地模型 < 16/32
  */
@@ -73,7 +73,7 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
         'Web Demo · 浏览器纯前端在线模式\n' +
         '• 库容量：10k 精选扩展库 + 在线 OPSIN / PubChem\n' +
         '• 本地模型：GraphEdit-BE ONNX 首屏内置，对齐 Lite 16 模型体系\n' +
-        '完整 56 万离线大库与 16/32 模型矩阵请使用桌面 Standard / Extended 版。',
+        '完整 56 万离线大库与 16/32 模型矩阵请使用桌面 Standard / Full 版。',
       installedCount: 1,
       totalOptionalPacks: 32,
       packs: [],
@@ -180,9 +180,9 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
 
   if (isMobile) {
     if (hasKb56w && aiModelCount >= 32) {
-      id = 'mobile-extended';
-      label = 'Mobile Extended';
-      shortDesc = `移动端全功能扩展（已装 ${aiModelCount}/32 模型）`;
+      id = 'mobile-full';
+      label = 'Mobile Full';
+      shortDesc = `移动端完整版（已装 ${aiModelCount}/32 模型）`;
     } else if (hasKb56w && aiModelCount >= 16) {
       id = 'mobile-standard';
       label = 'Mobile Standard';
@@ -193,9 +193,9 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
       shortDesc = aiModelCount > 0 ? `移动端轻量版（已装 ${aiModelCount}/32 模型）` : '移动端内置核心';
     }
   } else if (hasKb56w && aiModelCount >= 32) {
-    id = 'desktop-extended';
-    label = 'Desktop Extended';
-    shortDesc = `全功能扩展（已装 ${aiModelCount}/32 模型）`;
+    id = 'desktop-full';
+    label = 'Desktop Full';
+    shortDesc = `全功能完整版（已装 ${aiModelCount}/32 模型）`;
   } else if (hasKb56w && aiModelCount >= 16) {
     id = 'desktop-standard';
     label = 'Desktop Standard';

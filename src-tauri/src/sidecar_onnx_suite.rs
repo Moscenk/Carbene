@@ -826,7 +826,7 @@ pub fn predict_reactivity_offline_impl(
     smiles: &str,
 ) -> Result<ReactivityPredictionResult, String> {
     let path = resolve_suite_model_path(app, "Reactivity-GNN", "reactivity_gnn.onnx")
-        .ok_or_else(|| "未检测到本地 Reactivity-GNN ONNX 模型（Extended 档内置）".to_string())?;
+        .ok_or_else(|| "未检测到本地 Reactivity-GNN ONNX 模型（Full 档内置）".to_string())?;
     let g = parse_smiles(smiles, "reactivity").map_err(|e| format!("解析 SMILES 失败: {e}"))?;
     predict_reactivity_from_path(&path, &g)
 }
@@ -912,7 +912,7 @@ pub fn predict_barrier_offline_impl(
     smiles: &str,
 ) -> Result<BarrierPredictionResult, String> {
     let path = resolve_suite_model_path(app, "Barrier-GNN", "barrier_gnn.onnx")
-        .ok_or_else(|| "未检测到本地 Barrier-GNN ONNX 模型（Extended 档内置）".to_string())?;
+        .ok_or_else(|| "未检测到本地 Barrier-GNN ONNX 模型（Full 档内置）".to_string())?;
     let g = parse_smiles(smiles, "barrier").map_err(|e| format!("解析 SMILES 失败: {e}"))?;
     predict_barrier_from_path(&path, &g)
 }

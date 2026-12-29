@@ -152,8 +152,8 @@
   <rect x="390" y="604" width="340" height="94" fill="#181715" />
   <rect x="404" y="618" width="6" height="6" fill="#FFFFFF" />
   <text x="418" y="626" class="card-tag-w">DESKTOP (16 / 24 / 32)</text>
-  <text x="404" y="650" class="h2w">Desktop · Lite / Standard / Extended</text>
-  <text x="404" y="669" class="muted-w">Lite 16 · Std 24 · Ext 32 (+ ReactionT5v2)</text>
+  <text x="404" y="650" class="h2w">Desktop · Lite / Standard / Full</text>
+  <text x="404" y="669" class="muted-w">Lite 16 · Std 24 · Full 32 (+ ReactionT5v2)</text>
   <text x="404" y="686" class="muted-w">离线 SQLite + sidecar 外置模型零膨胀</text>
 
   <rect x="748" y="604" width="340" height="94" fill="#FFFFFF" stroke="#DDD6C7" stroke-width="1" />
