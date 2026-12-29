@@ -2631,7 +2631,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
 
         const mx = (rawX1 + rawX2) / 2;
         const my = (rawY1 + rawY2) / 2;
-        const bondCip = showCipLabels ? cipBondMap.get(bond.id) : undefined;
+        const bondCip =
+          showCipLabels && !(showDelocalizedPi && delocalizedPi?.aromaticBondIds.has(bond.id))
+            ? cipBondMap.get(bond.id)
+            : undefined;
         const delocalizedTooltip = delocalizedPi?.bondTooltipMap.get(bond.id);
 
         return (
@@ -2747,72 +2750,6 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                   }
                   const inwardSign = signedArea2 >= 0 ? 1 : -1;
                   const nPts = pts.length;
-                  if (nPts >= 12) {
-                    const insetVerts: Array<[number, number]> = [];
-                    for (let i = 0; i < nPts; i++) {
-                      const pPrev = pts[(i - 1 + nPts) % nPts];
-                      const pCur = pts[i];
-                      const pNext = pts[(i + 1) % nPts];
-                      const e1x = pCur[0] - pPrev[0];
-                      const e1y = pCur[1] - pPrev[1];
-                      const l1 = Math.hypot(e1x, e1y) || 1;
-                      const e2x = pNext[0] - pCur[0];
-                      const e2y = pNext[1] - pCur[1];
-                      const l2 = Math.hypot(e2x, e2y) || 1;
-                      const n1x = (-e1y / l1) * inwardSign;
-                      const n1y = (e1x / l1) * inwardSign;
-                      const n2x = (-e2y / l2) * inwardSign;
-                      const n2y = (e2x / l2) * inwardSign;
-                      let bx = n1x + n2x;
-                      let by = n1y + n2y;
-                      const bLen = Math.hypot(bx, by);
-                      let shiftX = 0;
-                      let shiftY = 0;
-                      const maxOff = Math.min(unifiedMultiBondGap, Math.min(l1, l2) * 0.42);
-                      if (bLen > 1e-3) {
-                        bx /= bLen;
-                        by /= bLen;
-                        const cosHalf = Math.max(0.45, n1x * bx + n1y * by);
-                        const effOff = Math.min(maxOff * 1.45, unifiedMultiBondGap / cosHalf);
-                        shiftX = bx * effOff;
-                        shiftY = by * effOff;
-                      } else {
-                        shiftX = n1x * maxOff;
-                        shiftY = n1y * maxOff;
-                      }
-                      insetVerts.push([pCur[0] + shiftX, pCur[1] + shiftY]);
-                    }
-                    const mStart: [number, number] = [
-                      (insetVerts[nPts - 1][0] + insetVerts[0][0]) * 0.5,
-                      (insetVerts[nPts - 1][1] + insetVerts[0][1]) * 0.5,
-                    ];
-                    const parts: string[] = [`M ${mStart[0].toFixed(2)} ${mStart[1].toFixed(2)}`];
-                    for (let i = 0; i < nPts; i++) {
-                      const v = insetVerts[i];
-                      const vNext = insetVerts[(i + 1) % nPts];
-                      const midX = (v[0] + vNext[0]) * 0.5;
-                      const midY = (v[1] + vNext[1]) * 0.5;
-                      parts.push(`Q ${v[0].toFixed(2)} ${v[1].toFixed(2)} ${midX.toFixed(2)} ${midY.toFixed(2)}`);
-                    }
-                    parts.push('Z');
-                    const dMacroRaw = parts.join(' ');
-                    const dMacro = splitSvgPathByOverSegments(dMacroRaw, foregroundOverSegments, crossingGapPx);
-                    return (
-                      <g key={`aromatic-ring-${rIdx}`}>
-                        <title>{ring.tooltip}</title>
-                        <path
-                          d={dMacro}
-                          fill="none"
-                          stroke="var(--cb-bond)"
-                          strokeWidth={DELOC_STROKE}
-                          strokeDasharray={ringDashStyle ? `${(DELOC_STROKE * 3).toFixed(2)} ${(DELOC_STROKE * 3).toFixed(2)}` : undefined}
-                          strokeLinecap={dMacro === dMacroRaw && !ringDashStyle ? 'round' : 'butt'}
-                          strokeLinejoin="round"
-                        />
-                        <path d={dMacroRaw} fill="none" stroke="transparent" strokeWidth={9} />
-                      </g>
-                    );
-                  }
                   const concaveIndices: number[] = [];
                   for (let i = 0; i < nPts; i++) {
                     const pPrev = pts[(i - 1 + nPts) % nPts];
@@ -2927,7 +2864,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                     }
                     segParts.push('Z');
                     const dPathRaw = segParts.join(' ');
-                    const dPath = splitSvgPathByOverSegments(dPathRaw, foregroundOverSegments, crossingGapPx);
+                    const dPath = clipSvgPathByCircles(
+                      splitSvgPathByOverSegments(dPathRaw, foregroundOverSegments, crossingGapPx),
+                      chargeBadgeCircles
+                    );
                     return (
                       <g key={`aromatic-ring-${rIdx}`}>
                         <title>{ring.tooltip}</title>

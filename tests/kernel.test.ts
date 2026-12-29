@@ -15788,22 +15788,24 @@ async function runAsyncArchitectureTests() {
     }
     if (
       !molSvgSrc.includes('delocalizedPi?.aromaticBondIds.has(bond.id)) continue;') ||
-      !molSvgSrc.includes('if (nPts >= 12)') ||
+      !molSvgSrc.includes('showCipLabels && !(showDelocalizedPi && delocalizedPi?.aromaticBondIds.has(bond.id))') ||
+      molSvgSrc.includes('if (nPts >= 12)') ||
+      !molSvgSrc.includes('lobeArcs.length >= 2') ||
       !molSvgSrc.includes('placedHollowCenter')
     ) {
-      throw new Error('MoleculeSvg.tsx missing aromatic (E)/(Z) suppression, smooth macrocycle path, or hollow center label');
+      throw new Error('MoleculeSvg.tsx missing full aromatic (E)/(Z) suppression, strict arc+line macrocycle rule, or hollow center label');
     }
-    if (!pi3dSrc.includes('if (nR >= 12)')) {
-      throw new Error('delocalizedPi3D.ts missing smooth 3D macrocycle inset loop');
+    if (pi3dSrc.includes('if (nR >= 12)') || !pi3dSrc.includes('lobeArcs3D.length >= 2')) {
+      throw new Error('delocalizedPi3D.ts must use strict arc+line non-convex macrocycle rule without Bezier shortcut');
     }
     results.push({
-      name: '回归测试 #229：3D 大环 E/Z 立体保持与平面化 + 2D 芳香键隐藏 (E)/(Z) + 平滑大环 π 圈',
+      name: '回归测试 #229：3D 大环 E/Z 立体保持与平面化 + 2D 芳香键全链路隐藏 (E)/(Z) + 2D/3D 正圆弧直连大环 π 圈',
       ok: true,
-      detail: 'worker=OK | svgEZSuppress=OK | smoothMacro2D/3D=OK',
+      detail: 'worker=OK | svgEZSuppress=OK | arcLineMacro2D/3D=OK',
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #229：3D 大环 E/Z 立体保持与平面化 + 2D 芳香键隐藏 (E)/(Z) + 平滑大环 π 圈',
+      name: '回归测试 #229：3D 大环 E/Z 立体保持与平面化 + 2D 芳香键全链路隐藏 (E)/(Z) + 2D/3D 正圆弧直连大环 π 圈',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

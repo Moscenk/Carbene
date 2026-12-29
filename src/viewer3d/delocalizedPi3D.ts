@@ -317,63 +317,190 @@ export function renderDelocalizedPi3DOverlay(
     const geom = computeRing3D(ring.atomIds);
     if (!geom) continue;
     const { center, radius, uAxis, vAxis } = geom;
-    const normal = vNorm(vCross(uAxis, vAxis));
 
-    if (nR >= 12) {
-      // 大环芳香体系（如 [18] 轮烯 / 卟啉 / 酞菁）：沿局部环平面内法向缩进 0.38 Å 并用二次中点 Bézier 平滑闭合
-      const ringPts = ring.atomIds
-        .map((id) => posByAtomId.get(id))
-        .filter((p): p is Vec3 => Boolean(p));
-      if (ringPts.length >= 12) {
-        const insetPts: Vec3[] = [];
-        for (let i = 0; i < ringPts.length; i++) {
-          const pPrev = ringPts[(i - 1 + ringPts.length) % ringPts.length];
-          const pCur = ringPts[i];
-          const pNext = ringPts[(i + 1) % ringPts.length];
-          const e1 = vNorm(vSub(pCur, pPrev));
-          const e2 = vNorm(vSub(pNext, pCur));
-          const n1 = vCross(normal, e1);
-          const n2 = vCross(normal, e2);
-          let inDir = vAdd(n1, n2);
-          const toCenter = vSub(center, pCur);
-          if (vLen(inDir) < 1e-3) inDir = toCenter;
-          inDir = vNorm(inDir);
-          if (vDot(inDir, toCenter) < 0) inDir = vScale(inDir, -1);
-          // 保持在平均环平面附近，避免局部起伏折角过尖
-          const cosHalf = Math.max(0.5, Math.abs(vDot(inDir, n1)) || 1);
-          const off = Math.min(0.52, 0.38 / cosHalf);
-          insetPts.push(vAdd(pCur, vScale(inDir, off)));
+    // 非凸芳香外周（如 [18] 轮烯 / 卟吩 / TAPP / 酞菁等）：严格遵循 2D/3D 同步规则「内切正圆弧 + 端点直线连接」
+    const ringPts3D = ring.atomIds
+      .map((id) => posByAtomId.get(id))
+      .filter((p): p is Vec3 => Boolean(p));
+    if (ringPts3D.length >= 6) {
+      const pts2: Array<[number, number]> = ringPts3D.map((p) => {
+        const rel = vSub(p, center);
+        return [vDot(rel, uAxis), vDot(rel, vAxis)];
+      });
+      const n2 = pts2.length;
+      let signedArea2 = 0;
+      for (let i = 0; i < n2; i++) {
+        const [x0, y0] = pts2[i];
+        const [x1, y1] = pts2[(i + 1) % n2];
+        signedArea2 += x0 * y1 - x1 * y0;
+      }
+      const inwardSign = signedArea2 >= 0 ? 1 : -1;
+      const concaveIndices: number[] = [];
+      for (let i = 0; i < n2; i++) {
+        const pPrev = pts2[(i - 1 + n2) % n2];
+        const pCur = pts2[i];
+        const pNext = pts2[(i + 1) % n2];
+        const cross =
+          (pCur[0] - pPrev[0]) * (pNext[1] - pCur[1]) -
+          (pCur[1] - pPrev[1]) * (pNext[0] - pCur[0]);
+        if (cross * inwardSign < -1e-3) {
+          concaveIndices.push(i);
         }
-        const smoothPts: Vec3[] = [];
-        const samplesPerEdge = 3;
-        for (let i = 0; i < insetPts.length; i++) {
-          const v0 = insetPts[(i - 1 + insetPts.length) % insetPts.length];
-          const v1 = insetPts[i];
-          const v2 = insetPts[(i + 1) % insetPts.length];
-          const m0 = vScale(vAdd(v0, v1), 0.5);
-          const m1 = vScale(vAdd(v1, v2), 0.5);
-          for (let s = 0; s < samplesPerEdge; s++) {
-            const t = s / samplesPerEdge;
-            const u = 1 - t;
-            smoothPts.push({
-              x: u * u * m0.x + 2 * u * t * v1.x + t * t * m1.x,
-              y: u * u * m0.y + 2 * u * t * v1.y + t * t * m1.y,
-              z: u * u * m0.z + 2 * u * t * v1.z + t * t * m1.z,
+      }
+      if (concaveIndices.length >= 2) {
+        const toVec3 = (x: number, y: number): Vec3 =>
+          vAdd(center, vAdd(vScale(uAxis, x), vScale(vAxis, y)));
+        const computePoly2D = (poly: Array<[number, number]>) => {
+          const pcx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
+          const pcy = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+          let minAp = Infinity;
+          for (let i = 0; i < poly.length; i++) {
+            const [x1, y1] = poly[i];
+            const [x2, y2] = poly[(i + 1) % poly.length];
+            const el = Math.hypot(x2 - x1, y2 - y1) || 1;
+            const d = Math.abs((x2 - x1) * (y1 - pcy) - (x1 - pcx) * (y2 - y1)) / el;
+            if (d < minAp) minAp = d;
+          }
+          return { cx: pcx, cy: pcy, apothem: Number.isFinite(minAp) ? minAp : 1.0 };
+        };
+        const completeChain2D = (chain: Array<[number, number]>) => {
+          const k = chain.length - 1;
+          if (k < 2) return null;
+          let sumL = 0;
+          for (let i = 0; i < k; i++) {
+            sumL += Math.hypot(chain[i + 1][0] - chain[i][0], chain[i + 1][1] - chain[i][1]);
+          }
+          const L = sumL / k;
+          if (L < 1e-3) return null;
+          if (k === 2) {
+            const [pA, pC, pB] = chain;
+            const vAx = pA[0] - pC[0], vAy = pA[1] - pC[1];
+            const vBx = pB[0] - pC[0], vBy = pB[1] - pC[1];
+            const lA = Math.hypot(vAx, vAy) || 1, lB = Math.hypot(vBx, vBy) || 1;
+            const uAx = vAx / lA, uAy = vAy / lA, uBx = vBx / lB, uBy = vBy / lB;
+            const alpha = Math.acos(Math.max(-1, Math.min(1, uAx * uBx + uAy * uBy)));
+            if (alpha < 0.35 || alpha > Math.PI - 0.12) return null;
+            let bx = uAx + uBx, by = uAy + uBy;
+            const bLen = Math.hypot(bx, by);
+            if (bLen < 1e-3) return null;
+            bx /= bLen; by /= bLen;
+            const halfA = alpha * 0.5;
+            return {
+              cx: pC[0] + bx * ((L * 0.5) / Math.max(1e-4, Math.cos(halfA))),
+              cy: pC[1] + by * ((L * 0.5) / Math.max(1e-4, Math.cos(halfA))),
+              apothem: (L * 0.5) * Math.tan(halfA),
+              totalEdges: Math.max(3, (2 * Math.PI) / Math.max(0.12, Math.PI - alpha)),
+            };
+          }
+          const pS = chain[0], pE = chain[k];
+          const D = Math.hypot(pE[0] - pS[0], pE[1] - pS[1]);
+          const m = Math.max(1, Math.ceil(D / L + 0.05));
+          const extra: Array<[number, number]> = [];
+          if (m > 1 && D > 1e-3 && m * L > D + 1e-3) {
+            const midX = chain.reduce((s, p) => s + p[0], 0) / chain.length;
+            const midY = chain.reduce((s, p) => s + p[1], 0) / chain.length;
+            const ex = pE[0] - pS[0], ey = pE[1] - pS[1];
+            const cmx = (pS[0] + pE[0]) * 0.5, cmy = (pS[1] + pE[1]) * 0.5;
+            const outSign = (midX - cmx) * (-ey) + (midY - cmy) * ex <= 0 ? -1 : 1;
+            const dx = pS[0] - pE[0], dy = pS[1] - pE[1];
+            const nx2 = (-dy / D) * outSign, ny2 = (dx / D) * outSign;
+            const targetRatio = L / D;
+            let lo = 0.02, hi = 2 * Math.PI - 0.08;
+            const evalR = (phi: number) => Math.sin(phi / (2 * m)) / Math.sin(phi * 0.5);
+            if (evalR(lo) <= targetRatio && evalR(hi) >= targetRatio) {
+              for (let it = 0; it < 40; it++) {
+                const mid = (lo + hi) * 0.5;
+                if (evalR(mid) < targetRatio) lo = mid; else hi = mid;
+              }
+              const phi = (lo + hi) * 0.5;
+              const R = (D * 0.5) / Math.max(1e-5, Math.sin(phi * 0.5));
+              const ocx = cmx - nx2 * R * Math.cos(phi * 0.5);
+              const ocy = cmy - ny2 * R * Math.cos(phi * 0.5);
+              const a0 = Math.atan2(pE[1] - ocy, pE[0] - ocx);
+              const a1 = Math.atan2(pS[1] - ocy, pS[0] - ocx);
+              const delta = wrapPi3D(a1 - a0);
+              let step = delta / m;
+              const tAng = a0 + step;
+              if ((ocx + R * Math.cos(tAng) - cmx) * nx2 + (ocy + R * Math.sin(tAng) - cmy) * ny2 < 0) {
+                step = (delta >= 0 ? delta - 2 * Math.PI : delta + 2 * Math.PI) / m;
+              }
+              for (let j = 1; j < m; j++) {
+                const a = a0 + step * j;
+                extra.push([ocx + R * Math.cos(a), ocy + R * Math.sin(a)]);
+              }
+            }
+          }
+          const poly = [...chain, ...extra];
+          if (poly.length < 3) return null;
+          const pm = computePoly2D(poly);
+          return { cx: pm.cx, cy: pm.cy, apothem: pm.apothem, totalEdges: poly.length };
+        };
+
+        const lobeArcs3D: Array<{ start: Vec3; end: Vec3 }> = [];
+        for (let c = 0; c < concaveIndices.length; c++) {
+          const startIdx = concaveIndices[c];
+          const endIdx = concaveIndices[(c + 1) % concaveIndices.length];
+          const chainIds: number[] = [];
+          const chain2: Array<[number, number]> = [];
+          let idx = startIdx;
+          for (let step = 0; step <= n2; step++) {
+            chainIds.push(ring.atomIds[idx]);
+            chain2.push(pts2[idx]);
+            if (idx === endIdx) break;
+            idx = (idx + 1) % n2;
+          }
+          const kBonds = chain2.length - 1;
+          if (kBonds < 2) continue;
+          const aFirst = chainIds[0], aLast = chainIds[chainIds.length - 1];
+          const pk = aFirst < aLast ? `${aFirst}:${aLast}` : `${aLast}:${aFirst}`;
+          const mLobe = bondPairSet3D.has(pk)
+            ? { ...computePoly2D(chain2), totalEdges: chain2.length }
+            : completeChain2D(chain2);
+          if (!mLobe) continue;
+          const lobeR = Math.max(0.24, mLobe.apothem - unifiedInset3D);
+          const angles = chain2.map(([px, py]) => Math.atan2(py - mLobe.cy, px - mLobe.cx));
+          let totalSweep = 0;
+          for (let j = 0; j < angles.length - 1; j++) totalSweep += wrapPi3D(angles[j + 1] - angles[j]);
+          if (Math.abs(totalSweep) < 0.05) continue;
+          const dir = totalSweep >= 0 ? 1 : -1;
+          const exactSpan = (2 * Math.PI * kBonds) / Math.max(3, mLobe.totalEdges);
+          const effSpan = Math.min(2 * Math.PI - 0.08, Math.max(0.25, exactSpan));
+          const midAngle = angles[0] + totalSweep * 0.5;
+          const effSweep = dir * effSpan;
+          const aStart = midAngle - effSweep * 0.5;
+          const aEnd = midAngle + effSweep * 0.5;
+          const ptAt = (ang: number) =>
+            toVec3(mLobe.cx + lobeR * Math.cos(ang), mLobe.cy + lobeR * Math.sin(ang));
+          const segs = 18;
+          for (let s = 0; s < segs; s++) {
+            viewer.addCylinder({
+              start: ptAt(aStart + (effSweep * s) / segs),
+              end: ptAt(aStart + (effSweep * (s + 1)) / segs),
+              radius: rPi,
+              fromCap: 1,
+              toCap: 1,
+              color: piColor,
+              opacity: 0.92,
             });
           }
+          lobeArcs3D.push({ start: ptAt(aStart), end: ptAt(aEnd) });
         }
-        for (let s = 0; s < smoothPts.length; s++) {
-          viewer.addCylinder({
-            start: smoothPts[s],
-            end: smoothPts[(s + 1) % smoothPts.length],
-            radius: rPi,
-            fromCap: 1,
-            toCap: 1,
-            color: piColor,
-            opacity: 0.92,
-          });
+        if (lobeArcs3D.length >= 2) {
+          for (let m = 0; m < lobeArcs3D.length; m++) {
+            const cur = lobeArcs3D[m];
+            const next = lobeArcs3D[(m + 1) % lobeArcs3D.length];
+            viewer.addCylinder({
+              start: cur.end,
+              end: next.start,
+              radius: rPi,
+              fromCap: 1,
+              toCap: 1,
+              color: piColor,
+              opacity: 0.92,
+            });
+          }
+          continue;
         }
-        continue;
       }
     }
 
