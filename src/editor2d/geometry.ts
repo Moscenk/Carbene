@@ -2142,6 +2142,141 @@ export function splitSvgPathByOverSegments(
   return anyCut ? outParts.join(' ') : d;
 }
 
+export interface ClipCircle2D {
+  cx: number;
+  cy: number;
+  r: number;
+}
+
+function clipSegmentByCircles(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  circles: ClipCircle2D[]
+): Array<[number, number, number, number]> {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const a = dx * dx + dy * dy;
+  if (a < 1e-8) return [];
+  const blocked: Array<[number, number]> = [];
+  for (const c of circles) {
+    if (c.r <= 0) continue;
+    const fx = x1 - c.cx;
+    const fy = y1 - c.cy;
+    const b = 2 * (fx * dx + fy * dy);
+    const k = fx * fx + fy * fy - c.r * c.r;
+    const disc = b * b - 4 * a * k;
+    if (disc <= 0) continue;
+    const sq = Math.sqrt(disc);
+    const t0 = Math.max(0, (-b - sq) / (2 * a));
+    const t1 = Math.min(1, (-b + sq) / (2 * a));
+    if (t1 > t0 + 1e-5) blocked.push([t0, t1]);
+  }
+  if (blocked.length === 0) return [[x1, y1, x2, y2]];
+  blocked.sort((u, v) => u[0] - v[0]);
+  const merged: Array<[number, number]> = [blocked[0]];
+  for (let i = 1; i < blocked.length; i++) {
+    const prev = merged[merged.length - 1];
+    if (blocked[i][0] <= prev[1] + 1e-5) {
+      prev[1] = Math.max(prev[1], blocked[i][1]);
+    } else {
+      merged.push(blocked[i]);
+    }
+  }
+  const out: Array<[number, number, number, number]> = [];
+  let cursor = 0;
+  for (const [b0, b1] of merged) {
+    if (b0 > cursor + 1e-4) {
+      out.push([x1 + dx * cursor, y1 + dy * cursor, x1 + dx * b0, y1 + dy * b0]);
+    }
+    cursor = Math.max(cursor, b1);
+  }
+  if (cursor < 1 - 1e-4) {
+    out.push([x1 + dx * cursor, y1 + dy * cursor, x2, y2]);
+  }
+  return out;
+}
+
+/**
+ * 将 SVG 路径（支持 M/L/A/Z）按一组圆形障碍（例如形式电荷圆标）裁剪，
+ * 避免锯齿链直连线段或离域弧压到圆标边缘。无交点时原样返回 d。
+ */
+export function clipSvgPathByCircles(d: string, circles: ClipCircle2D[]): string {
+  if (!d || circles.length === 0) return d;
+  const tokens = d.match(/[MLAZmlaz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+  if (!tokens) return d;
+  const segs: Array<[number, number, number, number]> = [];
+  let i = 0;
+  let cmd = '';
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  const readNum = () => parseFloat(tokens[i++]);
+  while (i < tokens.length) {
+    if (/^[MLAZmlaz]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+    }
+    if (cmd === 'M' || cmd === 'm') {
+      const x = readNum();
+      const y = readNum();
+      cx = cmd === 'm' ? cx + x : x;
+      cy = cmd === 'm' ? cy + y : y;
+      sx = cx;
+      sy = cy;
+      cmd = cmd === 'm' ? 'l' : 'L';
+    } else if (cmd === 'L' || cmd === 'l') {
+      const x = readNum();
+      const y = readNum();
+      const nx = cmd === 'l' ? cx + x : x;
+      const ny = cmd === 'l' ? cy + y : y;
+      segs.push([cx, cy, nx, ny]);
+      cx = nx;
+      cy = ny;
+    } else if (cmd === 'A' || cmd === 'a') {
+      const rx = readNum();
+      const ry = readNum();
+      const rot = readNum();
+      const laf = readNum();
+      const sf = readNum();
+      const x = readNum();
+      const y = readNum();
+      const nx = cmd === 'a' ? cx + x : x;
+      const ny = cmd === 'a' ? cy + y : y;
+      const pts = sampleSvgArcPoints(cx, cy, rx, ry, rot, laf, sf, nx, ny, 24);
+      for (let k = 0; k < pts.length - 1; k++) {
+        segs.push([pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]]);
+      }
+      cx = nx;
+      cy = ny;
+    } else if (cmd === 'Z' || cmd === 'z') {
+      if (Math.hypot(sx - cx, sy - cy) > 1e-3) segs.push([cx, cy, sx, sy]);
+      cx = sx;
+      cy = sy;
+      cmd = '';
+    } else {
+      i++;
+    }
+  }
+  let anyCut = false;
+  const outParts: string[] = [];
+  for (const [x1, y1, x2, y2] of segs) {
+    const pieces = clipSegmentByCircles(x1, y1, x2, y2, circles);
+    if (
+      pieces.length !== 1 ||
+      Math.hypot(pieces[0][0] - x1, pieces[0][1] - y1) > 0.05 ||
+      Math.hypot(pieces[0][2] - x2, pieces[0][3] - y2) > 0.05
+    ) {
+      anyCut = true;
+    }
+    for (const [px1, py1, px2, py2] of pieces) {
+      outParts.push(`M ${px1.toFixed(2)} ${py1.toFixed(2)} L ${px2.toFixed(2)} ${py2.toFixed(2)}`);
+    }
+  }
+  return anyCut ? outParts.join(' ') : d;
+}
+
 export interface Clean2DAtomPayload {
   id: number;
   atomic_num: number;
@@ -2149,6 +2284,7 @@ export interface Clean2DAtomPayload {
   radical_electrons: number;
   implicit_h?: number;
   explicit_zero_h?: boolean;
+  isotope?: number | null;
   pos_2d?: [number, number];
 }
 

@@ -15251,6 +15251,134 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // ===== 回归测试 #217：[7]Acene 开壳 Clar 必须保留精确 8 根局域剩余双键 =====
+  try {
+    const acene7 = analyzeGraphLocal(
+      parseSmilesV08('c1ccc2cc3cc4cc5cc6cc7ccccc7cc6cc5cc4cc3cc2c1', 'r217-acene7'),
+      true
+    ).graph;
+    const aceneRes = analyzeDelocalizedPiSystems(acene7);
+    const dblOverrides = Array.from(aceneRes.clarBondOrderOverrides.values()).filter((o) => o === 2).length;
+    if (
+      aceneRes.aromaticRings.length !== 2 ||
+      aceneRes.clarMigrationArrows.length !== 2 ||
+      (aceneRes.openShellClar?.radicalAtomIds.length ?? 0) !== 2 ||
+      dblOverrides !== 8
+    ) {
+      throw new Error(
+        `[7]Acene mismatch: rings=${aceneRes.aromaticRings.length}, arrows=${aceneRes.clarMigrationArrows.length}, rads=${aceneRes.openShellClar?.radicalAtomIds.length ?? 0}, dbl=${dblOverrides}`
+      );
+    }
+    results.push({
+      name: '回归测试 #217：[7]Acene 开壳 Clar（2 六隅体 + 2 迁移箭头 + 2 自由基 + 8 根局域双键）',
+      ok: true,
+      detail: `rings=2 | arrows=2 | radicals=2 | localizedDoubleBonds=${dblOverrides}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #217：[7]Acene 开壳 Clar（2 六隅体 + 2 迁移箭头 + 2 自由基 + 8 根局域双键）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #218：V2000 M  ISO 同位素往返保留（³⁵Cl⁻ 质量数 35） =====
+  try {
+    const cl35 = analyzeGraphLocal(parseSmilesV08('[35Cl-]', 'r218-cl35'), true).graph;
+    cl35.atoms[0].isotope = 35;
+    const mol = exportV2000Molfile(cl35, '35Cl-');
+    if (!mol.includes('M  ISO  1   1  35')) {
+      throw new Error(`exportV2000Molfile missing M  ISO line: ${mol}`);
+    }
+    const [, parsed] = parseV2000MolfileLocal(mol, 'r218-parsed');
+    if (parsed.atoms[0]?.isotope !== 35 || parsed.atoms[0]?.formal_charge !== -1) {
+      throw new Error(`parseV2000MolfileLocal lost isotope/charge: iso=${parsed.atoms[0]?.isotope} fc=${parsed.atoms[0]?.formal_charge}`);
+    }
+    results.push({
+      name: '回归测试 #218：V2000 M  ISO 同位素往返保留（³⁵Cl⁻ 质量数 35）',
+      ok: true,
+      detail: 'export M  ISO + parse isotope=35 charge=-1',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #218：V2000 M  ISO 同位素往返保留（³⁵Cl⁻ 质量数 35）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #219：6 档芳香性显示风格（原创 / Kekulé / Robinson / Thiele / Clar / Clar+） =====
+  try {
+    const { applyAromaticityDisplayStyle } = await import('../src/editor2d/aromaticityStyle');
+    const naph = analyzeGraphLocal(parseSmilesV08('c1ccc2ccccc2c1', 'r219-naph'), true).graph;
+    const azul = analyzeGraphLocal(parseSmilesV08('c1ccc2cccc2cc1', 'r219-azul'), true).graph;
+    const naphRaw = analyzeDelocalizedPiSystems(naph);
+    const azulRaw = analyzeDelocalizedPiSystems(azul);
+
+    const kNaph = applyAromaticityDisplayStyle(naph, naphRaw, 'kekule');
+    const rNaph = applyAromaticityDisplayStyle(naph, naphRaw, 'robinson');
+    const tNaph = applyAromaticityDisplayStyle(naph, naphRaw, 'thiele');
+    const cAzul = applyAromaticityDisplayStyle(azul, azulRaw, 'clar');
+    const cpAzul = applyAromaticityDisplayStyle(azul, azulRaw, 'clar_plus');
+
+    const heptCation = analyzeGraphLocal(parseSmilesV08('C=CC=CC=C[CH2+]', 'r219-hept'), true).graph;
+    const heptRaw = analyzeDelocalizedPiSystems(heptCation);
+    const origHept = applyAromaticityDisplayStyle(heptCation, heptRaw, 'original');
+    const cpHept = applyAromaticityDisplayStyle(heptCation, heptRaw, 'clar_plus');
+
+    if (kNaph.analysis !== null) throw new Error('Kekule must return null');
+    if ((rNaph.analysis?.aromaticRings.length ?? 0) !== 2 || rNaph.ringDash) {
+      throw new Error(`Robinson naphthalene expected 2 solid rings, got ${rNaph.analysis?.aromaticRings.length}`);
+    }
+    if ((tNaph.analysis?.aromaticRings.length ?? 0) !== 2 || !tNaph.ringDash) {
+      throw new Error(`Thiele naphthalene expected 2 dashed rings, got ${tNaph.analysis?.aromaticRings.length} dash=${tNaph.ringDash}`);
+    }
+    if ((cAzul.analysis?.aromaticRings.length ?? 0) !== 0) {
+      throw new Error(`Strict Clar must exclude non-benzenoid azulene, got ${cAzul.analysis?.aromaticRings.length}`);
+    }
+    if ((cpAzul.analysis?.aromaticRings.length ?? 0) === 0 || (cpAzul.analysis?.piSystemLabels.length ?? 0) !== 0) {
+      throw new Error('Clar+ must retain non-benzenoid cyclic rings while omitting Πₘⁿ labels');
+    }
+    if ((origHept.analysis?.acyclicGroups.length ?? 0) === 0 || (cpHept.analysis?.acyclicGroups.length ?? 0) !== 0) {
+      throw new Error(`Original vs Clar+ acyclic mismatch: orig=${origHept.analysis?.acyclicGroups.length} clar+=${cpHept.analysis?.acyclicGroups.length}`);
+    }
+    results.push({
+      name: '回归测试 #219：6 档芳香性显示风格（原创/Kekulé/Robinson/Thiele/Clar/Clar+）',
+      ok: true,
+      detail: 'kekule=null | robinson=2solid | thiele=2dash | clar=benzenoidOnly | clar+=cyclicOnly | original=full',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #219：6 档芳香性显示风格（原创/Kekulé/Robinson/Thiele/Clar/Clar+）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #220：clipSvgPathByCircles 裁剪水平离域直连线段避开 ¼+ 电荷圆标 =====
+  try {
+    const { clipSvgPathByCircles } = await import('../src/editor2d/geometry');
+    const clipped = clipSvgPathByCircles('M 0 0 L 100 0', [{ cx: 50, cy: 0, r: 10 }]);
+    if (!clipped.includes('40.00') || !clipped.includes('60.00')) {
+      throw new Error(`Expected clipped segment gaps at 40.00..60.00, got: ${clipped}`);
+    }
+    const untouched = clipSvgPathByCircles('M 0 0 L 100 0', [{ cx: 50, cy: 30, r: 10 }]);
+    if (untouched !== 'M 0 0 L 100 0') {
+      throw new Error(`Expected non-intersecting path unchanged, got: ${untouched}`);
+    }
+    results.push({
+      name: '回归测试 #220：clipSvgPathByCircles 裁剪直连线段避让形式电荷圆标',
+      ok: true,
+      detail: `clipped="${clipped}"`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #220：clipSvgPathByCircles 裁剪直连线段避让形式电荷圆标',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

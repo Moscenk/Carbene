@@ -272,6 +272,7 @@ export const Editor2DCanvas: React.FC = () => {
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const showFormalCharges = useWorkspaceStore((s) => s.showFormalCharges);
   const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
+  const aromaticityDisplayStyle = useWorkspaceStore((s) => s.aromaticityDisplayStyle);
   const toggleDelocalizedPi = useWorkspaceStore((s) => s.toggleDelocalizedPi);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
@@ -2362,6 +2363,7 @@ export const Editor2DCanvas: React.FC = () => {
               showLonePairs={showLonePairs}
               showFormalCharges={showFormalCharges}
               showDelocalizedPi={showDelocalizedPi}
+              aromaticityDisplayStyle={aromaticityDisplayStyle}
               showGasteigerHeatmap={heatmapMode !== 'none'}
               heatmapMode={heatmapMode}
               showHbdHbaBadges={showHbdHbaBadges}

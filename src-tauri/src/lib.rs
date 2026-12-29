@@ -67,7 +67,7 @@ pub fn run() {
         }));
     }
 
-    builder
+    builder = builder
         .plugin(tauri_plugin_dialog::init())
         .manage(PendingLaunchFile(std::sync::Mutex::new(launch_file)))
         .manage(ComputeDispatcher::default())
@@ -79,8 +79,11 @@ pub fn run() {
                 let _ = desktop_sys::init_tray_icon(app);
             }
             Ok(())
-        })
-        .on_window_event(|window, event| {
+        });
+
+    #[cfg(desktop)]
+    {
+        builder = builder.on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let minimize = window
                     .state::<desktop_sys::MinimizeToTrayState>()
@@ -91,7 +94,10 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
-        })
+        });
+    }
+
+    builder
         .invoke_handler(tauri::generate_handler![
             commands::get_runtime_info,
             commands::get_engine_capabilities,

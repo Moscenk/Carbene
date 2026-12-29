@@ -59,10 +59,19 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
         let y: f64 = line.get(10..20).unwrap_or("0").trim().parse().unwrap_or(0.0);
         let z: f64 = line.get(20..30).unwrap_or("0").trim().parse().unwrap_or(0.0);
         let sym = line.get(31..34).unwrap_or("C").trim();
+        let mass_diff: i32 = line.get(34..36).unwrap_or("0").trim().parse().unwrap_or(0);
         let valence_code: u8 = line.get(48..51).unwrap_or("0").trim().parse().unwrap_or(0);
         let atomic_num = element_by_symbol(sym).map(|e| e.atomic_num).unwrap_or(6);
 
         let mut atom = AtomNode::new((i + 1) as u32, atomic_num, 300.0 + x * 46.0, 240.0 - y * 46.0);
+        if mass_diff != 0 {
+            if let Some(el) = element_by_symbol(sym) {
+                let m = el.exact_mass.round() as i32 + mass_diff;
+                if m > 0 {
+                    atom.isotope = Some(m as u16);
+                }
+            }
+        }
         if z.abs() > 1e-4 {
             atom.pos_3d = Some([x, y, z]);
         }
@@ -111,6 +120,23 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
                         if let (Ok(aid), Ok(chg)) = (idx_s.parse::<u32>(), chg_s.parse::<i8>()) {
                             if let Some(a) = graph.atoms.iter_mut().find(|a| a.id == aid) {
                                 a.formal_charge = chg;
+                            }
+                        }
+                    }
+                }
+            }
+        } else if line.starts_with("M  ISO") {
+            let tokens: Vec<&str> = line[6..].split_whitespace().collect();
+            if let Some(cnt_str) = tokens.first() {
+                let cnt: usize = cnt_str.parse().unwrap_or(0);
+                for k in 0..cnt {
+                    if let (Some(idx_s), Some(mass_s)) = (tokens.get(1 + k * 2), tokens.get(2 + k * 2))
+                    {
+                        if let (Ok(aid), Ok(mass)) = (idx_s.parse::<u32>(), mass_s.parse::<u16>()) {
+                            if mass > 0 {
+                                if let Some(a) = graph.atoms.iter_mut().find(|a| a.id == aid) {
+                                    a.isotope = Some(mass);
+                                }
                             }
                         }
                     }
@@ -227,4 +253,28 @@ pub fn export_xyz(graph: &ChemGraph, comment: &str) -> String {
     }
 
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_v2000_molfile_m_iso() {
+        let mol = [
+            "35Cl-",
+            "  Carbene",
+            "",
+            "  1  0  0  0  0  0  0  0  0  0999 V2000",
+            "    0.0000    0.0000    0.0000 Cl  0  0  0  0  0  0  0  0  0  0  0  0",
+            "M  CHG  1   1  -1",
+            "M  ISO  1   1  35",
+            "M  END",
+        ]
+        .join("\n");
+        let (_, g) = parse_v2000_molfile(&mol, "cl35").expect("valid molfile");
+        assert_eq!(g.atoms.len(), 1);
+        assert_eq!(g.atoms[0].formal_charge, -1);
+        assert_eq!(g.atoms[0].isotope, Some(35));
+    }
 }

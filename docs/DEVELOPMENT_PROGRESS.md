@@ -18,7 +18,12 @@
   - `scripts/audit-architecture-guards.mjs` 升级为递归扫描 `crates/chem-core/src/**/*.rs`（同步清零 `bin/carbene_cli.rs` 1 处历史 `.unwrap()`），并新增 **Guard #5** 强制限制 `inorganic_gem.rs` 生产代码 `<= 400` 行且委托 `chem_core::gem`。
   - `.github/workflows/pages.yml` 自动安装 `wasm32-unknown-unknown` 与匹配 `Cargo.lock` 的 `wasm-bindgen-cli`，执行 `pnpm build:wasm` 并通过 `bench:pdf` / `bench:v140` 门禁后再构建部署 Cloudflare Pages。
 - **UI 色彩规范复核**：确认顶栏与画布底栏严格遵循 **90% 中性单色 + 品牌蓝（主推进 CTA）+ 警示红（破坏性删除）**。
-- **下一阶段路线**：详见 `docs/ROADMAP_v1.6.0.md`（Phase B 外部引擎与桌面/移动端 UI 升级 + Phase C `TS:Rust < 0.5:1`）。
+- **芳香性显示 6 档滑块、`[7]Acene` 局域双键、同位素 `M  ISO` 与 CI/Android 构建修复（`v1.5.2` 补丁）**：
+  - 修复 GitHub Actions `CI`/`Release`/`Release (macOS)` 中 `crates/chem-core/src/graph_rxn/tests.rs` 缺失 `refresh_l1_overlays` 导入，以及 Android `aarch64-linux-android` 中 `src-tauri/Cargo.toml` 桌面 `tray-icon` 特性与 `src-tauri/src/lib.rs` `on_window_event` 需加 `#[cfg(desktop)]` 门控的问题。
+  - 顶栏设置中心新增 6 档**芳香性显示风格滑块**（`原创 / Kekulé / Robinson / Thiele / Clar / Clar+`，`src/editor2d/aromaticityStyle.ts`，持久化并与 `showDelocalizedPi` 自动联动），严格区分 **`原创`**（Carbene 完整体系含非环弧与 `kΠₘⁿ`）与 **`Clar+`**（学界广义 Clar，仅环系不含非环弧与 `Πₘⁿ`）。
+  - 修复 `[7]Acene` 等线性开壳并苯缺失 8 根剩余局域双键的问题（对未覆盖原子执行 `findPerfectMatching`）；修复 V2000 `M  ISO` 同位素往返丢失导致 `³⁵Cl⁻` 缺失质量数 `35`（`crates/chem-core/src/formats.rs` + `dagAndExport.ts` + `ocl.worker.ts`）；修复说明书右上角白卡底部说明文本裁切（`InfiniteCanvas.tsx`）与 `Π₇⁶` 直连线段触碰 `¼+` 蓝圈边缘（`geometry.ts::clipSvgPathByCircles` + `MoleculeSvg.tsx`）。
+  - 吸收四层反应引擎解耦（Layer 0 Speciation → 物理范式分流 → Proposal-Ranker → 声明式数据）、三条硬边界 KPI 与 `AGPL-3.0 + Commercial` 双许可合规清单写入 `docs/ROADMAP_v1.6.0.md`。
+- **下一阶段路线**：详见 `docs/ROADMAP_v1.6.0.md`（Phase B 外部引擎与桌面/移动端 UI 升级 + 四层反应引擎 + Phase C 边界指标 + 双许可合规清单）。
 - **验证指标**：`TS:Rust` 历史首次跌破 `2:1` 达 **`1.99:1`**（`TS=72,528 / Rust=36,527`），回归测试 **`216/216 PASS`**（新增 `#214–#216`），`chem-core` **`105/105 PASS`**，桌面 `inorganic_gem` **`6/6 PASS`**，`bench:pdf` **`100.0% (121/121)`**，`bench:v140` **`100.0% (92/92)`**，`bench:v150` **`95.3% (123/129)`（`FPR=0`）**。
 
 ### 0c. `v1.5.1` 高中课内 PDF 满分闭环、银催化乙烯环氧化、超大分子子图引擎与桌面端系统集成

@@ -1064,8 +1064,16 @@ function analyzeDelocalizedPiSystemsUncached(graph: ChemGraph): DelocalizedPiAna
               tooltip: `Clar 规则预言：线性并 ${n} 苯（n ≥ 7）闭壳仅有 1 个迁移六隅体，中央 meso 位解偶形成双自由基后可获得 2 个独立迁移六隅体（+1），基态呈开壳双自由基性质。`,
             };
           }
+          const coveredAtoms = new Set<number>(radAtoms);
+          for (const r of finalSelectedRings.slice(isTetraradical ? -3 : -2)) {
+            for (const aid of r.atomIds) coveredAtoms.add(aid);
+          }
+          const aceneMatch = findPerfectMatching(
+            compOnePiAtoms.filter((id) => !coveredAtoms.has(id)),
+            compEdges
+          );
           for (const e of compEdges) {
-            clarBondOrderOverrides.set(e.id, 1);
+            clarBondOrderOverrides.set(e.id, aceneMatch?.has(e.id) ? 2 : 1);
           }
           handledOpenShell = true;
         }

@@ -20,6 +20,10 @@ import {
   DEFAULT_ENABLED_SUPERATOMS,
 } from '../editor2d/superatomDisplay';
 import {
+  isAromaticityStyleValid,
+  type AromaticityDisplayStyle,
+} from '../editor2d/aromaticityStyle';
+import {
   deepCloneJson,
   deriveLegacyFavoriteSubstances,
   FAVORITES_V1_STORAGE_KEY,
@@ -620,6 +624,7 @@ export interface WorkspaceState {
   showLonePairs: boolean;
   showFormalCharges: boolean;
   showDelocalizedPi: boolean;
+  aromaticityDisplayStyle: AromaticityDisplayStyle;
   /** 左侧原料汇总与分流线显示模式：off=关（分身但隐藏总源卡与分流线），repeated=重复（≥2反应显示总源卡与分流线），all=全部（所有初始反应物左侧统一连线） */
   reagentFeedDisplayMode: 'off' | 'repeated' | 'all';
   hydrogenDisplayMode: HydrogenDisplayMode;
@@ -1014,6 +1019,7 @@ export interface WorkspaceState {
   toggleLonePairs: () => void;
   toggleFormalCharges: () => void;
   toggleDelocalizedPi: () => void;
+  setAromaticityDisplayStyle: (style: AromaticityDisplayStyle) => void;
   setReagentFeedDisplayMode: (mode: 'off' | 'repeated' | 'all') => void;
   setHydrogenDisplayMode: (mode: HydrogenDisplayMode) => void;
   setCustomAtomDisplay: (patch: Partial<CustomAtomDisplayOptions>) => void;
@@ -1700,6 +1706,7 @@ interface PersistedDisplaySnapshot {
   showLonePairs?: boolean;
   showFormalCharges?: boolean;
   showDelocalizedPi?: boolean;
+  aromaticityDisplayStyle?: AromaticityDisplayStyle;
   showCipLabels?: boolean;
   showHbdHbaBadges?: boolean;
   hydrogenDisplayMode?: HydrogenDisplayMode;
@@ -1759,6 +1766,7 @@ function persistDisplaySnapshotIfEnabled(s: WorkspaceState): void {
       showLonePairs: s.showLonePairs,
       showFormalCharges: s.showFormalCharges,
       showDelocalizedPi: s.showDelocalizedPi,
+      aromaticityDisplayStyle: s.aromaticityDisplayStyle,
       showCipLabels: s.showCipLabels,
       showHbdHbaBadges: s.showHbdHbaBadges,
       hydrogenDisplayMode: s.hydrogenDisplayMode,
@@ -1827,6 +1835,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     initialRememberLastDisplay && typeof initialSavedDisplay.showDelocalizedPi === 'boolean'
       ? initialSavedDisplay.showDelocalizedPi
       : false,
+  aromaticityDisplayStyle:
+    initialRememberLastDisplay && isAromaticityStyleValid(initialSavedDisplay.aromaticityDisplayStyle)
+      ? initialSavedDisplay.aromaticityDisplayStyle
+      : 'original',
   reagentFeedDisplayMode: (() => {
     if (!initialRememberLastDisplay) return 'repeated';
     const d = initialSavedDisplay.reagentFeedDisplayMode;
@@ -7097,7 +7109,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     persistDisplaySnapshotIfEnabled(get());
   },
   toggleDelocalizedPi: () => {
-    set((s) => ({ showDelocalizedPi: !s.showDelocalizedPi }));
+    set((s) => {
+      const nextOn = !s.showDelocalizedPi;
+      return {
+        showDelocalizedPi: nextOn,
+        ...(nextOn && s.aromaticityDisplayStyle === 'kekule'
+          ? { aromaticityDisplayStyle: 'original' as const }
+          : {}),
+      };
+    });
+    persistDisplaySnapshotIfEnabled(get());
+  },
+  setAromaticityDisplayStyle: (style) => {
+    set({
+      aromaticityDisplayStyle: style,
+      showDelocalizedPi: style !== 'kekule',
+    });
     persistDisplaySnapshotIfEnabled(get());
   },
   setReagentFeedDisplayMode: (mode) => {
@@ -8489,6 +8516,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       showLonePairs: s.showLonePairs,
       showFormalCharges: s.showFormalCharges,
       showDelocalizedPi: s.showDelocalizedPi,
+      aromaticityDisplayStyle: s.aromaticityDisplayStyle,
       reagentFeedDisplayMode: s.reagentFeedDisplayMode,
       showCipLabels: s.showCipLabels,
       showHbdHbaBadges: s.showHbdHbaBadges,
@@ -8596,6 +8624,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (typeof parsed.showLonePairs === 'boolean') patch.showLonePairs = parsed.showLonePairs;
       if (typeof parsed.showFormalCharges === 'boolean') patch.showFormalCharges = parsed.showFormalCharges;
       if (typeof parsed.showDelocalizedPi === 'boolean') patch.showDelocalizedPi = parsed.showDelocalizedPi;
+      if (isAromaticityStyleValid(parsed.aromaticityDisplayStyle)) {
+        patch.aromaticityDisplayStyle = parsed.aromaticityDisplayStyle;
+      }
       if (
         parsed.reagentFeedDisplayMode === 'off' ||
         parsed.reagentFeedDisplayMode === 'repeated' ||

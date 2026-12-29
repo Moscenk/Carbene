@@ -29,7 +29,9 @@ import {
   splitCircleByOverSegments,
   splitSegmentByOverSegments,
   splitSvgPathByOverSegments,
+  clipSvgPathByCircles,
   type AtomLabelLayout,
+  type ClipCircle2D,
   type CrossingOverSegment,
   type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
@@ -41,6 +43,10 @@ import {
 } from './labelCollisionResolver';
 import { detectHelicalChirality } from './cageLayoutTemplates';
 import { contractGraphForSuperatomsDisplay } from './superatomDisplay';
+import {
+  applyAromaticityDisplayStyle,
+  type AromaticityDisplayStyle,
+} from './aromaticityStyle';
 
 interface MoleculeSvgProps {
   graph: ChemGraph;
@@ -56,6 +62,7 @@ interface MoleculeSvgProps {
   showLonePairs?: boolean;
   showFormalCharges?: boolean;
   showDelocalizedPi?: boolean;
+  aromaticityDisplayStyle?: AromaticityDisplayStyle;
   /** Optional override for 2D EHT FMO phase lobe overlay */
   show2dFmoOverlay?: boolean;
   /** Symmetric linear cumulene (e.g. N₃⁻) solid delocalized style: single-side (default) vs double-side comparison */
@@ -193,6 +200,7 @@ export interface MoleculeVisualBoundsOptions {
   customAtomDisplay?: CustomAtomDisplayOptions;
   bracketMode?: 'none' | 'auto' | 'intermediate' | 'transition_state' | 'polymer';
   showDelocalizedPi?: boolean;
+  aromaticityDisplayStyle?: AromaticityDisplayStyle;
   showLonePairs?: boolean;
   showFormalCharges?: boolean;
   showHbdHbaBadges?: boolean;
@@ -224,6 +232,7 @@ export function computeMoleculeVisualBounds(
     ca ? JSON.stringify(ca) : '',
     options.bracketMode ?? 'auto',
     options.showDelocalizedPi ? 1 : 0,
+    options.aromaticityDisplayStyle ?? 'original',
     options.showLonePairs === false ? 0 : 1,
     options.showFormalCharges === false ? 0 : 1,
     options.showHbdHbaBadges === false ? 0 : 1,
@@ -253,6 +262,7 @@ function computeMoleculeVisualBoundsUncached(
     customAtomDisplay,
     bracketMode = 'auto',
     showDelocalizedPi = false,
+    aromaticityDisplayStyle = 'original',
     showLonePairs = true,
     showFormalCharges = true,
     showHbdHbaBadges = true,
@@ -338,7 +348,8 @@ function computeMoleculeVisualBoundsUncached(
   }
 
   const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
-  const deloc = showDelocalizedPi && !hasSubatomic ? analyzeDelocalizedPiSystems(displayGraph) : null;
+  const rawDeloc = showDelocalizedPi && !hasSubatomic ? analyzeDelocalizedPiSystems(displayGraph) : null;
+  const deloc = applyAromaticityDisplayStyle(displayGraph, rawDeloc, aromaticityDisplayStyle).analysis;
   const delocSharedChargeIds = new Set<number>();
   const delocRingOutwardByAtom = new Map<number, [number, number]>();
   const netChargeForBounds = displayGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
@@ -557,6 +568,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   showLonePairs = true,
   showFormalCharges = true,
   showDelocalizedPi = false,
+  aromaticityDisplayStyle: aromaticityDisplayStyleProp,
   show2dFmoOverlay: show2dFmoOverlayProp,
   linearDelocStyle = 'double',
   showGasteigerHeatmap = false,
@@ -585,6 +597,8 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   const storeCustomAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const storeEnabledSuperatoms = useWorkspaceStore((s) => s.enabledSuperatoms);
   const storeBondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
+  const storeAromaticityDisplayStyle = useWorkspaceStore((s) => s.aromaticityDisplayStyle);
+  const effectiveAromaticityStyle = aromaticityDisplayStyleProp ?? storeAromaticityDisplayStyle;
   const storeShow2dFmoOverlay = useWorkspaceStore((s) => s.show2dFmoOverlay);
   const effectiveShow2dFmo = show2dFmoOverlayProp ?? storeShow2dFmoOverlay;
   const storeOrbitalOverlay3D = useWorkspaceStore((s) =>
@@ -664,10 +678,17 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
     effectiveShow2dFmo,
   ]);
   const isDark = resolveTheme(themeId, customColors).isDark;
-  const delocalizedPi = React.useMemo(
-    () => (showDelocalizedPi ? analyzeDelocalizedPiSystems(rawGraph) : null),
-    [showDelocalizedPi, rawGraph]
+  const styledDeloc = React.useMemo(
+    () =>
+      applyAromaticityDisplayStyle(
+        rawGraph,
+        showDelocalizedPi ? analyzeDelocalizedPiSystems(rawGraph) : null,
+        effectiveAromaticityStyle
+      ),
+    [showDelocalizedPi, rawGraph, effectiveAromaticityStyle]
   );
+  const delocalizedPi = styledDeloc.analysis;
+  const ringDashStyle = styledDeloc.ringDash;
   const hasSubatomicInRaw = React.useMemo(
     () => rawGraph.atoms.some((a) => a.atomic_num <= 0),
     [rawGraph]
@@ -1266,6 +1287,19 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
       ? { extraObstacles: badgeExtraObstacles, ringPolygons: delocRingPolygons }
       : undefined
   );
+  const chargeBadgeCircles: ClipCircle2D[] = [];
+  if (showFormalCharges) {
+    for (const [key, placement] of badgePlacements.entries()) {
+      if (!key.endsWith(':charge')) continue;
+      const bw = placement.box.maxX - placement.box.minX;
+      const bh = placement.box.maxY - placement.box.minY;
+      chargeBadgeCircles.push({
+        cx: placement.x,
+        cy: placement.y,
+        r: Math.max(bw, bh) * 0.5 + dm.badgeClearance,
+      });
+    }
+  }
 
   // 检测三维笼状/桥环投影中的非邻接键交叉，记录每条前景键所跨越的背景键线段与线宽，
   // 沿背景键自身方向在精确交点处绘制平头断口（彻底消除斜切锯齿与顶点误切）
@@ -2835,7 +2869,8 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           fill="none"
                           stroke="var(--cb-bond)"
                           strokeWidth={DELOC_STROKE}
-                          strokeLinecap={dPath === dPathRaw ? 'round' : 'butt'}
+                          strokeDasharray={ringDashStyle ? `${(DELOC_STROKE * 3).toFixed(2)} ${(DELOC_STROKE * 3).toFixed(2)}` : undefined}
+                          strokeLinecap={dPath === dPathRaw && !ringDashStyle ? 'round' : 'butt'}
                           strokeLinejoin="round"
                         />
                         <path d={dPathRaw} fill="none" stroke="transparent" strokeWidth={9} />
@@ -2873,7 +2908,8 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                         fill="none"
                         stroke="var(--cb-bond)"
                         strokeWidth={DELOC_STROKE}
-                        strokeLinecap={polyD === polyDRaw ? 'round' : 'butt'}
+                        strokeDasharray={ringDashStyle ? `${(DELOC_STROKE * 3).toFixed(2)} ${(DELOC_STROKE * 3).toFixed(2)}` : undefined}
+                        strokeLinecap={polyD === polyDRaw && !ringDashStyle ? 'round' : 'butt'}
                         strokeLinejoin="round"
                       />
                       <polygon points={insetPts} fill="none" stroke="transparent" strokeWidth={9} />
@@ -2946,6 +2982,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           fill="none"
                           stroke="var(--cb-bond)"
                           strokeWidth={DELOC_STROKE}
+                          strokeDasharray={ringDashStyle ? `${(DELOC_STROKE * 3).toFixed(2)} ${(DELOC_STROKE * 3).toFixed(2)}` : undefined}
                           strokeLinecap="butt"
                         />
                         <g transform={`rotate(${deg.toFixed(2)} ${cx.toFixed(2)} ${cy.toFixed(2)})`}>
@@ -2965,6 +3002,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                         fill="none"
                         stroke="var(--cb-bond)"
                         strokeWidth={DELOC_STROKE}
+                        strokeDasharray={ringDashStyle ? `${(DELOC_STROKE * 3).toFixed(2)} ${(DELOC_STROKE * 3).toFixed(2)}` : undefined}
                       />
                       <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="transparent" strokeWidth={9} />
                     </g>
@@ -2981,6 +3019,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           fill="none"
                           stroke="var(--cb-bond)"
                           strokeWidth={DELOC_STROKE}
+                          strokeDasharray={ringDashStyle ? `${(DELOC_STROKE * 3).toFixed(2)} ${(DELOC_STROKE * 3).toFixed(2)}` : undefined}
                           strokeLinecap="butt"
                         />
                       ) : (
@@ -2991,6 +3030,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           fill="none"
                           stroke="var(--cb-bond)"
                           strokeWidth={DELOC_STROKE}
+                          strokeDasharray={ringDashStyle ? `${(DELOC_STROKE * 3).toFixed(2)} ${(DELOC_STROKE * 3).toFixed(2)}` : undefined}
                         />
                       )}
                       <circle cx={cx} cy={cy} r={radius} fill="none" stroke="transparent" strokeWidth={9} />
@@ -3065,7 +3105,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                       <g key={`star-deloc-arcs-${gIdx}`}>
                         <title>{grp.tooltip}</title>
                         {arcs.map((arc, aIdx) => {
-                          const arcD = splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx);
+                          const arcD = clipSvgPathByCircles(
+                            splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx),
+                            chargeBadgeCircles
+                          );
                           return (
                             <g key={aIdx}>
                               <path
@@ -3130,7 +3173,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                       grp.ringAtomIds.length
                     );
                     if (!arc) return null;
-                    const partialD = splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx);
+                    const partialD = clipSvgPathByCircles(
+                      splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx),
+                      chargeBadgeCircles
+                    );
                     return (
                       <g key={`partial-deloc-arc-${gIdx}`}>
                         <title>{grp.tooltip}</title>
@@ -3210,7 +3256,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                         : undefined
                     );
                     if (!arc) return null;
-                    const vArcD = splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx);
+                    const vArcD = clipSvgPathByCircles(
+                      splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx),
+                      chargeBadgeCircles
+                    );
                     return (
                       <g key={`acyclic-v-arc-${gIdx}`}>
                         <title>{grp.tooltip}</title>
@@ -3259,7 +3308,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           : undefined
                       );
                       if (arc) {
-                        const incD = splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx);
+                        const incD = clipSvgPathByCircles(
+                          splitSvgPathByOverSegments(arc.d, foregroundOverSegments, crossingGapPx),
+                          chargeBadgeCircles
+                        );
                         return (
                           <g key={`incomplete-ring-arc-${gIdx}`}>
                             <title>{grp.tooltip}</title>
@@ -3280,7 +3332,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                   if (!isAllSameTurn && hasConsecutiveSameTurn) {
                     const mixedD = buildMixedBendOptionCPath(chainIds, chainPts);
                     if (mixedD) {
-                      const mixedDSplit = splitSvgPathByOverSegments(mixedD, foregroundOverSegments, crossingGapPx);
+                      const mixedDSplit = clipSvgPathByCircles(
+                        splitSvgPathByOverSegments(mixedD, foregroundOverSegments, crossingGapPx),
+                        chargeBadgeCircles
+                      );
                       return (
                         <g key={`acyclic-mixed-deloc-${gIdx}`}>
                           <title>{grp.tooltip}</title>
@@ -3313,7 +3368,10 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                           ? candPos
                           : candNeg;
 
-                  const bestD = splitSvgPathByOverSegments(best.d, foregroundOverSegments, crossingGapPx);
+                  const bestD = clipSvgPathByCircles(
+                    splitSvgPathByOverSegments(best.d, foregroundOverSegments, crossingGapPx),
+                    chargeBadgeCircles
+                  );
                   return (
                     <g key={`acyclic-deloc-curve-${gIdx}`}>
                       <title>{grp.tooltip}</title>
@@ -4992,6 +5050,7 @@ function areMoleculeSvgPropsEqual(prev: MoleculeSvgProps, next: MoleculeSvgProps
     prev.showLonePairs !== next.showLonePairs ||
     prev.showFormalCharges !== next.showFormalCharges ||
     prev.showDelocalizedPi !== next.showDelocalizedPi ||
+    prev.aromaticityDisplayStyle !== next.aromaticityDisplayStyle ||
     prev.show2dFmoOverlay !== next.show2dFmoOverlay ||
     prev.linearDelocStyle !== next.linearDelocStyle ||
     prev.showGasteigerHeatmap !== next.showGasteigerHeatmap ||

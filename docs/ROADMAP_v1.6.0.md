@@ -47,7 +47,28 @@
 
 ---
 
-## 三、Phase C：彻底消除 TS/Rust 双轨（目标 `TS:Rust < 0.5:1`）
+## 三、反应引擎四层解耦架构（消灭“物理 + 补丁”混合态）
+
+针对 `v1.4.1–v1.5.2` 迭代中暴露的“无机/有机规则与物理引擎在同一管道打架”问题，`v1.6.0` 按四个物理尺度显式分层：
+
+1. **Layer 0：介质与物种形态预处理（Speciation）**
+   - 依据 `pKa + Ksp + log β + Pourbaix` 自动求解水相/溶剂中真实存在形态（水解窗口、沉淀/络合、强酸/强碱脱质子与浓稀氧化性切换），在进入键重排前消灭绝大多数无机/水相硬编码特例。
+2. **Layer 1：物理范式分流**
+   - 显式分流为离子/酸碱/氧化还原平衡（GEM + Nernst）、闭壳极性/周环反应（Klopman–Salem + BE 矩阵）、开壳自由基/光化学路径、催化循环与超大分子局部活性区子图。
+3. **Layer 2：Proposal–Ranker 统一自由能竞争**
+   - 候选生成（BE-matrix / FMO / 反应算子）与能量排序（物理基线 + GFN2-xTB / ONNX-MLIP + 适用域不确定度）彻底解耦，统一按 `ΔG` / `ΔG‡` 与 `2σ` 置信区间竞争排序。
+4. **Layer 3：声明式数据与 1000+ 盲测基准**
+   - 将试剂不相容性、安全预警与官能团规则沉淀为声明式 SMARTS / 类别数据表，配合 `1000+` 冻结盲测反应集监控各版本准确率与假阳性率。
+
+---
+
+## 四、Phase C：架构边界 KPI 与 TS/Rust 协同
+
+**核心指标从单纯代码行数比（LOC ratio）升级为三条硬边界指标**：
+1. **100% Rust 化学与几何**：化学拓扑、反应推演、物理化学、芳香/离域分析与核心 2D/3D 几何算法全部以纯 Rust (`chem-core`) 为单一事实源；
+2. **100% 自动生成 TS 类型**：通过 `ts-rs` / `wasm-bindgen` 自动派生跨语言契约，消除手写双端类型漂移；
+3. **Rust 持有文档权威状态**：前端专注视图渲染、交互反馈与声明式布局。
+（在稳态工程下健康的 `Rust:TS` 比例约为 `1:1 ~ 2:1`。）
 
 按优先级逐个将 `src/kernel/` 中剩余 >3,000 行大文件下沉收编至 `crates/chem-core/src/`：
 1. `propertyReactivityEngine.ts`（5,736 LOC）→ `crates/chem-core/src/reactivity/`
@@ -58,3 +79,13 @@
 6. `stage2Verification.ts`（3,095 LOC）→ `crates/chem-core/src/verify.rs`
 
 完成后，`src/kernel/` 仅保留类型声明与薄 WASM/IPC 门面，确保 Desktop / Web / Android 共享同一份 Rust 计算引擎字节码。
+
+---
+
+## 五、双许可合规就绪清单（AGPL-3.0 + Commercial）
+
+在合并外部社区 PR 之前保持版权干净（当前为单人 100% 版权窗口期）：
+
+1. **CLA vs DCO**：若计划面向 B 端提供闭源商业再许可，须在合入外部 PR 前引入明确授予商业再许可权的 **CLA**（现阶段仅 `DCO` 无法覆盖商业再许可）。
+2. **代码 / 数据 / 模型许可解耦**：排查 Rust Cargo 与 npm 依赖以规避 GPL/AGPL 污染（`GFN2-xTB` 保持 LGPL-3.0 外部进程/动态链接隔离）；商业发行包仅内置版权清晰数据（CC0 / 公有领域 / CC-BY / 自产），含 `CC BY-NC` / `CC BY-SA` 限制的数据与模型严格拆为可选社区扩展。
+3. **社区全功能开源 + 双轨商业模式**：社区版维持 AGPL-3.0 全功能开源不阉割；商业化聚焦 **OEM / SDK 组件许可**（`chem-core` + 2D/3D React 编辑器嵌入 ELN/LIMS/AI4Science SaaS）与 **Open Core 企业版**（协同权限、21 CFR Part 11 审计日志、私有计算集群与 SLA 支持）。

@@ -1209,6 +1209,11 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
     const pairs = chunk.map((r) => `${String(r.idx).padStart(4)}${String(r.radCode).padStart(4)}`).join('');
     lines.push(`M  RAD${String(chunk.length).padStart(3)}${pairs}`);
   }
+  const isotopes = graph.atoms.map((a, i) => ({ idx: i + 1, iso: a.isotope ?? 0 })).filter((x) => x.iso > 0);
+  for (let i = 0; i < isotopes.length; i += 8) {
+    const chunk = isotopes.slice(i, i + 8);
+    lines.push(`M  ISO${String(chunk.length).padStart(3)}${chunk.map((x) => `${String(x.idx).padStart(4)}${String(x.iso).padStart(4)}`).join('')}`);
+  }
   lines.push('M  END');
   return lines.join('\n');
 }
@@ -1362,6 +1367,14 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
         const chg = parseInt(toks[2 + k * 2] || '0', 10);
         const atom = raw.atoms.find((a) => a.id === aid);
         if (atom && !Number.isNaN(chg)) atom.formal_charge = chg;
+      }
+    } else if (line.startsWith('M  ISO')) {
+      const toks = line.slice(6).trim().split(/\s+/);
+      const cnt = parseInt(toks[0] || '0', 10) || 0;
+      for (let k = 0; k < cnt; k++) {
+        const aid = parseInt(toks[1 + k * 2] || '0', 10), mass = parseInt(toks[2 + k * 2] || '0', 10);
+        const atom = raw.atoms.find((a) => a.id === aid);
+        if (atom && mass > 0) atom.isotope = mass;
       }
     } else if (line.startsWith('M  RAD')) {
       const toks = line.slice(6).trim().split(/\s+/);

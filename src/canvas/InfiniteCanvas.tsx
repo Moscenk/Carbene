@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import type { AromaticityDisplayStyle } from '../editor2d/aromaticityStyle';
 import {
   AlignCenterHorizontal,
   ArrowRight,
@@ -142,6 +143,7 @@ function computeGraphViewBox(
   spacingScale = 1,
   piOpts?: {
     showDelocalizedPi?: boolean;
+    aromaticityDisplayStyle?: AromaticityDisplayStyle;
     showLonePairs?: boolean;
     showFormalCharges?: boolean;
     showHbdHbaBadges?: boolean;
@@ -162,6 +164,7 @@ function computeGraphViewBox(
     customAtomDisplay ? JSON.stringify(customAtomDisplay) : '',
     spacingScale.toFixed(2),
     piOpts?.showDelocalizedPi ? 1 : 0,
+    piOpts?.aromaticityDisplayStyle ?? 'original',
     piOpts?.showLonePairs === false ? 0 : 1,
     piOpts?.showFormalCharges === false ? 0 : 1,
     piOpts?.showHbdHbaBadges === false ? 0 : 1,
@@ -188,6 +191,7 @@ function computeGraphViewBoxUncached(
   spacingScale = 1,
   piOpts?: {
     showDelocalizedPi?: boolean;
+    aromaticityDisplayStyle?: AromaticityDisplayStyle;
     showLonePairs?: boolean;
     showFormalCharges?: boolean;
     showHbdHbaBadges?: boolean;
@@ -231,6 +235,7 @@ function computeGraphViewBoxUncached(
     customAtomDisplay,
     bracketMode: visBracketMode,
     showDelocalizedPi: Boolean(piOpts?.showDelocalizedPi),
+    aromaticityDisplayStyle: piOpts?.aromaticityDisplayStyle ?? 'original',
     showLonePairs: piOpts?.showLonePairs ?? true,
     showFormalCharges: piOpts?.showFormalCharges ?? true,
     showHbdHbaBadges: piOpts?.showHbdHbaBadges ?? true,
@@ -316,6 +321,7 @@ export const InfiniteCanvas: React.FC = () => {
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const showFormalCharges = useWorkspaceStore((s) => s.showFormalCharges);
   const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
+  const aromaticityDisplayStyle = useWorkspaceStore((s) => s.aromaticityDisplayStyle);
   const reagentFeedDisplayMode = useWorkspaceStore((s) => s.reagentFeedDisplayMode);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
@@ -5594,6 +5600,7 @@ export const InfiniteCanvas: React.FC = () => {
                                     showLonePairs={showLonePairs}
                                     showFormalCharges={showFormalCharges}
                                     showDelocalizedPi={showDelocalizedPi}
+                                    aromaticityDisplayStyle={aromaticityDisplayStyle}
                                   />
                                 </svg>
                               );
@@ -5722,6 +5729,7 @@ export const InfiniteCanvas: React.FC = () => {
                           showLonePairs={showLonePairs}
                           showFormalCharges={showFormalCharges}
                           showDelocalizedPi={showDelocalizedPi}
+                          aromaticityDisplayStyle={aromaticityDisplayStyle}
                           showGasteigerHeatmap={heatmapMode !== 'none'}
                           heatmapMode={heatmapMode}
                         />
@@ -6187,6 +6195,7 @@ export const InfiniteCanvas: React.FC = () => {
                       canvasSpacingScale,
                       {
                         showDelocalizedPi: showDelocalizedPi && heatmapMode === 'none' && !superatomPreview?.standaloneLabel,
+                        aromaticityDisplayStyle,
                         showLonePairs,
                         showFormalCharges,
                         showHbdHbaBadges,
@@ -6216,6 +6225,7 @@ export const InfiniteCanvas: React.FC = () => {
                           showLonePairs={showLonePairs}
                           showFormalCharges={showFormalCharges}
                           showDelocalizedPi={showDelocalizedPi}
+                          aromaticityDisplayStyle={aromaticityDisplayStyle}
                           showGasteigerHeatmap={heatmapMode !== 'none'}
                           heatmapMode={heatmapMode}
                           showHbdHbaBadges={showHbdHbaBadges}
@@ -8414,42 +8424,42 @@ export const InfiniteCanvas: React.FC = () => {
                       <div className="w-full text-[11px] font-semibold cb-text-success mb-2">
                         图解：无 Halo 平行交叉断口、紧凑孤对与超价门控
                       </div>
-                      <svg viewBox="0 0 280 148" className="w-full max-w-[280px] h-auto" aria-label="交叉断口与孤对电子规则示意图">
-                        <rect x="4" y="4" width="272" height="140" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
-                        {/* 左：无 Halo 平行交叉断口 */}
-                        <line x1="24" y1="68" x2="51" y2="47" stroke="#181715" strokeWidth="2.4" strokeLinecap="butt" />
-                        <line x1="63" y1="38" x2="90" y2="17" stroke="#181715" strokeWidth="2.4" strokeLinecap="butt" />
-                        <line x1="28" y1="20" x2="86" y2="66" stroke="#181715" strokeWidth="2.4" strokeLinecap="round" />
-                        <text x="57" y="84" textAnchor="middle" fill="#047857" fontSize="8.5" fontWeight="600">无 Halo 平行断口 (s/2)</text>
+                      <div className="w-full rounded-lg bg-white border border-slate-300 px-2 py-2 flex flex-col items-center">
+                        <svg viewBox="0 0 280 94" className="w-full max-w-[280px] h-auto" aria-label="交叉断口与孤对电子规则示意图">
+                          {/* 左：无 Halo 平行交叉断口 */}
+                          <line x1="24" y1="68" x2="51" y2="47" stroke="#181715" strokeWidth="2.4" strokeLinecap="butt" />
+                          <line x1="63" y1="38" x2="90" y2="17" stroke="#181715" strokeWidth="2.4" strokeLinecap="butt" />
+                          <line x1="28" y1="20" x2="86" y2="66" stroke="#181715" strokeWidth="2.4" strokeLinecap="round" />
+                          <text x="57" y="84" textAnchor="middle" fill="#047857" fontSize="8.5" fontWeight="600">无 Halo 平行断口 (s/2)</text>
 
-                        {/* 中：35Cl- 8e 紧凑成对避让质量数 */}
-                        <text x="131" y="34" fill="#181715" fontSize="8.5" fontWeight="700">35</text>
-                        <text x="148" y="49" textAnchor="middle" fill="#059669" fontSize="15" fontWeight="700">Cl</text>
-                        <circle cx="144" cy="27" r="1.8" fill="#1d4ed8" />
-                        <circle cx="152" cy="27" r="1.8" fill="#1d4ed8" />
-                        <circle cx="144" cy="59" r="1.8" fill="#1d4ed8" />
-                        <circle cx="152" cy="59" r="1.8" fill="#1d4ed8" />
-                        <circle cx="164" cy="40" r="1.8" fill="#1d4ed8" />
-                        <circle cx="164" cy="48" r="1.8" fill="#1d4ed8" />
-                        <circle cx="132" cy="48" r="1.8" fill="#1d4ed8" />
-                        <circle cx="136" cy="54" r="1.8" fill="#1d4ed8" />
-                        <text x="148" y="84" textAnchor="middle" fill="#1d4ed8" fontSize="8.5" fontWeight="600">8e 紧凑成对避质量数</text>
+                          {/* 中：35Cl- 8e 紧凑成对避让质量数 */}
+                          <text x="131" y="34" fill="#181715" fontSize="8.5" fontWeight="700">35</text>
+                          <text x="148" y="49" textAnchor="middle" fill="#059669" fontSize="15" fontWeight="700">Cl</text>
+                          <circle cx="144" cy="27" r="1.8" fill="#1d4ed8" />
+                          <circle cx="152" cy="27" r="1.8" fill="#1d4ed8" />
+                          <circle cx="144" cy="59" r="1.8" fill="#1d4ed8" />
+                          <circle cx="152" cy="59" r="1.8" fill="#1d4ed8" />
+                          <circle cx="164" cy="40" r="1.8" fill="#1d4ed8" />
+                          <circle cx="164" cy="48" r="1.8" fill="#1d4ed8" />
+                          <circle cx="132" cy="48" r="1.8" fill="#1d4ed8" />
+                          <circle cx="136" cy="54" r="1.8" fill="#1d4ed8" />
+                          <text x="148" y="84" textAnchor="middle" fill="#1d4ed8" fontSize="8.5" fontWeight="600">8e 紧凑成对避质量数</text>
 
-                        {/* 右：全维立体标注 R/S & E/Z & P/M */}
-                        <rect x="196" y="20" width="66" height="48" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
-                        <text x="229" y="39" textAnchor="middle" fill="#b45309" fontSize="11" fontWeight="700">(R) · (E)</text>
-                        <text x="229" y="57" textAnchor="middle" fill="#7c3aed" fontSize="11" fontWeight="700">(P) / (M)</text>
-                        <text x="229" y="84" textAnchor="middle" fill="#6d28d9" fontSize="8.5" fontWeight="600">全维立体同步标注</text>
-
-                        {/* 底栏：平均键长基准说明 */}
-                        <line x1="14" y1="95" x2="266" y2="95" stroke="#e2e8f0" strokeWidth="1" />
-                        <text x="140" y="114" textAnchor="middle" fill="#181715" fontSize="9" fontWeight="600">
-                          全分子平均显示键长基准 L̄：多键间距 = 0.10 L̄ · 内切圆半径 r = a − 0.10 L̄
-                        </text>
-                        <text x="140" y="131" textAnchor="middle" fill="#475569" fontSize="8.3">
-                          富勒烯 C₆₀ 零短双键粘连 · 主族扩壳阈值（卤素 14e / 稀有气体 16e–18e）确保 IF₇ 零误报
-                        </text>
-                      </svg>
+                          {/* 右：全维立体标注 R/S & E/Z & P/M */}
+                          <rect x="196" y="20" width="66" height="48" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
+                          <text x="229" y="39" textAnchor="middle" fill="#b45309" fontSize="11" fontWeight="700">(R) · (E)</text>
+                          <text x="229" y="57" textAnchor="middle" fill="#7c3aed" fontSize="11" fontWeight="700">(P) / (M)</text>
+                          <text x="229" y="84" textAnchor="middle" fill="#6d28d9" fontSize="8.5" fontWeight="600">全维立体同步标注</text>
+                        </svg>
+                        <div className="mt-1.5 w-full border-t border-slate-200 pt-1.5 text-center space-y-0.5 text-[10px] leading-snug">
+                          <div className="text-slate-900 font-semibold">
+                            全分子平均显示键长基准 L̄：多键间距 = 0.10 L̄ · 内切圆半径 r = a − 0.10 L̄
+                          </div>
+                          <div className="text-slate-600">
+                            富勒烯 C₆₀ 零短双键粘连 · 主族扩壳阈值（卤素 14e / 稀有气体 16e–18e）确保 IF₇ 零误报
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
 

@@ -60,6 +60,7 @@ interface AnalyzeChemPayload {
     atomic_num: number;
     formal_charge: number;
     radical_electrons: number;
+    isotope?: number | null;
     pos_2d: [number, number];
   }>;
   bonds: Array<{
@@ -190,6 +191,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
           mol.setAtomY(idx, a.pos_2d[1] / 48);
         }
         if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
+        if (a.isotope && a.isotope > 0) mol.setAtomMass(idx, a.isotope);
         if (a.radical_electrons === 1) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateD);
         else if (a.radical_electrons >= 2) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateT);
         if (
@@ -232,6 +234,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       for (const a of atoms) {
         const idx = mol.addAtom(a.atomic_num);
         if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
+        if (a.isotope && a.isotope > 0) mol.setAtomMass(idx, a.isotope);
         if (a.radical_electrons === 1) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateD);
         else if (a.radical_electrons >= 2) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateT);
         // OpenChemLib 内部 2D 坐标系与 SVG 同样是 Y 轴向下，直接按比例传入以严格保持 (R)/(S) 立体手性一致

@@ -1,4 +1,5 @@
     use super::*;
+    use crate::descriptors::refresh_l1_overlays;
     use crate::smiles::parse_smiles;
 
     fn mk(id: &str, smi: &str) -> ChemGraph {

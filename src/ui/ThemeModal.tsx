@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Database, Download, FolderOpen, Globe, Languages, LayoutGrid, Maximize, Monitor, Palette, Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
 import { SUPERATOM_CATALOG } from '../editor2d/superatomDisplay';
+import {
+  AROMATICITY_STYLE_META,
+  AROMATICITY_STYLE_ORDER,
+} from '../editor2d/aromaticityStyle';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
   REACTION_HALF_LIFE_PRESETS,
@@ -214,6 +218,8 @@ export const ThemeModal: React.FC = () => {
   const resetEnabledSuperatoms = useWorkspaceStore((s) => s.resetEnabledSuperatoms);
   const bondStrokeWidth = useWorkspaceStore((s) => s.bondStrokeWidth);
   const setBondStrokeWidth = useWorkspaceStore((s) => s.setBondStrokeWidth);
+  const aromaticityDisplayStyle = useWorkspaceStore((s) => s.aromaticityDisplayStyle);
+  const setAromaticityDisplayStyle = useWorkspaceStore((s) => s.setAromaticityDisplayStyle);
   const nameDisplayLocale = useWorkspaceStore((s) => s.nameDisplayLocale);
   const setNameDisplayLocale = useWorkspaceStore((s) => s.setNameDisplayLocale);
   const statusLightDurationSec = useWorkspaceStore((s) => s.statusLightDurationSec);
@@ -1069,6 +1075,62 @@ export const ThemeModal: React.FC = () => {
                   {isEn
                     ? '* Auto-suppressed in lanthanide/actinide/heavy-metal complexes. Smart mode keeps aromatic rings expanded when Delocalized Π or Heatmaps are ON.'
                     : '* 含镧系/锕系/铟等元素时自动展开防元素符号撞车；智能模式下开启大 Π 键或电子密度热图时自动展开相关基团，且绝不影响底层原子计算与系统命名。'}
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-300">
+                    {isEn ? 'Aromaticity Display Style' : '芳香性显示风格'}
+                  </span>
+                  <span className="text-xs font-medium text-slate-100 inline-flex items-center gap-1">
+                    {isEn
+                      ? AROMATICITY_STYLE_META[aromaticityDisplayStyle].en
+                      : AROMATICITY_STYLE_META[aromaticityDisplayStyle].zh}
+                    {aromaticityDisplayStyle === 'original' && (
+                      <span className="px-1 rounded bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] text-[9px] text-slate-400">
+                        {isEn ? 'Default' : '默认'}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={AROMATICITY_STYLE_ORDER.length - 1}
+                  step={1}
+                  value={Math.max(0, AROMATICITY_STYLE_ORDER.indexOf(aromaticityDisplayStyle))}
+                  onChange={(e) => {
+                    const nextStyle = AROMATICITY_STYLE_ORDER[Number(e.target.value)] ?? 'original';
+                    setAromaticityDisplayStyle(nextStyle);
+                  }}
+                  className="w-full accent-[var(--cb-accent)] cursor-pointer"
+                  aria-label={isEn ? 'Aromaticity display style' : '芳香性显示风格（原创 / Kekulé / Robinson / Thiele / Clar / Clar+）'}
+                />
+                <div className="grid grid-cols-6 gap-1">
+                  {AROMATICITY_STYLE_ORDER.map((stKey) => {
+                    const meta = AROMATICITY_STYLE_META[stKey];
+                    const active = aromaticityDisplayStyle === stKey;
+                    return (
+                      <button
+                        key={stKey}
+                        type="button"
+                        onClick={() => setAromaticityDisplayStyle(stKey)}
+                        className={`px-1 py-0.5 rounded text-[10px] border transition-colors whitespace-nowrap text-center ${
+                          active
+                            ? 'bg-[var(--cb-accent)] text-white border-[color:var(--cb-accent)] font-semibold'
+                            : 'bg-[var(--cb-surface-alt)] text-slate-300 border-[color:var(--cb-border)] hover:text-slate-100'
+                        }`}
+                      >
+                        {isEn ? meta.en : meta.zh}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="text-[10px] text-slate-500 leading-snug">
+                  {isEn
+                    ? AROMATICITY_STYLE_META[aromaticityDisplayStyle].descEn
+                    : AROMATICITY_STYLE_META[aromaticityDisplayStyle].descZh}
                 </div>
               </div>
 
