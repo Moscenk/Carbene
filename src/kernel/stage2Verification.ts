@@ -1,5 +1,6 @@
 import * as OCL from 'openchemlib';
 import { identifyCatalyst } from './catalystRegistry';
+import { synthesizeInorganicSmilesWasmSync } from './chemCoreWasm';
 import { resolveCanonicalReactionName } from './reactionNameRegistry';
 import { formatDisplayFormulaSubscript, resolveFormulaPhaseCode } from './physicalStateEngine';
 import { estimateReactionDeltaGBenson } from './thermoGroupEstimator';
@@ -926,121 +927,7 @@ export async function runStage2ReactionVerification(
                 .replace(/^\d+(?:\.\d+)?\s+/, '')
                 .trim();
               if (!cleaned) return '';
-              const KNOWN_INORG_SMILES: Record<string, string> = {
-                NH3: 'N',
-                H3N: 'N',
-                H2O: 'O',
-                H2: '[H][H]',
-                N2: 'N#N',
-                O2: 'O=O',
-                CO2: 'O=C=O',
-                CO: '[C-]#[O+]',
-                CH4: 'C',
-                HCl: 'Cl',
-                ClH: 'Cl',
-                NaCl: '[Na+].[Cl-]',
-                ClNa: '[Na+].[Cl-]',
-                KCl: '[K+].[Cl-]',
-                ClK: '[K+].[Cl-]',
-                Li2O: '[Li+].[Li+].[O-2]',
-                K2O: '[K+].[K+].[O-2]',
-                Na2O: '[Na+].[Na+].[O-2]',
-                KH: '[K+].[H-]',
-                HK: '[K+].[H-]',
-                // 多聚硫属阳离子六氟砷酸盐真实连通图（[cyclo-S7-S5-cyclo-S7]2+ / [S8]2+ / [S4]2+ + 2 [AsF6]-）
-                As2F12S19: 'S1SSSSSS[S+]1SSSSS[S+]2SSSSSS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                'S19(AsF6)2': 'S1SSSSSS[S+]1SSSSS[S+]2SSSSSS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                As2F12S8: 'S1SS[S+]2SSS[S+]1SS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                'S8(AsF6)2': 'S1SS[S+]2SSS[S+]1SS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                As2F12S4: 'S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                'S4(AsF6)2': 'S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                As2F12Se4: '[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                'Se4(AsF6)2': '[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                As2F12Te4: '[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                'Te4(AsF6)2': '[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
-                AsF3: 'F[As](F)F',
-                F3As: 'F[As](F)F',
-                AsF5: 'F[As](F)(F)(F)F',
-                F5As: 'F[As](F)(F)(F)F',
-                SF4: 'FS(F)(F)F',
-                F4S: 'FS(F)(F)F',
-                SF6: 'FS(F)(F)(F)(F)F',
-                F6S: 'FS(F)(F)(F)(F)F',
-                SbF5: 'F[Sb](F)(F)(F)F',
-                F5Sb: 'F[Sb](F)(F)(F)F',
-                SbF3: 'F[Sb](F)F',
-                F3Sb: 'F[Sb](F)F',
-                H2SbF7: '[FH2+].F[Sb-](F)(F)(F)(F)F',
-                F7H2Sb: '[FH2+].F[Sb-](F)(F)(F)(F)F',
-                AuCl3: 'Cl[Au](Cl)Cl',
-                Cl3Au: 'Cl[Au](Cl)Cl',
-                XeF4: 'F[Xe](F)(F)F',
-                F4Xe: 'F[Xe](F)(F)F',
-                XeF2: 'F[Xe]F',
-                F2Xe: 'F[Xe]F',
-                Bi: '[Bi]',
-                Sb: '[Sb]',
-                Au: '[Au]',
-                Pt: '[Pt]',
-                Pd: '[Pd]',
-                Se: '[Se]',
-                Te: '[Te]',
-                As: '[As]',
-                NaH: '[Na+].[H-]',
-                HNa: '[Na+].[H-]',
-                LiH: '[Li+].[H-]',
-                HLi: '[Li+].[H-]',
-                Al2O3: '[Al+3].[Al+3].[O-2].[O-2].[O-2]',
-                AlN: '[Al+3].[N-3]',
-                AlKO2: '[K+].[O-][Al]=O',
-                KAlO2: '[K+].[O-][Al]=O',
-                AlLiO2: '[Li+].[O-][Al]=O',
-                LiAlO2: '[Li+].[O-][Al]=O',
-                AlNaO2: '[Na+].[O-][Al]=O',
-                NaAlO2: '[Na+].[O-][Al]=O',
-                AlH3O3: 'O[Al](O)O',
-                LiOH: '[Li+].[OH-]',
-                HLiO: '[Li+].[OH-]',
-                KOH: '[K+].[OH-]',
-                HKO: '[K+].[OH-]',
-                NaOH: '[Na+].[OH-]',
-                HNaO: '[Na+].[OH-]',
-                Fe2O3: '[Fe+3].[Fe+3].[O-2].[O-2].[O-2]',
-                Fe3O4: '[Fe+2].[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[O-2]',
-                FeO: '[Fe+2].[O-2]',
-                CaO: '[Ca+2].[O-2]',
-                CaCO3: '[Ca+2].[O-]C(=O)[O-]',
-                BHO2: 'O=BO',
-                HBO2: 'O=BO',
-                B2O3: 'O=BOB=O',
-                BNaO2: '[Na+].[O-]B=O',
-                NaBO2: '[Na+].[O-]B=O',
-                BH3O3: 'OB(O)O',
-                H3BO3: 'OB(O)O',
-                B4Na2O7: '[Na+].[Na+].[O-]B1OB2OB([O-])OB(O1)O2',
-                Na2B4O7: '[Na+].[Na+].[O-]B1OB2OB([O-])OB(O1)O2',
-                ClHO4: 'O=Cl(=O)(=O)O',
-                HClO4: 'O=Cl(=O)(=O)O',
-                ClNaO4: '[Na+].[O-]Cl(=O)(=O)=O',
-                NaClO4: '[Na+].[O-]Cl(=O)(=O)=O',
-                ClKO4: '[K+].[O-]Cl(=O)(=O)=O',
-                KClO4: '[K+].[O-]Cl(=O)(=O)=O',
-                MnO2: 'O=[Mn]=O',
-                ClKO3: '[K+].[O-]Cl(=O)=O',
-                KClO3: '[K+].[O-]Cl(=O)=O',
-              };
-              if (KNOWN_INORG_SMILES[cleaned]) return KNOWN_INORG_SMILES[cleaned];
-              if (/^([A-Z][a-z]?\d*)+$/.test(cleaned)) {
-                const tokens: string[] = [];
-                const re = /([A-Z][a-z]?)(\d*)/g;
-                let m: RegExpExecArray | null;
-                while ((m = re.exec(cleaned)) !== null) {
-                  const cnt = Math.min(16, Math.max(1, m[2] ? parseInt(m[2], 10) : 1));
-                  for (let k = 0; k < cnt; k++) tokens.push(`[${m[1]}]`);
-                }
-                if (tokens.length > 0) return tokens.join('.');
-              }
-              return '';
+              return synthesizeInorganicSmilesWasmSync(cleaned) ?? '';
             };
             const sanitizeGemSmiles = (raw?: string, fallbackFormula?: string): string => {
               const s = (raw || '').trim();
@@ -2330,7 +2217,7 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
                 const notes: string[] = [];
                 if (barRes && Number.isFinite(barRes.barrierKjMol)) {
                   crossCheckedModels.add('Barrier-GNN');
-                  if (cand.deltaGDaggerKjMol == null) {
+                  if (cand.deltaGDaggerKjMol == null && deltaGSource !== 'pKa-Eq') {
                     cand.deltaGDaggerKjMol = Math.round(barRes.barrierKjMol * 10) / 10;
                     cand.barrierSource = 'Barrier-GNN';
                   }

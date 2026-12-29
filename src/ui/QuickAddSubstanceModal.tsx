@@ -24,6 +24,7 @@ import {
 } from '../kernel/substanceTaxonomy';
 import { SubstanceFilterBar } from './SubstanceFilterBar';
 import { favoriteSubstanceKey, useWorkspaceStore, type QuickAddTab } from '../store/useWorkspaceStore';
+import { useUiLocale } from '../i18n/ui';
 import {
   buildNucleicFromSequence,
   buildPeptideFromSequence,
@@ -54,6 +55,7 @@ function computeResponsiveCols(width: number): number {
 }
 
 export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ onClose }) => {
+  const uiLocale = useUiLocale();
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
   const setActiveTemplate = useWorkspaceStore((s) => s.setActiveTemplate);
@@ -500,16 +502,16 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               >
                 {badgeText}
               </span>
-              <span className="truncate" title={entry.nameZh}>
-                {entry.nameZh}
+              <span className="truncate" title={uiLocale === 'en' ? (entry.nameEn || entry.nameZh) : entry.nameZh} data-i18n-skip={uiLocale === 'en' && !entry.nameEn ? 'true' : undefined}>
+                {uiLocale === 'en' ? (entry.nameEn || entry.nameZh) : entry.nameZh}
               </span>
             </span>
             <span className="cb-pill-accent font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1 py-0.5 rounded shrink-0 max-w-[42%] truncate">
               {entry.formula || '—'}
             </span>
           </div>
-          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 truncate mt-0.5" title={entry.nameEn}>
-            {entry.nameEn}
+          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 truncate mt-0.5" title={uiLocale === 'en' ? entry.nameZh : entry.nameEn} data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>
+            {uiLocale === 'en' ? (entry.cas ? `Formula: ${entry.formula || '—'}` : entry.nameEn) : entry.nameEn}
           </div>
           <div className="flex flex-wrap items-center gap-1 mt-0.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
             <span className="truncate">{entry.cas ? `CAS ${entry.cas}` : 'CAS —'}</span>
@@ -532,8 +534,12 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               ))}
             </div>
           )}
-          <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-1 line-clamp-1" title={entry.typicalUses}>
-            {entry.typicalUses}
+          <p
+            className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-1 line-clamp-1"
+            title={uiLocale === 'en' ? `${entry.formula || '—'} · ${entry.category}` : entry.typicalUses}
+            data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}
+          >
+            {uiLocale === 'en' ? `${entry.formula || '—'}${entry.cas ? ` · ${entry.cas}` : ''}` : entry.typicalUses}
           </p>
         </div>
         <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-800/70">
@@ -1216,8 +1222,8 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 {/* 典型用途 */}
                 {hasValue(selectedEntry.typicalUses) && (
                   <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800">
-                    <div className="text-[11px] text-slate-500 mb-1">典型用途与性质</div>
-                    <p className="text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                    <div className="text-[11px] text-slate-500 mb-1">{uiLocale === 'en' ? 'Typical Uses & Properties' : '典型用途与性质'}</div>
+                    <p className="text-slate-200 leading-relaxed whitespace-pre-wrap break-words" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>
                       {selectedEntry.typicalUses}
                     </p>
                   </div>
@@ -1228,7 +1234,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                   <div className="p-2.5 rounded-lg cb-bg-danger-soft border cb-border-danger-soft space-y-2">
                     <div className="flex items-center gap-1.5 text-[11px] font-medium cb-text-danger">
                       <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                      <span>危害与安全提示</span>
+                      <span>{uiLocale === 'en' ? 'Hazards & Safety Notes' : '危害与安全提示'}</span>
                     </div>
                     {selectedEntry.ghsHazards.length > 0 && (
                       <div className="flex flex-wrap gap-1">
@@ -1240,7 +1246,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                       </div>
                     )}
                     {hasValue(selectedEntry.safetyTips) && (
-                      <p className="text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                      <p className="text-slate-200 leading-relaxed whitespace-pre-wrap break-words" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>
                         {selectedEntry.safetyTips}
                       </p>
                     )}

@@ -160,6 +160,7 @@ pub fn run() {
             commands::chem_expand_superatom,
             commands::chem_detect_contractible_groups,
             commands::chem_detect_contractible_groups_v2,
+            commands::chem_synthesize_inorganic_smiles,
             commands::chem_export_latex_chemnum,
             commands::chem_export_clipboard_svg,
             commands::chem_parse_clipboard_svg,

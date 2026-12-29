@@ -743,6 +743,7 @@ export function expandGraphHydrogensForDisplay(
 
   const shouldExpandAtom = (atom: AtomNode): boolean => {
     if (mode === 'none') return false;
+    if (atom.superatom_label || atom.r_group_label) return false;
     if (atom.atomic_num === 1 || (atom.implicit_h ?? 0) <= 0) return false;
     if (mode === 'all') return true;
     if (mode === 'hetero') return atom.atomic_num !== 6;

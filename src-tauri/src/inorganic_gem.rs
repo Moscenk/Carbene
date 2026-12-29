@@ -613,7 +613,7 @@ fn lookup_builtin_inorganic_meta(hill: &str) -> Option<(&'static str, &'static s
         "CuO4S" => Some(("CuSO4", "[Cu+2].[O-]S(=O)(=O)[O-]", "硫酸铜")),
         "O4SZn" => Some(("ZnSO4", "[Zn+2].[O-]S(=O)(=O)[O-]", "硫酸锌")),
         "Fe2O3" => Some(("Fe2O3", "O=[Fe]O[Fe]=O", "氧化铁")),
-        "Fe3O4" => Some(("Fe3O4", "[Fe].[Fe].[Fe].[O].[O].[O].[O]", "四氧化三铁")),
+        "Fe3O4" => Some(("Fe3O4", "[Fe+2].[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[O-2]", "四氧化三铁")),
         "CuO" => Some(("CuO", "[Cu]=O", "氧化铜")),
         "Cu2O" => Some(("Cu2O", "[Cu]O[Cu]", "氧化亚铜")),
         "CuN2O6" => Some(("Cu(NO3)2", "[Cu+2].[O-][N+](=O)[O-].[O-][N+](=O)[O-]", "硝酸铜")),
@@ -1157,6 +1157,9 @@ fn enrich_species_meta(
                 return (hill.to_string(), smiles, title);
             }
         }
+    }
+    if let Some(synth_smi) = chem_core::synthesize_inorganic_smiles(hill) {
+        return (hill.to_string(), synth_smi, format!("{hill} ({default_phase})"));
     }
     (
         hill.to_string(),
@@ -1857,7 +1860,12 @@ pub fn solve_equilibrium_with_conn(
         });
     }
 
+    let mut is_aqueous = matches!(
+        req.solvent.trim().to_ascii_lowercase().as_str(),
+        "water" | "aqueous" | "aq" | "h2o"
+    );
     let mut reactant_elems: Vec<(String, BTreeMap<String, f64>, f64)> = Vec::new();
+    let mut excess_flags: Vec<bool> = Vec::new();
     let mut total_elements: BTreeMap<String, f64> = BTreeMap::new();
     for r in &req.reactants {
         let Some(elems) = parse_formula_elements(&r.formula) else {
@@ -1895,7 +1903,25 @@ pub fn solve_equilibrium_with_conn(
             1.0
         };
         let hill = canonical_hill_formula(&elems);
+        let t_low = r.title.to_lowercase();
+        // 与 WASM gem.rs 同步：将水合氢氟酸 (FH3O / H3OF / F.O) 归一化为 HF + H2O 并标记水相
+        if hill == "FH3O" || hill == "H3OF" || (t_low.contains("氢氟酸") && elems.contains_key("O")) {
+            is_aqueous = true;
+            if let Some(hf_elems) = parse_formula_elements("HF") {
+                reactant_elems.push(("FH".to_string(), hf_elems, moles));
+                excess_flags.push(r.is_excess);
+            }
+            if let Some(w_elems) = parse_formula_elements("H2O") {
+                reactant_elems.push(("H2O".to_string(), w_elems, moles));
+                excess_flags.push(false);
+            }
+            continue;
+        }
+        if t_low.contains("水溶液") || t_low.contains("氢氟酸") || t_low.contains("盐酸") {
+            is_aqueous = true;
+        }
         reactant_elems.push((hill, elems, moles));
+        excess_flags.push(r.is_excess);
     }
 
     // 足量/过量自动化学计量缩放：当某氧化剂/酸/卤素/氧气标记为 is_excess 且当前摩尔数不足以满足还原剂的最大电子需求时，
@@ -1945,7 +1971,7 @@ pub fn solve_equilibrium_with_conn(
 
     if max_reductant_electron_demand >= 2.0 {
         for (idx, (hill, _elems, moles)) in reactant_elems.iter_mut().enumerate() {
-            let is_excess = req.reactants.get(idx).map(|r| r.is_excess).unwrap_or(false);
+            let is_excess = excess_flags.get(idx).copied().unwrap_or(false);
             if !is_excess {
                 continue;
             }
@@ -1956,6 +1982,8 @@ pub fn solve_equilibrium_with_conn(
                 Some((max_reductant_electron_demand / e_per_acid).ceil() + 2.0)
             } else if hill == "H2O4S" {
                 Some((max_reductant_electron_demand / 2.0).ceil() + 2.0)
+            } else if hill == "FH" || hill == "ClH" || hill == "HNaO" || hill == "HKO" {
+                Some(6.0)
             } else if matches!(hill.as_str(), "Cl2" | "Br2" | "F2") {
                 Some((max_reductant_electron_demand / 2.0).ceil() + 1.0)
             } else if hill == "O2" {
@@ -1971,10 +1999,23 @@ pub fn solve_equilibrium_with_conn(
         }
     }
 
+    // 与 WASM gem.rs 同步：水相中若未显式提供 H2O，自动偶联溶剂水池（解决 Si + NaOH(aq) -> Na2SiO3 + H2 而非 NaH）
+    let has_water_reactant = reactant_elems.iter().any(|(h, _, _)| h == "H2O");
+    let coupled_water_moles = if is_aqueous && !has_water_reactant && temp_k < 380.0 {
+        let max_m = reactant_elems.iter().map(|(_, _, m)| *m).fold(1.0_f64, f64::max);
+        (6.0 * max_m).clamp(6.0, 24.0)
+    } else {
+        0.0
+    };
+
     for (_hill, elems, moles) in &reactant_elems {
         for (el, cnt) in elems {
             *total_elements.entry(el.clone()).or_insert(0.0) += cnt * moles;
         }
+    }
+    if coupled_water_moles > 0.0 {
+        *total_elements.entry("H".to_string()).or_insert(0.0) += 2.0 * coupled_water_moles;
+        *total_elements.entry("O".to_string()).or_insert(0.0) += 1.0 * coupled_water_moles;
     }
 
     // Mode B: 水相/液态酸盐离子平衡（T < 380 K 且水相或强酸+盐非水离子置换）先尝试 E°/Ksp/pKa 联合求解
@@ -2127,6 +2168,15 @@ pub fn solve_equilibrium_with_conn(
 
     let mut candidates: Vec<CeaSpecies> = best_by_key.into_values().map(|(_, s)| s).collect();
 
+    // 与 WASM gem.rs 同源：水相禁止产出遇水剧烈水解/爆炸的固体（NaH、Na2O、PCl3、P4O10 等）
+    if is_aqueous {
+        let reactant_hills: HashSet<&str> = reactant_elems.iter().map(|(h, _, _)| h.as_str()).collect();
+        candidates.retain(|sp| {
+            !chem_core::gem::is_water_unstable_product(&sp.formula_ascii)
+                || (reactant_hills.contains(sp.formula_ascii.as_str()) && coupled_water_moles <= 0.0)
+        });
+    }
+
     // 常温强氧化性无机酸（HNO3 / 浓 H2SO4）液相动力学产物过滤：
     // 1) 含水/含氧酸体系中排除强脱水剂五氧化二磷 (O10P4/P4O10/O5P2) 与强还原性 H2S；
     // 2) 常温无催化剂下 HNO3 不会一步热力学还原为惰性 N2 / N2O / NH3（除非反应物本身含氨/铵盐）；
@@ -2148,12 +2198,16 @@ pub fn solve_equilibrium_with_conn(
         // 常温非氧化还原氮化学（NO+O2、NO2+H2O、N2O5+H2O、NH3+酸中和成盐）屏蔽热力学惰性 N2 坍缩陷阱
         let has_nh3_reactant = reactant_elems.iter().any(|(h, _, _)| h == "H3N" || h == "NH3");
         let has_nox_reactant = reactant_elems.iter().any(|(h, _, _)| matches!(h.as_str(), "NO" | "NO2" | "N2O5"));
+        let has_scn_reactant = reactant_elems.iter().any(|(h, _, _)| matches!(h.as_str(), "CKNS" | "CNNaS"));
         let has_acid_or_co2 = reactant_elems.iter().any(|(h, _, _)| matches!(h.as_str(), "HNO3" | "H2O4S" | "ClH" | "CO2" | "O2S" | "SO2"));
         let has_strong_hal_ox = reactant_elems.iter().any(|(h, _, _)| matches!(h.as_str(), "Cl2" | "Br2" | "F2" | "O2"));
         if has_nh3_reactant && has_acid_or_co2 && !has_strong_hal_ox {
             candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "N2" | "N2O" | "HN3" | "NO" | "NO2" | "N2O3" | "N2O4" | "N3" | "H2N2O2" | "C" | "S"));
         } else if has_nox_reactant && !has_nh3_reactant {
             candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "N2" | "N2O" | "N2O4"));
+        }
+        if has_scn_reactant && !has_strong_hal_ox {
+            candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "N2" | "C" | "S" | "CH4" | "CO2" | "H2S" | "FeS2" | "ClH4N" | "H4N2O3"));
         }
         if has_hno3 || has_h2so4 {
             let has_h3po4_cand = candidates.iter().any(|sp| sp.formula_ascii == "H3O4P");
@@ -2168,7 +2222,7 @@ pub fn solve_equilibrium_with_conn(
                     return false;
                 }
                 if has_hno3 && !has_reduced_n_reactant {
-                    if matches!(f, "N2" | "N2O" | "N2O4" | "H3N" | "NH3" | "H4N2O3" | "H2N2O2") {
+                    if matches!(f, "N2" | "N2O" | "N2O4" | "H3N" | "NH3" | "H4N2O3" | "H2N2O2" | "CH4" | "CH5NO3" | "HN3" | "H8N2O4S" | "CHNO") {
                         return false;
                     }
                     if hno3_is_conc && !hno3_is_dilute && f == "NO" {
@@ -2181,6 +2235,22 @@ pub fn solve_equilibrium_with_conn(
                 true
             });
         }
+        // 高锰酸盐/氯酸盐氧化盐酸时禁止生成高氯酸盐/氯酸盐/O2 伪影
+        let has_kmno4 = reactant_elems.iter().any(|(h, _, _)| h == "KMnO4");
+        let has_kclo3 = reactant_elems.iter().any(|(h, _, _)| h == "ClKO3");
+        let has_hcl = reactant_elems.iter().any(|(h, _, _)| h == "ClH");
+        if (has_kmno4 || has_kclo3) && has_hcl {
+            candidates.retain(|sp| {
+                let f = sp.formula_ascii.as_str();
+                !matches!(f, "ClKO4" | "ClNaO4" | "ClHO4" | "O2") && !(has_kmno4 && matches!(f, "ClKO3" | "ClNaO3"))
+            });
+        }
+    }
+    if temp_k < 800.0
+        && reactant_elems.iter().any(|(h, _, _)| h == "C2H4" || h == "C2H2")
+        && !reactant_elems.iter().any(|(h, _, _)| h == "O2")
+    {
+        candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "C" | "CH4"));
     }
 
     // 低温物理熔断（B9）：T < 600 K 且反应物中不含强还原剂（H2 / CO / C / Al / Li / Na / K / Mg / Zn / 氢化物）时，
@@ -2360,10 +2430,25 @@ pub fn solve_equilibrium_with_conn(
         .map(|(j, &m_j)| (&candidates[j], m_j))
         .collect();
 
+    if coupled_water_moles > 0.0 {
+        if let Some(w_sp) = candidates
+            .iter()
+            .filter(|c| c.formula_ascii == "H2O")
+            .min_by(|a, b| a.g_kj.partial_cmp(&b.g_kj).unwrap_or(std::cmp::Ordering::Equal))
+        {
+            r_total_g += w_sp.g_kj * coupled_water_moles;
+            r_total_h += w_sp.h_kj * coupled_water_moles;
+            r_thermo_map.insert("H2O".to_string(), (w_sp.g_kj, w_sp.h_kj));
+        }
+    }
+
     // 判定最优产物集合是否与原始反应物完全一致（未发生反应）
     let mut r_map: BTreeMap<String, f64> = BTreeMap::new();
     for (h, _, m_r) in &reactant_elems {
         *r_map.entry(h.clone()).or_insert(0.0) += m_r;
+    }
+    if coupled_water_moles > 0.0 {
+        *r_map.entry("H2O".to_string()).or_insert(0.0) += coupled_water_moles;
     }
     let mut p_map: BTreeMap<String, f64> = BTreeMap::new();
     for (sp, m_p) in &active {

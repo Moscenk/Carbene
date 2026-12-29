@@ -432,7 +432,7 @@ async function main() {
       coordCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.3.2 · 2D 高配位排布、0.10L̄ 紧凑多键、统一底部 Πₘⁿ 汇总与富勒烯 / IF₇ 零警告核验',
+      'Carbene v1.5.0 · 2D 高配位排布、0.10L̄ 紧凑多键、统一底部 Πₘⁿ 汇总与富勒烯 / IF₇ 零警告核验',
       '默认 1.0px 细线宽 · 0.10L̄ 紧凑间距 · 纯实线内切圆弧 · 1:1 Clar 迁移箭头',
       4,
       2,
@@ -457,7 +457,7 @@ async function main() {
       clarCards.push({ ...sp, svgMarkup });
     }
     await renderBoardAndShot(
-      'Carbene v1.3.2 · 广义 Clar、统一底部 kΠₘⁿ 合并标注、无 Halo 平行断口与严谨档非环离域',
+      'Carbene v1.5.0 · 广义 Clar、统一底部 kΠₘⁿ 合并标注、无 Halo 平行断口与严谨档非环离域',
       '全分子 R=1 严格单环环心 · 其余统一底部 kΠₘⁿ + … · 默认 1.0px 线宽 · 0.10L̄',
       3,
       2,

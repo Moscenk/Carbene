@@ -5268,37 +5268,49 @@ export const InfiniteCanvas: React.FC = () => {
                   松手加入共反应物 (+)
                 </div>
               )}
-              {edge.stoich_dirty && !isEdgeDropHover && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (edge.missing_reactants && edge.missing_reactants.length > 0) {
-                      void restoreMissingEdgeSpecies(edge.id);
-                    } else {
-                      void recalculateEdgeFromStoich(edge.id);
+              {edge.stoich_dirty && !isEdgeDropHover && (() => {
+                const isMissingReactant =
+                  Boolean(edge.missing_reactants && edge.missing_reactants.length > 0) ||
+                  Boolean(edge.stoich_warning && edge.stoich_warning.includes('反应物不全'));
+                const missingNames = (edge.missing_reactants ?? []).map((m) => m.title).join(nameDisplayLocale === 'en' ? ', ' : '、');
+                const pillText = edge.missing_reactants && edge.missing_reactants.length > 0
+                  ? (nameDisplayLocale === 'en' ? `Missing reactant · Restore (${missingNames})` : `缺少反应物 · 补齐${missingNames ? `（${missingNames}）` : ''}`)
+                  : edge.missing_products && edge.missing_products.length > 0
+                    ? (nameDisplayLocale === 'en' ? 'Missing product · Restore' : '缺少产物 · 补齐重算')
+                    : edge.stoich_warning
+                      ? `${edge.stoich_warning} · ${nameDisplayLocale === 'en' ? 'Recalc' : '点击重算'}`
+                      : (nameDisplayLocale === 'en' ? 'Outdated · Recalc' : '待重算 · 点击恢复');
+                return (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (edge.missing_reactants && edge.missing_reactants.length > 0) {
+                        void restoreMissingEdgeSpecies(edge.id);
+                      } else {
+                        void recalculateEdgeFromStoich(edge.id);
+                      }
+                    }}
+                    className={`absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-0.5 rounded-full border font-medium text-[calc(0.625rem*var(--cb-text-scale))] leading-tight shadow-sm backdrop-blur-sm transition-colors ${
+                      isMissingReactant
+                        ? 'cb-bg-danger-soft cb-border-danger cb-text-danger hover:brightness-95'
+                        : 'cb-bg-warn-soft cb-border-warn cb-text-warn hover:brightness-95'
+                    }`}
+                    title={
+                      edge.stoich_warning ||
+                      (nameDisplayLocale === 'en'
+                        ? 'Linked species changed or removed — click to restore and re-balance'
+                        : '关联物质已移除或化学计量数已变更，点击按最新体系重新配平并恢复实线')
                     }
-                  }}
-                  className={`absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg transition-colors text-white ${
-                    (edge.missing_reactants && edge.missing_reactants.length > 0) ||
-                    (edge.stoich_warning && edge.stoich_warning.includes('反应物不全'))
-                      ? 'cb-bg-danger-solid hover:cb-bg-danger-soft-hover'
-                      : 'cb-bg-warn-solid hover:cb-bg-warn-soft-hover'
-                  }`}
-                  title={
-                    edge.stoich_warning ||
-                    '关联物质已移除或化学计量数已变更，点击按最新体系重新配平并恢复实线'
-                  }
-                >
-                  {edge.missing_reactants && edge.missing_reactants.length > 0
-                    ? <CbDotText text={`反应物不全 · 点击补齐 (${edge.missing_reactants.map((m) => m.title).join('、')})`} />
-                    : edge.missing_products && edge.missing_products.length > 0
-                      ? <CbDotText text="产物不全 · 点击补齐重算" />
-                      : edge.stoich_warning
-                        ? <CbDotText text={`${edge.stoich_warning} · 点击重算`} />
-                        : <CbDotText text="待重算 · 点击恢复实线" />}
-                </button>
-              )}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${isMissingReactant ? 'cb-bg-danger-solid' : 'cb-bg-warn-solid'}`}
+                      aria-hidden="true"
+                    />
+                    <span>{pillText}</span>
+                  </button>
+                );
+              })()}
               {(() => {
                 const rawLabel = (edge.custom_title || edge.step_label || edge.reagents_text || '未设置条件')
                   .replace(/(?<![↑↓])[↑↓](?![↑↓])/g, '')
@@ -6265,8 +6277,8 @@ export const InfiniteCanvas: React.FC = () => {
                   const saFlags = resolveAtomDisplayFlags(hydrogenDisplayMode, customAtomDisplay);
                   const saMode: 'smart' | 'aggressive' = hydrogenDisplayMode === 'none' ? 'aggressive' : 'smart';
                   const saExpanded = Boolean(expandedSuperatomNodeIds[node.id]);
-                  const saRep = saFlags.abbreviateSuperatoms && effectiveMode === 'condensed'
-                    ? detectSuperatomReportForDisplay(node.graph, {
+                  const saContracted = saFlags.abbreviateSuperatoms
+                    ? contractGraphForSuperatomsDisplay(node.graph, {
                         enabled: true,
                         mode: saMode,
                         enabledAbbrs: enabledSuperatoms,
@@ -6274,13 +6286,11 @@ export const InfiniteCanvas: React.FC = () => {
                         expandAll: heatmapMode !== 'none' && saMode === 'smart',
                       })
                     : null;
-                  const hasSaHits = Boolean(saRep && (saRep.hits.length > 0 || saRep.standaloneLabel));
+                  const hasSaHits = Boolean(saContracted && (saContracted.contractedCount > 0 || saContracted.standaloneLabel));
                   const saOverride = (() => {
-                    if (!hasSaHits || saExpanded || !saRep) return null;
-                    if (saRep.standaloneLabel) return { standaloneLabel: saRep.standaloneLabel };
-                    const counts = new Map<string, number>();
-                    for (const h of saRep.hits) counts.set(h.displayLabel, (counts.get(h.displayLabel) ?? 0) + 1);
-                    return { counts: Array.from(counts.entries()).map(([label, count]) => ({ label, count })) };
+                    if (!hasSaHits || saExpanded || !saContracted || effectiveMode !== 'condensed') return null;
+                    if (saContracted.standaloneLabel) return { standaloneLabel: saContracted.standaloneLabel };
+                    return { contractedGraph: saContracted.graph };
                   })();
                   const formulaText =
                     node.structure_kind === 'polymer' && node.formula_unit

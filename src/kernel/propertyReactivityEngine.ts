@@ -3639,7 +3639,10 @@ export function evaluateMixtureReactivityLocal(
       );
     });
     const isThermalDecomp = !cat && tempK >= 400;
-    if (!cat && !isThermalDecomp) continue;
+    const hasAcidForIodideRedox =
+      profiles.some((p) => p.formula === 'H2O4S' || p.formula === 'ClH' || p.formula === 'HNO3' || (p.pkaAcid !== null && p.pkaAcid <= 0)) &&
+      profiles.some((p) => p.anions.includes('I-') || p.formula === 'IK' || p.formula === 'INa' || p.formula === 'HI');
+    if ((!cat && !isThermalDecomp) || hasAcidForIodideRedox) continue;
     const h2oGraph = buildStandardSmallGraph('H2O');
     const o2Graph = buildStandardSmallGraph('O2');
     if (h2oGraph && o2Graph) {
@@ -3869,6 +3872,28 @@ export function evaluateMixtureReactivityLocal(
       if (acid.pkaAcid === null) continue;
       for (const base of profiles) {
         if (acid.id === base.id || base.pkaConjAcid === null) continue;
+        // 氧化还原前置门控（General Redox Override Gate）：
+        // 氧化性酸（HNO3 / 浓 H2SO4 / HClO / HClO3 / HClO4）遇低价还原性金属/氢氧化物/硫化物/亚硫酸盐/碘化物时，
+        // 禁止被 pKa-Eq 酸碱质子转移抢占，强制交由氧化还原 / 无机 GEM 引擎求解。
+        const isOxAcid =
+          acid.formula === 'HNO3' ||
+          acid.formula === 'ClHO' ||
+          acid.formula === 'ClHO3' ||
+          acid.formula === 'ClHO4' ||
+          (acid.formula === 'H2O4S' && (/浓|conc|发烟/i.test(acid.title) || solvent === 'neat'));
+        const isLowValentReductant =
+          /^(FeH2O2|FeO|FeS|FeCl2|Cl2Fe|FeO4S|FeSO4|Cu2O|CuCl|ClCu|SnCl2|Cl2Sn|SnO|MnO|MnH2O2|CrCl2|Na2O3S|Na2SO3|Na2O3S2|H2S|Na2S|K2S|IK|INa|KI|NaI)$/.test(base.formula) ||
+          /亚铁|Fe\(II\)|亚锡|亚铜|亚硫|硫代硫酸|硫化/.test(base.title) ||
+          base.anions.some((an) => an === 'I-' || an === 'S2-' || an === 'SO3 2-' || an === 'S2O3 2-') ||
+          base.cations.some((ca) => ca === 'Fe2+' || ca === 'Cu+' || ca === 'Sn2+');
+        if (isOxAcid && isLowValentReductant) continue;
+        // 多元难溶金属氢氧化物（如 Fe(OH)2, Al(OH)3, Mg(OH)2, Cu(OH)2, Zn(OH)2）不可停留在单质子化 FeH3O2+，交由完整中和/GEM 处理
+        const isPolyMetalHydroxide = /^(FeH2O2|FeH3O3|AlH3O3|CuH2O2|H2O2Zn|H2MgO2|CaH2O2|BaH2O2|BeH2O2)$/.test(base.formula);
+        if (isPolyMetalHydroxide && acid.pkaAcid <= 0) continue;
+        // 碳酸盐/碳酸氢盐与酸反应需释放 CO2，交给完整酸解/气体逸出通道
+        if (base.anions.some((an) => an === 'CO3^2-' || an === 'CO3 2-' || an === 'HCO3-') && acid.pkaAcid <= 5.0) continue;
+        // 含氧强酸根/硅酸盐/氯酸盐等在强酸下不得停留在单步质子转移（交给氧化还原/强酸制弱酸）
+        if ((base.formula === 'ClKO3' || base.formula === 'ClNaO3' || base.formula === 'Na2O3Si') && acid.pkaAcid <= 0) continue;
         // 中性醚类/酯类溶剂（共轭酸 pKaH < -1.0，除 DMSO + 浓硫酸高危特例外）常温下作惰性溶剂，不成可分离酸碱盐
         if (base.pkaConjAcid < -1.0 && !(base.formula === 'C2H6OS' && acid.formula === 'H2O4S')) continue;
         // Do not emit acid-base for pure acyl substitution / carbonyl addition pairs unless ΔpKa is genuinely > 2

@@ -1,7 +1,7 @@
 # Carbene v1.4.0 Benchmark Wrong-Case Digest
 
-- Timestamp: `2026-12-28T18:41:15.882Z`
-- Version: `v1.5.0` (`6b81872`)
+- Timestamp: `2026-12-29T03:34:43.528Z`
+- Version: `v1.5.0` (`bb68221`)
 - Mode: `full` | Seed: `140`
 - Overall Accuracy: **100%** (92/92)
 

@@ -90,6 +90,10 @@ export function query_ksp_table_json(query: string): string;
  * 纯 Rust IUPAC 高精度 pKa 参考锚点表查询。
  */
 export function query_pka_anchors_json(query: string): string;
+/**
+ * 纯 Rust 通用无机物价态与 Lewis 拓扑 SMILES 合成器（绝不输出裸自由基原子堆）。
+ */
+export function synthesize_inorganic_smiles_str(formula: string): string;
 export function chem_core_version(): string;
 /**
  * P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
@@ -227,6 +231,7 @@ export interface InitOutput {
   readonly solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
   readonly solve_reaction_kinetics_ode_json: (a: number, b: number) => [number, number, number, number];
   readonly step_reaction_session_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly synthesize_inorganic_smiles_str: (a: number, b: number) => [number, number];
   readonly to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
   readonly wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly wasmmolcontext_atom_count: (a: number) => number;

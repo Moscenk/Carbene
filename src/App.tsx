@@ -22,6 +22,7 @@ import { ensureExtendedReactionKbLoaded } from './kernel/reactionKnowledgeBase';
 import { ensureExtendedSubstancesLoaded } from './kernel/substanceEncyclopedia';
 import { ensureExtendedTemplatesLoaded } from './kernel/templateLibrary';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
+import { useEnglishDomMirror, useUiLocale } from './i18n/ui';
 import { hydrateUserOverridesFromBackend } from './kernel/userOverrides';
 import { CommandPalette } from './ui/CommandPalette';
 import { ScratchpadModal } from './ui/ScratchpadModal';
@@ -101,6 +102,8 @@ const NuclearChemModal = lazy(() =>
 
 export const App: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
+  const uiLocale = useUiLocale();
+  useEnglishDomMirror(uiLocale);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
   const layoutMode = useWorkspaceStore((s) => s.layoutMode);

@@ -76,5 +76,25 @@ if (oversized.length > 0) {
   );
 }
 
+// 4. SECURITY.md 受支持版本表与 package.json 版本一致性校验
+const pkgPath = path.join(root, 'package.json');
+const secPath = path.join(root, 'SECURITY.md');
+if (fs.existsSync(pkgPath) && fs.existsSync(secPath)) {
+  const pkgVer = String(JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || '').trim();
+  const m = /^(\d+\.\d+)\.\d+/.exec(pkgVer);
+  const minorBranch = m ? `${m[1]}.x` : pkgVer;
+  const secTxt = fs.readFileSync(secPath, 'utf8');
+  const zhBlock = /<!-- version-table:zh:start -->([\s\S]*?)<!-- version-table:zh:end -->/.exec(secTxt)?.[1] ?? '';
+  const enBlock = /<!-- version-table:en:start -->([\s\S]*?)<!-- version-table:en:end -->/.exec(secTxt)?.[1] ?? '';
+  const zhOk = zhBlock.includes(`\`${minorBranch}\``) && zhBlock.includes(`\`v${pkgVer}\``);
+  const enOk = enBlock.includes(`\`${minorBranch}\``) && enBlock.includes(`\`v${pkgVer}\``);
+  if (!zhOk || !enOk) {
+    console.error(`FAIL  [Guard] SECURITY.md version table out of sync with package.json (${pkgVer}). Run: node scripts/bump-version.mjs --sync-security`);
+    errors += 1;
+  } else {
+    console.log(`PASS  [Guard] SECURITY.md version table synced with package.json v${pkgVer}`);
+  }
+}
+
 console.log(`ARCH_GUARD: ${errors === 0 ? 'PASS' : 'FAIL'} (${errors} errors, ${warnings} migration targets)`);
 if (errors > 0) process.exit(1);

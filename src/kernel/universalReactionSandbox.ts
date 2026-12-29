@@ -1390,6 +1390,50 @@ export function deduceUniverseSandboxReaction(
   rawConditions?: Partial<SandboxReactionConditions>
 ): SandboxDeductionResult {
   const condNorm = normalizeSandboxConditions(rawConditions);
+  // 通用表面钝化动力学门控（General Surface Passivation Gate）：
+  // 1) 块状单质 Si + 非氧化性 HF/HF(aq) 形成 Si–H 疏水钝化层（仅剥离天然 SiO₂），且提示 HF+DMSO 透皮剧毒叠加
+  // 2) 常温冷浓 HNO₃ / 浓 H₂SO₄ 遇块状 Al / Fe 形成致密氧化钝化膜（T < 320 K）
+  if (rawSelectedNodes.length === 2) {
+    const f0 = computeSummary(rawSelectedNodes[0].graph).formula;
+    const f1 = computeSummary(rawSelectedNodes[1].graph).formula;
+    const t0 = rawSelectedNodes[0].title;
+    const t1 = rawSelectedNodes[1].title;
+    const isSi = f0 === 'Si' || f1 === 'Si' || (f0 === 'H4Si' && /^硅$/i.test(t0)) || (f1 === 'H4Si' && /^硅$/i.test(t1));
+    const isHf = /^(FH|HF|FH3O|H3OF)$/.test(f0) || /^(FH|HF|FH3O|H3OF)$/.test(f1) || /氢氟酸/.test(t0 + t1);
+    if (isSi && isHf && condNorm.tempK < 350) {
+      const dmsoWarn = condNorm.solvent === 'dmso'
+        ? '；⚠ 一级安全警告：HF + DMSO 透皮剧毒叠加！DMSO 极强促渗作用会成倍放大 HF 致低钙血症与深层组织坏死风险，必须双层丁基橡胶手套+通风橱+葡萄糖酸钙凝胶急救。'
+        : '';
+      return {
+        matched: false,
+        title: 'Si–H 表面钝化受阻（无强氧化剂下纯 HF 几乎不腐蚀单质硅）',
+        summary: `常温（${condNorm.tempK.toFixed(1)} K）下纯 HF 仅能脱除硅表面天然 SiO₂ 氧化膜（SiO₂ + 6 HF → H₂SiF₆ + 2 H₂O）；裸露硅随即形成稳定疏水 Si–H 钝化层导致反应停滞（需外加 HNO₃/H₂O₂ 或阳极偏压才能持续刻蚀）${dmsoWarn}`,
+        safetyWarning: dmsoWarn ? dmsoWarn.replace(/^；⚠\s*/, '') : '氢氟酸剧毒强腐蚀，严禁使用玻璃器皿，须备 2.5% 葡萄糖酸钙急救凝胶。',
+        reactionClass: 'passivation_blocked',
+        newNodes: [],
+        newEdges: [],
+        conditionsUsed: condNorm,
+      };
+    }
+    const hasPassivMetal = (f0 === 'Al' || f0 === 'Fe' || f1 === 'Al' || f1 === 'Fe');
+    const hasColdConcOxAcid =
+      condNorm.tempK < 320 &&
+      rawSelectedNodes.some((n) => {
+        const nf = computeSummary(n.graph).formula;
+        return (nf === 'HNO3' || nf === 'H2O4S') && /浓|conc|发烟/i.test(n.title);
+      });
+    if (hasPassivMetal && hasColdConcOxAcid) {
+      return {
+        matched: false,
+        title: '致密氧化膜钝化（冷浓氧化性酸）',
+        summary: `常温（${condNorm.tempK.toFixed(1)} K）下块状 Al / Fe 遇冷浓 HNO₃ 或冷浓 H₂SO₄ 迅速形成致密氧化钝化膜，反应停止（加热或稀释后方可剧烈溶解并放出 NO₂ / NO / SO₂）。`,
+        reactionClass: 'passivation_blocked',
+        newNodes: [],
+        newEdges: [],
+        conditionsUsed: condNorm,
+      };
+    }
+  }
   const mixPrep = preprocessMixtureNodes(rawSelectedNodes, condNorm);
   const effectiveCond: SandboxReactionConditions = {
     ...condNorm,
@@ -1434,7 +1478,13 @@ export function deduceUniverseSandboxReaction(
       selectedNodes.some((n) => computeSummary(n.graph).formula === 'Br2')) ||
     (selectedNodes.length === 2 &&
       selectedNodes.some((n) => computeSummary(n.graph).formula === 'Fe') &&
-      selectedNodes.some((n) => computeSummary(n.graph).formula === 'Cl2'));
+      selectedNodes.some((n) => computeSummary(n.graph).formula === 'Cl2')) ||
+    (selectedNodes.length === 2 &&
+      (/主族亲核取代|质子转移（|酸碱质子转移成盐/.test(gated.title) ||
+        (/沉淀/.test(gated.title) && selectedNodes.some((n) => /^(Al2O3|AlH3O3|OZn|H2O2Zn)$/.test(computeSummary(n.graph).formula)))) &&
+      selectedNodes.some((n) =>
+        /^(AlCl3|Cl3Fe|FeCl3|Na2O3Si|ClKO3|ClNaO3|Al2O3|AlH3O3|OZn|H2O2Zn|FeH2O2|CNa2O3|CK2O3|CHNaO3|CHKO3)$/.test(computeSummary(n.graph).formula)
+      ));
   if (shouldTryGeneral && selectedNodes.length >= 2) {
     const generalRes = deduceGeneralInorganicAndOrganicRules(selectedNodes, effectiveCond);
     if (generalRes) {

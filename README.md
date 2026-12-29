@@ -40,12 +40,12 @@
 
 ## v1.5.0 更新摘要
 
-- **纯 Rust 高精度参考数据库（`crates/chem-core/src/reference_db.rs`）**：内置并双端暴露（WASM + Tauri IPC）四大权威底座——**83 条标准电极电势半反应**（含酸/中/碱介质与自动配平 Nernst `pH/T` 电动势计算）、**57 类 UN GHS 危险性档案与不相容试剂对评估器**（透传 `H/EUH` 代码与 NFPA 704 反应性等级至主反应引擎）、**48 种难溶盐 `Ksp`（298.15 K）** 与 **40 个 IUPAC `pKa` 参考锚点**。
-- **SCC-EHT 全价轨道引擎与 3d/4d 过渡金属 d 轨道（`orbitals.rs`）**：引入 `Sc–Zn`（3d）、`Y–Cd`（4d）及 `Pt/Au/Hg`（5d）参数与精确长球坐标 12×12 Gauss–Legendre 重叠积分 + $R^\top Q R$ 二次型旋转；升级阻尼自洽电荷迭代（SCC-EHT），同步输出 **Löwdin 正交化 Wiberg 键级**（乙烷 `1.03` / 苯 `1.44` / 乙烯 `2.02` / 乙炔 `2.87`）、凝聚 Fukui $f^-/f^+$、开壳层自由基自旋密度（`[CH₃]` 碳 `0.98`）及 SET $E^\circ_{\text{ox}}/E^\circ_{\text{red}}$ 估算，并在 `MoEnergyLadderPanel` 直接展示。
-- **ADCR 反应自动设计工具箱模块（`src/ui/AdcrModal.tsx`）**：参考南大李书华团队 ADCR（MD/CD 坐标驱动）思路，将纯 Rust `adcr.rs` 增强为融合 SCC-EHT Fukui 活性位排序并双端暴露（桌面原生 IPC + Web WASM），集成交互式反应网络拓扑图、8 点坐标驱动势能剖面、活性原子固定重跑与一键写入画布。
-- **Klopman–Salem 双项评分、L3 级联搜索与 TS → Rust 内核下沉**：`engine.rs` 新增静电/轨道/位阻三项分解（`klopmanSalem`）与策略剪枝的 2 步级联反应搜索（`enableCascade`）；新增纯 Rust `mixture.rs`（四角色分类、结晶水保护、惰性载体剥离与 10 类协同混合物标志），并将 `mixtureEngine.ts` 与 `reagentSafety.ts` 委托至 Rust 单一事实来源；Rust `chem-core` 达 **30,527 行**（`0` 处 `.unwrap()`，**`91 / 91`** 单测全绿），`TS:Rust` 比例由 `2.58:1` 降至 **`2.38:1`**（TS 行数棘轮收紧至 `72,550`）。
-- **K0/K3 冻结 OOD 基准与置信度校准（`bench:v150`）**：新增严格划分 `dev` / `frozen-ood` 的 129 例多轨基准（`benchmarks/v150_digest.md`）——实测综合 **`95.3% (123/129)`**（`dev = 96.9%`、`frozen-ood = 93.8%`、`FPR = 0`、**5-bin `ECE = 0.0198`**、`BpMAE = 17.5 °C`、`pKaMAE = 0.26`）；同时 `bench:v140` 保持 **`100.0% (92/92)`**、TS 回归 **`201 / 201 PASS`**。
-- **价态、2D 对称化与 IUPAC GR-2.3 超原子缩写**：修复季鏻 `R₄P⁺` / 锍 `R₃S⁺` 误补假氢成五键的价态缺陷（Rust/TS 双端同步）；修复 `refineOclMolecule2DLayout` 碰撞阈值硬编码 `46 px` 导致的 `BINAP` 苯环穿插，并新增通用平面稠环 2 阶镜像对称化松弛器（荧蒽、苊、苊烯、苯并[k]荧蒽、环戊并[cd]芘对称误差全部降至 `0.0000`）；移除「等角排布」改为恒定开启，在「自定义」末尾新增「超原子缩写」复选框，顶栏设置支持 29 种缩写独立开关（遵循 IUPAC 2008 GR-2.3 单价铁律、左右方向翻转、元素撞车抑制与反应位点保护），卡片结构简式旁配备一键 `+ / −` 展开/收起按钮。
+- **纯 Rust 高精度参考数据库（`crates/chem-core/src/reference_db.rs`）**：内置并双端暴露（WASM + Tauri IPC）四大权威底座——**83 条标准电极电势半反应**、**57 类 UN GHS 危险性档案与不相容试剂对评估器**、**48 种难溶盐 `Ksp`** 与 **40 个 IUPAC `pKa` 参考锚点**。
+- **SCC-EHT 全价轨道引擎与 3d/4d/5d 过渡金属 d 轨道（`orbitals.rs`）**：12×12 Gauss–Legendre 重叠积分 + 阻尼 SCC-EHT，输出 **Löwdin Wiberg 键级**（`[1.03, 1.44, 2.02, 2.87]`）、凝聚 Fukui $f^-/f^+$、自由基自旋密度与 SET 电位估算。
+- **ADCR 反应自动设计工具箱模块（`src/ui/AdcrModal.tsx`）**：参考南大李书华团队 ADCR（MD/CD 坐标驱动）思路，纯 Rust 双端暴露，集成交互式反应网络与 8 点势能剖面。
+- **通用无机 Lewis SMILES 合成器、水相 GEM 偶联与氧化还原前置门控**：在 `crates/chem-core/src/gem.rs` 实现纯 Rust `synthesize_inorganic_smiles`（消除 `[Na+].[Na+].[O].[O].[O].[Si]` 裸原子碎片，并移除 TS 冗余查表）；桌面端 `src-tauri/src/inorganic_gem.rs` 共享 `chem_core::gem::is_water_unstable_product` 并补齐 `H₂O(l)` 溶剂池偶联（`Si + NaOH(water)` → `Na₂SiO₃ + H₂`，杜绝 `NaH`）；新增氧化还原前置门控（`Fe(OH)₂ + 浓 HNO₃` 拦截假酸碱盐 `FeH₃O₂⁺`）、`pKa-Eq` 能垒同步、`Si + HF(DMSO)` 表面钝化与经皮剧毒警示。**23 页高中化学方程式 PDF 121 例真实全链路基准**：由 **`81.8% (99/121)`** 提升至 **`97.5% (118/121)`**（**`+15.7%`**，8/10 章节达 `100.0%`）。
+- **2D 超原子缩写修复、`Πₘⁿ` 严格水平居中与 100% EN/ZH 双语界面**：修复自定义/智能模式下先展开后合并导致的裁剪与失效（`HNO₃` 简单无机护栏）、去除 `[OMe·Me]` 冗余拼接、严格按全分子渲染包围盒居中 `Πₘⁿ` 并增加系数空格（`2 Π₅⁶` / `10 Π₆⁶`）、重设计不遮挡的 `反应物不全` 提示胶囊；修复 `locale` 启动未读取 `localStorage` 的持久化 Bug，补齐全工作台/设置/引擎/周期表 118 元素/工具箱英文 UI 并通过无头 Edge 实时 DOM **零泄漏审计（`0 leaks`）**；`SECURITY.md` 版本表接入 `scripts/bump-version.mjs` 自动同步与 CI 护栏校验。
+- **全链路质量指标**：`BENCH_V140` **`100.0% (92/92)`**、`BENCH_V150` **`95.3% (123/129)`**（`dev=96.9%` / `frozen-ood=93.8%` / `FPR=0` / `ECE=0.0198`）、`BENCH_PDF` **`97.5% (118/121)`**、TS 回归 **`207 / 207 PASS`**、Rust `chem-core` **`99 / 99 PASS`**（生产代码 `0` 处 `.unwrap()`）、`TS:Rust = 2.28:1`。
 
 <details>
 <summary><strong>v1.4.2 更新摘要</strong></summary>
@@ -103,42 +103,42 @@
 
 ![Carbene v1.5.0 现代简洁架构：二层整栏页签工作区、chem-core SCC-EHT/d轨道/Wiberg/ADCR/Klopman-Salem v3/reference_db/mixture 内核、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
-![Carbene v1.3.2 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
+![Carbene v1.5.0 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
-![Carbene v1.3.2 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.5.0 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.3.2 2D 高配位排布、0.10L̄ 紧凑多键与纯实线内切圆弧大 π 键、1.0 px 默认线宽、富勒烯平均键长基准与 IF₇ 零警告核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.5.0 2D 高配位排布、0.10L̄ 紧凑多键、IUPAC GR-2.3 超原子缩写与纯实线内切圆弧大 π 键（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
 
-![Carbene v1.3.2 新特性展板：广义 Clar、统一底部 kΠₘⁿ 合并标注（二茂铁 2Π₅⁶ / 六螺烯 Π₂₆²⁶）、Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、开放锯齿离域链 Π₇⁶ 与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
+![Carbene v1.5.0 新特性展板：广义 Clar、统一底部 kΠₘⁿ 合并标注（二茂铁 2 Π₅⁶ / 六螺烯 Π₂₆²⁶）、Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、开放锯齿离域链 Π₇⁶ 与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
 
 <details>
-<summary><strong>展开查看 v1.3.2 全量 54 分子大 π 体系核验组图（3 张 6×3 高清展板，54 / 54 PASS）</strong></summary>
+<summary><strong>展开查看全量 54 分子大 π 体系核验组图（3 张 6×3 高清展板，54 / 54 PASS）</strong></summary>
 
-![v1.3.2 展板 1/3：单环、杂芳单环、芳香离子与取代苯（18 个分子，严格全分子 R=1 环内 Πₘⁿ）](docs/assets/pi-v132-board-1-mono-and-ions.png)
+![展板 1/3：单环、杂芳单环、芳香离子与取代苯（18 个分子，严格全分子 R=1 环内 Πₘⁿ）](docs/assets/pi-v132-board-1-mono-and-ions.png)
 
-![v1.3.2 展板 2/3：稠环、广义 Clar 杂芳环与大稠环（18 个分子，薁 Π₁₀¹⁰ / 荧蒽 Π₁₀¹⁰ + Π₆⁶ / 吲哚 Π₉¹⁰ / 咔唑 Π₁₃¹⁴ / 晕苯 Π₂₄²⁴）](docs/assets/pi-v132-board-2-fused-clar.png)
+![展板 2/3：稠环、广义 Clar 杂芳环与大稠环（18 个分子，薁 Π₁₀¹⁰ / 荧蒽 Π₁₀¹⁰ + Π₆⁶ / 吲哚 Π₉¹⁰ / 咔唑 Π₁₃¹⁴ / 晕苯 Π₂₄²⁴）](docs/assets/pi-v132-board-2-fused-clar.png)
 
-![v1.3.2 展板 3/3：单键连接多环 kΠₘⁿ 合并、茂金属、严谨档非环离域（含 acac⁻ Π₅⁶）与 4 例阴性对照（18 个分子）](docs/assets/pi-v132-board-3-merged-acyclic.png)
+![展板 3/3：单键连接多环 kΠₘⁿ 合并、茂金属、严谨档非环离域（含 acac⁻ Π₅⁶）与 4 例阴性对照（18 个分子）](docs/assets/pi-v132-board-3-merged-acyclic.png)
 
 </details>
 
-![Carbene v1.3.2 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
+![Carbene v1.5.0 全维立体化学 (R/S & E/Z & P/M) 同步标注与 3D 离域大 π 键圆环实机展示（[6]螺烯 2D 无 Halo 交叉断口 + 右侧 3D 视口芳香圆环实时同步）](docs/assets/screenshot-stereo-3d-pi.png)
 
-![Carbene v1.3.2 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
+![Carbene v1.5.0 核化学衰变链写入无限画布与亚原子粒子独立 3D 模型（¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ 完整产物卡片、简洁红色单线核反应箭头与无伪氢亚原子粒子 3D 球）](docs/assets/screenshot-nuclear-decay-canvas.png)
 
-![Carbene v1.3.2 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 绘图参数」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
+![Carbene v1.5.0 统一三区 2D 节点编辑器：左侧 18 元素栏 · 左下角成键/环系/弯箭头坞 · 顶栏「规范化 + 全部补齐氢 + 绘图参数」· 右下角复刻主画布选择/拖动/移动操作坞](docs/assets/screenshot-node-editor-2d.png)
 
-![Carbene v1.3.2 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 绘图参数」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
+![Carbene v1.5.0 统一三区 3D 立体构建器：严格所见即所得、与 2D 一致的「规范化 + 全部补齐氢 + 绘图参数」控制栏及右下角视角/撤销/橡皮擦坞](docs/assets/screenshot-node-editor-3d.png)
 
-![Carbene v1.3.2 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5×–2.0× 粗细倍率滑块与默认语言设置）](docs/assets/screenshot-settings.png)
+![Carbene v1.5.0 6 分类二字标题设置中心：外观 · 画布 · 导出 · 计算 · 网络 · 系统（含 0.5×–2.0× 粗细倍率滑块、超原子开关与中英界面切换）](docs/assets/screenshot-settings.png)
 
-![Carbene v1.3.2 6 标签页浅色图文说明文档：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
+![Carbene v1.5.0 6 标签页浅色图文说明文档：画布导航与操控 · 图面显示与渲染规则 · 分子与反应推演 · 专业实验室与核化学 · 组件外观与多端 · 快捷键速查](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.3.2 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v1.5.0 移动端竖屏模式（390×844）：统一上拉抽屉（42%/68%/90%）、三栏一键切换与完整 13 组件对齐" width="320" />
 </p>
 
-![Carbene v1.3.2 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
+![Carbene v1.5.0 宏观实验引擎（Macro Lab）：浅色主题下高对比深色光学器皿视窗、自适应动力学时间轴与实时曲线](docs/assets/screenshot-macro-lab.png)
 
 ---
 
@@ -896,7 +896,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - **Interactive Curved-Arrow Mechanism Challenges & Isomer Explorer**: 8 hands-on electron-pushing challenges (SN2, carbene cyclopropanation & C–H insertion, E2, SEAr, Markovnikov addition) with live BE-matrix conservation grading, plus one-click enumeration of `(R)/(S)` & `(E)/(Z)` stereoisomers, keto–enol/amide tautomers, and resonance contributors.
   - **Built-in BE-Matrix Graph-Edit Core + Pluggable `GraphEdit-BE` ONNX Extension & Multi-Track Consensus UI**: Combines a zero-dependency deterministic BE-matrix editor, an optional ~1 MB dense `GraphEdit-BE` ONNX model in the Engine Center, `ReactionT5v2`, and `GFN2-xTB` through Reciprocal Rank Fusion (RRF) with strict atom-conservation hallucination rejection (`多轨共识` / `xTB 仲裁` badges).
   - **Multi-Step DAG Dirty Cascade & SE(3) 3D Trajectories**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedges, Hückel `4n+2`/`4n` classification, rigid-body SE(3) quaternion SLERP animations with optional `GFN2-xTB --path` multi-frame XYZ trajectories, `50` anchored curved-arrow visual atlases linked with `189+` mechanisms, and dynamic `2e` mechanism projection onto user substrates.
-- **Decoupled Export vs. Local Engine Center & 6 Dual-Tone Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 6 built-in themes organized into **Vivid** (`bauhaus-studio` default, `lab-blueprint`, `dark-slate`) and **Plain Paper & Ink** (`epaper-warm`, `sage-paper`, `mono-high-contrast`) with a 1-click **Vivid / Plain** toggle.
+- **Decoupled Export vs. Local Engine Center & 6 Dual-Tone Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 6 built-in themes organized into **Vivid** (Warm Stone default, Lab Blueprint, Dark Slate) and **Plain Paper & Ink** (`epaper-warm`, `sage-paper`, `mono-high-contrast`) with a 1-click **Vivid / Plain** toggle.
 - **3D Conformers & Local Quantum Chemistry**: MMFF94s-minimized 3D conformers, HOMO/LUMO volumetric `.cube` orbitals, and direct integration with **GFN2-xTB** (`--alpb` implicit solvation, Fukui `f⁻`/`f⁺` heatmaps, real Hessian vibrational modes), plus ORCA `.inp` / Gaussian `.gjf` export and `.cube`/`.out` drag-and-drop visualization.
 - **Experimental Spectra Overlay, HRMS Fine Isotopes, Weighing Prep Sheet & Titration Beaker**: Drag-and-drop `.jdx`/`.dx`/`.csv` spectra for mirror overlay comparison with automated `CDCl₃/H₂O/EtOAc` solvent-residue flagging; exact polynomial-convolved HRMS isotope clusters (`Cl 3:1`, `Br 1:1`, transition metals) + ppm reverse-formula solver; multi-step reaction stoichiometry weighing sheets (`g`/`mg`/`mL` with printable HTML/CSV export); and an interactive indicator-colored titration beaker synchronized with `dpH/dV` derivative peaks and $\alpha_0\text{–}\alpha_n$ microspecies bars.
 - **Spectroscopy, Descriptors, 4-Tier Systematic Naming & Biopolymers**: ¹H/¹³C NMR (HOSE codes, solvent switching, interactive peak-to-atom highlighting), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, CFT complexes, Hammett pKa microspecies, multi-step retrosynthesis trees, **4-tier Structure → Name resolution (`L1 Core 10k+ idCode` → `L2 557k SQLite` → `L3 PubChem InChIKey/IUPAC` → `L4 Deterministic IUPAC + CCS 2017 Chinese Translator`)**, peptide/DNA/RNA/HELM v2 builders (`pep:AGFV`, `dna:ATGC`, `rna:AUGC`), and OCSR image-to-structure recognition.

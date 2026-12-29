@@ -15,7 +15,9 @@
  *
  * 同步位置：package.json、workspace Cargo.toml、src-tauri/Cargo.toml、
  *          crates/chem-core/Cargo.toml（继承 workspace）、crates/chem-core-wasm/Cargo.toml（继承 workspace）、
- *          src-tauri/tauri.conf.json、src/kernel/kernelBridge.ts 的版本兜底值、public/sw.js
+ *          src-tauri/tauri.conf.json、src/kernel/kernelBridge.ts 的版本兜底值、public/sw.js、SECURITY.md
+ *
+ *   node scripts/bump-version.mjs --sync-security  # 仅按当前 package.json 同步 SECURITY.md 受支持版本表
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -57,7 +59,51 @@ function bump(cur, kind) {
   throw new Error(`未知的版本参数: ${kind}（可用 patch / minor / major / x.y.z / x.y.z-beta.n）`);
 }
 
+function buildSecurityTables(version) {
+  const v = parseSemver(version);
+  if (!v) throw new Error(`无法为 SECURITY.md 生成版本表: ${version}`);
+  const minor = `${v.major}.${v.minor}`;
+  const prev1 = v.minor >= 1 ? `${v.major}.${v.minor - 1}` : null;
+  const prev2 = v.minor >= 2 ? `${v.major}.${v.minor - 2}` : null;
+  const eol = prev2 ?? prev1 ?? `${v.major}.${v.minor}`;
+  const zhRows = [`| \`${minor}.x\` | 当前主力维护与安全修复（当前推荐 \`v${version}\`） |`];
+  const enRows = [`| \`${minor}.x\` | Actively supported (recommended: \`v${version}\`) |`];
+  if (prev1) {
+    zhRows.push(`| \`${prev1}.x\` | 仅关键安全修复，建议升级至 \`${version}\`+ |`);
+    enRows.push(`| \`${prev1}.x\` | Critical security fixes only — upgrade to \`${version}\`+ recommended |`);
+  }
+  if (prev2) {
+    zhRows.push(`| \`${prev2}.x\` | 仅关键安全修复，建议升级至 \`${version}\`+ |`);
+    enRows.push(`| \`${prev2}.x\` | Critical security fixes only — upgrade to \`${version}\`+ recommended |`);
+  }
+  zhRows.push(`| \`< ${eol}.0\` | 已停止支持，请升级至最新版 |`);
+  enRows.push(`| \`< ${eol}.0\` | End of life — please upgrade to latest |`);
+  const zh = `<!-- version-table:zh:start -->\n| 版本 | 支持状态 |\n| --- | --- |\n${zhRows.join('\n')}\n<!-- version-table:zh:end -->`;
+  const en = `<!-- version-table:en:start -->\n| Version | Supported |\n| --- | --- |\n${enRows.join('\n')}\n<!-- version-table:en:end -->`;
+  return { zh, en };
+}
+
+function syncSecurityMd(version, isDry) {
+  const secPath = path.join(root, 'SECURITY.md');
+  if (!existsSync(secPath)) return 'missing';
+  const src = readFileSync(secPath, 'utf8');
+  const { zh, en } = buildSecurityTables(version);
+  const zhRe = /<!-- version-table:zh:start -->[\s\S]*?<!-- version-table:zh:end -->/;
+  const enRe = /<!-- version-table:en:start -->[\s\S]*?<!-- version-table:en:end -->/;
+  if (!zhRe.test(src) || !enRe.test(src)) return 'no-markers';
+  const out = src.replace(zhRe, zh).replace(enRe, en);
+  if (out === src) return 'unchanged';
+  if (!isDry) writeFileSync(secPath, out, 'utf8');
+  return isDry ? 'would-update' : 'updated';
+}
+
 const args = process.argv.slice(2);
+if (args.includes('--sync-security')) {
+  const cur = readCurrent();
+  const status = syncSecurityMd(cur, args.includes('--dry'));
+  console.log(`SECURITY.md (${cur}): ${status}`);
+  process.exit(0);
+}
 if (args.includes('--show') || args.length === 0) {
   console.log(readCurrent());
   process.exit(0);
@@ -93,6 +139,9 @@ for (const t of TARGETS) {
     results.push({ file: t.file, status: 'unchanged' });
   }
 }
+
+const secStatus = syncSecurityMd(next, dry);
+results.push({ file: 'SECURITY.md', status: secStatus });
 
 console.log(`${dry ? '[dry-run] ' : ''}${current} -> ${next}`);
 for (const r of results) {

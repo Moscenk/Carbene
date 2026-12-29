@@ -103,8 +103,8 @@ pub use fukui_enum::{
 pub use gem::{
     estimate_ion_volume_nm3, estimate_vbt_salt_thermo, eval_third_law_kj,
     hill_formula_from_elements, parse_formula_elements, solve_gem_lp_simplex, solve_inorganic_gem,
-    GemProductEntry, GemReactantInput, GemSolveRequest, GemSolveResult, GemThermoSpecies,
-    VbtIonSpec, VbtSaltEstimate, VbtSaltRequest,
+    synthesize_inorganic_smiles, GemProductEntry, GemReactantInput, GemSolveRequest,
+    GemSolveResult, GemThermoSpecies, VbtIonSpec, VbtSaltEstimate, VbtSaltRequest,
 };
 pub use graph::{
     AtomNode, AtomOverlayCache, BondEdge, BondStereo, ChemGraph, ComputeSource, DiagSeverity,

@@ -501,10 +501,11 @@ function computeMoleculeVisualBoundsUncached(
         const piW = measureArialTextWidth('H', estPiF);
         const idxGap = swMain * 0.5;
         const plusW = measureArialTextWidth(' + ', estPiF);
+        const spaceW = measureArialTextWidth(' ', estPiF);
         let inkW = 0;
         terms.forEach((t, ti) => {
           if (ti > 0) inkW += plusW;
-          if (t.count > 1) inkW += measureArialTextWidth(String(t.count), estPiF);
+          if (t.count > 1) inkW += measureArialTextWidth(String(t.count), estPiF) + spaceW;
           const idxW = Math.max(
             measureArialTextWidth(String(t.centers), idxF),
             measureArialTextWidth(String(t.piElectrons), idxF)
@@ -513,19 +514,10 @@ function computeMoleculeVisualBoundsUncached(
         });
         const w = inkW + swMain;
         const h = estPiF + swMain;
-        const anchorPts = [...sysPts, ...boundsBadgePts];
-        const sMinX = Math.min(...anchorPts.map((p) => p[0]));
-        const sMaxX = Math.max(...anchorPts.map((p) => p[0]));
-        const sMaxY = Math.max(...sysPts.map((p) => p[1]));
-        const anchorX = (sMinX + sMaxX) * 0.5;
-        let visualBottomY = sMaxY + tm.H_cap * 0.5;
+        const anchorX = (minX + maxX) * 0.5;
+        let visualBottomY = maxY;
         for (const o of obstacles) {
-          if (o.maxX >= anchorX - w * 0.75 && o.minX <= anchorX + w * 0.75) {
-            if (o.maxY > visualBottomY) visualBottomY = o.maxY;
-          }
-        }
-        if (isBracketed && maxY > visualBottomY) {
-          visualBottomY = maxY;
+          if (o.maxY > visualBottomY) visualBottomY = o.maxY;
         }
         const gap = dm.piGap + (showHbdHbaBadges || showFormalCharges ? tm.F_sub : 0);
         const cy = visualBottomY + gap + h * 0.5;
@@ -640,13 +632,11 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   const superatomMode: 'smart' | 'aggressive' =
     effectiveHMode === 'none' ? 'aggressive' : 'smart';
   const graph = React.useMemo(() => {
-    const expanded = expandGraphHydrogensForDisplay(
-      rawGraph,
-      effectiveHMode,
-      effectiveCustomAtomDisplay
-    );
-    if (!superatomActive) return expanded;
-    const res = contractGraphForSuperatomsDisplay(expanded, {
+    if (!superatomActive) {
+      return expandGraphHydrogensForDisplay(rawGraph, effectiveHMode, effectiveCustomAtomDisplay);
+    }
+    // 严格先收缩超原子、再展开剩余原子氢（避免 custom 全显式氢模式下把 Me/OMe/Ph 拆散）
+    const res = contractGraphForSuperatomsDisplay(rawGraph, {
       enabled: true,
       mode: superatomMode,
       enabledAbbrs: storeEnabledSuperatoms,
@@ -656,7 +646,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
         (showGasteigerHeatmap || (heatmapMode !== undefined && heatmapMode !== 'none') || effectiveShow2dFmo) &&
         superatomMode === 'smart',
     });
-    return res.graph;
+    return expandGraphHydrogensForDisplay(res.graph, effectiveHMode, effectiveCustomAtomDisplay);
   }, [
     rawGraph,
     effectiveHMode,
@@ -3463,6 +3453,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           const piW = measureArialTextWidth('H', fontSize);
           const idxGap = swMain * 0.5;
           const plusW = measureArialTextWidth(' + ', fontSize);
+          const countGap = measureArialTextWidth(' ', fontSize);
           const parts: Array<{
             countStr: string;
             countW: number;
@@ -3475,7 +3466,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           terms.forEach((t, ti) => {
             if (ti > 0) inkW += plusW;
             const countStr = t.count > 1 ? String(t.count) : '';
-            const countW = countStr ? measureArialTextWidth(countStr, fontSize) : 0;
+            const countW = countStr ? measureArialTextWidth(countStr, fontSize) + countGap : 0;
             const mStr = String(t.centers);
             const nStr = String(t.piElectrons);
             const idxW = Math.max(
@@ -3488,7 +3479,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           const w = inkW + swMain;
           const h = fontSize + swMain;
           const circumR = 0.5 * Math.hypot(w, h);
-          return { parts, idxF, piW, idxGap, plusW, inkW, w, h, circumR };
+          return { parts, idxF, piW, idxGap, plusW, countGap, inkW, w, h, circumR };
         };
         const measureStackedPi = (centers: number, piElectrons: number, fontSize: number) =>
           measurePiTerms([{ count: 1, centers, piElectrons }], fontSize);
@@ -3751,28 +3742,31 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             }
           }
 
-          // 'below-system': 多环 Clar 体系 / 非环 / 星型 / 部分环离域体系，正下方优先 + 全量精确避碰 + 最小惩罚兜底
+          // 'below-system': 严格以整个渲染分子（含超原子/徽章/孤对电子/括号）几何水平中点严格左右居中，置于最底部下方
           const refPts = sys.atomIds
             .map((id) => atomMap.get(id)?.pos_2d)
             .filter((p): p is [number, number] => Boolean(p));
           if (refPts.length < 3) continue;
 
-          // Center horizontally on the union of sys.atomIds and any attached charge badges (fixes CH₃COO⁻ drifting left)
-          const sysAtomIdSet = new Set(sys.atomIds);
-          const anchorXs = refPts.map((p) => p[0]);
-          if (showFormalCharges) {
-            for (const p of badgePlacements.values()) {
-              if (p.kind === 'charge' && sysAtomIdSet.has(p.atomId)) {
-                anchorXs.push(p.box.minX, p.box.maxX);
-              }
-            }
+          let molAllMinX = Infinity;
+          let molAllMaxX = -Infinity;
+          let molAllMaxY = -Infinity;
+          for (const a of graph.atoms) {
+            if (a.pos_2d[0] < molAllMinX) molAllMinX = a.pos_2d[0];
+            if (a.pos_2d[0] > molAllMaxX) molAllMaxX = a.pos_2d[0];
+            if (a.pos_2d[1] > molAllMaxY) molAllMaxY = a.pos_2d[1];
           }
-          const sMinX = Math.min(...anchorXs);
-          const sMaxX = Math.max(...anchorXs);
-          const sMinY = Math.min(...refPts.map((p) => p[1]));
-          const sMaxY = Math.max(...refPts.map((p) => p[1]));
-          const anchorX = (sMinX + sMaxX) * 0.5;
-          const anchorY = (sMinY + sMaxY) * 0.5;
+          for (const o of piObstacles) {
+            if (o.minX < molAllMinX) molAllMinX = o.minX;
+            if (o.maxX > molAllMaxX) molAllMaxX = o.maxX;
+            if (o.maxY > molAllMaxY) molAllMaxY = o.maxY;
+          }
+          if (Number.isFinite(bracketMaxY) && bracketMaxY > molAllMaxY) {
+            molAllMaxY = bracketMaxY;
+          }
+          const anchorX = Number.isFinite(molAllMinX) && Number.isFinite(molAllMaxX)
+            ? (molAllMinX + molAllMaxX) * 0.5
+            : 0;
 
           const fontSize = Math.min(2.0 * tm.F, Math.max(tm.F, tm.H_cap / safeRenderScale));
           const terms = sys.terms && sys.terms.length > 0
@@ -3780,80 +3774,31 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             : [{ count: 1, centers: sys.centers, piElectrons: sys.piElectrons }];
           const m = measurePiTerms(terms, fontSize);
           const padStep = dm.piGap;
-          const colHalf = m.w * 0.75;
-
-          // 计算中央垂直列实际最底/最顶障碍边界，确保默认候选天然越过 ½⁻ / ⅔⁻ / HBA / 孤对电子 / 底部方括号
-          let visualBottomY = sMaxY + tm.H_cap * 0.5;
-          let visualTopY = sMinY - tm.H_cap * 0.5;
-          for (const o of piObstacles) {
-            if (o.maxX >= anchorX - colHalf && o.minX <= anchorX + colHalf) {
-              if (o.maxY > visualBottomY) visualBottomY = o.maxY;
-              if (o.minY < visualTopY) visualTopY = o.minY;
-            }
-          }
-          if (Number.isFinite(bracketMaxY) && bracketMaxY > visualBottomY) {
-            visualBottomY = bracketMaxY;
-          }
-
-          const bBaseY = visualBottomY + dm.piGap + m.h * 0.5;
-          const tBaseY = visualTopY - dm.piGap - m.h * 0.5;
-          const candidates: Array<{ x: number; y: number; above?: boolean }> = [
-            // 1) 正下方（优先逐级外推）
-            { x: anchorX, y: bBaseY },
-            { x: anchorX, y: bBaseY + padStep },
-            { x: anchorX, y: bBaseY + padStep * 2 },
-            // 2) 下方微偏
-            { x: anchorX + m.w * 0.65, y: bBaseY },
-            { x: anchorX - m.w * 0.65, y: bBaseY },
-            { x: anchorX + m.w * 1.25, y: bBaseY },
-            { x: anchorX - m.w * 1.25, y: bBaseY },
-            // 3) 斜下方
-            { x: anchorX + m.w * 1.1, y: bBaseY + m.h * 0.9 },
-            { x: anchorX - m.w * 1.1, y: bBaseY + m.h * 0.9 },
-            // 4) 正上方
-            { x: anchorX, y: tBaseY, above: true },
-            { x: anchorX, y: tBaseY - padStep, above: true },
-            // 5) 左右两侧
-            { x: sMaxX + tm.H_cap * 0.5 + tm.pad * 1.4 + m.w * 0.5, y: anchorY },
-            { x: sMinX - tm.H_cap * 0.5 - tm.pad * 1.4 - m.w * 0.5, y: anchorY },
-          ];
-
-          let chosen: { x: number; y: number; box: Box2D } | null = null;
-          let bestPenalty = Infinity;
-          let bestCand: { x: number; y: number; box: Box2D } | null = null;
-
-          for (const cand of candidates) {
+          const bBaseY = molAllMaxY + dm.piGap + m.h * 0.5;
+          // 仅向下垂直堆叠（严禁向左右键旁偏移，保证 Π 严格左右居中）
+          let stackY = bBaseY;
+          for (let step = 0; step < 6; step++) {
             const box: Box2D = {
-              minX: cand.x - m.w / 2,
-              minY: cand.y - m.h / 2,
-              maxX: cand.x + m.w / 2,
-              maxY: cand.y + m.h / 2,
+              minX: anchorX - m.w / 2,
+              minY: stackY - m.h / 2,
+              maxX: anchorX + m.w / 2,
+              maxY: stackY + m.h / 2,
             };
             let obsArea = 0;
             for (const o of piObstacles) {
-              obsArea += rectOverlapArea(box, o, tm.pad * 0.4);
+              obsArea += rectOverlapArea(box, o, tm.pad * 0.35);
             }
-            const bondHits = boxHitsAnyBond(box);
-            if (obsArea === 0 && bondHits === 0) {
-              chosen = { x: cand.x, y: cand.y, box };
-              break;
-            }
-            const dist = Math.hypot(cand.x - anchorX, cand.y - bBaseY);
-            const penalty = obsArea * 100 + bondHits * 1000 + dist * 0.05 + (cand.above ? 20 : 0);
-            if (penalty < bestPenalty) {
-              bestPenalty = penalty;
-              bestCand = { x: cand.x, y: cand.y, box };
-            }
+            if (obsArea === 0 && boxHitsAnyBond(box) === 0) break;
+            stackY += padStep + m.h * 0.35;
           }
-
-          const finalPlaced = chosen ?? bestCand ?? {
+          const finalPlaced = {
             x: anchorX,
-            y: bBaseY,
+            y: stackY,
             box: {
               minX: anchorX - m.w / 2,
-              minY: bBaseY - m.h / 2,
+              minY: stackY - m.h / 2,
               maxX: anchorX + m.w / 2,
-              maxY: bBaseY + m.h / 2,
+              maxY: stackY + m.h / 2,
             },
           };
           piObstacles.push(finalPlaced.box);

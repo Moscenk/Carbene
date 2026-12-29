@@ -891,6 +891,11 @@ pub fn chem_detect_contractible_groups_v2(
 }
 
 #[tauri::command]
+pub fn chem_synthesize_inorganic_smiles(formula: String) -> Option<String> {
+    chem_core::synthesize_inorganic_smiles(&formula)
+}
+
+#[tauri::command]
 pub fn chem_export_latex_chemnum(
     figure_pdf_path: String,
     compound_keys: Vec<(String, f64, f64)>,

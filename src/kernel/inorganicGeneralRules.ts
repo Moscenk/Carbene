@@ -1776,6 +1776,60 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
+  // === 9b. 通用金属氢氧化物 + 强酸完全中和 (M(OH)n + n HCl -> MCln + n H2O) ===
+  if (hcl) {
+    const OH_METALS = new Set([3, 4, 11, 12, 13, 19, 20, 24, 25, 26, 27, 28, 29, 30, 38, 56]);
+    const mohNode = selectedNodes.find((n) => {
+      if (n.id === hcl.id) return false;
+      const ms = n.graph.atoms.filter((a) => OH_METALS.has(a.atomic_num));
+      const os = n.graph.atoms.filter((a) => a.atomic_num === 8);
+      return ms.length === 1 && os.length >= 2 && os.length <= 3 && ms.length + os.length === n.graph.atoms.length;
+    });
+    if (mohNode) {
+      const mZ = mohNode.graph.atoms.find((a) => OH_METALS.has(a.atomic_num))!.atomic_num;
+      const val = mohNode.graph.atoms.filter((a) => a.atomic_num === 8).length;
+      const salt = gMetalHalide(mZ, val, 17);
+      const sf = computeSummary(salt).formula;
+      return buildBalancedResult({
+        reactantNodes: [mohNode, hcl],
+        products: [{ title: sf, graph: salt }, { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' }],
+        title: `氢氧化物强酸中和（${mohNode.title} + HCl → ${sf} + H₂O）`,
+        summary: '金属氢氧化物与强酸完全中和生成水溶性金属氯化物与水（不驻留半质子化中间体）。',
+        stepLabel: '酸碱中和', reagentsText: '强酸中和', reactionClass: 'acid_base', deltaGKjMol: -68, cond,
+      });
+    }
+  }
+
+  // === 9c. 通用过渡金属离子 + 硫氰酸根 (SCN-) 配位显色 ===
+  const scnNode = selectedNodes.find((n) => /^(CKNS|CNNaS)$/.test(computeSummary(n.graph).formula));
+  const tmNode = scnNode ? selectedNodes.find((n) => n.id !== scnNode.id && n.graph.atoms.some((a) => a.atomic_num === 26 || a.atomic_num === 27) && n.graph.atoms.filter((a) => a.atomic_num === 17).length >= 2) : undefined;
+  if (scnNode && tmNode && (cond.solvent === 'water' || isAqueousMedium(resolveMediumState(tmNode)))) {
+    const mZ = tmNode.graph.atoms.find((a) => a.atomic_num === 26 || a.atomic_num === 27)!.atomic_num;
+    const val = tmNode.graph.atoms.filter((a) => a.atomic_num === 17).length;
+    const atoms: AtomInit[] = [{ id: 1, z: mZ, x: 0, y: 0, fc: val }];
+    const bonds: BondInit[] = [];
+    for (let i = 0; i < val; i++) {
+      const ang = (i * 2 * Math.PI) / val - Math.PI / 2;
+      const b = 2 + i * 3;
+      atoms.push(
+        { id: b, z: 16, x: Math.cos(ang) * 44, y: Math.sin(ang) * 44, fc: -1, lp: 3 },
+        { id: b + 1, z: 6, x: Math.cos(ang) * 78, y: Math.sin(ang) * 78 },
+        { id: b + 2, z: 7, x: Math.cos(ang) * 112, y: Math.sin(ang) * 112, lp: 1 },
+      );
+      bonds.push({ from: b, to: b + 1, order: 1 }, { from: b + 1, to: b + 2, order: 3 });
+    }
+    const prod = mkGraph(`gr-tm-scn-${mZ}-${val}`, atoms, bonds);
+    const alkZ = computeSummary(scnNode.graph).formula === 'CKNS' ? 19 : 11;
+    const pf = mZ === 26 && val === 3 ? '硫氰酸铁 (Fe(SCN)₃)' : `${computeSummary(prod).formula}`;
+    return buildBalancedResult({
+      reactantNodes: [tmNode, scnNode],
+      products: [{ title: pf, graph: prod }, { title: alkZ === 19 ? '氯化钾' : '氯化钠', graph: gMetalHalide(alkZ, 1, 17), spinLabel: '副产物' }],
+      title: `过渡金属配位显色（${tmNode.title} + ${scnNode.title} → ${pf}）`,
+      summary: '水相中过渡金属阳离子与拟卤素配体 SCN⁻ 快速配位结合生成特征硫氰酸配合物。',
+      stepLabel: '配位络合', reagentsText: '水相配位', reactionClass: 'complexation', deltaGKjMol: -18, cond,
+    });
+  }
+
   // === 10. 活泼金属 + 卤素单质化合  // === 10. 活泼金属 + 卤素单质化合 / FeCl2 + Cl2 -> FeCl3 ===
   if (cl2) {
     const naNode = get('Na');

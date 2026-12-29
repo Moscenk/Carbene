@@ -630,6 +630,10 @@ pub fn detect_contractible_groups_v2(
     if heavy_count < 3 {
         return SuperatomContractReport { hits: Vec::new(), standalone_label: None, suppressed_collisions: suppressed };
     }
+    // 简单无机母体守卫：智能模式下不对无碳小分子无机酸/氧化物（如 HNO₃、H₂SO₄、H₃PO₄、HClO₄）做 -NO₂/-SO₂ 等伪有机缩写
+    if !aggressive && graph.atoms.iter().all(|a| a.atomic_num != 6) && heavy_count <= 5 {
+        return SuperatomContractReport { hits: Vec::new(), standalone_label: None, suppressed_collisions: suppressed };
+    }
 
     // 元素符号撞车守卫：含镧系(57..=71)、锕系(89..=103)、In(49)或重金属(Z>=57)时禁用 Ac/Pr/Np/Am/In
     let has_collision_metal = graph.atoms.iter().any(|a| {
@@ -729,6 +733,18 @@ pub fn detect_contractible_groups_v2(
             }
 
             let mut ids: Vec<u32> = sub.iter().map(|&i| graph.atoms[i].id).collect();
+            let sub_idx_set: HashSet<usize> = sub.iter().copied().collect();
+            // 同步纳入挂在子基团重原子上的显式 H（确保全显式氢模式下收缩不会残留孤立 H）
+            for &si in &sub {
+                for e in topo.neighbors(si) {
+                    if graph.atoms[e.to].atomic_num == 1 && !sub_idx_set.contains(&e.to) {
+                        let hid = graph.atoms[e.to].id;
+                        if !ids.contains(&hid) {
+                            ids.push(hid);
+                        }
+                    }
+                }
+            }
             ids.sort_unstable();
             // 反应活性位点铁律：不得缩写包含活性原子的基团
             if ids.iter().any(|id| exclude_set.contains(id)) {
@@ -911,5 +927,16 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(excl.hits.len(), 2, "Group containing active atom must stay expanded");
+    }
+
+    #[test]
+    fn simple_inorganic_parent_guard_blocks_hno3_no2() {
+        let hno3 = parse_smiles("O[N+](=O)[O-]", "hno3").expect("hno3");
+        let rep = detect_contractible_groups_v2(&hno3, &SuperatomContractOptions::default());
+        assert!(rep.hits.is_empty(), "HNO3 must NOT contract -NO2 in smart mode: {:?}", rep.hits);
+
+        let nap = parse_smiles("C[C@H](C(=O)O)c1ccc2cc(OC)ccc2c1", "naproxen").expect("naproxen");
+        let r_nap = detect_contractible_groups_v2(&nap, &SuperatomContractOptions::default());
+        assert!(r_nap.hits.iter().any(|h| h.abbr == "OMe"), "Naproxen should contract OMe: {:?}", r_nap.hits);
     }
 }

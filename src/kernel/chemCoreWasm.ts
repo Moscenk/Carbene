@@ -38,6 +38,7 @@ import initWasm, {
   query_ksp_table_json,
   query_pka_anchors_json,
   detect_contractible_groups_v2_json,
+  synthesize_inorganic_smiles_str,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -995,4 +996,8 @@ export function detectContractibleGroupsV2WasmSync(
 ): WasmSuperatomContractReport | null {
   if (!wasmReady) return null;
   try { return JSON.parse(detect_contractible_groups_v2_json(JSON.stringify(graph), JSON.stringify(opts))) as WasmSuperatomContractReport; } catch { return null; }
+}
+export function synthesizeInorganicSmilesWasmSync(formula: string): string | null {
+  if (!wasmReady) return null;
+  try { const out = synthesize_inorganic_smiles_str(formula); return out ? out : null; } catch { return null; }
 }

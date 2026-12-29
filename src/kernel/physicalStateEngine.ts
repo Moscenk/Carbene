@@ -1080,6 +1080,17 @@ function resolvePhysicalStateUncached(
       );
     }
     if (rustEst.kind === 'ionic_salt') {
+      if (summary.net_charge !== 0 && !rustEst.hasSeparatedOppositeIonPair && solvent === 'water' && tempC >= 0 && tempC < 100) {
+        const qStr = summary.net_charge > 0 ? `+${summary.net_charge}` : `${summary.net_charge}`;
+        return buildResult(
+          'aq',
+          'estimated',
+          null,
+          null,
+          tempC,
+          `水合/配位带电离子（净电荷 ${qStr}，无反离子），在水相介质中以溶剂化离子 (aq) 形态存在；当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+        );
+      }
       const mpEst = rustEst.mpC ?? 800;
       const bpEst = rustEst.bpC;
       const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, rustEst.waterSolEst);

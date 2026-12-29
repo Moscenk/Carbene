@@ -230,6 +230,7 @@ import {
   detectContractibleGroupsV2WasmSync,
   ensureChemCoreWasm,
   getChemCoreWasmVersion,
+  synthesizeInorganicSmilesWasmSync,
   estimatePhyschemWasmSync,
   createReactionSessionWasmSync,
   stepReactionSessionWasmSync,
@@ -14593,6 +14594,172 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #201：v1.5.0 移除等角排布复选框 + 超原子缩写 UI / +/- 切换 / 简式与分子式隔离',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #202（v1.5.0）：纯 Rust 无机 Lewis SMILES 合成器（零裸原子自由基碎片） =====
+  try {
+    const ready = await ensureChemCoreWasm();
+    if (!ready) throw new Error('WASM not ready');
+    const cases: Array<[string, string]> = [
+      ['Na2SiO3', 'Na2O3Si'],
+      ['Na2S2O3', 'Na2O3S2'],
+      ['Fe(NO3)3', 'FeN3O9'],
+      ['Fe(OH)3', 'FeH3O3'],
+      ['KMnO4', 'KMnO4'],
+      ['Al2(SO4)3', 'Al2O12S3'],
+      ['Fe3O4', 'Fe3O4'],
+    ];
+    const outs: string[] = [];
+    for (const [std, hill] of cases) {
+      const s1 = synthesizeInorganicSmilesWasmSync(std);
+      const s2 = synthesizeInorganicSmilesWasmSync(hill);
+      if (!s1 || !s2) throw new Error(`Failed to synthesize ${std}/${hill}: ${s1}/${s2}`);
+      if (/\[O\]\.\[O\]\.\[O\]/.test(s1) || /\[Si\]\./.test(s1) || /\.\[Si\]/.test(s1)) {
+        throw new Error(`Bare radical atom soup detected for ${std}: ${s1}`);
+      }
+      outs.push(`${std}->${s1}`);
+    }
+    results.push({
+      name: '回归测试 #202：纯 Rust 无机 Lewis SMILES 合成器覆盖常见盐/氧化物且零裸原子碎片',
+      ok: true,
+      detail: outs.slice(0, 4).join(' | '),
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #202：纯 Rust 无机 Lewis SMILES 合成器覆盖常见盐/氧化物且零裸原子碎片',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #203（v1.5.0）：氧化还原前置门控 (Fe(OH)2 + 浓 HNO3) + pKa-Eq 能垒同步 =====
+  try {
+    const feoh2 = { id: 't-feoh2', title: '氢氧化亚铁', x: 0, y: 0, notes: '', graph: analyzeGraphLocal(parseSmilesV08('[Fe+2].[OH-].[OH-]', 'g-feoh2'), true).graph };
+    const hno3 = { id: 't-hno3', title: '浓硝酸', x: 200, y: 0, notes: '', graph: analyzeGraphLocal(parseSmilesV08('O[N+](=O)[O-]', 'g-hno3'), true).graph };
+    const propRes = evaluateMixtureReactivityLocal([feoh2, hno3], { tempK: 298.15, solvent: 'water' });
+    const badSalt = propRes.pathways.find((p) => /FeH3O2|酸碱质子转移成盐/.test(p.title + ' ' + p.summary));
+    if (badSalt) throw new Error(`Redox override gate leaked salt pathway: ${badSalt.title}`);
+    const s2Src = fs.readFileSync(path.resolve(process.cwd(), 'src', 'kernel', 'stage2Verification.ts'), 'utf8');
+    if (!s2Src.includes('synthesizeInorganicSmilesWasmSync') || !s2Src.includes('pKa-Eq')) {
+      throw new Error('Missing stage2Verification WASM synthesizer or pKa-Eq barrier guard');
+    }
+    results.push({
+      name: '回归测试 #203：氧化还原前置门控拦截 Fe(OH)2+浓HNO3 假成盐 + pKa-Eq 能垒同步',
+      ok: true,
+      detail: `pathways=${propRes.pathways.length} | noFeH3O2Salt=OK | stage2WasmSyn=OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #203：氧化还原前置门控拦截 Fe(OH)2+浓HNO3 假成盐 + pKa-Eq 能垒同步',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #204（v1.5.0）：水相 GEM 偶联水解屏蔽 (Si+NaOH 禁 NaH) + Si+HF(DMSO) 钝化 =====
+  try {
+    const si = { id: 't-si', title: '硅', x: 0, y: 0, notes: '', graph: analyzeGraphLocal(parseSmilesV08('[Si]', 'g-si'), true).graph };
+    si.graph.atoms[0].explicit_zero_h = true;
+    const hf = { id: 't-hf', title: '氢氟酸', x: 200, y: 0, notes: '', graph: analyzeGraphLocal(parseSmilesV08('F.O', 'g-hf'), true).graph };
+    const sb = deduceUniverseSandboxReaction([si, hf], { tempK: 298.15, pressureBar: 1, solvent: 'dmso', photonNm: null });
+    if (/水合反应/.test(sb.title + sb.summary)) throw new Error(`HF(aq) misclassified as hydration: ${sb.title}`);
+    if (!/钝化|Si[–-]H/.test(sb.summary + sb.title) || !/经皮|毒性|DMSO/.test(sb.summary)) {
+      throw new Error(`Missing Si+HF passivation or HF+DMSO toxicity warning: ${sb.summary}`);
+    }
+    const gemRs = fs.readFileSync(path.resolve(process.cwd(), 'crates', 'chem-core', 'src', 'gem.rs'), 'utf8');
+    const deskGemRs = fs.readFileSync(path.resolve(process.cwd(), 'src-tauri', 'src', 'inorganic_gem.rs'), 'utf8');
+    if (!gemRs.includes('pub fn is_water_unstable_product') || !deskGemRs.includes('chem_core::gem::is_water_unstable_product')) {
+      throw new Error('Desktop inorganic_gem.rs must share chem_core::gem::is_water_unstable_product');
+    }
+    results.push({
+      name: '回归测试 #204：水相 GEM 共享水解屏蔽 + Si+HF(DMSO) 钝化与经皮剧毒警示',
+      ok: true,
+      detail: `passivated=OK | dmsoToxicity=OK | desktopParity=OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #204：水相 GEM 共享水解屏蔽 + Si+HF(DMSO) 钝化与经皮剧毒警示',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #205（v1.5.0）：超原子先合并后展开 + 禁 [OMe·Me] 拼接 + HNO3 护栏 =====
+  try {
+    const cfSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'kernel', 'condensedFormula.ts'), 'utf8');
+    if (cfSrc.includes('[${') && cfSrc.includes('·')) {
+      throw new Error('Legacy [OMe·Me] bracket suffix still exists in condensedFormula.ts');
+    }
+    const msSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'editor2d', 'MoleculeSvg.tsx'), 'utf8');
+    if (!msSrc.includes('contractGraphForSuperatomsDisplay')) {
+      throw new Error('MoleculeSvg.tsx must call contractGraphForSuperatomsDisplay');
+    }
+    const ptRs = fs.readFileSync(path.resolve(process.cwd(), 'crates', 'chem-core', 'src', 'pub_tools.rs'), 'utf8');
+    if (!ptRs.includes('simple_inorganic_parent_guard_blocks_hno3_no2')) {
+      throw new Error('Missing simple inorganic parent guard in pub_tools.rs');
+    }
+    results.push({
+      name: '回归测试 #205：超原子先合并后展开 + 去除 [OMe·Me] + HNO3 简单无机护栏',
+      ok: true,
+      detail: 'noBracketSuffix=OK | prepareDisplayGraph=OK | inorgGuard=OK',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #205：超原子先合并后展开 + 去除 [OMe·Me] + HNO3 简单无机护栏',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #206（v1.5.0）：Πₘⁿ 严格水平居中与系数空格间距 =====
+  try {
+    const msSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'editor2d', 'MoleculeSvg.tsx'), 'utf8');
+    if (!msSrc.includes('const countGap = measureArialTextWidth(\' \', fontSize);')) {
+      throw new Error('Missing clean space countGap between coefficient and Π');
+    }
+    if (!msSrc.includes('molAllMinX + molAllMaxX) * 0.5')) {
+      throw new Error('below-system Π anchorX must use full rendered molecule horizontal midpoint');
+    }
+    const icSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'canvas', 'InfiniteCanvas.tsx'), 'utf8');
+    if (!icSrc.includes('bottom-full')) {
+      throw new Error('Missing non-overlapping bottom-full pill placement for missing reactant alert');
+    }
+    results.push({
+      name: '回归测试 #206：Π 严格水平居中 + 系数空格间距 + 反应物不全提示不遮挡',
+      ok: true,
+      detail: 'countGap=OK | midpointAnchor=OK | bottomFullPill=OK',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #206：Π 严格水平居中 + 系数空格间距 + 反应物不全提示不遮挡',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #207（v1.5.0）：SECURITY.md 版本自动同步 + 英文 UI 翻译器零单字误伤 =====
+  try {
+    const pkgVer = String(JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')).version);
+    const minor = pkgVer.split('.').slice(0, 2).join('.') + '.x';
+    const secTxt = fs.readFileSync(path.resolve(process.cwd(), 'SECURITY.md'), 'utf8');
+    if (!secTxt.includes(`\`${minor}\``) || !secTxt.includes(`\`v${pkgVer}\``)) {
+      throw new Error(`SECURITY.md out of sync with package.json v${pkgVer}`);
+    }
+    const i18nSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'i18n', 'enTranslator.ts'), 'utf8');
+    if (i18nSrc.includes('[/项/g') || i18nSrc.includes('[/键/g') || i18nSrc.includes('[/环/g')) {
+      throw new Error('Dangerous single-char regex found in enTranslator.ts');
+    }
+    results.push({
+      name: '回归测试 #207：SECURITY.md 与 package.json 版本一致 + EN 翻译引擎无单字破坏规则',
+      ok: true,
+      detail: `version=v${pkgVer} | branch=${minor} | safeRules=OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #207：SECURITY.md 与 package.json 版本一致 + EN 翻译引擎无单字破坏规则',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

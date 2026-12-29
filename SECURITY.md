@@ -10,18 +10,19 @@
 
 ### 1. 受支持版本
 
+<!-- version-table:zh:start -->
 | 版本 | 支持状态 |
 | --- | --- |
-| `1.3.x` | 当前主力维护与安全修复（当前推荐 `v1.3.1`） |
-| `1.2.x` | 仅关键安全修复，建议升级至 `1.3.1`+ |
-| `1.0.x` | 仅关键安全修复，建议升级至 `1.3.1`+ |
-| `0.9.x` | 仅关键安全修复，建议升级至 `1.3.1`+ |
-| `< 0.9.0` | 已停止支持，请升级至最新版 |
+| `1.5.x` | 当前主力维护与安全修复（当前推荐 `v1.5.0`） |
+| `1.4.x` | 仅关键安全修复，建议升级至 `1.5.0`+ |
+| `1.3.x` | 仅关键安全修复，建议升级至 `1.5.0`+ |
+| `< 1.3.0` | 已停止支持，请升级至最新版 |
+<!-- version-table:zh:end -->
 
 ### 2. 安全边界与设计原则
 
 - **纯本地优先与云端只读隔离**：
-  - **桌面端与 Android 端**：化学内核（`chem-core` + OpenChemLib Worker）、Tier 0 内置精选库（`10,035` 条含 `97` 项常用混合物）、Tier 1 统一离线核心数据库（`carbene_core.sqlite`，`567,468` 条物质 + 12 张参考表，以 `PRAGMA query_only = ON` 只读打开）、本地别名记忆库（`user_overrides.sqlite`）、31 个轻量化 ONNX GNN/BE 模型（含双头 `Physchem-GNN-v2`）及可选 `ReactionT5v2 INT8 ONNX` / `GFN2-xTB` / `ORCA` / `OpenBabel` 均在本机运行，**不会主动上传用户画布结构或本地文件**（仅在用户主动触发 PubChem/Wikidata/OPSIN 联网检索或配置远程 LLM API 时发起请求）。
+  - **桌面端与 Android 端**：化学内核（`chem-core` + OpenChemLib Worker）、Tier 0 内置精选库（`10,035` 条含 `97` 项常用混合物）、Tier 1 统一离线核心数据库（`carbene_core.sqlite`，`567,468` 条物质 + 12 张参考表，以 `PRAGMA query_only = ON` 只读打开）、本地别名记忆库（`user_overrides.sqlite`）、32 个轻量化/序列 ONNX GNN/BE 模型（含双头 `Physchem-GNN-v2` 与 `ReactionT5v2 INT8`）及可选 `ReactionT5v2 INT8 ONNX` / `GFN2-xTB` / `ORCA` / `OpenBabel` 均在本机运行，**不会主动上传用户画布结构或本地文件**（仅在用户主动触发 PubChem/Wikidata/OPSIN 联网检索或配置远程 LLM API 时发起请求）。
   - **Web Demo（Cloudflare Pages）**：仅将 Cloudflare D1 作为只读物质检索库，并通过同源边缘代理 `/api/models/:filename` 分发与浏览器缓存 ONNX 模型权重；用户画布、分子结构与编辑记录**100% 留存于浏览器内存与 `localStorage`**，从不上传服务端。
 - **离线资源完整性校验、原子读写与便携包脱敏**：
   - 官方自动下载的离线推理包（`ReactionT5v2-Optimized-INT8.zip`、16/24/32 档 ONNX 套件）与 Tier 1 核心库（`carbene-tier1-core-v2.0.0.zip`）在解压安装前执行 **SHA-256 摘要校验**，由纯 Rust ZIP 解压器实施路径穿越防护（拒绝 `..` 与绝对路径条目，零外部 `powershell`/`unzip` 命令拼接），并在表结构校验后原子替换；
@@ -57,18 +58,19 @@
 
 ### Supported Versions
 
+<!-- version-table:en:start -->
 | Version | Supported |
 | --- | --- |
-| `1.3.x` | Actively supported (recommended: `v1.3.1`) |
-| `1.2.x` | Critical security fixes only — upgrade to `1.3.1`+ recommended |
-| `1.0.x` | Critical security fixes only — upgrade to `1.3.1`+ recommended |
-| `0.9.x` | Critical security fixes only — upgrade to `1.3.1`+ recommended |
-| `< 0.9.0` | End of life — please upgrade to latest |
+| `1.5.x` | Actively supported (recommended: `v1.5.0`) |
+| `1.4.x` | Critical security fixes only — upgrade to `1.5.0`+ recommended |
+| `1.3.x` | Critical security fixes only — upgrade to `1.5.0`+ recommended |
+| `< 1.3.0` | End of life — please upgrade to latest |
+<!-- version-table:en:end -->
 
 ### Security Model
 
 - **Offline-first & read-only isolation**:
-  - **Desktop & Android**: The Rust chemistry kernel (`chem-core`), OpenChemLib Worker, Tier 0 built-in dictionary (`10,035` curated entries including `97` lab mixtures), Tier 1 Core offline SQLite engine (`carbene_core.sqlite` with `567,468` substances and 12 chemistry reference tables, opened with `PRAGMA query_only = ON`), local alias store (`user_overrides.sqlite`), all 31 lightweight ONNX GNN/BE models (including dual-head `Physchem-GNN-v2`), and optional `ReactionT5v2 INT8 ONNX` / `GFN2-xTB` / `ORCA` / `OpenBabel` sidecars run locally and never transmit canvas data unless you explicitly trigger an online lookup or configure a remote LLM endpoint.
+  - **Desktop & Android**: The Rust chemistry kernel (`chem-core`), OpenChemLib Worker, Tier 0 built-in dictionary (`10,035` curated entries including `97` lab mixtures), Tier 1 Core offline SQLite engine (`carbene_core.sqlite` with `567,468` substances and 12 chemistry reference tables, opened with `PRAGMA query_only = ON`), local alias store (`user_overrides.sqlite`), all 32 ONNX GNN/BE/sequence models (including dual-head `Physchem-GNN-v2` and `ReactionT5v2 INT8`), and optional `ReactionT5v2 INT8 ONNX` / `GFN2-xTB` / `ORCA` / `OpenBabel` sidecars run locally and never transmit canvas data unless you explicitly trigger an online lookup or configure a remote LLM endpoint.
   - **Web Demo (Cloudflare Pages)**: Uses Cloudflare D1 strictly as a read-only substance search backend and proxies ONNX weights via same-origin `/api/models/:filename` into browser `Cache Storage`; user canvas graphs and edits stay **100% client-side** in memory/`localStorage`.
 - **Asset integrity, atomic project I/O & portable sanitization**:
   - Official downloadable packages (`ReactionT5v2-Optimized-INT8.zip`, 16/24/32 ONNX suite models, and `carbene-tier1-core-v2.0.0.zip`) undergo **SHA-256 verification**, path-traversal-safe pure-Rust ZIP extraction (zero `powershell`/`unzip` shell calls), and SQLite schema validation before atomic placement.

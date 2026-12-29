@@ -254,3 +254,26 @@ export function contractGraphForSuperatomsDisplay(
     report: rep,
   };
 }
+
+/**
+ * 统一的 2D 显示图管线：**先收缩超原子，再按模式展开氢**（确保 custom 全显式氢模式下
+ * `Me`/`OMe`/`Ph` 缩写不被先展开为显式 H 树，并让 `MoleculeSvg` 与 `viewBox` 严格同源零裁切）。
+ */
+export function prepareDisplayGraphForRendering(
+  rawGraph: ChemGraph,
+  hMode: import('./geometry').HydrogenDisplayMode,
+  customAtomDisplay: import('./geometry').CustomAtomDisplayOptions | undefined,
+  superatomOpts: SuperatomDisplayOptions | null,
+  expandFn: (
+    g: ChemGraph,
+    m: import('./geometry').HydrogenDisplayMode,
+    c?: import('./geometry').CustomAtomDisplayOptions
+  ) => ChemGraph
+): { graph: ChemGraph; contracted: SuperatomDisplayResult | null } {
+  const contracted = superatomOpts?.enabled
+    ? contractGraphForSuperatomsDisplay(rawGraph, superatomOpts)
+    : null;
+  const baseGraph = contracted ? contracted.graph : rawGraph;
+  const graph = expandFn(baseGraph, hMode, customAtomDisplay);
+  return { graph, contracted };
+}

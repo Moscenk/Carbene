@@ -2452,7 +2452,14 @@ function persistWidgetsSnapshotIfEnabled(s: WorkspaceState): void {
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
-  locale: 'zh',
+  locale: (() => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_name_display_locale') : null;
+      return saved === 'en' ? 'en' : 'zh';
+    } catch {
+      return 'zh';
+    }
+  })(),
   tabs: initialTabs,
   activeTabId: initialActiveTabId,
   doc: initialDoc,

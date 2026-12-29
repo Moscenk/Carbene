@@ -432,51 +432,423 @@ fn fmt_coeff(m: f64) -> String {
     }
 }
 
-/// Solve an inorganic thermodynamic equilibrium problem using pure third-law GEM.
-pub fn solve_inorganic_gem(req: &GemSolveRequest) -> GemSolveResult {
-    let temp_k = req.temp_k.clamp(100.0, 6000.0);
-    let pressure_bar = req.pressure_bar.clamp(1e-4, 1e4);
+/// Water-unstable solid/anhydride Hill formulas that cannot persist as products in aqueous solution.
+pub fn is_water_unstable_product(hill: &str) -> bool {
+    matches!(
+        hill,
+        "HNa" | "HK" | "HLi" | "CaH2" | "H2Mg" | "BaH2" | "H2Sr" | "CsH"
+            | "Na2O" | "K2O" | "Li2O" | "CaO" | "BaO" | "Cs2O" | "O2Na2" | "Na2O2"
+            | "K2O2" | "KO2" | "CsO2" | "Cs2O2" | "BaO2"
+            | "Cl3P" | "Cl5P" | "Cl4Si" | "Cl2OS" | "Cl3OP" | "Br3P" | "Cl4Ti" | "Cl4Sn"
+            | "O10P4" | "P4O10" | "O5P2" | "P2O5" | "O6P4" | "O3S" | "N2O5"
+            | "C2Ca" | "C3Al4" | "Mg3N2" | "AlN" | "Be2C" | "Be3N2"
+    )
+}
+
+/// General periodic-table valence & oxidation-state inorganic Lewis SMILES synthesizer.
+/// Accepts BOTH standard formulas (`Na2SiO3`, `Fe(NO3)3`, `Al2(SO4)3`, `H2SiF6`) and Hill order
+/// (`Na2O3Si`, `FeN3O9`, `Al2O12S3`, `F6H2Si`). Never emits bare radical atom soup like `[Na].[Na].[O].[O].[O].[Si]`.
+pub fn synthesize_inorganic_smiles(formula: &str) -> Option<String> {
+    let cleaned: String = formula
+        .trim()
+        .replace("(s)", "")
+        .replace("(l)", "")
+        .replace("(g)", "")
+        .replace("(aq)", "")
+        .replace("(c)", "")
+        .chars()
+        .map(|c| match c {
+            '₀' => '0', '₁' => '1', '₂' => '2', '₃' => '3', '₄' => '4',
+            '₅' => '5', '₆' => '6', '₇' => '7', '₈' => '8', '₉' => '9',
+            _ => c,
+        })
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if cleaned.is_empty() {
+        return None;
+    }
+    let elems = parse_formula_elements(&cleaned)?;
+    let hill = hill_formula_from_elements(&elems);
+
+    // 1. Homoatomic elemental species
+    if elems.len() == 1 {
+        let (el, &cntf) = elems.iter().next()?;
+        let cnt = cntf.round() as i64;
+        return match (el.as_str(), cnt) {
+            ("H", 2) => Some("[H][H]".to_string()),
+            ("O", 2) => Some("O=O".to_string()),
+            ("O", 3) => Some("[O-]=[O+][O-]".to_string()),
+            ("N", 2) => Some("N#N".to_string()),
+            ("F", 2) => Some("FF".to_string()),
+            ("Cl", 2) => Some("ClCl".to_string()),
+            ("Br", 2) => Some("BrBr".to_string()),
+            ("I", 2) => Some("II".to_string()),
+            ("P", 4) => Some("P12P3P1P23".to_string()),
+            ("S", 8) => Some("S1SSSSSSS1".to_string()),
+            (s, 1) => Some(format!("[{s}]")),
+            _ => None,
+        };
+    }
+
+    // 2. Canonical small covalent molecules & polyatomic chalcogen salts (Hill-order independent)
+    let covalent = match hill.as_str() {
+        "H2O" => Some("O"),
+        "H2O2" => Some("OO"),
+        "FH" => Some("F"),
+        "ClH" => Some("Cl"),
+        "BrH" => Some("Br"),
+        "HI" => Some("I"),
+        "H2S" => Some("S"),
+        "H2Se" => Some("[SeH2]"),
+        "H3N" => Some("N"),
+        "H3P" => Some("P"),
+        "AsH3" => Some("[AsH3]"),
+        "CH4" => Some("C"),
+        "H4Si" => Some("[SiH4]"),
+        "CO" => Some("[C-]#[O+]"),
+        "CO2" => Some("O=C=O"),
+        "CS2" => Some("S=C=S"),
+        "COS" => Some("O=C=S"),
+        "CHN" => Some("C#N"),
+        "CHNS" => Some("S=C=N"),
+        "HN3" => Some("N=[N+]=[N-]"),
+        "NO" => Some("[N]=O"),
+        "NO2" => Some("O=[N+]([O-])"),
+        "N2O" => Some("[N-]=[N+]=O"),
+        "N2O3" => Some("O=N[N+](=O)[O-]"),
+        "N2O4" => Some("O=[N+]([O-])[N+](=O)[O-]"),
+        "N2O5" => Some("O=[N+]([O-])O[N+](=O)[O-]"),
+        "O2S" => Some("O=S=O"),
+        "O3S" => Some("O=S(=O)=O"),
+        "O2Si" => Some("O=[Si]=O"),
+        "F4Si" => Some("F[Si](F)(F)F"),
+        "Cl4Si" => Some("Cl[Si](Cl)(Cl)Cl"),
+        "Cl3P" => Some("ClP(Cl)Cl"),
+        "Cl5P" => Some("ClP(Cl)(Cl)(Cl)Cl"),
+        "Cl3OP" => Some("O=P(Cl)(Cl)Cl"),
+        "Cl2OS" => Some("O=S(Cl)Cl"),
+        "F3P" => Some("FP(F)F"),
+        "F5P" => Some("FP(F)(F)(F)F"),
+        "F4S" => Some("FS(F)(F)F"),
+        "F6S" => Some("FS(F)(F)(F)(F)F"),
+        "AsF3" => Some("F[As](F)F"),
+        "AsF5" => Some("F[As](F)(F)(F)F"),
+        "F3Sb" => Some("F[Sb](F)F"),
+        "F5Sb" => Some("F[Sb](F)(F)(F)F"),
+        "F2Xe" => Some("F[Xe]F"),
+        "F4Xe" => Some("F[Xe](F)(F)F"),
+        "F7H2Sb" => Some("[FH2+].F[Sb-](F)(F)(F)(F)F"),
+        "B2O3" => Some("O=BOB=O"),
+        "O10P4" => Some("O=P12OP3(=O)OP(=O)(O1)OP(=O)(O2)O3"),
+        "O5P2" => Some("O=P(=O)OP(=O)=O"),
+        "O6P4" => Some("P12OP3OP(O1)OP(O2)O3"),
+        "Cl4Ti" => Some("Cl[Ti](Cl)(Cl)Cl"),
+        "AuCl3" => Some("Cl[Au](Cl)Cl"),
+        "MnO2" => Some("O=[Mn]=O"),
+        "O2Pb" => Some("O=[Pb]=O"),
+        "ClN3" => Some("ClN=[N+]=[N-]"),
+        "BrN3" => Some("BrN=[N+]=[N-]"),
+        "IN3" => Some("IN=[N+]=[N-]"),
+        // Oxoacids & fluorocomplex acids
+        "HNO3" => Some("O[N+](=O)[O-]"),
+        "HNO2" => Some("ON=O"),
+        "H2O4S" => Some("OS(=O)(=O)O"),
+        "H2O3S" => Some("OS(=O)O"),
+        "H2O3S2" => Some("OS(=O)(=S)O"),
+        "H3O4P" => Some("O=P(O)(O)O"),
+        "H3O3P" => Some("O=P(O)O"),
+        "HO3P" => Some("O=P(=O)O"),
+        "AsH3O4" => Some("O=[As](O)(O)O"),
+        "CH2O3" => Some("OC(=O)O"),
+        "H2O3Si" => Some("O=[Si](O)O"),
+        "H4O4Si" => Some("O[Si](O)(O)O"),
+        "BH3O3" => Some("OB(O)O"),
+        "BHO2" => Some("O=BO"),
+        "ClHO" => Some("OCl"),
+        "ClHO2" => Some("O=ClO"),
+        "ClHO3" => Some("O=Cl(=O)O"),
+        "ClHO4" => Some("O=Cl(=O)(=O)O"),
+        "BrHO" => Some("OBr"),
+        "BrHO3" => Some("O=Br(=O)O"),
+        "HIO" => Some("OI"),
+        "HIO3" => Some("O=I(=O)O"),
+        "F6H2Si" => Some("[H+].[H+].F[Si-2](F)(F)(F)(F)F"),
+        "BF4H" => Some("[H+].F[B-](F)(F)F"),
+        "F6HP" => Some("[H+].F[P-](F)(F)(F)(F)F"),
+        "As2F12S19" => Some("S1SSSSSS[S+]1SSSSS[S+]2SSSSSS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
+        "As2F12S8" => Some("S1SS[S+]2SSS[S+]1SS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
+        "As2F12S4" => Some("S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
+        "As2F12Se4" => Some("[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
+        "As2F12Te4" => Some("[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
+        // Mixed-valence & special inorganic solids
+        "Fe3O4" => Some("[Fe+2].[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[O-2]"),
+        "Mn3O4" => Some("[Mn+2].[Mn+3].[Mn+3].[O-2].[O-2].[O-2].[O-2]"),
+        "Co3O4" => Some("[Co+2].[Co+3].[Co+3].[O-2].[O-2].[O-2].[O-2]"),
+        "FeS2" => Some("[Fe+2].[S-][S-]"),
+        "C2Ca" => Some("[Ca+2].[C-]#[C-]"),
+        "B4Na2O7" => Some("[Na+].[Na+].[O-]B1OB2OB([O-])OB(O1)O2"),
+        "AlF6Na3" => Some("[Na+].[Na+].[Na+].F[Al-3](F)(F)(F)(F)F"),
+        "AlH3O3" => Some("O[Al](O)O"),
+        "FeH3O3" => Some("O[Fe](O)O"),
+        "FeH2O2" => Some("O[Fe]O"),
+        "H2O2Zn" => Some("O[Zn]O"),
+        "BeH2O2" => Some("O[Be]O"),
+        "CuH2O2" => Some("O[Cu]O"),
+        "H2MgO2" => Some("[Mg+2].[OH-].[OH-]"),
+        "CaH2O2" => Some("[Ca+2].[OH-].[OH-]"),
+        "BaH2O2" => Some("[Ba+2].[OH-].[OH-]"),
+        "KO2" => Some("[K+].[O-][O]"),
+        "Na2O2" => Some("[Na+].[Na+].[O-][O-]"),
+        "K2O2" => Some("[K+].[K+].[O-][O-]"),
+        "BaO2" => Some("[Ba+2].[O-][O-]"),
+        "C3N3Fe" | "C3FeN3S3" => Some("N#CS[Fe](SC#N)SC#N"),
+        _ => None,
+    };
+    if let Some(s) = covalent {
+        return Some(s.to_string());
+    }
+
+    // 3. General Salt / Oxosalt / Acid-Salt / Hydroxide / Halometallate Synthesizer
+    // Matches any combination of known cation multiset + polyatomic anion multiset with charge balance!
+    let get_int = |sym: &str| -> i32 { elems.get(sym).copied().unwrap_or(0.0).round() as i32 };
+    let total_atoms = elems.values().map(|v| v.round() as i32).sum::<i32>();
+
+    // Cation catalog: (element, charge, smi, preferred_charges)
+    let cation_defs: &[(&str, &[i32])] = &[
+        ("Li", &[1]), ("Na", &[1]), ("K", &[1]), ("Rb", &[1]), ("Cs", &[1]), ("Ag", &[1]),
+        ("Mg", &[2]), ("Ca", &[2]), ("Sr", &[2]), ("Ba", &[2]), ("Zn", &[2]), ("Cd", &[2]),
+        ("Be", &[2]), ("Hg", &[2, 1]), ("Pb", &[2, 4]), ("Sn", &[2, 4]),
+        ("Al", &[3]), ("Fe", &[3, 2]), ("Cr", &[3, 2]), ("Cu", &[2, 1]), ("Mn", &[2, 4, 3]),
+        ("Co", &[2, 3]), ("Ni", &[2]), ("Bi", &[3]), ("Ti", &[4, 3]), ("Sb", &[3, 5]),
+    ];
+
+    // Canonical polyatomic anions: (hill-elements slice, charge, smiles)
+    struct AnionPat {
+        counts: &'static [(&'static str, i32)],
+        charge: i32,
+        smi: &'static str,
+    }
+    const ANIONS: &[AnionPat] = &[
+        AnionPat { counts: &[("O", 1), ("H", 1)], charge: -1, smi: "[OH-]" },
+        AnionPat { counts: &[("N", 1), ("O", 3)], charge: -1, smi: "[O-][N+](=O)[O-]" },
+        AnionPat { counts: &[("N", 1), ("O", 2)], charge: -1, smi: "[O-]N=O" },
+        AnionPat { counts: &[("C", 1), ("O", 3)], charge: -2, smi: "[O-]C(=O)[O-]" },
+        AnionPat { counts: &[("C", 1), ("H", 1), ("O", 3)], charge: -1, smi: "OC(=O)[O-]" },
+        AnionPat { counts: &[("S", 1), ("O", 4)], charge: -2, smi: "[O-]S(=O)(=O)[O-]" },
+        AnionPat { counts: &[("H", 1), ("S", 1), ("O", 4)], charge: -1, smi: "OS(=O)(=O)[O-]" },
+        AnionPat { counts: &[("S", 1), ("O", 3)], charge: -2, smi: "[O-]S(=O)[O-]" },
+        AnionPat { counts: &[("H", 1), ("S", 1), ("O", 3)], charge: -1, smi: "OS(=O)[O-]" },
+        AnionPat { counts: &[("S", 2), ("O", 3)], charge: -2, smi: "[O-]S(=O)(=S)[O-]" },
+        AnionPat { counts: &[("P", 1), ("O", 4)], charge: -3, smi: "[O-]P(=O)([O-])[O-]" },
+        AnionPat { counts: &[("H", 1), ("P", 1), ("O", 4)], charge: -2, smi: "OP(=O)([O-])[O-]" },
+        AnionPat { counts: &[("H", 2), ("P", 1), ("O", 4)], charge: -1, smi: "OP(=O)(O)[O-]" },
+        AnionPat { counts: &[("P", 1), ("O", 3)], charge: -1, smi: "[O-]P(=O)=O" },
+        AnionPat { counts: &[("Si", 1), ("O", 3)], charge: -2, smi: "[O-][Si](=O)[O-]" },
+        AnionPat { counts: &[("Si", 1), ("O", 4)], charge: -4, smi: "[O-][Si]([O-])([O-])[O-]" },
+        AnionPat { counts: &[("Al", 1), ("O", 2)], charge: -1, smi: "[O-][Al]=O" },
+        AnionPat { counts: &[("Zn", 1), ("O", 2)], charge: -2, smi: "[O-][Zn][O-]" },
+        AnionPat { counts: &[("Be", 1), ("O", 2)], charge: -2, smi: "[O-][Be][O-]" },
+        AnionPat { counts: &[("B", 1), ("O", 2)], charge: -1, smi: "[O-]B=O" },
+        AnionPat { counts: &[("Cl", 1), ("O", 4)], charge: -1, smi: "[O-]Cl(=O)(=O)=O" },
+        AnionPat { counts: &[("Cl", 1), ("O", 3)], charge: -1, smi: "[O-]Cl(=O)=O" },
+        AnionPat { counts: &[("Cl", 1), ("O", 2)], charge: -1, smi: "[O-]Cl=O" },
+        AnionPat { counts: &[("Cl", 1), ("O", 1)], charge: -1, smi: "[O-]Cl" },
+        AnionPat { counts: &[("Br", 1), ("O", 3)], charge: -1, smi: "[O-]Br(=O)=O" },
+        AnionPat { counts: &[("Br", 1), ("O", 1)], charge: -1, smi: "[O-]Br" },
+        AnionPat { counts: &[("I", 1), ("O", 3)], charge: -1, smi: "[O-]I(=O)=O" },
+        AnionPat { counts: &[("I", 1), ("O", 1)], charge: -1, smi: "[O-]I" },
+        AnionPat { counts: &[("Mn", 1), ("O", 4)], charge: -1, smi: "[O-][Mn](=O)(=O)=O" },
+        AnionPat { counts: &[("Mn", 1), ("O", 4)], charge: -2, smi: "[O-][Mn](=O)(=O)[O-]" },
+        AnionPat { counts: &[("Cr", 1), ("O", 4)], charge: -2, smi: "[O-][Cr](=O)(=O)[O-]" },
+        AnionPat { counts: &[("Cr", 2), ("O", 7)], charge: -2, smi: "[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]" },
+        AnionPat { counts: &[("Fe", 1), ("O", 4)], charge: -2, smi: "[O-][Fe](=O)(=O)[O-]" },
+        AnionPat { counts: &[("S", 1), ("C", 1), ("N", 1)], charge: -1, smi: "[S-]C#N" },
+        AnionPat { counts: &[("C", 1), ("N", 1)], charge: -1, smi: "[C-]#N" },
+        AnionPat { counts: &[("N", 3)], charge: -1, smi: "[N-]=[N+]=[N-]" },
+        AnionPat { counts: &[("C", 2), ("O", 4)], charge: -2, smi: "[O-]C(=O)C(=O)[O-]" },
+        AnionPat { counts: &[("Si", 1), ("F", 6)], charge: -2, smi: "F[Si-2](F)(F)(F)(F)F" },
+        AnionPat { counts: &[("B", 1), ("F", 4)], charge: -1, smi: "F[B-](F)(F)F" },
+        AnionPat { counts: &[("P", 1), ("F", 6)], charge: -1, smi: "F[P-](F)(F)(F)(F)F" },
+        AnionPat { counts: &[("As", 1), ("F", 6)], charge: -1, smi: "F[As-](F)(F)(F)(F)F" },
+        AnionPat { counts: &[("Sb", 1), ("F", 6)], charge: -1, smi: "F[Sb-](F)(F)(F)(F)F" },
+        AnionPat { counts: &[("H", 1), ("S", 1)], charge: -1, smi: "[SH-]" },
+        AnionPat { counts: &[("F", 1)], charge: -1, smi: "[F-]" },
+        AnionPat { counts: &[("Cl", 1)], charge: -1, smi: "[Cl-]" },
+        AnionPat { counts: &[("Br", 1)], charge: -1, smi: "[Br-]" },
+        AnionPat { counts: &[("I", 1)], charge: -1, smi: "[I-]" },
+        AnionPat { counts: &[("S", 1)], charge: -2, smi: "[S-2]" },
+        AnionPat { counts: &[("O", 1)], charge: -2, smi: "[O-2]" },
+        AnionPat { counts: &[("N", 1)], charge: -3, smi: "[N-3]" },
+        AnionPat { counts: &[("C", 1)], charge: -4, smi: "[C-4]" },
+        AnionPat { counts: &[("H", 1)], charge: -1, smi: "[H-]" },
+    ];
+
+    // Try ammonium salts NH4+ + single anion
+    if get_int("N") >= 1 && get_int("H") >= 4 {
+        for mult_nh4 in 1..=3 {
+            let mut rem: BTreeMap<String, i32> = elems
+                .iter()
+                .map(|(k, &v)| (k.clone(), v.round() as i32))
+                .collect();
+            let n_rem = rem.get("N").copied().unwrap_or(0) - mult_nh4;
+            let h_rem = rem.get("H").copied().unwrap_or(0) - 4 * mult_nh4;
+            if n_rem < 0 || h_rem < 0 {
+                continue;
+            }
+            if n_rem == 0 { rem.remove("N"); } else { rem.insert("N".into(), n_rem); }
+            if h_rem == 0 { rem.remove("H"); } else { rem.insert("H".into(), h_rem); }
+            if rem.is_empty() {
+                continue;
+            }
+            for an in ANIONS {
+                if rem.len() != an.counts.len() {
+                    continue;
+                }
+                let first_c = rem.get(an.counts[0].0).copied().unwrap_or(0);
+                if first_c <= 0 || first_c % an.counts[0].1 != 0 {
+                    continue;
+                }
+                let mult_an = first_c / an.counts[0].1;
+                if mult_an <= 0 || mult_an * an.charge + mult_nh4 != 0 {
+                    continue;
+                }
+                if an.counts.iter().all(|&(el, c)| rem.get(el).copied().unwrap_or(0) == c * mult_an) {
+                    let mut parts: Vec<String> = Vec::with_capacity((mult_nh4 + mult_an) as usize);
+                    for _ in 0..mult_nh4 { parts.push("[NH4+]".to_string()); }
+                    for _ in 0..mult_an { parts.push(an.smi.to_string()); }
+                    return Some(parts.join("."));
+                }
+            }
+        }
+    }
+
+    // Try single-cation salts (M_a (anion)_b) with exact charge neutrality
+    if total_atoms <= 32 {
+        for &(cat_el, charges) in cation_defs {
+            let cat_n = get_int(cat_el);
+            if cat_n <= 0 {
+                continue;
+            }
+            let rem: BTreeMap<String, i32> = elems
+                .iter()
+                .filter(|(k, _)| k.as_str() != cat_el)
+                .map(|(k, &v)| (k.clone(), v.round() as i32))
+                .collect();
+            if rem.is_empty() {
+                continue;
+            }
+            for &cz in charges {
+                let pos_charge = cat_n * cz;
+                for an in ANIONS {
+                    // Don't match anion containing same element as cation if that leaves ambiguity (e.g. FeO42- with Fe2+)
+                    if rem.len() != an.counts.len() {
+                        continue;
+                    }
+                    let first_c = rem.get(an.counts[0].0).copied().unwrap_or(0);
+                    if first_c <= 0 || first_c % an.counts[0].1 != 0 {
+                        continue;
+                    }
+                    let mult_an = first_c / an.counts[0].1;
+                    if mult_an <= 0 || mult_an * an.charge + pos_charge != 0 {
+                        continue;
+                    }
+                    if an.counts.iter().all(|&(el, c)| rem.get(el).copied().unwrap_or(0) == c * mult_an) {
+                        let cat_tok = if cz == 1 {
+                            format!("[{cat_el}+]")
+                        } else {
+                            format!("[{cat_el}+{cz}]")
+                        };
+                        let mut parts: Vec<String> = Vec::with_capacity((cat_n + mult_an) as usize);
+                        for _ in 0..cat_n { parts.push(cat_tok.clone()); }
+                        for _ in 0..mult_an { parts.push(an.smi.to_string()); }
+                        return Some(parts.join("."));
+                    }
+                }
+            }
+        }
+    }
+
+    // Try double salts like KAl(SO4)2 -> [K+].[Al+3].2[SO4-2]
+    if total_atoms <= 24 {
+        for &(c1_el, c1_qs) in cation_defs {
+            let n1 = get_int(c1_el);
+            if n1 <= 0 { continue; }
+            for &(c2_el, c2_qs) in cation_defs {
+                if c2_el <= c1_el { continue; }
+                let n2 = get_int(c2_el);
+                if n2 <= 0 { continue; }
+                let rem: BTreeMap<String, i32> = elems
+                    .iter()
+                    .filter(|(k, _)| k.as_str() != c1_el && k.as_str() != c2_el)
+                    .map(|(k, &v)| (k.clone(), v.round() as i32))
+                    .collect();
+                if rem.is_empty() { continue; }
+                for &q1 in c1_qs {
+                    for &q2 in c2_qs {
+                        let pos = n1 * q1 + n2 * q2;
+                        for an in ANIONS {
+                            if rem.len() != an.counts.len() { continue; }
+                            let fc = rem.get(an.counts[0].0).copied().unwrap_or(0);
+                            if fc <= 0 || fc % an.counts[0].1 != 0 { continue; }
+                            let ma = fc / an.counts[0].1;
+                            if ma <= 0 || ma * an.charge + pos != 0 { continue; }
+                            if an.counts.iter().all(|&(el, c)| rem.get(el).copied().unwrap_or(0) == c * ma) {
+                                let t1 = if q1 == 1 { format!("[{c1_el}+]") } else { format!("[{c1_el}+{q1}]") };
+                                let t2 = if q2 == 1 { format!("[{c2_el}+]") } else { format!("[{c2_el}+{q2}]") };
+                                let mut parts = Vec::new();
+                                for _ in 0..n1 { parts.push(t1.clone()); }
+                                for _ in 0..n2 { parts.push(t2.clone()); }
+                                for _ in 0..ma { parts.push(an.smi.to_string()); }
+                                return Some(parts.join("."));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn run_single_gem_pass(
+    reactant_elems: &[(String, BTreeMap<String, f64>, f64)],
+    pool: &[GemThermoSpecies],
+    temp_k: f64,
+    pressure_bar: f64,
+    is_aqueous: bool,
+    hno3_is_conc: bool,
+    hno3_is_dilute: bool,
+    allow_water_reservoir: bool,
+) -> Option<GemSolveResult> {
     let gas_p_corr = if (pressure_bar - 1.0).abs() > 1e-6 {
         R_KJ_MOL_K * temp_k * pressure_bar.ln()
     } else {
         0.0
     };
-
-    let mut reactant_elems: Vec<(String, BTreeMap<String, f64>, f64)> = Vec::new();
     let mut total_elements: BTreeMap<String, f64> = BTreeMap::new();
-    for r in &req.reactants {
-        let Some(elems) = parse_formula_elements(&r.formula) else {
-            continue;
-        };
-        let hill = hill_formula_from_elements(&elems);
-        let moles = if r.moles > 1e-6 { r.moles } else { 1.0 };
-        for (el, cnt) in &elems {
+    let mut max_r_moles = 1.0_f64;
+    for (_h, elems, moles) in reactant_elems {
+        max_r_moles = max_r_moles.max(*moles);
+        for (el, cnt) in elems {
             *total_elements.entry(el.clone()).or_insert(0.0) += cnt * moles;
         }
-        reactant_elems.push((hill, elems, moles));
     }
-
-    if reactant_elems.is_empty() || total_elements.is_empty() {
-        return GemSolveResult {
-            mode: "wasm_gem".to_string(),
-            reacted: false,
-            delta_g_kj: 0.0,
-            delta_h_kj: 0.0,
-            temp_k,
-            summary_zh: "未解析到有效无机反应物分子式".to_string(),
-            equation_text: String::new(),
-            products: Vec::new(),
-            spectator_formulas: Vec::new(),
-            missing_elements: Vec::new(),
-            diagnostics: Vec::new(),
-        };
+    let water_res_moles = if allow_water_reservoir {
+        (6.0 * max_r_moles).clamp(6.0, 24.0)
+    } else {
+        0.0
+    };
+    if allow_water_reservoir {
+        *total_elements.entry("H".to_string()).or_insert(0.0) += 2.0 * water_res_moles;
+        *total_elements.entry("O".to_string()).or_insert(0.0) += 1.0 * water_res_moles;
     }
 
     let elem_keys: Vec<String> = total_elements.keys().cloned().collect();
     let elem_set: HashSet<String> = elem_keys.iter().cloned().collect();
 
     let mut best_by_key: HashMap<(String, String), CandidateSp> = HashMap::new();
-    for sp in &req.species_pool {
+    for sp in pool {
         if temp_k < sp.t_min_k - 100.0 || temp_k > sp.t_max_k + 200.0 {
             continue;
         }
@@ -492,55 +864,121 @@ pub fn solve_inorganic_gem(req: &GemSolveRequest) -> GemSolveResult {
         let phase_norm = if is_gas { "gas" } else { "condensed" }.to_string();
         let g_kj = if is_gas { raw_g_kj + gas_p_corr } else { raw_g_kj };
         let key = (hill.clone(), phase_norm.clone());
-        let cand = CandidateSp {
-            formula_ascii: hill,
-            phase: phase_norm,
-            elements: elems,
-            h_kj,
-            g_kj,
-        };
+        let cand = CandidateSp { formula_ascii: hill, phase: phase_norm, elements: elems, h_kj, g_kj };
         match best_by_key.get(&key) {
-            None => {
-                best_by_key.insert(key, cand);
-            }
-            Some(prev) => {
-                if cand.g_kj < prev.g_kj {
-                    best_by_key.insert(key, cand);
-                }
-            }
+            None => { best_by_key.insert(key, cand); }
+            Some(prev) if cand.g_kj < prev.g_kj => { best_by_key.insert(key, cand); }
+            _ => {}
         }
     }
 
+    let reactant_hills: HashSet<&str> = reactant_elems.iter().map(|(h, _, _)| h.as_str()).collect();
     let mut candidates: Vec<CandidateSp> = best_by_key.into_values().collect();
-    candidates.sort_by(|a, b| {
-        a.formula_ascii
-            .cmp(&b.formula_ascii)
-            .then(a.phase.cmp(&b.phase))
-    });
 
-    // 前置元素列覆盖校验：缺失元素时优雅早退，绝不误报“原子守恒残差超限熔断”
+    // Aqueous hydrolysis exclusion: water-unstable solids/anhydrides cannot appear as products in water.
+    if is_aqueous {
+        candidates.retain(|sp| {
+            !is_water_unstable_product(&sp.formula_ascii) || (reactant_hills.contains(sp.formula_ascii.as_str()) && !allow_water_reservoir)
+        });
+    }
+
+    // Low-T kinetic product filters (mirrors src-tauri/src/inorganic_gem.rs — single general physics!)
+    if temp_k < 450.0 {
+        let has_hno3 = reactant_hills.contains("HNO3");
+        let has_h2so4 = reactant_hills.contains("H2O4S");
+        let has_h3po4 = candidates.iter().any(|sp| sp.formula_ascii == "H3O4P");
+        let has_reduced_n = reactant_elems.iter().any(|(h, elems, _)| {
+            h != "HNO3" && elems.contains_key("N") && (elems.contains_key("H") || !elems.contains_key("O"))
+        });
+        let has_nh3 = reactant_hills.contains("H3N") || reactant_hills.contains("NH3");
+        let has_nox = reactant_hills.contains("NO") || reactant_hills.contains("NO2") || reactant_hills.contains("N2O5");
+        let has_scn = reactant_hills.contains("CKNS") || reactant_hills.contains("CNNaS");
+        let has_strong_hal_ox = ["Cl2", "Br2", "F2", "O2"].iter().any(|x| reactant_hills.contains(x));
+        if has_nh3 && !has_strong_hal_ox {
+            candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "N2" | "N2O" | "HN3" | "NO" | "NO2" | "N2O3" | "N2O4" | "H2N2O2"));
+        } else if has_nox && !has_nh3 {
+            candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "N2" | "N2O" | "N2O4"));
+        }
+        if has_scn && !has_strong_hal_ox {
+            candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "N2" | "C" | "S" | "CH4" | "CO2" | "H2S" | "FeS2" | "ClH4N" | "H4N2O3"));
+        }
+        if has_hno3 || has_h2so4 {
+            candidates.retain(|sp| {
+                let f = sp.formula_ascii.as_str();
+                if has_h3po4 && matches!(f, "O10P4" | "P4O10" | "O5P2" | "P2O5" | "O6P4" | "P4O6") {
+                    return false;
+                }
+                if has_h2so4 && f == "H2S" {
+                    return false;
+                }
+                if has_hno3 && !has_reduced_n {
+                    if matches!(f, "N2" | "N2O" | "N2O4" | "H3N" | "NH3" | "H4N2O3" | "H2N2O2" | "CH4" | "CH5NO3" | "HN3" | "H8N2O4S" | "CHNO") {
+                        return false;
+                    }
+                    if hno3_is_conc && !hno3_is_dilute && f == "NO" {
+                        return false;
+                    }
+                    if hno3_is_dilute && !hno3_is_conc && f == "NO2" {
+                        return false;
+                    }
+                }
+                true
+            });
+        }
+        // When permanganate / chlorate oxidizes HCl at low T, don't generate perchlorate/chlorate/O2 artifacts
+        if (reactant_hills.contains("KMnO4") || reactant_hills.contains("ClKO3")) && reactant_hills.contains("ClH") {
+            let is_kmno4 = reactant_hills.contains("KMnO4");
+            candidates.retain(|sp| {
+                let f = sp.formula_ascii.as_str();
+                !matches!(f, "ClKO4" | "ClNaO4" | "ClHO4" | "O2") && !(is_kmno4 && matches!(f, "ClKO3" | "ClNaO3"))
+            });
+        }
+    }
+    // Prevent organic alkenes/alkynes from cracking into graphite + CH4 without O2 at sub-pyrolysis T
+    if temp_k < 800.0 && (reactant_hills.contains("C2H4") || reactant_hills.contains("C2H2")) && !reactant_hills.contains("O2") {
+        candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "C" | "CH4"));
+    }
+    if temp_k < 600.0 {
+        let has_strong_reductant = reactant_elems.iter().any(|(h, elems, _)| {
+            matches!(h.as_str(), "H2" | "CO" | "C" | "Al" | "Li" | "Na" | "K" | "Mg" | "Zn" | "AlH4Li" | "BH4Na" | "HNa" | "HLi")
+                || (elems.len() == 1 && matches!(elems.keys().next().map(|s| s.as_str()), Some("Al" | "Li" | "Na" | "K" | "Mg" | "Zn" | "C")))
+        });
+        if !has_strong_reductant {
+            let active_metals = ["Mn", "Fe", "Cr", "Al", "Ti", "V", "Zn", "Mg"];
+            candidates.retain(|sp| {
+                if sp.elements.len() == 1 {
+                    if let Some((el, &cnt)) = sp.elements.iter().next() {
+                        if (cnt - 1.0).abs() < 1e-6 && active_metals.contains(&el.as_str()) && !reactant_hills.contains(el.as_str()) {
+                            return false;
+                        }
+                    }
+                }
+                true
+            });
+        }
+    }
+
+    candidates.sort_by(|a, b| a.formula_ascii.cmp(&b.formula_ascii).then(a.phase.cmp(&b.phase)));
+
     let missing_elements: Vec<String> = elem_keys
         .iter()
         .filter(|el| !candidates.iter().any(|sp| sp.elements.get(*el).copied().unwrap_or(0.0) > 1e-9))
         .cloned()
         .collect();
     if !missing_elements.is_empty() {
-        return GemSolveResult {
+        return Some(GemSolveResult {
             mode: "wasm_gem".to_string(),
             reacted: false,
             delta_g_kj: 0.0,
             delta_h_kj: 0.0,
             temp_k,
-            summary_zh: format!(
-                "热力学库暂缺元素 {} 的标准物种数据，已跳过无机 GEM 求解",
-                missing_elements.join(" / ")
-            ),
+            summary_zh: format!("热力学库暂缺元素 {} 的标准物种数据，已跳过无机 GEM 求解", missing_elements.join(" / ")),
             equation_text: String::new(),
             products: Vec::new(),
             spectator_formulas: Vec::new(),
             missing_elements,
             diagnostics: vec!["请补充对应元素热力学基线或启用端侧自由能预测模型".to_string()],
-        };
+        });
     }
 
     let m = elem_keys.len();
@@ -553,101 +991,64 @@ pub fn solve_inorganic_gem(req: &GemSolveRequest) -> GemSolveResult {
     }
     let b_vec: Vec<f64> = elem_keys.iter().map(|el| total_elements[el]).collect();
     let c_vec: Vec<f64> = candidates.iter().map(|s| s.g_kj).collect();
-
-    let Some(opt_n) = solve_gem_lp_simplex(&a_mat, &b_vec, &c_vec) else {
-        return GemSolveResult {
-            mode: "wasm_gem".to_string(),
-            reacted: false,
-            delta_g_kj: 0.0,
-            delta_h_kj: 0.0,
-            temp_k,
-            summary_zh: "元素约束无可行的热力学相组合".to_string(),
-            equation_text: String::new(),
-            products: Vec::new(),
-            spectator_formulas: Vec::new(),
-            missing_elements: Vec::new(),
-            diagnostics: Vec::new(),
-        };
-    };
-
+    let opt_n = solve_gem_lp_simplex(&a_mat, &b_vec, &c_vec)?;
     for (i, &b_i) in b_vec.iter().enumerate() {
         let lhs: f64 = (0..n).map(|j| a_mat[i][j] * opt_n[j]).sum();
         if (lhs - b_i).abs() > 1e-4 {
-            return GemSolveResult {
-                mode: "wasm_gem".to_string(),
-                reacted: false,
-                delta_g_kj: 0.0,
-                delta_h_kj: 0.0,
-                temp_k,
-                summary_zh: "GEM 求解原子守恒残差超限，已熔断".to_string(),
-                equation_text: String::new(),
-                products: Vec::new(),
-                spectator_formulas: Vec::new(),
-                missing_elements: Vec::new(),
-                diagnostics: vec![format!("{} 残差 {:.4}", elem_keys[i], (lhs - b_i).abs())],
-            };
+            return None;
         }
     }
 
-    // 计算初始反应物基线自由能与焓
-    let mut r_total_g = 0.0;
-    let mut r_total_h = 0.0;
-    let mut all_r_found = true;
-    for (r_hill, _, moles) in &reactant_elems {
-        if let Some(sp) = candidates
+    let water_sp = candidates
+        .iter()
+        .filter(|c| c.formula_ascii == "H2O")
+        .min_by(|a, b| a.g_kj.partial_cmp(&b.g_kj).unwrap_or(std::cmp::Ordering::Equal));
+    let mut r_total_g = if allow_water_reservoir { water_sp.map(|w| w.g_kj * water_res_moles).unwrap_or(0.0) } else { 0.0 };
+    let mut r_total_h = if allow_water_reservoir { water_sp.map(|w| w.h_kj * water_res_moles).unwrap_or(0.0) } else { 0.0 };
+    let mut all_r_found = !allow_water_reservoir || water_sp.is_some();
+    for (r_hill, _, moles) in reactant_elems {
+        if let Some(sp) = pool
             .iter()
-            .filter(|c| &c.formula_ascii == r_hill)
-            .min_by(|a, b| a.g_kj.partial_cmp(&b.g_kj).unwrap_or(std::cmp::Ordering::Equal))
+            .filter_map(|s| {
+                let els = parse_formula_elements(&s.formula_ascii)?;
+                if hill_formula_from_elements(&els) != *r_hill { return None; }
+                let (h, g) = eval_third_law_kj(s.hf_298_kj, s.s_298_j, s.cp_298_j, temp_k);
+                let is_gas = s.phase.eq_ignore_ascii_case("gas") || s.phase.eq_ignore_ascii_case("g");
+                Some((h, if is_gas { g + gas_p_corr } else { g }))
+            })
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
         {
-            r_total_g += sp.g_kj * moles;
-            r_total_h += sp.h_kj * moles;
+            r_total_g += sp.1 * moles;
+            r_total_h += sp.0 * moles;
         } else {
             all_r_found = false;
         }
     }
-
-    let p_total_g: f64 = opt_n
-        .iter()
-        .enumerate()
-        .map(|(j, &m_j)| m_j * candidates[j].g_kj)
-        .sum();
-    let p_total_h: f64 = opt_n
-        .iter()
-        .enumerate()
-        .map(|(j, &m_j)| m_j * candidates[j].h_kj)
-        .sum();
-
-    let delta_g_kj = if all_r_found {
-        ((p_total_g - r_total_g) * 10.0).round() / 10.0
-    } else {
-        0.0
-    };
-    let delta_h_kj = if all_r_found {
-        ((p_total_h - r_total_h) * 10.0).round() / 10.0
-    } else {
-        0.0
-    };
+    let p_total_g: f64 = opt_n.iter().enumerate().map(|(j, &mj)| mj * candidates[j].g_kj).sum();
+    let p_total_h: f64 = opt_n.iter().enumerate().map(|(j, &mj)| mj * candidates[j].h_kj).sum();
+    let delta_g_kj = if all_r_found { ((p_total_g - r_total_g) * 10.0).round() / 10.0 } else { 0.0 };
+    let delta_h_kj = if all_r_found { ((p_total_h - r_total_h) * 10.0).round() / 10.0 } else { 0.0 };
 
     let mut r_map: BTreeMap<String, f64> = BTreeMap::new();
-    for (h, _, m_r) in &reactant_elems {
-        *r_map.entry(h.clone()).or_insert(0.0) += m_r;
+    for (h, _, mr) in reactant_elems {
+        *r_map.entry(h.clone()).or_insert(0.0) += mr;
+    }
+    if allow_water_reservoir && water_res_moles > 1e-4 {
+        *r_map.entry("H2O".to_string()).or_insert(0.0) += water_res_moles;
     }
 
     let mut net_r_map = r_map.clone();
     let mut net_products: Vec<GemProductEntry> = Vec::new();
     let mut spectators: Vec<String> = Vec::new();
-
-    for (j, &m_j) in opt_n.iter().enumerate() {
-        if m_j <= 1e-4 {
-            continue;
-        }
+    for (j, &mj) in opt_n.iter().enumerate() {
+        if mj <= 1e-4 { continue; }
         let sp = &candidates[j];
-        let mut net_m = m_j;
-        if let Some(r_m) = net_r_map.get_mut(&sp.formula_ascii) {
-            let cancel = (*r_m).min(net_m);
-            *r_m -= cancel;
+        let mut net_m = mj;
+        if let Some(rm) = net_r_map.get_mut(&sp.formula_ascii) {
+            let cancel = (*rm).min(net_m);
+            *rm -= cancel;
             net_m -= cancel;
-            if cancel > 1e-4 && net_m <= 1e-4 && *r_m <= 1e-4 {
+            if cancel > 1e-4 && net_m <= 1e-4 && *rm <= 1e-4 {
                 spectators.push(sp.formula_ascii.clone());
             }
         }
@@ -663,7 +1064,7 @@ pub fn solve_inorganic_gem(req: &GemSolveRequest) -> GemSolveResult {
 
     let reacted = !net_products.is_empty() && (!all_r_found || delta_g_kj < -0.5);
     if !reacted {
-        return GemSolveResult {
+        return Some(GemSolveResult {
             mode: "wasm_gem".to_string(),
             reacted: false,
             delta_g_kj,
@@ -675,38 +1076,140 @@ pub fn solve_inorganic_gem(req: &GemSolveRequest) -> GemSolveResult {
             spectator_formulas: spectators,
             missing_elements: Vec::new(),
             diagnostics: Vec::new(),
-        };
+        });
     }
 
-    let lhs_str = net_r_map
-        .iter()
-        .filter(|(_, v)| **v > 1e-4)
-        .map(|(f, &v)| format!("{}{}", fmt_coeff(v), f))
-        .collect::<Vec<_>>()
-        .join(" + ");
-    let rhs_str = net_products
-        .iter()
-        .map(|p| format!("{}{}", fmt_coeff(p.moles), p.formula))
-        .collect::<Vec<_>>()
-        .join(" + ");
+    let lhs_str = net_r_map.iter().filter(|(_, v)| **v > 1e-4).map(|(f, &v)| format!("{}{}", fmt_coeff(v), f)).collect::<Vec<_>>().join(" + ");
+    let rhs_str = net_products.iter().map(|p| format!("{}{}", fmt_coeff(p.moles), p.formula)).collect::<Vec<_>>().join(" + ");
     let eq = format!("{lhs_str} -> {rhs_str}");
-
-    GemSolveResult {
+    let water_tag = if allow_water_reservoir && net_r_map.get("H2O").copied().unwrap_or(0.0) > 1e-4 {
+        "（已自动偶联水相溶剂 H₂O）"
+    } else {
+        ""
+    };
+    Some(GemSolveResult {
         mode: "wasm_gem".to_string(),
         reacted: true,
         delta_g_kj,
         delta_h_kj,
         temp_k,
-        summary_zh: format!(
-            "离线 GEM 自由能最小化（{:.0} K）：ΔrG ≈ {delta_g_kj:+.1} kJ/mol，ΔrH ≈ {delta_h_kj:+.1} kJ/mol",
-            temp_k
-        ),
+        summary_zh: format!("离线 GEM 自由能最小化{water_tag}（{temp_k:.0} K）：ΔrG ≈ {delta_g_kj:+.1} kJ/mol，ΔrH ≈ {delta_h_kj:+.1} kJ/mol"),
         equation_text: eq,
         products: net_products,
         spectator_formulas: spectators,
         missing_elements: Vec::new(),
-        diagnostics: vec![format!("WASM/Rust GEM 同源线性规划求解（候选 {} 种）", n)],
+        diagnostics: vec![format!("WASM/Rust GEM 同源线性规划求解（候选 {} 种{}）", n, if allow_water_reservoir { "，含水相溶剂池" } else { "" })],
+    })
+}
+
+/// Solve an inorganic thermodynamic equilibrium problem using pure third-law GEM.
+pub fn solve_inorganic_gem(req: &GemSolveRequest) -> GemSolveResult {
+    let temp_k = req.temp_k.clamp(100.0, 6000.0);
+    let pressure_bar = req.pressure_bar.clamp(1e-4, 1e4);
+    let mut is_aqueous = matches!(req.solvent.trim().to_ascii_lowercase().as_str(), "water" | "aqueous" | "aq" | "h2o");
+    let mut hno3_is_conc = false;
+    let mut hno3_is_dilute = false;
+
+    let mut reactant_elems: Vec<(String, BTreeMap<String, f64>, f64)> = Vec::new();
+    let mut excess_flags: Vec<bool> = Vec::new();
+    for r in &req.reactants {
+        let t_low = r.title.to_lowercase();
+        if (r.formula == "HNO3" || t_low.contains("硝酸")) && (t_low.contains("浓") || t_low.contains("conc") || t_low.contains("发烟")) {
+            hno3_is_conc = true;
+        }
+        if (r.formula == "HNO3" || t_low.contains("硝酸")) && (t_low.contains("稀") || t_low.contains("dilute")) {
+            hno3_is_dilute = true;
+        }
+        let Some(elems) = parse_formula_elements(&r.formula) else {
+            continue;
+        };
+        let hill = hill_formula_from_elements(&elems);
+        let moles = if r.moles > 1e-6 { r.moles } else { 1.0 };
+        // Normalize hydrated HF(aq) (F.O / FH3O / H3OF) into HF + aqueous solvent flag
+        if hill == "FH3O" || hill == "H3OF" || (t_low.contains("氢氟酸") && elems.contains_key("O")) {
+            is_aqueous = true;
+            if let Some(hf_elems) = parse_formula_elements("HF") {
+                reactant_elems.push(("FH".to_string(), hf_elems, moles));
+                excess_flags.push(r.is_excess);
+            }
+            if let Some(w_elems) = parse_formula_elements("H2O") {
+                reactant_elems.push(("H2O".to_string(), w_elems, moles));
+                excess_flags.push(false);
+            }
+            continue;
+        }
+        if t_low.contains("水溶液") || t_low.contains("氢氟酸") || t_low.contains("盐酸") {
+            is_aqueous = true;
+        }
+        reactant_elems.push((hill, elems, moles));
+        excess_flags.push(r.is_excess);
     }
+
+    if reactant_elems.is_empty() {
+        return GemSolveResult {
+            mode: "wasm_gem".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: "未解析到有效无机反应物分子式".to_string(),
+            equation_text: String::new(),
+            products: Vec::new(),
+            spectator_formulas: Vec::new(),
+            missing_elements: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+    }
+
+    // Scale excess-marked reactants (e.g. HF(足量), HNO3(足量), NaOH(足量)) so complexation isn't starved
+    for (i, is_ex) in excess_flags.iter().enumerate() {
+        if *is_ex {
+            let f = reactant_elems[i].0.as_str();
+            let min_cap = match f {
+                "FH" | "HNO3" | "ClH" | "H2O4S" | "HNaO" | "HKO" => 6.0,
+                _ => 4.0,
+            };
+            if reactant_elems[i].2 < min_cap {
+                reactant_elems[i].2 = min_cap;
+            }
+        }
+    }
+
+    let has_water_reactant = reactant_elems.iter().any(|(h, _, _)| h == "H2O");
+    let dry_res = run_single_gem_pass(
+        &reactant_elems, &req.species_pool, temp_k, pressure_bar, is_aqueous, hno3_is_conc, hno3_is_dilute, false,
+    );
+
+    // Coupled aqueous solvent-reservoir GEM pass when solvent is water and H2O isn't already explicitly added
+    if is_aqueous && !has_water_reactant {
+        let dry_has_unstable = dry_res
+            .as_ref()
+            .map(|r| r.products.iter().any(|p| is_water_unstable_product(&p.formula)))
+            .unwrap_or(false);
+        if let Some(aq_res) = run_single_gem_pass(
+            &reactant_elems, &req.species_pool, temp_k, pressure_bar, true, hno3_is_conc, hno3_is_dilute, true,
+        ) {
+            let aq_ok = aq_res.reacted && aq_res.missing_elements.is_empty();
+            let dry_dg = dry_res.as_ref().filter(|r| r.reacted).map(|r| r.delta_g_kj).unwrap_or(0.0);
+            if aq_ok && (dry_has_unstable || dry_res.as_ref().map(|r| !r.reacted).unwrap_or(true) || aq_res.delta_g_kj < dry_dg - 1.0) {
+                return aq_res;
+            }
+        }
+    }
+
+    dry_res.unwrap_or_else(|| GemSolveResult {
+        mode: "wasm_gem".to_string(),
+        reacted: false,
+        delta_g_kj: 0.0,
+        delta_h_kj: 0.0,
+        temp_k,
+        summary_zh: "元素约束无可行的热力学相组合".to_string(),
+        equation_text: String::new(),
+        products: Vec::new(),
+        spectator_formulas: Vec::new(),
+        missing_elements: Vec::new(),
+        diagnostics: Vec::new(),
+    })
 }
 
 /// Jenkins–Glasser Volume-Based Thermodynamics (VBT) 离子描述：
@@ -1011,5 +1514,56 @@ mod tests {
         assert_eq!(s20.formula_ascii, "B12Cl12S20");
         assert!(s20.formula_unit_volume_nm3 > s19.formula_unit_volume_nm3);
         assert!(s20.u_pot_kj > 1200.0 && s20.u_pot_kj < 2000.0);
+    }
+
+    #[test]
+    fn test_synthesize_inorganic_smiles_general() {
+        let cases = [
+            ("Na2SiO3", "[Na+].[Na+].[O-][Si](=O)[O-]"),
+            ("Na2O3Si", "[Na+].[Na+].[O-][Si](=O)[O-]"),
+            ("Fe(NO3)3", "[Fe+3].[O-][N+](=O)[O-].[O-][N+](=O)[O-].[O-][N+](=O)[O-]"),
+            ("FeN3O9", "[Fe+3].[O-][N+](=O)[O-].[O-][N+](=O)[O-].[O-][N+](=O)[O-]"),
+            ("NaAlO2", "[Na+].[O-][Al]=O"),
+            ("AlNaO2", "[Na+].[O-][Al]=O"),
+            ("H2SiF6", "[H+].[H+].F[Si-2](F)(F)(F)(F)F"),
+            ("F6H2Si", "[H+].[H+].F[Si-2](F)(F)(F)(F)F"),
+            ("Fe3O4", "[Fe+2].[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[O-2]"),
+            ("Na2S2O3", "[Na+].[Na+].[O-]S(=O)(=S)[O-]"),
+            ("Fe(OH)3", "O[Fe](O)O"),
+            ("FeH3O3", "O[Fe](O)O"),
+            ("Na2ZnO2", "[Na+].[Na+].[O-][Zn][O-]"),
+            ("Al2(SO4)3", "[Al+3].[Al+3].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-]"),
+        ];
+        for (f, expected) in cases {
+            assert_eq!(synthesize_inorganic_smiles(f).as_deref(), Some(expected), "formula={f}");
+        }
+    }
+
+    #[test]
+    fn test_aqueous_gem_couples_water_and_excludes_nah() {
+        let mut pool = sample_pool();
+        pool.extend([
+            GemThermoSpecies { formula_ascii: "Si".into(), phase: "c".into(), hf_298_kj: 0.0, s_298_j: 18.8, cp_298_j: 20.0, t_min_k: 200.0, t_max_k: 3000.0 },
+            GemThermoSpecies { formula_ascii: "HNaO".into(), phase: "c".into(), hf_298_kj: -425.6, s_298_j: 64.5, cp_298_j: 59.5, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "H2O".into(), phase: "c".into(), hf_298_kj: -285.8, s_298_j: 69.9, cp_298_j: 75.3, t_min_k: 200.0, t_max_k: 600.0 },
+            GemThermoSpecies { formula_ascii: "H2".into(), phase: "g".into(), hf_298_kj: 0.0, s_298_j: 130.7, cp_298_j: 28.8, t_min_k: 200.0, t_max_k: 6000.0 },
+            GemThermoSpecies { formula_ascii: "Na2O3Si".into(), phase: "c".into(), hf_298_kj: -1561.4, s_298_j: 113.8, cp_298_j: 111.8, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "HNa".into(), phase: "c".into(), hf_298_kj: -56.4, s_298_j: 40.0, cp_298_j: 36.4, t_min_k: 200.0, t_max_k: 1500.0 },
+            GemThermoSpecies { formula_ascii: "O2Si".into(), phase: "c".into(), hf_298_kj: -910.7, s_298_j: 41.5, cp_298_j: 44.4, t_min_k: 200.0, t_max_k: 3000.0 },
+        ]);
+        let res = solve_inorganic_gem(&GemSolveRequest {
+            reactants: vec![
+                GemReactantInput { formula: "Si".into(), moles: 1.0, title: "硅".into(), is_excess: false },
+                GemReactantInput { formula: "NaOH".into(), moles: 2.0, title: "氢氧化钠".into(), is_excess: false },
+            ],
+            temp_k: 298.15,
+            pressure_bar: 1.0,
+            solvent: "water".into(),
+            species_pool: pool,
+        });
+        assert!(res.reacted, "Si + NaOH in water should react: {:?}", res);
+        assert!(res.products.iter().any(|p| p.formula == "Na2O3Si"), "missing Na2SiO3: {:?}", res.products);
+        assert!(res.products.iter().any(|p| p.formula == "H2"), "missing H2: {:?}", res.products);
+        assert!(!res.products.iter().any(|p| p.formula == "HNa"), "must NEVER emit NaH in water: {:?}", res.products);
     }
 }

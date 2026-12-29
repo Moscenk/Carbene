@@ -1,7 +1,7 @@
 # Carbene v1.5.0 Frozen OOD Benchmark Digest
 
-- Timestamp: `2026-12-28T18:41:18.410Z`
-- Version: `v1.5.0` (`6b81872`)
+- Timestamp: `2026-12-29T03:34:46.023Z`
+- Version: `v1.5.0` (`bb68221`)
 - Overall: **95.3%** (123/129)
 - **dev**: **96.9%** (63/65)
 - **frozen-ood**: **93.8%** (60/64)

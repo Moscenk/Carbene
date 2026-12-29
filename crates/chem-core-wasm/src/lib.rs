@@ -18,7 +18,8 @@ use chem_core::{
     compute_eht_mo_grid, format_mo_grid_as_cube, pack_mo_grid_f32, solve_eht_orbitals,
     solve_reaction_kinetics_ode, ConditionMapRequest, KineticsOdeRequest,
     all_ghs_profiles, classify_mixture_pool, evaluate_ghs_hazards, predict_redox_cell,
-    query_ksp_table, query_pka_anchors, query_standard_potentials, MixtureClassifyRequest,
+    query_ksp_table, query_pka_anchors, query_standard_potentials, synthesize_inorganic_smiles,
+    MixtureClassifyRequest,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -633,4 +634,10 @@ pub fn query_ksp_table_json(query: &str) -> Result<String, JsValue> {
 #[wasm_bindgen]
 pub fn query_pka_anchors_json(query: &str) -> Result<String, JsValue> {
     serde_json::to_string(&query_pka_anchors(query)).map_err(to_js_err)
+}
+
+/// 纯 Rust 通用无机物价态与 Lewis 拓扑 SMILES 合成器（绝不输出裸自由基原子堆）。
+#[wasm_bindgen]
+pub fn synthesize_inorganic_smiles_str(formula: &str) -> String {
+    synthesize_inorganic_smiles(formula).unwrap_or_default()
 }

@@ -28,6 +28,7 @@ import { getSubstanceCardProfiles } from '../kernel/substanceCards';
 import type { ChemGraph } from '../kernel/types';
 import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { useUiLocale } from '../i18n/ui';
 import { SubstanceMacroVisual } from './SubstanceMacroVisual';
 import { useImeSearchQuery } from './useImeSearchQuery';
 
@@ -52,6 +53,7 @@ function computePreviewViewBox(graph: ChemGraph): string {
 }
 
 export const EncyclopediaModal: React.FC = () => {
+  const uiLocale = useUiLocale();
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
   const setShowQuickAddModal = useWorkspaceStore((s) => s.setShowQuickAddModal);
   const encyclopediaModalTab = useWorkspaceStore((s) => s.encyclopediaModalTab);
@@ -485,12 +487,14 @@ export const EncyclopediaModal: React.FC = () => {
                       ) : (
                         <span className="cb-pill-success px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">精选</span>
                       )}
-                      <span className="truncate">{item.nameZh}</span>
+                      <span className="truncate" data-i18n-skip={uiLocale === 'en' && !item.nameEn ? 'true' : undefined}>
+                        {uiLocale === 'en' ? (item.nameEn || item.nameZh) : item.nameZh}
+                      </span>
                     </span>
                     <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent shrink-0">{item.formula}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-0.5">
-                    <span className="truncate">{item.nameEn}</span>
+                    <span className="truncate">{uiLocale === 'en' ? (item.category || item.formula) : item.nameEn}</span>
                     <span className="font-mono shrink-0">{item.cas ? `CAS ${item.cas}` : '—'}</span>
                   </div>
                 </button>
@@ -519,8 +523,12 @@ export const EncyclopediaModal: React.FC = () => {
               <>
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-base font-bold text-slate-100">{active.nameZh}</h3>
-                    <div className="text-slate-400 text-xs">{active.nameEn}</div>
+                    <h3 className="text-base font-bold text-slate-100" data-i18n-skip={uiLocale === 'en' && !active.nameEn ? 'true' : undefined}>
+                      {uiLocale === 'en' ? (active.nameEn || active.nameZh) : active.nameZh}
+                    </h3>
+                    <div className="text-slate-400 text-xs" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>
+                      {uiLocale === 'en' ? (active.formula || active.nameEn) : active.nameEn}
+                    </div>
                     <div className="flex flex-wrap items-center gap-2 mt-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
                       <span className="px-2 py-0.5 rounded bg-slate-800 cb-text-accent">
                         CAS: {active.cas || '未收录'}
@@ -610,17 +618,17 @@ export const EncyclopediaModal: React.FC = () => {
                           <div className="flex items-center justify-between gap-1">
                             <span className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-warn">
                               <FlaskConical className="w-3.5 h-3.5" />
-                              宏观卡片 · 实验室形态
+                              {uiLocale === 'en' ? 'Macro Card · Lab Appearance' : '宏观卡片 · 实验室形态'}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>
                               {cardProfiles.macro.stateLabel}
                             </span>
                           </div>
                           <SubstanceMacroVisual macro={cardProfiles.macro} formula={active.formula} />
-                          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 leading-relaxed">
+                          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 leading-relaxed" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>
                             {cardProfiles.macro.sceneCaption}
                           </div>
-                          <div className="space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 border-t border-slate-800 pt-1.5">
+                          <div className="space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 border-t border-slate-800 pt-1.5" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>
                             <div><span className="text-slate-400">气味：</span>{cardProfiles.macro.odor}</div>
                             <div><span className="text-slate-400">空气/水行为：</span>{cardProfiles.macro.airWaterBehavior}</div>
                             <div><span className="text-slate-400">储存规范：</span>{cardProfiles.macro.storage}</div>
@@ -636,7 +644,7 @@ export const EncyclopediaModal: React.FC = () => {
                           <div className="flex items-center justify-between gap-1">
                             <span className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold cb-text-accent">
                               <Atom className="w-3.5 h-3.5" />
-                              微观卡片 · 分子与电子结构
+                              {uiLocale === 'en' ? 'Micro Card · Molecular & Electronic' : '微观卡片 · 分子与电子结构'}
                             </span>
                             <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300">
                               MW {active.mw}
@@ -668,7 +676,7 @@ export const EncyclopediaModal: React.FC = () => {
                               </div>
                             )}
                           </div>
-                          <div className="space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 border-t border-slate-800 pt-1.5">
+                          <div className="space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 border-t border-slate-800 pt-1.5" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>
                             <div><span className="text-slate-400">空间构型：</span>{cardProfiles.micro.geometry}</div>
                             <div><span className="text-slate-400">轨道杂化：</span>{cardProfiles.micro.hybridization}</div>
                             <div><span className="text-slate-400">极性特征：</span>{cardProfiles.micro.polarity}</div>
@@ -683,19 +691,19 @@ export const EncyclopediaModal: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono">
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">分子式 / MW</div>
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">{uiLocale === 'en' ? 'Formula / MW' : '分子式 / MW'}</div>
                     <div className="text-slate-100 mt-0.5">
                       {active.formula} · {active.mw}
                     </div>
                   </div>
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">熔点 / 沸点</div>
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">{uiLocale === 'en' ? 'MP / BP' : '熔点 / 沸点'}</div>
                     <div className="text-slate-100 mt-0.5">
                       {active.mpC} / {active.bpC}
                     </div>
                   </div>
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">密度 / pKa</div>
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">{uiLocale === 'en' ? 'Density / pKa' : '密度 / pKa'}</div>
                     <div className="text-slate-100 mt-0.5">
                       {active.density}
                       {active.pka && active.pka.trim() !== '—' ? ` · pKa ${active.pka}` : ''}
@@ -712,8 +720,8 @@ export const EncyclopediaModal: React.FC = () => {
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200">典型化学用途</div>
-                  <div className="text-slate-300 leading-relaxed">{active.typicalUses}</div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200">{uiLocale === 'en' ? 'Typical Chemical Uses' : '典型化学用途'}</div>
+                  <div className="text-slate-300 leading-relaxed" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>{active.typicalUses}</div>
                 </div>
 
                 <div className="p-2.5 rounded-lg cb-bg-danger-soft border cb-border-danger-soft space-y-1.5">
@@ -739,7 +747,7 @@ export const EncyclopediaModal: React.FC = () => {
                       </span>
                     ))}
                   </div>
-                  <div className="text-slate-200 leading-relaxed">{active.safetyTips}</div>
+                  <div className="text-slate-200 leading-relaxed" data-i18n-skip={uiLocale === 'en' ? 'true' : undefined}>{active.safetyTips}</div>
                 </div>
               </>
             ) : null}

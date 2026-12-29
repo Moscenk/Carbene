@@ -178,7 +178,7 @@ export function buildCondensedFormula(graph: ChemGraph): string {
             if (seen.has(id)) return '';
             seen.add(id);
             const a = atomMap.get(id)!;
-            const sym = elementByNum(a.atomic_num).symbol;
+            const sym = a.superatom_label || elementByNum(a.atomic_num).symbol;
             const kids = heavyAdj(id).filter((n) => n.to !== fromId && !seen.has(n.to));
             // 识别 -COOH
             if (a.atomic_num === 6 && kids.length === 2) {
@@ -276,7 +276,7 @@ export function buildCondensedFormula(graph: ChemGraph): string {
     const emitNode = (u: number, p: number): string => {
       emitted.add(u);
       const a = atomMap.get(u)!;
-      const sym = elementByNum(a.atomic_num).symbol;
+      const sym = a.superatom_label || elementByNum(a.atomic_num).symbol;
       const closures = (ringClosures.get(u) ?? []).join('');
       const base = `${sym}${subH(hCount(u))}${closures}`;
       const kids = heavyAdj(u).filter(
@@ -338,7 +338,7 @@ export function buildCondensedFormula(graph: ChemGraph): string {
 
   const formatSubtree = (id: number, fromId: number): string => {
     const a = atomMap.get(id)!;
-    const sym = elementByNum(a.atomic_num).symbol;
+    const sym = a.superatom_label || elementByNum(a.atomic_num).symbol;
     const kids = heavyAdj(id).filter((n) => n.to !== fromId);
     const base = `${sym}${subH(hCount(id))}`;
     if (kids.length === 0) return base;
@@ -353,7 +353,7 @@ export function buildCondensedFormula(graph: ChemGraph): string {
   for (let i = 0; i < spine.length; i++) {
     const id = spine[i];
     const a = atomMap.get(id)!;
-    const sym = elementByNum(a.atomic_num).symbol;
+    const sym = a.superatom_label || elementByNum(a.atomic_num).symbol;
     const nextId = i + 1 < spine.length ? spine[i + 1] : null;
     const prevId = i > 0 ? spine[i - 1] : null;
 
@@ -514,7 +514,7 @@ function graphHasRing(graph: ChemGraph): boolean {
 export function formatCardFormulaSubscript(
   graph: ChemGraph,
   mode: CardFormulaMode,
-  superatomLabelOverride?: { standaloneLabel?: string | null; counts?: Array<{ label: string; count: number }> } | null
+  superatomLabelOverride?: { standaloneLabel?: string | null; contractedGraph?: ChemGraph | null } | null
 ): string {
   if (!graph?.atoms?.length) return '';
   // 亚原子粒子在全部三种模式下统一返回规范符号（如 e⁻ / e⁺ / p⁺ / n / γ / νₑ / ν̄ₑ），绝不重复叠加上标或返回空串
@@ -527,16 +527,21 @@ export function formatCardFormulaSubscript(
   if (mode === 'molecular') {
     return formatDisplayFormulaSubscript(graph);
   }
-  // 仅 condensed 模式允许使用 IUPAC GR-2.3 超原子缩写（绝不影响分子式/实验式）
+  // 仅 condensed 模式允许使用 IUPAC GR-2.3 超原子缩写（绝不影响分子式/实验式，且彻底摒弃 [OMe·Me] 拼接）
   if (superatomLabelOverride?.standaloneLabel) {
     return superatomLabelOverride.standaloneLabel;
   }
-  if (superatomLabelOverride?.counts && superatomLabelOverride.counts.length > 0 && graphHasRing(graph)) {
-    const base = formatDisplayFormulaSubscript(graph);
-    const abbrSum = superatomLabelOverride.counts
-      .map((c) => (c.count > 1 ? `(${c.label})${c.count}` : c.label))
-      .join('·');
-    return `${base} [${formatFormulaSubscript(abbrSum)}]`;
+  if (superatomLabelOverride?.contractedGraph && !graphHasRing(superatomLabelOverride.contractedGraph)) {
+    const cg = superatomLabelOverride.contractedGraph;
+    const netQ = graph.atoms.reduce((acc, a) => acc + (a.formal_charge || 0), 0);
+    const base = formatFormulaSubscript(buildCondensedFormula(cg));
+    if (netQ !== 0) {
+      const abs = Math.abs(Math.round(netQ));
+      const sign = netQ > 0 ? '⁺' : '⁻';
+      const sup = abs === 1 ? sign : `${String(abs).replace(/[0-9]/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)] ?? d)}${sign}`;
+      return `${base}${sup}`;
+    }
+    return base;
   }
   // 含环分子若直接把 SMILES 环闭合编号（如 CH1=CHCH=CHCH21）转成下标会变成 CH₂₁ 乱码；
   // 因此含环体系统一显示规范分子式（如 C₅H₆、C₁₀H₁₆、C₂₆H₁₆），无环链状分子保留结构简式。
