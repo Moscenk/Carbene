@@ -14724,11 +14724,18 @@ async function runAsyncArchitectureTests() {
     });
   }
 
-  // ===== 回归测试 #206（v1.5.0）：Πₘⁿ 严格水平居中与系数空格间距 =====
+  // ===== 回归测试 #206（v1.5.0 / v1.6.0）：Πₘⁿ 严格水平居中与系数紧致间距（右对齐贴合 Π） =====
   try {
     const msSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'editor2d', 'MoleculeSvg.tsx'), 'utf8');
-    if (!msSrc.includes('const countGap = measureArialTextWidth(\' \', fontSize);')) {
-      throw new Error('Missing clean space countGap between coefficient and Π');
+    if (!msSrc.includes('const countGap = fontSize * 0.1 + swMain * 0.5;')) {
+      throw new Error('Missing standardized thin countGap (0.1*F + 0.5*swMain) between coefficient and Π');
+    }
+    if (!msSrc.includes('x={piX - m.countGap}') || !msSrc.includes('textAnchor="end"')) {
+      throw new Error('Coefficient must right-align to (piX - m.countGap) to prevent sticking or oversized gaps on multi-digit counts');
+    }
+    const { measureArialTextWidth } = await import('../src/editor2d/geometry');
+    if (!(measureArialTextWidth(' ', 14) < measureArialTextWidth('4', 14))) {
+      throw new Error(`Expected space width < digit "4" width, got space=${measureArialTextWidth(' ', 14)} vs digit=${measureArialTextWidth('4', 14)}`);
     }
     if (!msSrc.includes('molAllMinX + molAllMaxX) * 0.5')) {
       throw new Error('below-system Π anchorX must use full rendered molecule horizontal midpoint');
@@ -14738,13 +14745,13 @@ async function runAsyncArchitectureTests() {
       throw new Error('Missing non-overlapping bottom-full pill placement for missing reactant alert');
     }
     results.push({
-      name: '回归测试 #206：Π 严格水平居中 + 系数空格间距 + 反应物不全提示不遮挡',
+      name: '回归测试 #206：Π 严格水平居中 + 系数紧致右对齐间距 + 反应物不全提示不遮挡',
       ok: true,
-      detail: 'countGap=OK | midpointAnchor=OK | bottomFullPill=OK',
+      detail: `countGap=0.1F+0.5sw | rightAligned=OK | spaceW=${measureArialTextWidth(' ', 14).toFixed(2)} | midpointAnchor=OK | bottomFullPill=OK`,
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #206：Π 严格水平居中 + 系数空格间距 + 反应物不全提示不遮挡',
+      name: '回归测试 #206：Π 严格水平居中 + 系数紧致右对齐间距 + 反应物不全提示不遮挡',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

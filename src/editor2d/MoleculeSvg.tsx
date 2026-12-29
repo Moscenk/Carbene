@@ -517,11 +517,11 @@ function computeMoleculeVisualBoundsUncached(
         const piW = measureArialTextWidth('H', estPiF);
         const idxGap = swMain * 0.5;
         const plusW = measureArialTextWidth(' + ', estPiF);
-        const spaceW = measureArialTextWidth(' ', estPiF);
+        const countGap = estPiF * 0.1 + swMain * 0.5;
         let inkW = 0;
         terms.forEach((t, ti) => {
           if (ti > 0) inkW += plusW;
-          if (t.count > 1) inkW += measureArialTextWidth(String(t.count), estPiF) + spaceW;
+          if (t.count > 1) inkW += String(t.count).length * (estPiF * 0.6) + swMain + countGap;
           const idxW = Math.max(
             measureArialTextWidth(String(t.centers), idxF),
             measureArialTextWidth(String(t.piElectrons), idxF)
@@ -3419,7 +3419,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           const piW = measureArialTextWidth('H', fontSize);
           const idxGap = swMain * 0.5;
           const plusW = measureArialTextWidth(' + ', fontSize);
-          const countGap = measureArialTextWidth(' ', fontSize);
+          const countGap = fontSize * 0.1 + swMain * 0.5;
           const parts: Array<{
             countStr: string;
             countW: number;
@@ -3432,7 +3432,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           terms.forEach((t, ti) => {
             if (ti > 0) inkW += plusW;
             const countStr = t.count > 1 ? String(t.count) : '';
-            const countW = countStr ? measureArialTextWidth(countStr, fontSize) + countGap : 0;
+            const countW = countStr ? countStr.length * (fontSize * 0.6) + swMain + countGap : 0;
             const mStr = String(t.centers);
             const nStr = String(t.piElectrons);
             const idxW = Math.max(
@@ -3851,9 +3851,9 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                         )}
                         {part.countStr && (
                           <text
-                            x={partX}
+                            x={piX - m.countGap}
                             y={baseY}
-                            textAnchor="start"
+                            textAnchor="end"
                             fill={piColor}
                             fontSize={it.fontSize}
                             fontWeight={ATOM_FONT_WEIGHT}
