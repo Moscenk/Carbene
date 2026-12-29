@@ -1010,38 +1010,30 @@ export function generateOfflineIupacName(
     return identifyOfflineInorganicName(graph) ?? computeSummary(graph).formula;
   }
 
-  const hasOHOnCarbon = (cid: number) =>
-    (adj.get(cid) ?? []).some((n) => {
-      const nb = atomMap.get(n.to);
-      if (!nb || nb.atomic_num !== 8 || n.order !== 1) return false;
-      const oHeavyDeg = (adj.get(nb.id) ?? []).length;
-      return oHeavyDeg === 1;
-    });
-  const hasDblOOnCarbon = (cid: number) =>
-    (adj.get(cid) ?? []).some((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8);
+  const isCarbonAtom = (cid: number) => atomMap.get(cid)?.atomic_num === 6;
+  const hasOHOnCarbon = (cid: number) => isCarbonAtom(cid) && (adj.get(cid) ?? []).some((n) => {
+    const nb = atomMap.get(n.to);
+    return Boolean(nb && nb.atomic_num === 8 && n.order === 1 && (nb.formal_charge ?? 0) === 0 && (adj.get(nb.id) ?? []).length === 1);
+  });
+  const hasDblOOnCarbon = (cid: number) => isCarbonAtom(cid) && (adj.get(cid) ?? []).some((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8);
   const getEsterBridgeO = (cid: number): number | null => {
-    if (!hasDblOOnCarbon(cid) || hasOHOnCarbon(cid)) return null;
+    if (!isCarbonAtom(cid) || !hasDblOOnCarbon(cid) || hasOHOnCarbon(cid)) return null;
     for (const n of adj.get(cid) ?? []) {
       const nb = atomMap.get(n.to);
       if (n.order === 1 && nb?.atomic_num === 8) {
         const oOther = (adj.get(nb.id) ?? []).filter((x) => x.to !== cid);
-        if (oOther.length === 1 && atomMap.get(oOther[0].to)?.atomic_num === 6) {
-          return nb.id;
-        }
+        if (oOther.length === 1 && atomMap.get(oOther[0].to)?.atomic_num === 6) return nb.id;
       }
     }
     return null;
   };
-  const hasAmideOnCarbon = (cid: number) =>
-    hasDblOOnCarbon(cid) &&
-    (adj.get(cid) ?? []).some((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 7);
-  const hasNitrileOnCarbon = (cid: number) =>
-    (adj.get(cid) ?? []).some((n) => n.order === 3 && atomMap.get(n.to)?.atomic_num === 7);
-  const hasAmineOnCarbon = (cid: number) =>
-    (adj.get(cid) ?? []).some((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 7 && (adj.get(n.to) ?? []).length === 1);
+  const hasAmideOnCarbon = (cid: number) => isCarbonAtom(cid) && hasDblOOnCarbon(cid) && (adj.get(cid) ?? []).some((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 7);
+  const hasNitrileOnCarbon = (cid: number) => isCarbonAtom(cid) && (adj.get(cid) ?? []).some((n) => n.order === 3 && atomMap.get(n.to)?.atomic_num === 7);
+  const hasAmineOnCarbon = (cid: number) => isCarbonAtom(cid) && (adj.get(cid) ?? []).some((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 7 && (adj.get(n.to) ?? []).length === 1);
 
   // IUPAC 优先序：10=-COOH, 8=-COOR, 6=-CONR2, 5=-CN, 4=-CHO, 3=C=O, 2=-OH, 1=-NH2
   const carbonFgRank = (cid: number): number => {
+    if (!isCarbonAtom(cid)) return 0;
     const dblO = hasDblOOnCarbon(cid);
     const oh = hasOHOnCarbon(cid);
     if (dblO && oh) return 10; // -COOH
@@ -1081,18 +1073,13 @@ export function generateOfflineIupacName(
       if (het?.atomic_num === 9) return 'fluorobenzene';
       if (het?.atomic_num === 53) return 'iodobenzene';
     }
-    // 苯环母体（含 benzoic acid / benzaldehyde / phenol / aniline / substituted benzene）
+    const nitroExts = bzRing.filter((id) => (adj.get(id) ?? []).some((n) => !bzSet.has(n.to) && atomMap.get(n.to)?.atomic_num === 7 && (adj.get(n.to) ?? []).filter((m) => atomMap.get(m.to)?.atomic_num === 8).length >= 2));
     const isSimpleSubstitutedBenzene = atoms.every(
       (a) =>
         bzSet.has(a.id) ||
         (adj.get(a.id) ?? []).some((n) => bzSet.has(n.to)) ||
-        acidExts.some((rid) =>
-          (adj.get(rid) ?? []).some(
-            (n) =>
-              n.to === a.id ||
-              (adj.get(n.to) ?? []).some((m) => m.to === a.id)
-          )
-        )
+        acidExts.some((rid) => (adj.get(rid) ?? []).some((n) => n.to === a.id || (adj.get(n.to) ?? []).some((m) => m.to === a.id))) ||
+        nitroExts.some((rid) => (adj.get(rid) ?? []).some((n) => atomMap.get(n.to)?.atomic_num === 7 && (adj.get(n.to) ?? []).some((m) => m.to === a.id && atomMap.get(m.to)?.atomic_num === 8)))
     );
     if (isSimpleSubstitutedBenzene) {
       const hasRingAcid = acidExts.length === 1;

@@ -991,12 +991,12 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
       ).toFixed(1);
       return (
         <div className="space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="font-semibold text-slate-100 text-xs">
+          <div className="flex flex-wrap items-start justify-between gap-1.5">
+            <div className="min-w-[160px] flex-1">
+              <div className="font-semibold text-slate-100 text-xs leading-snug">
                 {selectedKbEntry.nameZh} ({selectedKbEntry.nameEn})
               </div>
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-accent mt-0.5 break-all">
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-accent mt-0.5 break-words">
                 {selectedKbEntry.typicalReagents}
                 {selectedKbEntry.smirks ? ` · SMIRKS: ${selectedKbEntry.smirks}` : ''}
               </div>
@@ -1060,11 +1060,11 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
 
           {activeKbStep && (
             <div className="p-2.5 rounded-lg bg-slate-950/90 border border-slate-800 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))]">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="font-semibold text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] min-w-[140px] flex-1">
                   步骤 {safeStepIdx + 1}：{activeKbStep.title}
                 </span>
-                <span className="px-1.5 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                <span className="px-1.5 py-0.5 rounded cb-bg-accent-soft cb-text-accent font-mono text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
                   {activeKbStep.arrowSummary}
                 </span>
               </div>
@@ -1088,14 +1088,14 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
 
     return (
       <div className="space-y-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="font-semibold text-slate-100 text-xs">{activeEntry.titleZh}</div>
-            <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-accent mt-0.5">
+        <div className="flex flex-wrap items-start justify-between gap-1.5">
+          <div className="min-w-[160px] flex-1">
+            <div className="font-semibold text-slate-100 text-xs leading-snug">{activeEntry.titleZh}</div>
+            <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono cb-text-accent mt-0.5 break-words">
               {activeEntry.equationSummary}
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
             <button
               type="button"
               onClick={() => {
@@ -1113,12 +1113,12 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                   },
                 });
               }}
-              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200"
+              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 whitespace-nowrap"
               title="收藏此机理图谱（独立保存至收藏夹）"
             >
               收藏图谱
             </button>
-            <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-warn shrink-0">
+            <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] cb-text-warn">
               {activeEntry.electronKindLabel}
             </span>
           </div>

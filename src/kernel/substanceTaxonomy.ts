@@ -452,8 +452,9 @@ function classifyRolesAndSubs(
   const isSaltName = /盐$|氢钠|氢钾|氢钙|氢铵/.test(entry.nameZh.trim());
 
   // 1. 溶剂
-  if (entry.category === '溶剂' || /极性质子溶剂|极性非质子溶剂|非极性溶剂|常用溶剂|有机溶剂/.test(uses)) {
-    if (/极性质子|甲醇|乙醇|异丙醇|水|乙酸|甲酸|乙二醇|丙三醇|正丁醇|叔丁醇/.test(full)) {
+  const isWaterSolvent = /^(?:纯水|去离子水|蒸馏水|超纯水|重水|水)$/.test(entry.nameZh.trim()) || /^(?:water|deionized\s+water|distilled\s+water|heavy\s+water)$/i.test(entry.nameEn.trim()) || normalizeAsciiFormula(entry.formula) === 'H2O';
+  if (entry.category === '溶剂' || isWaterSolvent || /极性质子溶剂|极性非质子溶剂|非极性溶剂|常用溶剂|有机溶剂|通用溶剂/.test(uses)) {
+    if (isWaterSolvent || /极性质子|甲醇|乙醇|异丙醇|水|乙酸|甲酸|乙二醇|丙三醇|正丁醇|叔丁醇/.test(full)) {
       addRole('溶剂', '极性质子');
     } else if (/极性非质子|DMSO|DMF|DMAc|NMP|乙腈|丙酮|THF|四氢呋喃|乙酸乙酯|二氧六环|硝基甲烷|碳酸丙烯酯/.test(full)) {
       addRole('溶剂', '极性非质子');

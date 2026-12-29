@@ -15,6 +15,7 @@ import {
 import { isStrictElementalSubstance } from './substanceTaxonomy';
 import type { MediumState } from './types';
 import { searchSpeciesRegistry } from './speciesRegistry';
+import { PERIODIC_ELEMENTAL_SUBSTANCES, WATER_SOLVENT_ENTRY } from '../data/periodicElementSubstances';
 
 export type SubstanceCategory =
   | '溶剂'
@@ -62,7 +63,8 @@ export const SUBSTANCE_CATEGORIES: SubstanceCategory[] = [
 ];
 
 export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
-  // ===== 1. 常用溶剂 (14) =====
+  // ===== 1. 常用溶剂 (15) =====
+  WATER_SOLVENT_ENTRY,
   {
     id: 'dmso',
     nameZh: '二甲基亚砜',
@@ -2260,6 +2262,7 @@ export function getAllSubstances(): SubstanceEntry[] {
     if (casKey && !isVariant) seenCas.add(casKey);
   };
   for (const s of BUILTIN_SUBSTANCES) addUnique(s, false);
+  for (const s of PERIODIC_ELEMENTAL_SUBSTANCES) addUnique(s, false);
   for (const s of extendedSubstances) addUnique(s, true);
   for (const s of extraSubstances) addUnique(s, false);
   return Array.from(map.values());
@@ -2449,7 +2452,7 @@ const GAS_NAME_ZH_RE =
   /^(?:氢气|氦气|氮气|氧气|氟气|氖气|氯气|氩气|氪气|氙气|臭氧|一氧化碳|二氧化碳|一氧化氮|二氧化氮|一氧化二氮|笑气|二氧化硫|硫化氢|氨气|甲烷|乙烷|乙烯|乙炔|丙烷|丙烯|丁烷|光气|磷化氢|硅烷|乙硼烷|六氟化硫)$/;
 
 const PURE_ELEMENT_FORMULA_RE =
-  /^(?:Li|Be|B|C|Na|Mg|Al|Si|P|P4|S|S8|K|Ca|Sc|Ti|V|Cr|Mn|Fe|Co|Ni|Cu|Zn|Ga|Ge|As|Se|Br2|Rb|Sr|Y|Zr|Nb|Mo|Ru|Rh|Pd|Ag|Cd|In|Sn|Sb|Te|I2|Cs|Ba|La|Ce|W|Re|Os|Ir|Pt|Au|Hg|Tl|Pb|Bi|U)$/;
+  /^(?:H2|He|Li|Be|B|C|N2|O2|F2|Ne|Na|Mg|Al|Si|P|P4|S|S8|Cl2|Ar|K|Ca|Sc|Ti|V|Cr|Mn|Fe|Co|Ni|Cu|Zn|Ga|Ge|As|Se|Br2|Kr|Rb|Sr|Y|Zr|Nb|Mo|Tc|Ru|Rh|Pd|Ag|Cd|In|Sn|Sb|Te|I2|Xe|Cs|Ba|La|Ce|Pr|Nd|Pm|Sm|Eu|Gd|Tb|Dy|Ho|Er|Tm|Yb|Lu|Hf|Ta|W|Re|Os|Ir|Pt|Au|Hg|Tl|Pb|Bi|Po|At|Rn|Fr|Ra|Ac|Th|Pa|U|Np|Pu|Am|Cm|Bk|Cf|Es|Fm|Md|No|Lr|Rf|Db|Sg|Bh|Hs|Mt|Ds|Rg|Cn|Nh|Fl|Mc|Lv|Ts|Og)$/;
 
 function normalizeSubstanceCategory(
   raw: string,
@@ -2460,6 +2463,8 @@ function normalizeSubstanceCategory(
   const formulaPlain = (hint?.formula || '')
     .replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (d) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(d)))
     .trim();
+
+  if (formulaPlain === 'H2O' || /^(?:纯水|去离子水|蒸馏水|超纯水|重水|水)$/.test(cleanZh) || /^(?:water|deionized\s+water|distilled\s+water|heavy\s+water)$/i.test(cleanEn)) return '溶剂';
 
   // 1. 强化学分类优先：常见无机酸碱 + 常见有机酸碱统一归入「常见酸碱」
   if (

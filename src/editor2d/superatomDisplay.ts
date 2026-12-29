@@ -183,7 +183,8 @@ export function contractGraphForSuperatomsDisplay(
     adj.get(b.to)?.push(b.from);
   }
 
-  rep.hits.forEach((hit, idx) => {
+  // 第一遍先汇总全部被收缩原子（含显式 H），用于识别“两个超原子直接相连”的场景
+  rep.hits.forEach((hit) => {
     for (const id of hit.groupAtomIds) {
       removedIds.add(id);
       for (const nb of adj.get(id) ?? []) {
@@ -191,6 +192,9 @@ export function contractGraphForSuperatomsDisplay(
         if (na && na.atomic_num === 1) removedIds.add(nb);
       }
     }
+  });
+
+  rep.hits.forEach((hit, idx) => {
     const anchor = atomMap.get(hit.anchorAtomId);
     const root = atomMap.get(hit.rootAtomId);
     if (!anchor || !root) return;
@@ -199,10 +203,16 @@ export function contractGraphForSuperatomsDisplay(
     const dist = Math.hypot(dx, dy);
     const ux = dist > 1e-3 ? dx / dist : 1;
     const uy = dist > 1e-3 ? dy / dist : 0;
-    const placed: [number, number] = [
-      anchor.pos_2d[0] + ux * avgBL,
-      anchor.pos_2d[1] + uy * avgBL,
-    ];
+    const anchorAlsoContracted = removedIds.has(hit.anchorAtomId);
+    const placed: [number, number] = anchorAlsoContracted
+      ? [
+          (anchor.pos_2d[0] + root.pos_2d[0]) * 0.5 + ux * Math.max(avgBL, 46) * 0.65,
+          (anchor.pos_2d[1] + root.pos_2d[1]) * 0.5 + uy * Math.max(avgBL, 46) * 0.65,
+        ]
+      : [
+          anchor.pos_2d[0] + ux * avgBL,
+          anchor.pos_2d[1] + uy * avgBL,
+        ];
     // 严格遵守 IUPAC GR-2.3 连接方向：左侧标签翻转（MeO— / O₂N— / TfO—），右侧保持正常（—OMe / —NO₂ / —OTf）
     const label = dx < -4 ? hit.leftLabel : hit.displayLabel;
     const vid = nextIdStart + idx;
@@ -234,6 +244,12 @@ export function contractGraphForSuperatomsDisplay(
     } else if (fRem && !tRem) {
       const vid = rootToVirtual.get(b.from);
       if (vid !== undefined) newBonds.push({ ...b, from: vid });
+    } else if (fRem && tRem) {
+      const vFrom = rootToVirtual.get(b.from);
+      const vTo = rootToVirtual.get(b.to);
+      if (vFrom !== undefined && vTo !== undefined && vFrom !== vTo) {
+        newBonds.push({ ...b, from: vFrom, to: vTo });
+      }
     }
   }
 

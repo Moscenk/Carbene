@@ -726,6 +726,11 @@ pub fn detect_contractible_groups_v2(
                 if opts.expand_aromatic && def.is_aromatic {
                     continue;
                 }
+                // 智能模式下，若芳环本身已占全分子重原子数 >= 50%（如硝基苯、苯甲腈、苯甲醚、苯酚等单取代苯），
+                // 芳环是主母体而非悬挂基团，禁止缩成 Ph
+                if def.is_aromatic && sub.len() * 2 >= heavy_count {
+                    continue;
+                }
                 // 简单烷基 Me/Et：在智能模式下仅当连接在杂原子/金属上或立体楔形/虚线键上时才显式标出
                 if matches!(def.abbr, "Me" | "Et") && !anchor_is_hetero_or_metal && bond.stereo == crate::graph::BondStereo::None {
                     continue;
@@ -767,19 +772,32 @@ pub fn detect_contractible_groups_v2(
 
     // 贪心选取互不重叠的最大基团（如 Boc/Cbz/Ts/OTf/Bz/Bn/Ph 优先于内部嵌套的 tBu/Me）
     raw_hits.sort_by(|a, b| b.group_atom_ids.len().cmp(&a.group_atom_ids.len()));
+    let heavy_id_set: HashSet<u32> = graph
+        .atoms
+        .iter()
+        .filter(|a| a.atomic_num > 1)
+        .map(|a| a.id)
+        .collect();
     let mut used_atoms: HashSet<u32> = HashSet::new();
+    let mut used_heavy_count: usize = 0;
     let mut chosen: Vec<ContractibleGroupHit> = Vec::new();
     for h in raw_hits {
         if h.group_atom_ids.iter().any(|id| used_atoms.contains(id)) {
             continue;
         }
-        // 在 smart 模式下确保至少保留一个有效锚点原子且不要把简单小分子过度缩写（如乙烷 Me-Me）
+        let hit_heavy_count = h.group_atom_ids.iter().filter(|id| heavy_id_set.contains(id)).count();
+        // 在 smart 模式下确保至少保留一个未收缩的骨架重原子，绝不允许吞掉 100% 重原子
+        if !aggressive && used_heavy_count + hit_heavy_count >= heavy_count {
+            continue;
+        }
+        // 在 smart 模式下不要把简单小分子过度缩写（如乙烷 Me-Me）
         if !aggressive && heavy_count < 8 && h.group_atom_ids.len() == 1 && h.abbr == "Me" {
             continue;
         }
         for id in &h.group_atom_ids {
             used_atoms.insert(*id);
         }
+        used_heavy_count += hit_heavy_count;
         chosen.push(h);
     }
 
