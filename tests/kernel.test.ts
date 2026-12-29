@@ -7096,10 +7096,10 @@ async function runAsyncArchitectureTests() {
       edWeb.label !== 'Web Demo' ||
       edLite.label !== 'Desktop Lite' ||
       edStd.label !== 'Desktop Standard' ||
-      edExt.label !== 'Desktop Extended' ||
+      edExt.label !== 'Desktop Full' ||
       edMobLite.label !== 'Mobile Lite' ||
       edMobStd.label !== 'Mobile Standard' ||
-      edMobExt.label !== 'Mobile Extended' ||
+      edMobExt.label !== 'Mobile Full' ||
       !edStd.tooltip.includes('库容量') ||
       !edStd.tooltip.includes('本地模型') ||
       edStd.tooltip.includes('xTB')
@@ -7107,13 +7107,13 @@ async function runAsyncArchitectureTests() {
       throw new Error(`Unexpected edition labels: ${edWeb.label}, ${edLite.label}, ${edStd.label}, ${edExt.label}, ${edMobLite.label}, ${edMobStd.label}, ${edMobExt.label}`);
     }
     results.push({
-      name: '回归测试 #98：Web Demo 与 Desktop/Mobile Lite/Standard/Extended 版本分级实时更新',
+      name: '回归测试 #98：Web Demo 与 Desktop/Mobile Lite/Standard/Full 版本分级实时更新',
       ok: true,
       detail: `web=${edWeb.label} | desktop=${edLite.label}/${edStd.label}/${edExt.label} | mobile=${edMobLite.label}/${edMobStd.label}/${edMobExt.label}`,
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #98：Web Demo 与 Desktop Lite/Standard/Extended 版本分级随补充包实时更新',
+      name: '回归测试 #98：Web Demo 与 Desktop Lite/Standard/Full 版本分级随补充包实时更新',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
