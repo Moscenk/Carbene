@@ -28,7 +28,7 @@ pnpm install
 
 # 2. 提交 PR 前请确保全部门禁通过
 pnpm exec tsc --noEmit
-pnpm test                 # 29+ 项化学内核/立体化学/2D 避碰/机理锚点测试 + 459 组主题对比度门禁
+pnpm test                 # 230 项化学内核/立体化学/2D 避碰/机理锚点测试 + 459 组主题对比度门禁 + 架构护栏
 cargo test --workspace    # Rust chem-core 与 Tauri SQLite FTS5 单元测试
 
 # 3. 本地开发运行
@@ -73,7 +73,7 @@ Signed-off-by: Your Name <you@example.com>
 
 **不要为每次提交都发版**。只有构成「一次可描述的改进」时才升版本号；一天内连续发多个 MINOR 版本通常说明改动应合并为一次发布。
 
-版本号统一用脚本修改，**禁止手改**（共 6 处需同步，手改必漏）：
+版本号统一用脚本修改，**禁止手改**（共 7 处需同步，手改必漏）：
 
 ```bash
 pnpm version:show      # 查看当前版本
@@ -82,11 +82,11 @@ pnpm version:minor     # 有显著新功能
 pnpm version:major     # 里程碑
 
 # 或直接指定
-node scripts/bump-version.mjs 0.4.2
+node scripts/bump-version.mjs 1.6.0
 ```
 
 脚本会同步 `package.json`、workspace `Cargo.toml`、`src-tauri/Cargo.toml`、
-`src-tauri/tauri.conf.json`、`src/kernel/kernelBridge.ts` 的版本兜底值与 `public/sw.js`
+`src-tauri/tauri.conf.json`、`src/kernel/kernelBridge.ts` 的版本兜底值、`public/sw.js` 与 `SECURITY.md` 版本支持表
 （`crates/*` 继承 workspace 版本，无需单独改）。
 
 发版时 tag 注释会被自动写入 Release 说明，请写清「新增 / 修复」两段。
@@ -99,7 +99,7 @@ node scripts/bump-version.mjs 0.4.2
 - **拒绝静默降级**：无法完成的量子/构象计算或查库必须明确提示原因，严禁把未优化或错误的几何结构伪装成有效结果。
 - **可复现的数值断言**：对化学内核（`crates/chem-core/` 或 `src/kernel/`）、2D 渲染几何或机理图谱（`src/kernel/mechanismVisualAtlas.ts`）的改动，请补充实际数值/几何断言测试。
 - **严禁提交私有密钥或大体积外部二进制**：本地运行数据（`data/` 下的 `config.json`、`substances.sqlite`、`xtb.exe`、`orca` 等）均属于本机便携数据，切勿纳入 Git。
-- **诚实的文档**：凡涉及外部引擎（xTB / ORCA / OpenBabel）、可选 Python 模型或联网回退（PubChem / LLM API），文档中必须如实写明边界。
+- **诚实的文档**：凡涉及外部引擎（xTB / ORCA / OpenBabel）、本地 ONNX 模型权重或联网回退（PubChem / LLM API），文档中必须如实写明边界。
 
 ---
 
@@ -177,7 +177,7 @@ This project uses semantic versioning `MAJOR.MINOR.PATCH`:
 
 **Do not cut a release for every commit.** Bump only when you have one describable improvement. Several MINOR releases in a single day usually means those changes should have shipped together.
 
-Always change the version with the script, **never by hand** (six files must stay in sync, so manual edits will drift):
+Always change the version with the script, **never by hand** (seven files must stay in sync, so manual edits will drift):
 
 ```bash
 pnpm version:show      # current version
@@ -186,11 +186,11 @@ pnpm version:minor     # significant new features
 pnpm version:major     # milestone
 
 # or set it explicitly
-node scripts/bump-version.mjs 0.4.2
+node scripts/bump-version.mjs 1.6.0
 ```
 
 The script updates `package.json`, the workspace `Cargo.toml`, `src-tauri/Cargo.toml`,
-`src-tauri/tauri.conf.json`, the fallback in `src/kernel/kernelBridge.ts`, and `public/sw.js`
+`src-tauri/tauri.conf.json`, the fallback in `src/kernel/kernelBridge.ts`, `public/sw.js`, and the `SECURITY.md` support table
 (`crates/*` inherit the workspace version).
 
 The tag annotation becomes the release notes automatically, so write both
@@ -203,7 +203,7 @@ The tag annotation becomes the release notes automatically, so write both
   but wrong geometry (for example an unoptimized conformer presented as 3D) is treated as a bug.
 - **Reproducible assertions.** Changes to `crates/chem-core/`, `src/kernel/`, 2D layout, or `src/kernel/mechanismVisualAtlas.ts` (semantic anchors) should include tests asserting real values and invariants.
 - **No secrets or local runtime binaries.** Keep `data/` (`config.json`, `substances.sqlite`, `xtb`, `orca`, etc.) strictly out of commits.
-- **Honest documentation.** If a feature needs an external engine, a Python package, or an API key,
+- **Honest documentation.** If a feature needs an external engine, downloadable ONNX model weights, or an API key,
   the README must say so plainly.
 
 ### Reporting bugs

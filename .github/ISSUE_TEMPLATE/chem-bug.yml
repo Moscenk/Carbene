@@ -48,8 +48,9 @@ body:
     attributes:
       label: 运行环境
       options:
-        - Windows 便携版 (.exe)
-        - GitHub Pages 在线试玩版 (浏览器)
-        - macOS / Linux 源码构建
+        - Windows 便携版 / 安装版 (Lite / Standard / Full)
+        - Cloudflare Pages 在线试玩版 (carbene.pages.dev)
+        - Android ARM64 APK
+        - macOS / Linux 安装包或源码构建
     validations:
       required: false

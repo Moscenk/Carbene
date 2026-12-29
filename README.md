@@ -112,15 +112,15 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v1.5.0 现代简洁架构：二层整栏页签工作区、chem-core SCC-EHT/d轨道/Wiberg/ADCR/Klopman-Salem v3/reference_db/mixture 内核、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
+![Carbene v1.6.0 现代简洁架构：二层整栏页签工作区、chem-core SCC-EHT/d轨道/Wiberg/ADCR/Klopman-Salem v3/reference_db/mixture/speciation 内核、31+1 ONNX 矩阵与 56.7 万物质库](docs/assets/editions-architecture-v100.png)
 
-![Carbene v1.5.0 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
+![Carbene v1.6.0 核化学实验室：AME2020/SEMF 全步衰变链（含 ¹⁹²Ir 与 γ 光子产物）、解析 Bateman 动力学曲线、Q 值/阈值配平、亚原子粒子独立 3D 球与画布分子同位素标记/嬗变双向联动](docs/assets/screenshot-nuclear-lab.png)
 
-![Carbene v1.5.0 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.6.0 暖白工作台：对称极简顶栏、1.0 px 默认细线宽与 0.10L̄ 紧凑多键、三图标布局切换与二层整栏+页签工作区](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.5.0 2D 高配位排布、0.10L̄ 紧凑多键、IUPAC GR-2.3 超原子缩写与纯实线内切圆弧大 π 键（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.6.0 2D 高配位排布、0.10L̄ 紧凑多键、IUPAC GR-2.3 超原子缩写与纯实线内切圆弧大 π 键（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、H₂SO₄、SF₆、IF₇、C₆₀、萘 Clar 迁移箭头）](docs/assets/screenshot-2d-coordination-v100.png)
 
-![Carbene v1.5.0 新特性展板：广义 Clar、统一底部 kΠₘⁿ 合并标注（二茂铁 2 Π₅⁶ / 六螺烯 Π₂₆²⁶）、Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、开放锯齿离域链 Π₇⁶ 与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
+![Carbene v1.6.0 新特性展板：广义 Clar、统一底部 kΠₘⁿ 合并标注（二茂铁 2 Π₅⁶ / 六螺烯 Π₂₆²⁶）、Clar 开壳双自由基（齐齐巴宾烃 / 并七苯）、开放锯齿离域链 Π₇⁶ 与 ³⁵Cl⁻ 8e 紧凑成对孤对电子](docs/assets/screenshot-clar-deloc-v100.png)
 
 <details>
 <summary><strong>展开查看全量 54 分子大 π 体系核验组图（3 张 6×3 高清展板，54 / 54 PASS）</strong></summary>
@@ -575,11 +575,11 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 | 功能 | 开箱可用？ | 说明 |
 |---|---|---|
-| 2D 绘图（碳链/弯箭头/304+模板）、3D、波谱、25+189 机理图谱、ELN/矢量导出 | ✅ **开箱即用** | 零配置，全程离线 |
+| 2D 绘图（碳链/弯箭头/304+模板）、3D、波谱、50+189 机理图谱、ELN/矢量导出 | ✅ **开箱即用** | 零配置，全程离线 |
 | Tier 0 极速化学百科与快速加料（10,000+ 条） | ✅ **开箱即用** | 内置精选库，优先 `< 2 ms` 内存检索；未命中可联网查 PubChem |
 | Tier 1 全量离线核心库 v2.0.0（567,468 条物质 + 12 张参考表） | 🔘 **Standard/Full 直带** | Standard 与 Full 便携包及 NSIS 标准版直接附带于 `data/kb/`；Lite 版可在化学百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip`（自动 SHA-256 校验） |
 | 本地 ONNX 模型矩阵（16 / 24 / 32 模型） | ✅ **分档预置 / 🔘 引擎中心一键下载** | Lite 预置 16 模型（`< 50 MB`）、Standard 预置 24 模型、Full 预置全部 32 模型；所有模型外置于 `sidecar/models/`，支持在「引擎」中心按档位批量或单模型一键下载，纯 Rust `ort` 推理零 Python 依赖 |
-| 离线正向反应大模型（ReactionT5v2 INT8 ONNX） | 🔘 **Full 预置 / 一键安装（152 MB）** | Full 版开箱即用；其它版本在顶栏「引擎」中心点击一键下载模型权重，**由 Rust 原生 `ort` + `tokenizers` 直接加载 `onnxruntime.dll` 推理**（彻底零 Python / PyTorch 依赖，CPU 约 `0.33 秒`/次） |
+| 离线正向反应大模型（ReactionT5v2 INT8 ONNX） | 🔘 **Full 预置 / 一键安装（192 MB）** | Full 版开箱即用；其它版本在顶栏「引擎」中心点击一键下载模型权重，**由 Rust 原生 `ort` + `tokenizers` 直接加载 `onnxruntime.dll` 推理**（彻底零 Python / PyTorch 依赖，CPU 约 `0.33 秒`/次） |
 | GFN2-xTB 构象优化 / 福井热图 / 频率动画 | 🔘 **Full 预置 / 一键安装** | Full 版预置在 `sidecar/xtb/`；其它版本在顶栏「引擎」中心一键下载安装 |
 | OpenBabel / ORCA DFT 直跑 | ⚠️ **需自备** | 引擎中心填写可执行文件路径或放入 `data/binaries/`（ORCA 因授权协议限制不可再分发） |
 | AI 副驾驶 | ⚠️ **需自备模型** | 填写自己的 Gemini / DeepSeek / OpenAI 兼容 API，或本地 Ollama / vLLM 地址 |
@@ -624,12 +624,30 @@ Carbene is an open-source, **local-first desktop chemistry workbench** built wit
 
 Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` bundling 16 lightweight local ONNX models with `< 50 MB` footprint, `portable-standard.zip` default with 24 ONNX models + the full 567k `carbene_core.sqlite`, and `portable-full.zip` bundling 32 models including `ReactionT5v2 INT8 ONNX` & `Physchem-GNN-v2` + `GFN2-xTB` powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
 
-### What's New in v1.3.2
+### What's New in v1.6.0
+
+- **Dual Licensing Readiness (`AGPL-3.0 + Commercial`)**: Adds bilingual [CLA.md](CLA.md) (contributors keep copyright while granting AGPL-3.0 and commercial sublicensing rights), updates [CONTRIBUTING.md](CONTRIBUTING.md) to `CLA + DCO`, introduces automated dependency license auditing (`scripts/audit-licenses.mjs`, `pnpm run audit:licenses` — **0 GPL/AGPL/NC/SA** across 90 npm and 422 cached Cargo deps), publishes the data/model decoupling manifest ([docs/LICENSE_COMPLIANCE_AUDIT.md](docs/LICENSE_COMPLIANCE_AUDIT.md)), and refreshes [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+- **Pure-Rust Layer 0 Speciation & Layer 1 Physical Paradigm Routing (`crates/chem-core/src/speciation.rs`)**: Adds Nernst water stability windows (`WaterStabilityWindow`), aqueous equilibrium hints (`hydrolysis_window`, `ksp_precipitation` linked to `reference_db::lookup_ksp`, `complexation_log_beta`), and automatic 6-paradigm physical routing.
+- **General Macrocycle Aromaticity, 3D Macrocycle Planarity & OCL Kekulé Repair**: Pure graph-theoretic 2-core discovery of `11–26`-membered conjugated macrocycles (`[18]annulene` `Π₁₈¹⁸`, porphine `Π₁₆¹⁸`, TAPP `Π₁₆¹⁸ + 4Π₆⁶` with symmetric localized outer `C_β=C_β` double bonds), smooth inset 2D/3D macrocycle π rings, hidden `(E)/(Z)` badges on aromatic bonds, alternating augmenting-path Kekulé repair for OpenChemLib lowercase aromatic macrocycles, and 2D→3D macrocycle `E/Z` + planarity preservation.
+- **Desktop & Mobile UX Polish**: Cross-category instant search in Settings, contextual floating micro-toolbar on selected canvas cards, `>= 40×40 px` touch targets on coarse-pointer mobile devices, `Lite / Standard / Full` edition naming, orange radical/TS styling without double brackets, `K₄[Fe(CN)₆]` stoichiometry subscript fix, BINAP regular-polygon reconstruction, and **`230 / 230` TS** + **`111 / 111` Rust `chem-core`** tests passing.
+
+<details>
+<summary><strong>v1.4.2–v1.5.2 Highlights</strong></summary>
+
+- **v1.5.0–v1.5.2**: Pure-Rust reference database (`83` electrode potentials, `57` UN GHS profiles, `48` `Ksp`, `40` `pKa`), SCC-EHT with 3d/4d/5d transition-metal d orbitals & Löwdin Wiberg bond orders, ADCR reaction exploration workbench, unified single-source `chem-core::gem` (`143`-LOC desktop adapter), zero-masking geometric 2D bond clipping, 6-stop aromaticity display slider (`Original / Kekulé / Robinson / Thiele / Clar / Clar+`), `[7]Acene` open-shell Clar localized double bonds, V2000 `M  ISO` isotope round-trip, `100%` EN/ZH bilingual UI (`0 leaks`), `bench:pdf 100.0% (121/121)`, and `bench:v150 95.3% (123/129)` (`FPR=0`, `ECE=0.0198`).
+- **v1.4.2**: Zero-blur vector canvas zooming, 5-category independent Favorites library with atomic `data/favorites.json` backup, 4-role multi-component mixture reaction engine, and `bench:v140 100.0% (92/92)`.
+
+</details>
+
+<details>
+<summary><strong>v1.3.2 Highlights</strong></summary>
 
 - **Unified Bottom `kΠₘⁿ + ...` Summary & Strict Whole-Molecule Monocyclic Gate**: Uses the whole-molecule heavy-atom covalent Euler ring count $R = E - V + C$ (`molRingCount`) to govern label placement—only strictly monocyclic molecules/ions (`molRingCount === 1`) with a single inside-ring $\pi$ system (benzene/pyridine/chlorobenzene `Π₆⁶`, pyrrole/furan/thiophene/`Cp⁻` `Π₅⁶`, cyclopropenyl `Π₃²`, tropylium `Π₇⁶`) render inside the ring. All other multi-ring, fused, bridged, single-bond-linked, metallocene, substituted-aromatic (`benzoate`, `nitrobenzene`), acyclic, and multi-component species merge into a single `below-system` expression sorted by `(centers DESC, piElectrons DESC)` with identical terms folded as `kΠₘⁿ` (omitting `k` when `k === 1`) and joined by ` + ` (e.g. fluoranthene `Π₁₀¹⁰ + Π₆⁶`, biphenyl/biphenylene/fluorene `2Π₆⁶`, terphenyl `3Π₆⁶`, ferrocene `2Π₅⁶`, benzoate/nitrobenzene `Π₆⁶ + Π₃⁴`, benzo[a]pyrene `Π₂₀²⁰`). `MoleculeSvg` bounding-box measurement and SVG layout now render vertically stacked superscripts/subscripts on every term.
 - **Generalized Clar Rule Across Heterocycles**: Prioritizes vertex-disjoint 6π sextet coverage by `6-membered carbocycle > 6-membered heterocycle > 5-membered heterocycle` (e.g. indole/benzofuran/benzothiophene/purine `Π₉¹⁰` draw the circle in the 6-ring and keep localized double bonds in the 5-ring; carbazole `Π₁₃¹⁴` places circles on the two outer benzene rings), while retaining continuous outer perimeter arcs for non-6π `4n+2` perimeters such as azulene (`Π₁₀¹⁰`).
 - **Rigorous Acyclic Conjugation & 3D Coplanarity Gate**: Supports symmetric heteroatom-mixed odd-center delocalization (such as `acac⁻` `Π₅⁶`) while keeping asymmetric single-carbonyl enolates (`C=C-O⁻`), amides (`CH₃CONH₂`), and neutral even-center polyenes (butadiene, hexatriene) strictly localized per IUPAC GR-6.5; breaks conjugation whenever valid 3D coordinates exhibit a four-atom torsion deviation `> 40°` from planarity.
 - **54-Molecule Audit & Refreshed v1.3.2 Visuals**: Verified **`54 / 54 PASS`** across all $\pi$-system categories with three 6×3 showcase boards embedded in `docs/assets/`, regenerated the `v1.3.2` architecture diagram and all 15 README screenshots, and confirmed **`187 / 187` TS** and **`61 / 61` Rust `chem-core`** tests passing.
+
+</details>
 
 <details>
 <summary><strong>What's New in v1.3.1</strong></summary>
@@ -925,7 +943,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 | Tier 0 fast compound picker & encyclopedia (`10,035` curated + `97` mixtures) | ✅ **Ready** | Built in (`< 2 ms` priority fast path, 3-dimension Chinese taxonomy); falls back to PubChem online |
 | Tier 1 Core offline DB v2.0.0 (`567,468` compounds + 12 reference tables) | 🔘 **Standard / Full** | Bundled in `portable-standard.zip`, `portable-full.zip` and NSIS Standard; Lite can import `carbene-tier1-core-v2.0.0.zip` (SHA-256 verified) |
 | Local ONNX Model Matrix (16 / 24 / 32 models) | ✅ **Tier-bundled / 🔘 One-click in Engine Center** | Lite bundles 16 models (`< 50 MB`), Standard 24, Full all 32; stored externally in `sidecar/models/` with tier batch and per-model one-click downloads (pure Rust `ort`, zero Python) |
-| Offline forward reaction model (`ReactionT5v2 INT8 ONNX`) | 🔘 **Full / One click (`152 MB`)** | Pre-bundled in Full; other editions download model weights in Engine Center and run **natively in Rust via `ort` + `tokenizers` + `onnxruntime.dll`** (`0.33 s`/prediction on CPU, zero Python/PyTorch) |
+| Offline forward reaction model (`ReactionT5v2 INT8 ONNX`) | 🔘 **Full / One click (`192 MB`)** | Pre-bundled in Full; other editions download model weights in Engine Center and run **natively in Rust via `ort` + `tokenizers` + `onnxruntime.dll`** (`0.33 s`/prediction on CPU, zero Python/PyTorch) |
 | GFN2-xTB optimization / `--alpb` / Fukui heatmaps / vibrations | 🔘 **Full / One click** | Pre-bundled in Full (`sidecar/xtb/`); other editions one-click install in Engine Center |
 | OpenBabel / ORCA DFT | ⚠️ **Bring your own** | Set binary path in Engine Center or place inside `data/binaries/` (ORCA license prohibits redistribution) |
 | AI Copilot | ⚠️ **Bring your own model** | Configure Gemini / DeepSeek / OpenAI-compatible API or local Ollama / vLLM |

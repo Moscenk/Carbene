@@ -1,6 +1,6 @@
 # Third-Party Licenses
 
-Carbene itself is licensed under the **GNU Affero General Public License v3.0** (see [COPYING](COPYING)).
+Carbene itself is dual-licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [COPYING](COPYING)) and a **Commercial / OEM / Enterprise License** (see [README.md](README.md) & [CLA.md](CLA.md)).
 This document acknowledges the third-party components the project builds on, and the optional
 external engines it can drive. Each component remains under its own license.
 
