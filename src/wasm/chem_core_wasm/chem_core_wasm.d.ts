@@ -25,17 +25,17 @@ export function batch_smarts_match_json(graphs_json: string, smarts: string): st
  */
 export function solve_inorganic_gem_json(req_json: string): string;
 /**
+ * 纯 Rust 无机水相离子平衡/氧化还原/Ksp/NASA9 联合求解 WASM 导出（与桌面端 `inorganic_gem` 100% 同源）。
+ */
+export function solve_inorganic_equilibrium_v2_json(req_json: string): string;
+/**
+ * 纯 Rust 无机连续温度/压力平衡扫描 WASM 导出（与桌面端 `sweep_inorganic_equilibrium` 100% 同源）。
+ */
+export function sweep_inorganic_equilibrium_v2_json(req_json: string): string;
+/**
  * Jenkins–Glasser 体积热力学（VBT）晶格势能与固态标准熵 WASM 导出，用于库外新型离子盐自由能动态估算。
  */
 export function estimate_vbt_salt_thermo_json(req_json: string): string;
-/**
- * 简化版 ADCR (MD/CD 反应路径与网络自动探索) WASM 导出，与桌面端同源。
- */
-export function run_adcr_explore_json(req_json: string): string;
-/**
- * 纯 Rust 通用图反应候选生成器（质子转移 / 路易斯酸碱配位 / 极性 π 键亲核加成），与桌面端同源。
- */
-export function generate_graph_reactions_json(req_json: string): string;
 export function expand_superatom_json(abbr: string): string;
 export function detect_contractible_groups_json(graph_json: string): string;
 /**
@@ -51,17 +51,25 @@ export function analyze_workstation_json(graph_json: string): string;
  */
 export function evaluate_mixture_reactivity_json(graphs_json: string, solvent: string, temp_k: number): string;
 /**
+ * 简化版 ADCR (MD/CD 反应路径与网络自动探索) WASM 导出，与桌面端同源。
+ */
+export function run_adcr_explore_json(req_json: string): string;
+/**
+ * 纯 Rust 通用图反应候选生成器（质子转移 / 路易斯酸碱配位 / 极性 π 键亲核加成），与桌面端同源。
+ */
+export function generate_graph_reactions_json(req_json: string): string;
+/**
  * 纯 Rust 确定性 IUPAC 2013 命名器（含 Von Baeyer 桥环与杂环替换命名），与桌面端同源。
  */
 export function generate_iupac_name_json(graph_json: string): string;
 /**
- * 纯 Rust v1.2.4 多保真度六边形反应引擎（L0 物种分布 + L2/L3 图算子 + L4 打分 + L5 微动力学选择性 + L6 非拦截安全评估）。
+ * 纯 Rust 广义大 Clar 与离域 π 体系核心分析器（与桌面端同源单一事实来源）。
  */
-export function run_reaction_engine_v2_json(req_json: string): string;
+export function analyze_delocalized_pi_core_json(graph_json: string): string;
 /**
- * 纯 Rust 第一性原理熔沸点/相态估算器（含 3-round WL 缓存键与严格 GNN AD 判定）。
+ * 纯 Rust Klopman–Salem 双分子前线轨道 (FMO) 相互作用分析器。
  */
-export function estimate_physchem_json(graph_json: string): string;
+export function analyze_bimolecular_fmo_json(graph_a_json: string, graph_b_json: string): string;
 /**
  * 纯 Rust 多组分混合物四角色分类与惰性载体剥离。
  */
@@ -90,11 +98,15 @@ export function query_ksp_table_json(query: string): string;
  * 纯 Rust IUPAC 高精度 pKa 参考锚点表查询。
  */
 export function query_pka_anchors_json(query: string): string;
-/**
- * 纯 Rust 通用无机物价态与 Lewis 拓扑 SMILES 合成器（绝不输出裸自由基原子堆）。
- */
-export function synthesize_inorganic_smiles_str(formula: string): string;
 export function chem_core_version(): string;
+/**
+ * 纯 Rust v1.2.4 多保真度六边形反应引擎（L0 物种分布 + L2/L3 图算子 + L4 打分 + L5 微动力学选择性 + L6 非拦截安全评估）。
+ */
+export function run_reaction_engine_v2_json(req_json: string): string;
+/**
+ * 纯 Rust 第一性原理熔沸点/相态估算器（含 3-round WL 缓存键与严格 GNN AD 判定）。
+ */
+export function estimate_physchem_json(graph_json: string): string;
 /**
  * P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
  */
@@ -124,13 +136,9 @@ export function solve_reaction_kinetics_ode_json(req_json: string): string;
  */
 export function compute_condition_selectivity_map_json(req_json: string): string;
 /**
- * 纯 Rust 广义大 Clar 与离域 π 体系核心分析器（与桌面端同源单一事实来源）。
+ * 纯 Rust 通用无机物价态与 Lewis 拓扑 SMILES 合成器（绝不输出裸自由基原子堆）。
  */
-export function analyze_delocalized_pi_core_json(graph_json: string): string;
-/**
- * 纯 Rust Klopman–Salem 双分子前线轨道 (FMO) 相互作用分析器。
- */
-export function analyze_bimolecular_fmo_json(graph_a_json: string, graph_b_json: string): string;
+export function synthesize_inorganic_smiles_str(formula: string): string;
 export function analyze_graph_json(graph_json: string, perceive_h: boolean): string;
 export function run_curved_arrows_json(reactant_json: string, arrows_json: string): string;
 export function assign_cip_json(graph_json: string): string;
@@ -228,9 +236,11 @@ export interface InitOutput {
   readonly run_reaction_engine_v2_json: (a: number, b: number) => [number, number, number, number];
   readonly smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
   readonly solve_eht_orbitals_json: (a: number, b: number) => [number, number, number, number];
+  readonly solve_inorganic_equilibrium_v2_json: (a: number, b: number) => [number, number, number, number];
   readonly solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
   readonly solve_reaction_kinetics_ode_json: (a: number, b: number) => [number, number, number, number];
   readonly step_reaction_session_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly sweep_inorganic_equilibrium_v2_json: (a: number, b: number) => [number, number, number, number];
   readonly synthesize_inorganic_smiles_str: (a: number, b: number) => [number, number];
   readonly to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
   readonly wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];

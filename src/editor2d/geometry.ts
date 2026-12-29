@@ -2572,12 +2572,14 @@ function cleanSingleComponent2DWithOcl(
       }
     };
     const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, out, parityVerifier);
-    const symmetrized = symmetrizePlanarFusedRings2D(atoms, bonds, out, strictParityOnly);
     const compactedChain = compactLongChain2DLayout(atoms, bonds, out, parityVerifier);
+    const regularizedMono = regularizeMonocyclicRings2D(atoms, bonds, out, TARGET_BOND_PX, strictParityOnly);
+    const unfoldedStericPre = resolveStericOverlaps2D(atoms, bonds, out, TARGET_BOND_PX, strictParityOnly);
+    const symmetrized = symmetrizePlanarFusedRings2D(atoms, bonds, out, strictParityOnly);
     const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, out, TARGET_BOND_PX, strictParityOnly);
     const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, out, BOND_LEN, parityVerifier);
     const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, out, parityVerifier);
-    if (refinedRings || symmetrized || compactedChain || unfoldedSteric || foldedU || flippedZigzag) {
+    if (refinedRings || symmetrized || regularizedMono || compactedChain || unfoldedStericPre || unfoldedSteric || foldedU || flippedZigzag) {
       const nPts = Object.values(out);
       const rMinX = Math.min(...nPts.map((p) => p[0]));
       const rMaxX = Math.max(...nPts.map((p) => p[0]));
@@ -2759,12 +2761,14 @@ export function refineOclMolecule2DLayout(
   const actualAvgBondLen = cntBL > 0 ? sumBL / cntBL : 69;
 
   const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, coords, parityVerifier);
-  const symmetrized = symmetrizePlanarFusedRings2D(atoms, bonds, coords, strictParityOnly);
   const compactedChain = compactLongChain2DLayout(atoms, bonds, coords, parityVerifier);
+  const regularizedMono = regularizeMonocyclicRings2D(atoms, bonds, coords, actualAvgBondLen, strictParityOnly);
+  const unfoldedStericPre = resolveStericOverlaps2D(atoms, bonds, coords, actualAvgBondLen, strictParityOnly);
+  const symmetrized = symmetrizePlanarFusedRings2D(atoms, bonds, coords, strictParityOnly);
   const unfoldedSteric = resolveStericOverlaps2D(atoms, bonds, coords, actualAvgBondLen, strictParityOnly);
   const foldedU = foldSymmetricBetaDiketonateUShape(atoms, bonds, coords, actualAvgBondLen, parityVerifier);
   const flippedZigzag = canonicalizeOddZigzagOrientation(atoms, bonds, coords, parityVerifier);
-  if (!refinedRings && !symmetrized && !compactedChain && !unfoldedSteric && !foldedU && !flippedZigzag) return false;
+  if (!refinedRings && !symmetrized && !regularizedMono && !compactedChain && !unfoldedStericPre && !unfoldedSteric && !foldedU && !flippedZigzag) return false;
 
   for (let i = 0; i < n; i++) {
     const p = coords[i + 1];
@@ -2868,7 +2872,7 @@ export function symmetrizePlanarFusedRings2D(
     }
     if (compR.length < 2) continue;
 
-    // 仅处理含迫位 5-6-6 结点的稠环块，或键长畸变 > 1.25x 的平面块
+    // 仅处理含迫位 5-6-6 结点的稠环块，或键长畸变 > 1.08x 的平面块
     let hasPeri566 = false;
     const blockAtomSet = new Set<number>();
     const atomRingCnt = new Map<number, number>();
@@ -2897,7 +2901,7 @@ export function symmetrizePlanarFusedRings2D(
     if (bls.length === 0) continue;
     const avgL = bls.reduce((s, v) => s + v, 0) / bls.length;
     const lenRatio0 = Math.max(...bls) / Math.max(1e-3, Math.min(...bls));
-    if (!hasPeri566 && lenRatio0 <= 1.25) continue;
+    if (!hasPeri566 && lenRatio0 <= 1.08) continue;
 
     let cx = 0, cy = 0;
     for (const id of blockAtoms) { cx += coords[id][0]; cy += coords[id][1]; }
@@ -2946,7 +2950,7 @@ export function symmetrizePlanarFusedRings2D(
     }
     if (!bestPi) continue;
     const initSymRms = Math.sqrt(bestErr / blockAtoms.length) / avgL;
-    if (!hasPeri566 && initSymRms < 0.015 && lenRatio0 <= 1.25) continue;
+    if (!hasPeri566 && initSymRms < 0.015 && lenRatio0 <= 1.08) continue;
 
     // 拷贝并在块内执行精确镜像投影 + 等键长/正多边形弦长松弛
     const [ux, uy] = bestAxis;
@@ -3054,6 +3058,230 @@ export function symmetrizePlanarFusedRings2D(
 
     if (parityVerifier && !parityVerifier(cand)) continue;
     for (const k of Object.keys(cand)) coords[Number(k)] = cand[Number(k)];
+    anyChanged = true;
+  }
+
+  return anyChanged;
+}
+
+/**
+ * 通用孤立单环正多边形重建器（Regular Ring Snap）：
+ * 解决 OpenChemLib inventCoordinates() 在大位阻分子（如 BINAP 四个 -PPh₂ 苯环）中
+ * 因全局排斥松弛导致芳环 C–C 键长严重畸变（实测最高达 1.576×）的问题。
+ * - 仅处理与其他 3–8 元环零共享顶点的孤立无弦单环（稠环由 symmetrizePlanarFusedRings2D 负责）；
+ * - 若环仅通过 1 条外环桥键连接母体（如末端 -Ph），则将正多边形对称轴对齐外环键方向；
+ * - 刚性平移外部悬挂子图（含显式 H），并经 parityVerifier 严格校验手性/顺反零偏差。
+ */
+export function regularizeMonocyclicRings2D(
+  atoms: Array<{ id: number; atomic_num: number }>,
+  bonds: Array<{ from: number; to: number; order: number }>,
+  coords: Record<number, [number, number]>,
+  targetBondLen = BOND_LEN,
+  parityVerifier?: (cand: Record<number, [number, number]>) => boolean
+): boolean {
+  const heavy = atoms.filter((a) => a.atomic_num > 1 && coords[a.id]);
+  if (heavy.length < 3 || heavy.length > 160) return false;
+  const heavySet = new Set(heavy.map((a) => a.id));
+  const adj = new Map<number, number[]>();
+  const allAdj = new Map<number, number[]>();
+  const edgeSet = new Set<string>();
+  const ek = (u: number, v: number) => (u < v ? `${u},${v}` : `${v},${u}`);
+  for (const a of atoms) allAdj.set(a.id, []);
+  for (const a of heavy) adj.set(a.id, []);
+  for (const b of bonds) {
+    if (allAdj.has(b.from) && allAdj.has(b.to)) {
+      allAdj.get(b.from)!.push(b.to);
+      allAdj.get(b.to)!.push(b.from);
+    }
+    if (heavySet.has(b.from) && heavySet.has(b.to)) {
+      adj.get(b.from)!.push(b.to);
+      adj.get(b.to)!.push(b.from);
+      edgeSet.add(ek(b.from, b.to));
+    }
+  }
+
+  // 查找所有无弦 3–8 元环
+  const rings: number[][] = [];
+  const ringKeys = new Set<string>();
+  const dfsRing = (start: number, cur: number, path: number[], visited: Set<number>) => {
+    const len = path.length;
+    if (len > 8) return;
+    for (const nb of adj.get(cur) ?? []) {
+      if (nb === start && len >= 3) {
+        let chord = false;
+        for (let i = 0; i < len && !chord; i++) {
+          for (let j = i + 2; j < len; j++) {
+            if (i === 0 && j === len - 1) continue;
+            if (edgeSet.has(ek(path[i], path[j]))) {
+              chord = true;
+              break;
+            }
+          }
+        }
+        if (!chord) {
+          const rk = [...path].sort((a, b) => a - b).join(',');
+          if (!ringKeys.has(rk)) {
+            ringKeys.add(rk);
+            rings.push([...path]);
+          }
+        }
+      } else if (nb > start && !visited.has(nb) && len < 8) {
+        visited.add(nb);
+        path.push(nb);
+        dfsRing(start, nb, path, visited);
+        path.pop();
+        visited.delete(nb);
+      }
+    }
+  };
+  for (const a of heavy) {
+    if ((adj.get(a.id)?.length ?? 0) >= 2) dfsRing(a.id, a.id, [a.id], new Set([a.id]));
+  }
+  if (rings.length === 0) return false;
+
+  // 统计每个重原子参与的 3–8 元环数量，仅选取完全孤立的单环
+  const atomRingCount = new Map<number, number>();
+  for (const r of rings) {
+    for (const id of r) atomRingCount.set(id, (atomRingCount.get(id) ?? 0) + 1);
+  }
+  const isolatedRings = rings.filter((r) => r.every((id) => (atomRingCount.get(id) ?? 0) === 1));
+  if (isolatedRings.length === 0) return false;
+
+  let anyChanged = false;
+  for (const r of isolatedRings) {
+    const k = r.length;
+    const pts = r.map((id) => coords[id]);
+    if (pts.some((p) => !p)) continue;
+
+    let minL = Infinity;
+    let maxL = 0;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < k; i++) {
+      const p1 = pts[i];
+      const p2 = pts[(i + 1) % k];
+      const d = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+      if (d < minL) minL = d;
+      if (d > maxL) maxL = d;
+      cx += p1[0];
+      cy += p1[1];
+    }
+    cx /= k;
+    cy /= k;
+
+    let minR = Infinity;
+    let maxR = 0;
+    let signedArea = 0;
+    for (let i = 0; i < k; i++) {
+      const p1 = pts[i];
+      const p2 = pts[(i + 1) % k];
+      const rad = Math.hypot(p1[0] - cx, p1[1] - cy);
+      if (rad < minR) minR = rad;
+      if (rad > maxR) maxR = rad;
+      signedArea += p1[0] * p2[1] - p2[0] * p1[1];
+    }
+    const lenRatio = maxL / Math.max(1e-3, minL);
+    const radRatio = maxR / Math.max(1e-3, minR);
+    if (lenRatio <= 1.03 && radRatio <= 1.03) continue;
+
+    const rSet = new Set(r);
+    const step = (2 * Math.PI) / k;
+    const s = signedArea >= 0 ? 1 : -1;
+    const rCirc = targetBondLen / (2 * Math.sin(Math.PI / k));
+
+    // 检测外环重原子连接
+    const exoHeavy: Array<{ ringIdx: number; ringAtom: number; parent: number }> = [];
+    for (let i = 0; i < k; i++) {
+      const rid = r[i];
+      for (const nb of adj.get(rid) ?? []) {
+        if (!rSet.has(nb)) {
+          exoHeavy.push({ ringIdx: i, ringAtom: rid, parent: nb });
+        }
+      }
+    }
+
+    let newCx = cx;
+    let newCy = cy;
+    let baseAngle = 0;
+    let anchorIdx = 0;
+    let singleBridgeParent: number | null = null;
+
+    if (exoHeavy.length === 1 && coords[exoHeavy[0].parent]) {
+      const { ringIdx, ringAtom, parent } = exoHeavy[0];
+      anchorIdx = ringIdx;
+      singleBridgeParent = parent;
+      const pp = coords[parent];
+      const oldA = coords[ringAtom];
+      const dx = oldA[0] - pp[0];
+      const dy = oldA[1] - pp[1];
+      const dBridge = Math.hypot(dx, dy);
+      const phi = dBridge > 1e-3 ? Math.atan2(dy, dx) : Math.atan2(cy - pp[1], cx - pp[0]);
+      const ux = Math.cos(phi);
+      const uy = Math.sin(phi);
+      const anchorPos: [number, number] =
+        dBridge >= 0.85 * targetBondLen && dBridge <= 1.35 * targetBondLen
+          ? [oldA[0], oldA[1]]
+          : [pp[0] + targetBondLen * ux, pp[1] + targetBondLen * uy];
+      newCx = anchorPos[0] + rCirc * ux;
+      newCy = anchorPos[1] + rCirc * uy;
+      baseAngle = phi + Math.PI;
+    } else {
+      // 圆形 Procrustes 最佳旋转拟合
+      let sumSin = 0;
+      let sumCos = 0;
+      for (let i = 0; i < k; i++) {
+        const ang = Math.atan2(pts[i][1] - cy, pts[i][0] - cx);
+        const targetOffset = s * i * step;
+        sumSin += Math.sin(ang - targetOffset);
+        sumCos += Math.cos(ang - targetOffset);
+      }
+      baseAngle = Math.atan2(sumSin, sumCos);
+      anchorIdx = 0;
+    }
+
+    const cand: Record<number, [number, number]> = {};
+    for (const key of Object.keys(coords)) {
+      const nid = Number(key);
+      cand[nid] = [coords[nid][0], coords[nid][1]];
+    }
+    for (let i = 0; i < k; i++) {
+      const ang = baseAngle + s * (i - anchorIdx) * step;
+      cand[r[i]] = [
+        Math.round((newCx + rCirc * Math.cos(ang)) * 100) / 100,
+        Math.round((newCy + rCirc * Math.sin(ang)) * 100) / 100,
+      ];
+    }
+
+    // 刚性平移各顶点挂接的外部悬挂子图（不含 singleBridgeParent 主体）
+    const extVisited = new Set<number>(r);
+    if (singleBridgeParent !== null) extVisited.add(singleBridgeParent);
+    for (const rid of r) {
+      const dA: [number, number] = [cand[rid][0] - coords[rid][0], cand[rid][1] - coords[rid][1]];
+      for (const nb of allAdj.get(rid) ?? []) {
+        if (extVisited.has(nb) || !coords[nb]) continue;
+        const q = [nb];
+        extVisited.add(nb);
+        while (q.length > 0) {
+          const u = q.pop()!;
+          cand[u] = [
+            Math.round((coords[u][0] + dA[0]) * 100) / 100,
+            Math.round((coords[u][1] + dA[1]) * 100) / 100,
+          ];
+          for (const w of allAdj.get(u) ?? []) {
+            if (!extVisited.has(w) && coords[w]) {
+              extVisited.add(w);
+              q.push(w);
+            }
+          }
+        }
+      }
+    }
+
+    if (parityVerifier && !parityVerifier(cand)) continue;
+    for (const key of Object.keys(cand)) {
+      const nid = Number(key);
+      coords[nid] = cand[nid];
+    }
     anyChanged = true;
   }
 

@@ -60,7 +60,8 @@ import {
 import { compareSemverStrings } from '../src/kernel/kernelBridge';
 import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
 import { buildEhtMoCube, solveEhtOrbitalsFor3D } from '../src/viewer3d/orbitalVolumetric';
-import { BOND_LEN, buildForceShowCarbonSet, canonicalizeOddZigzagOrientation, clean2DCoordinatesWithOcl, computeAtomLabelLayout, expandGraphHydrogensForDisplay, getAtomTypographyMetrics, getStandardDrawingMetrics, refineOclMolecule2DLayout, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { BOND_LEN, buildForceShowCarbonSet, canonicalizeOddZigzagOrientation, clean2DCoordinatesWithOcl, computeAtomLabelLayout, expandGraphHydrogensForDisplay, getAtomTypographyMetrics, getStandardDrawingMetrics, refineOclMolecule2DLayout, regularizeMonocyclicRings2D, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { hasHealthy2DCoords, computeLightweightTopoSig } from '../src/store/slices/canvasRefresh';
 import { resolveMoleculeBadgePlacements } from '../src/editor2d/labelCollisionResolver';
 import { smilesTo2DMolfileWorker } from '../src/services/oclWorkerClient';
 import {
@@ -14675,10 +14676,11 @@ async function runAsyncArchitectureTests() {
     if (!/钝化|Si[–-]H/.test(sb.summary + sb.title) || !/经皮|毒性|DMSO/.test(sb.summary)) {
       throw new Error(`Missing Si+HF passivation or HF+DMSO toxicity warning: ${sb.summary}`);
     }
-    const gemRs = fs.readFileSync(path.resolve(process.cwd(), 'crates', 'chem-core', 'src', 'gem.rs'), 'utf8');
+    const gemRs = fs.readFileSync(path.resolve(process.cwd(), 'crates', 'chem-core', 'src', 'gem', 'mod.rs'), 'utf8');
+    const eqRs = fs.readFileSync(path.resolve(process.cwd(), 'crates', 'chem-core', 'src', 'gem', 'equilibrium.rs'), 'utf8');
     const deskGemRs = fs.readFileSync(path.resolve(process.cwd(), 'src-tauri', 'src', 'inorganic_gem.rs'), 'utf8');
-    if (!gemRs.includes('pub fn is_water_unstable_product') || !deskGemRs.includes('chem_core::gem::is_water_unstable_product')) {
-      throw new Error('Desktop inorganic_gem.rs must share chem_core::gem::is_water_unstable_product');
+    if (!gemRs.includes('pub fn is_water_unstable_product') || !eqRs.includes('is_water_unstable_product') || !deskGemRs.includes('chem_core::gem::solve_equilibrium_with_provider')) {
+      throw new Error('Desktop inorganic_gem.rs must delegate to unified chem_core::gem equilibrium solver');
     }
     results.push({
       name: '回归测试 #204：水相 GEM 共享水解屏蔽 + Si+HF(DMSO) 钝化与经皮剧毒警示',
@@ -15102,6 +15104,148 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #213：v1.5.1 更新判定（SemVer 升级 + 同版本 SHA/时间戳覆盖推送 + 前缀匹配无误报）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #214：v1.5.2 BINAP 与孤立单环正多边形重建（消除 OCL 1.576× 畸变） =====
+  try {
+    const binapSmi = 'c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1';
+    const mol = Molecule.fromSmiles(binapSmi);
+    mol.inventCoordinates();
+    const changed = refineOclMolecule2DLayout(Molecule, mol);
+    if (!changed) throw new Error('Expected refineOclMolecule2DLayout to regularize BINAP');
+    if (typeof regularizeMonocyclicRings2D !== 'function') {
+      throw new Error('regularizeMonocyclicRings2D must be exported');
+    }
+    const nA = mol.getAllAtoms();
+    const nB = mol.getAllBonds();
+    const pts: Array<[number, number]> = Array.from({ length: nA }, (_, i) => [mol.getAtomX(i) * 46, mol.getAtomY(i) * 46]);
+    const adj: number[][] = Array.from({ length: nA }, () => []);
+    for (let i = 0; i < nB; i++) {
+      const u = mol.getBondAtom(0, i);
+      const v = mol.getBondAtom(1, i);
+      adj[u].push(v);
+      adj[v].push(u);
+    }
+    const rings: number[][] = [];
+    const seenRk = new Set<string>();
+    const dfs6 = (start: number, cur: number, pathArr: number[], vis: Set<number>) => {
+      if (pathArr.length > 6) return;
+      for (const w of adj[cur]) {
+        if (w === start && pathArr.length === 6) {
+          const rk = [...pathArr].sort((a, b) => a - b).join(',');
+          if (!seenRk.has(rk)) { seenRk.add(rk); rings.push([...pathArr]); }
+        } else if (w > start && !vis.has(w) && pathArr.length < 6) {
+          vis.add(w); pathArr.push(w); dfs6(start, w, pathArr, vis); pathArr.pop(); vis.delete(w);
+        }
+      }
+    };
+    for (let i = 0; i < nA; i++) dfs6(i, i, [i], new Set([i]));
+    if (rings.length !== 8) throw new Error(`Expected 8 six-membered rings in BINAP, got ${rings.length}`);
+    let maxRatio = 0;
+    for (const r of rings) {
+      const ls = r.map((u, idx) => {
+        const v = r[(idx + 1) % 6];
+        return Math.hypot(pts[u][0] - pts[v][0], pts[u][1] - pts[v][1]);
+      });
+      const ratio = Math.max(...ls) / Math.max(1e-3, Math.min(...ls));
+      if (ratio > maxRatio) maxRatio = ratio;
+      if (ratio > 1.02) throw new Error(`BINAP ring bond length ratio ${ratio.toFixed(3)} > 1.02`);
+    }
+    const ccw = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) =>
+      (cy - ay) * (bx - ax) - (by - ay) * (cx - ax);
+    let crossings = 0;
+    for (let i = 0; i < nB; i++) {
+      const u1 = mol.getBondAtom(0, i);
+      const v1 = mol.getBondAtom(1, i);
+      for (let j = i + 1; j < nB; j++) {
+        const u2 = mol.getBondAtom(0, j);
+        const v2 = mol.getBondAtom(1, j);
+        if (u1 === u2 || u1 === v2 || v1 === u2 || v1 === v2) continue;
+        const d1 = ccw(pts[u1][0], pts[u1][1], pts[v1][0], pts[v1][1], pts[u2][0], pts[u2][1]);
+        const d2 = ccw(pts[u1][0], pts[u1][1], pts[v1][0], pts[v1][1], pts[v2][0], pts[v2][1]);
+        const d3 = ccw(pts[u2][0], pts[u2][1], pts[v2][0], pts[v2][1], pts[u1][0], pts[u1][1]);
+        const d4 = ccw(pts[u2][0], pts[u2][1], pts[v2][0], pts[v2][1], pts[v1][0], pts[v1][1]);
+        if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) crossings++;
+      }
+    }
+    if (crossings !== 0) throw new Error(`Expected 0 crossings in BINAP, got ${crossings}`);
+    results.push({
+      name: '回归测试 #214：v1.5.2 BINAP 与孤立单环正多边形重建（8 环键长均匀度 <= 1.02× 且 0 交叉）',
+      ok: true,
+      detail: `8/8 rings maxRatio=${maxRatio.toFixed(3)}× | crossings=0`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #214：v1.5.2 BINAP 与孤立单环正多边形重建（8 环键长均匀度 <= 1.02× 且 0 交叉）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #215：v1.5.2 刷新保留排版、健康 2D 快路径与 3D 缓存保持护栏 =====
+  try {
+    const healthyG = analyzeGraphLocal(parseSmilesV08('CCO', 'r215-eth'), true).graph;
+    healthyG.atoms[0].pos_2d = [0, 0];
+    healthyG.atoms[1].pos_2d = [60, 0];
+    healthyG.atoms[2].pos_2d = [90, 52];
+    if (!hasHealthy2DCoords(healthyG)) {
+      throw new Error('Expected healthy ethanol coordinates to pass hasHealthy2DCoords');
+    }
+    const collapsedG = analyzeGraphLocal(parseSmilesV08('CCO', 'r215-bad'), true).graph;
+    collapsedG.atoms.forEach((a) => { a.pos_2d = [10, 10]; });
+    if (hasHealthy2DCoords(collapsedG)) {
+      throw new Error('Expected collapsed coordinates to fail hasHealthy2DCoords');
+    }
+    const sig1 = computeLightweightTopoSig(healthyG);
+    const sig2 = computeLightweightTopoSig({ ...healthyG, revision: 99 });
+    if (sig1 !== sig2) throw new Error('Lightweight topo sig must be invariant to revision bumps');
+
+    const refreshSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/store/slices/canvasRefresh.ts'), 'utf8');
+    if (refreshSrc.includes('applyAutoLayoutToNodes(')) {
+      throw new Error('refreshAllCanvasCards must NOT call applyAutoLayoutToNodes');
+    }
+    results.push({
+      name: '回归测试 #215：v1.5.2 刷新保留排版、健康 2D 快路径与 3D 缓存保持护栏',
+      ok: true,
+      detail: 'no auto-layout on refresh | fast-path verified | topoSig stable',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #215：v1.5.2 刷新保留排版、健康 2D 快路径与 3D 缓存保持护栏',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #216：v1.5.2 单一事实源（GEM 收敛 <= 400 行 + graph_rxn 模块化 + CI 自动构建 WASM） =====
+  try {
+    const desktopGem = fs.readFileSync(path.resolve(process.cwd(), 'src-tauri/src/inorganic_gem.rs'), 'utf8');
+    const prodGem = desktopGem.split('#[cfg(test)]')[0] ?? desktopGem;
+    const prodGemLines = prodGem.split(/\r?\n/).length;
+    if (prodGemLines > 400 || !prodGem.includes('chem_core::gem::')) {
+      throw new Error(`inorganic_gem.rs must be thin adapter <= 400 prod LOC delegating to chem_core::gem; got ${prodGemLines}`);
+    }
+    const graphRxnDir = path.resolve(process.cwd(), 'crates/chem-core/src/graph_rxn');
+    for (const f of ['mod.rs', 'helpers.rs', 'ch_acid_lewis.rs', 'ch_organic_polar.rs', 'ch_redox_inorganic.rs', 'ch_catalysis_general.rs', 'tests.rs']) {
+      if (!fs.existsSync(path.join(graphRxnDir, f))) {
+        throw new Error(`Missing modularized graph_rxn file: ${f}`);
+      }
+    }
+    const pagesYml = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/pages.yml'), 'utf8');
+    if (!pagesYml.includes('pnpm build:wasm') || !pagesYml.includes('run-bench-pdf.mjs')) {
+      throw new Error('pages.yml must automatically build WASM and run chemistry parity benchmarks');
+    }
+    results.push({
+      name: '回归测试 #216：v1.5.2 单一事实源护栏（GEM 适配器瘦身 + graph_rxn 模块化 + Web CI 自动 WASM）',
+      ok: true,
+      detail: `inorganic_gem.rs=${prodGemLines} LOC | 7 graph_rxn submodules | pages.yml auto-WASM`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #216：v1.5.2 单一事实源护栏（GEM 适配器瘦身 + graph_rxn 模块化 + Web CI 自动 WASM）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

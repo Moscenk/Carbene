@@ -450,6 +450,32 @@ pub fn solve_inorganic_gem_json(req_json: &str) -> Result<String, JsValue> {
     serde_json::to_string(&res).map_err(to_js_err)
 }
 
+/// 纯 Rust 无机水相离子平衡/氧化还原/Ksp/NASA9 联合求解 WASM 导出（与桌面端 `inorganic_gem` 100% 同源）。
+#[wasm_bindgen]
+pub fn solve_inorganic_equilibrium_v2_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::gem::InorganicEquilibriumRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    let res = chem_core::gem::solve_equilibrium_with_provider(
+        &chem_core::gem::BuiltinInorganicProvider,
+        &req,
+    )
+    .map_err(to_js_err)?;
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+/// 纯 Rust 无机连续温度/压力平衡扫描 WASM 导出（与桌面端 `sweep_inorganic_equilibrium` 100% 同源）。
+#[wasm_bindgen]
+pub fn sweep_inorganic_equilibrium_v2_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::gem::InorganicSweepRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    let res = chem_core::gem::sweep_inorganic_equilibrium_with_provider(
+        &chem_core::gem::BuiltinInorganicProvider,
+        &req,
+    )
+    .map_err(to_js_err)?;
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
 /// Jenkins–Glasser 体积热力学（VBT）晶格势能与固态标准熵 WASM 导出，用于库外新型离子盐自由能动态估算。
 #[wasm_bindgen]
 pub fn estimate_vbt_salt_thermo_json(req_json: &str) -> Result<String, JsValue> {

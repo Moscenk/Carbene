@@ -13,9 +13,9 @@
 <!-- version-table:zh:start -->
 | 版本 | 支持状态 |
 | --- | --- |
-| `1.5.x` | 当前主力维护与安全修复（当前推荐 `v1.5.1`） |
-| `1.4.x` | 仅关键安全修复，建议升级至 `1.5.1`+ |
-| `1.3.x` | 仅关键安全修复，建议升级至 `1.5.1`+ |
+| `1.5.x` | 当前主力维护与安全修复（当前推荐 `v1.5.2`） |
+| `1.4.x` | 仅关键安全修复，建议升级至 `1.5.2`+ |
+| `1.3.x` | 仅关键安全修复，建议升级至 `1.5.2`+ |
 | `< 1.3.0` | 已停止支持，请升级至最新版 |
 <!-- version-table:zh:end -->
 
@@ -61,9 +61,9 @@
 <!-- version-table:en:start -->
 | Version | Supported |
 | --- | --- |
-| `1.5.x` | Actively supported (recommended: `v1.5.1`) |
-| `1.4.x` | Critical security fixes only — upgrade to `1.5.1`+ recommended |
-| `1.3.x` | Critical security fixes only — upgrade to `1.5.1`+ recommended |
+| `1.5.x` | Actively supported (recommended: `v1.5.2`) |
+| `1.4.x` | Critical security fixes only — upgrade to `1.5.2`+ recommended |
+| `1.3.x` | Critical security fixes only — upgrade to `1.5.2`+ recommended |
 | `< 1.3.0` | End of life — please upgrade to latest |
 <!-- version-table:en:end -->
 

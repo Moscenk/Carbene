@@ -1,0 +1,253 @@
+//! Pure-Rust generic graph reaction candidate generator (`graph_rxn.rs`).
+//!
+//! Operates directly on `ChemGraph` electronic/topological descriptors without
+//! formula lookup tables (L1 -> L2 -> L3 closure):
+//!
+//! **L2 Elementary Conservation-Guaranteed Graph Operators:**
+//! 1. **Proton transfer (`proton_transfer`)**: implicit/explicit H-donor -> lone-pair basic
+//!    acceptor sites, gated by ΔpKa ≥ 1.5 and conjugated-N exclusion.
+//! 2. **Lewis acid-base coordination (`lewis_adduct`)**: lone-pair donor (N/O/P/S) ->
+//!    electron-deficient B/Al/Be, carbocation, or 5-coordinate p-block Lewis acid.
+//! 3. **Polar π-bond nucleophilic addition (`nucleophilic_addition`)**: lone-pair donor ->
+//!    polarized C=O / C=N / C≡N electrophilic carbon, with prototropic neutralization.
+//! 4. **SN2 nucleophilic substitution (`sn2_substitution`)**: anionic/strong neutral nucleophile ->
+//!    unhindered sp3 carbon (methyl/primary/secondary, tertiary sterically blocked) bearing a
+//!    leaving group (Cl/Br/I), with halide-exchange identity filtering.
+//! 5. **E2 β-elimination (`e2_elimination`)**: strong anionic base (pKa(BH+) ≥ 14) -> β-H
+//!    anti-elimination of C–X (Cl/Br/I) to form an alkene with Zaitsev stabilization.
+//! 6. **Electrophilic addition (`electrophilic_addition`)**: H–X (HCl/HBr/HI) Markovnikov
+//!    addition or X₂ (Cl₂/Br₂) dihalogenation across non-aromatic C=C / C≡C bonds.
+//! 7. **Diels–Alder [4+2] cycloaddition (`diels_alder`)**: non-aromatic conjugated 1,3-diene +
+//!    dienophile (C=C / C≡C) concerted 6-membered ring formation.
+//!
+//! **L3 2-Step Beam Search (Multi-Step Emergence):**
+//! 8. **Condensation / Acyl-substitution elimination (`condensation_elimination`)**: automatically
+//!    expands Step-1 tetrahedral `nucleophilic_addition` intermediates via intramolecular
+//!    dehydration / dehydrohalogenation (emerging imine condensation, amidation, esterification
+//!    without named-reaction templates).
+//!
+//! Zero `.unwrap()` in production paths; shared identically by Desktop (Tauri) and Web/Node (WASM).
+
+use std::collections::{HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+
+use crate::descriptors::compute_summary;
+use crate::graph::ChemGraph;
+use crate::reactivity::{compute_atom_oxidation_states, profile_species};
+use crate::smiles::to_canonical_smiles;
+use crate::speciation::{solve_speciation, SpeciationReport};
+
+pub(crate) mod helpers;
+mod ch_acid_lewis;
+mod ch_organic_polar;
+mod ch_redox_inorganic;
+mod ch_catalysis_general;
+
+pub(crate) use helpers::check_element_and_charge_conservation;
+use helpers::*;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphRxnRequest {
+    pub reactants: Vec<ChemGraph>,
+    #[serde(default = "default_temp_k")]
+    pub temp_k: f64,
+    #[serde(default = "default_solvent")]
+    pub solvent: String,
+    #[serde(default = "default_max_candidates")]
+    pub max_candidates: usize,
+}
+
+fn default_temp_k() -> f64 {
+    298.15
+}
+fn default_solvent() -> String {
+    "water".to_string()
+}
+fn default_max_candidates() -> usize {
+    10
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphRxnCandidate {
+    /// `"proton_transfer"` | `"lewis_adduct"` | `"nucleophilic_addition"` |
+    /// `"sn2_substitution"` | `"e2_elimination"` | `"electrophilic_addition"` |
+    /// `"diels_alder"` | `"condensation_elimination"` | `"redox_hydride_oxidant"` |
+    /// `"thermal_oxidation"` | `"electron_transfer_redox"` | `"acid_dehydration_redox"`
+    pub kind: String,
+    pub label: String,
+    pub reactant_indices: [usize; 2],
+    /// Indices of third-party catalysts / acid-base promoters in `req.reactants` (multi-reactant support)
+    #[serde(default)]
+    pub catalyst_indices: Vec<usize>,
+    /// Non-blocking hazard warning explaining WHAT the danger is and WHY it is dangerous
+    #[serde(default)]
+    pub hazard_warning: Option<String>,
+    pub product_graph: ChemGraph,
+    pub product_graphs: Vec<ChemGraph>,
+    pub product_formulas: Vec<String>,
+    pub product_smiles: Vec<String>,
+    pub delta_g_kj_mol: Option<f64>,
+    pub delta_g_dagger_kj_mol: Option<f64>,
+    /// `"instantaneous"` | `"room_temp_feasible"` | `"needs_heating_or_catalyst"` | `"kinetically_blocked"`
+    pub kinetic: Option<String>,
+}
+
+
+pub(crate) struct PairCtx<'a> {
+    pub(crate) reactants: &'a [ChemGraph],
+    pub(crate) speciation: &'a SpeciationReport,
+    pub(crate) temp_k: f64,
+    pub(crate) is_nonpolar: bool,
+    pub(crate) profiles: &'a [crate::reactivity::SpeciesReactivityProfile],
+    pub(crate) aromatic_sets: &'a [HashSet<u32>],
+    pub(crate) ox_state_maps: &'a [HashMap<u32, i32>],
+    pub(crate) strong_acid_indices: &'a [usize],
+    pub(crate) i: usize,
+    pub(crate) j: usize,
+    pub(crate) donor_g: &'a ChemGraph,
+    pub(crate) acceptor_g: &'a ChemGraph,
+    pub(crate) donor_prof: &'a crate::reactivity::SpeciesReactivityProfile,
+    pub(crate) acc_prof: &'a crate::reactivity::SpeciesReactivityProfile,
+    pub(crate) acc_arom: &'a HashSet<u32>,
+    pub(crate) donor_arom: &'a HashSet<u32>,
+    pub(crate) orig_pair_sig: &'a str,
+}
+
+pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCandidate> {
+    let temp_k = req.temp_k.clamp(100.0, 2000.0);
+    let speciation = solve_speciation(&req.reactants, &req.solvent, temp_k);
+    generate_generic_graph_reactions_with_speciation(req, &speciation)
+}
+
+/// Speciation-aware core operator pool entry point (consumes L0 `SpeciationReport` directly).
+pub fn generate_generic_graph_reactions_with_speciation(
+    req: &GraphRxnRequest,
+    speciation: &SpeciationReport,
+) -> Vec<GraphRxnCandidate> {
+    let reactants = &req.reactants;
+    if reactants.is_empty() {
+        return Vec::new();
+    }
+    let temp_k = req.temp_k.clamp(100.0, 2000.0);
+    let max_out = req.max_candidates.clamp(1, 24);
+
+    // --- Unimolecular Thermal Decomposition (1-reactant pool: bicarbonates >= 380 K, carbonates >= 750 K) ---
+    if reactants.len() == 1 {
+        let g = &reactants[0];
+        let mut uni_out: Vec<GraphRxnCandidate> = Vec::new();
+        let has_hco3 = g.atoms.iter().any(|a| a.atomic_num == 6)
+            && g.atoms.iter().filter(|a| a.atomic_num == 8).count() == 3
+            && g.atoms.iter().any(|a| a.atomic_num == 8 && a.implicit_h >= 1)
+            && g.atoms.iter().any(|a| a.atomic_num == 8 && a.formal_charge == -1);
+        if has_hco3 && temp_k >= 380.0 {
+            let alkali_z = g
+                .atoms
+                .iter()
+                .find(|a| matches!(a.atomic_num, 3 | 11 | 19))
+                .map(|a| a.atomic_num)
+                .unwrap_or(11);
+            let m2co3 = mk_simple_graph(
+                "prod_m2co3",
+                &[
+                    (1, alkali_z, 1, 0, 0, -76.0, -24.0),
+                    (2, alkali_z, 1, 0, 0, -76.0, 24.0),
+                    (3, 6, 0, 0, 0, 0.0, 0.0),
+                    (4, 8, 0, 0, 0, 0.0, -42.0),
+                    (5, 8, -1, 0, 0, -36.0, 24.0),
+                    (6, 8, -1, 0, 0, 36.0, 24.0),
+                ],
+                &[(3, 4, 2), (3, 5, 1), (3, 6, 1)],
+            );
+            let co2 = mk_simple_graph("prod_co2", &[(1, 6, 0, 0, 0, 0.0, 0.0), (2, 8, 0, 0, 0, -42.0, 0.0), (3, 8, 0, 0, 0, 42.0, 0.0)], &[(1, 2, 2), (1, 3, 2)]);
+            let h2o = mk_simple_graph("prod_h2o", &[(1, 8, 0, 2, 0, 0.0, 0.0)], &[]);
+            let comps = vec![m2co3.clone(), co2, h2o];
+            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+            let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+            uni_out.push(GraphRxnCandidate {
+                kind: "thermal_decomposition".to_string(),
+                label: format!("碳酸氢盐受热分解（2 {} —[Δ]→ {} + CO₂↑ + H₂O）", compute_summary(g).formula, formulas[0]),
+                reactant_indices: [0, 0],
+                catalyst_indices: Vec::new(),
+                hazard_warning: None,
+                product_graph: m2co3,
+                product_graphs: comps,
+                product_formulas: formulas,
+                product_smiles: smiles_list,
+                delta_g_kj_mol: Some(-18.0),
+                delta_g_dagger_kj_mol: Some(88.0),
+                kinetic: Some("room_temp_feasible".to_string()),
+            });
+        }
+        return uni_out;
+    }
+
+    let is_nonpolar = speciation.is_nonpolar_aprotic;
+
+    let profiles: Vec<_> = reactants.iter().map(profile_species).collect();
+    let aromatic_sets: Vec<HashSet<u32>> = reactants.iter().map(aromatic_atom_id_set).collect();
+    let ox_state_maps: Vec<HashMap<u32, i32>> = reactants.iter().map(compute_atom_oxidation_states).collect();
+
+    // Multi-reactant pool perception from L0 speciation: strong Brønsted acid promoters
+    let strong_acid_indices: Vec<usize> = speciation
+        .species
+        .iter()
+        .filter(|s| s.is_strong_acid)
+        .map(|s| s.index)
+        .collect();
+
+    let mut out: Vec<GraphRxnCandidate> = Vec::new();
+    let mut seen_keys: HashSet<String> = HashSet::new();
+
+    for i in 0..reactants.len() {
+        for j in 0..reactants.len() {
+            if i == j {
+                continue;
+            }
+            let donor_g = &reactants[i];
+            let acceptor_g = &reactants[j];
+            let donor_prof = &profiles[i];
+            let acc_prof = &profiles[j];
+            let acc_arom = &aromatic_sets[j];
+            let donor_arom = &aromatic_sets[i];
+            let orig_pair_sig = canonical_pair_signature(donor_g, acceptor_g);
+
+            let ctx = PairCtx {
+                reactants,
+                speciation,
+                temp_k,
+                is_nonpolar,
+                profiles: &profiles,
+                aromatic_sets: &aromatic_sets,
+                ox_state_maps: &ox_state_maps,
+                strong_acid_indices: &strong_acid_indices,
+                i,
+                j,
+                donor_g,
+                acceptor_g,
+                donor_prof,
+                acc_prof,
+                acc_arom,
+                donor_arom,
+                orig_pair_sig: &orig_pair_sig,
+            };
+            ch_acid_lewis::run(&ctx, &mut out, &mut seen_keys);
+            ch_organic_polar::run(&ctx, &mut out, &mut seen_keys);
+            ch_redox_inorganic::run(&ctx, &mut out, &mut seen_keys);
+            ch_catalysis_general::run(&ctx, &mut out, &mut seen_keys);
+        }
+    }
+
+    out.sort_by(|a, b| {
+        let ga = a.delta_g_kj_mol.unwrap_or(1e9);
+        let gb = b.delta_g_kj_mol.unwrap_or(1e9);
+        ga.partial_cmp(&gb).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out.truncate(max_out);
+    out
+}
+
+
+#[cfg(test)]
+mod tests;

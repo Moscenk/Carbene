@@ -115,6 +115,37 @@ jobs:
         if: steps.cf-check.outputs.enabled == 'true'
         run: pnpm install --frozen-lockfile
 
+      - name: Setup Rust toolchain for WASM
+        if: steps.cf-check.outputs.enabled == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust WASM build
+        if: steps.cf-check.outputs.enabled == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pages-wasm
+
+      - name: Install matching wasm-bindgen-cli
+        if: steps.cf-check.outputs.enabled == 'true'
+        run: |
+          WBG_VER=$(node -e "const s=require('fs').readFileSync('Cargo.lock','utf8'); const m=/name = \"wasm-bindgen\"\r?\nversion = \"([^\"]+)\"/.exec(s); if(!m) process.exit(1); console.log(m[1]);")
+          echo "Detected wasm-bindgen version: $WBG_VER"
+          if ! command -v wasm-bindgen >/dev/null 2>&1 || ! wasm-bindgen --version | grep -q "$WBG_VER"; then
+            cargo install -f wasm-bindgen-cli --version "$WBG_VER" --locked
+          fi
+
+      - name: Build pure-Rust chem-core WASM (single source parity with Desktop)
+        if: steps.cf-check.outputs.enabled == 'true'
+        run: pnpm build:wasm
+
+      - name: Verify Web/WASM chemistry benchmark parity
+        if: steps.cf-check.outputs.enabled == 'true'
+        run: |
+          node scripts/run-bench-pdf.mjs
+          node scripts/run-bench-v140.mjs
+
       - name: Build static web demo for Cloudflare Pages
         if: steps.cf-check.outputs.enabled == 'true'
         env:

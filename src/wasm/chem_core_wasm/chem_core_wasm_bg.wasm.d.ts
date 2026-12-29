@@ -57,9 +57,11 @@ export const run_curved_arrows_json: (a: number, b: number, c: number, d: number
 export const run_reaction_engine_v2_json: (a: number, b: number) => [number, number, number, number];
 export const smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const solve_eht_orbitals_json: (a: number, b: number) => [number, number, number, number];
+export const solve_inorganic_equilibrium_v2_json: (a: number, b: number) => [number, number, number, number];
 export const solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
 export const solve_reaction_kinetics_ode_json: (a: number, b: number) => [number, number, number, number];
 export const step_reaction_session_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const sweep_inorganic_equilibrium_v2_json: (a: number, b: number) => [number, number, number, number];
 export const synthesize_inorganic_smiles_str: (a: number, b: number) => [number, number];
 export const to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
 export const wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];

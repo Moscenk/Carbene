@@ -528,7 +528,7 @@ export const ThemeModal: React.FC = () => {
             <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">{isEn ? 'Settings' : '设置'}</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
-              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.1'}
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.2'}
             </span>
           </div>
           <button
@@ -2312,7 +2312,7 @@ export const ThemeModal: React.FC = () => {
                 {isEn ? 'Version & Updates' : '版本与更新'}
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.1')}
+                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.2')}
                 {updateInfo?.currentSha ? ` · ${updateInfo.currentSha.slice(0, 7)}` : ''}
               </span>
             </div>

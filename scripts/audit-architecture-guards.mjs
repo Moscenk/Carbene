@@ -18,11 +18,24 @@ const TS_KERNEL_LINE_CEILING = 72550;
 let errors = 0;
 let warnings = 0;
 
-// 1. Rust 生产代码零 .unwrap()
-const rustFiles = fs.readdirSync(rustSrcDir).filter((f) => f.endsWith('.rs'));
+// 1. Rust 生产代码零 .unwrap()（递归遍历 crates/chem-core/src/**/*.rs）
+function walkRsFiles(dir) {
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...walkRsFiles(full));
+    } else if (entry.name.endsWith('.rs')) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+const rustFiles = walkRsFiles(rustSrcDir);
 const unwrapHits = [];
-for (const file of rustFiles) {
-  const full = path.join(rustSrcDir, file);
+for (const full of rustFiles) {
+  const rel = path.relative(rustSrcDir, full).replace(/\\/g, '/');
+  if (rel.endsWith('/tests.rs') || rel === 'tests.rs') continue;
   const content = fs.readFileSync(full, 'utf8');
   const lines = content.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -30,7 +43,7 @@ for (const file of rustFiles) {
     if (ln.includes('#[cfg(test)]')) break; // Stop at inline unit tests module
     const stripped = ln.replace(/\/\/.*$/, '');
     if (/\.unwrap\s*\(\s*\)/.test(stripped)) {
-      unwrapHits.push(`${file}:${i + 1}: ${ln.trim()}`);
+      unwrapHits.push(`${rel}:${i + 1}: ${ln.trim()}`);
     }
   }
 }
@@ -49,8 +62,8 @@ let rustTotalLines = 0;
 for (const f of tsFiles) {
   tsTotalLines += fs.readFileSync(path.join(tsKernelDir, f), 'utf8').split(/\r?\n/).length;
 }
-for (const f of rustFiles) {
-  rustTotalLines += fs.readFileSync(path.join(rustSrcDir, f), 'utf8').split(/\r?\n/).length;
+for (const full of rustFiles) {
+  rustTotalLines += fs.readFileSync(full, 'utf8').split(/\r?\n/).length;
 }
 const ratio = (tsTotalLines / Math.max(1, rustTotalLines)).toFixed(2);
 if (tsTotalLines > TS_KERNEL_LINE_CEILING) {
@@ -93,6 +106,21 @@ if (fs.existsSync(pkgPath) && fs.existsSync(secPath)) {
     errors += 1;
   } else {
     console.log(`PASS  [Guard] SECURITY.md version table synced with package.json v${pkgVer}`);
+  }
+}
+
+// 5. 单一事实源桌面端护栏：src-tauri/src/inorganic_gem.rs 仅允许作为薄 SQLite 适配器（生产代码 <= 400 行且委托 chem_core::gem）
+const desktopGemPath = path.join(root, 'src-tauri', 'src', 'inorganic_gem.rs');
+if (fs.existsSync(desktopGemPath)) {
+  const gemText = fs.readFileSync(desktopGemPath, 'utf8');
+  const prodText = gemText.split('#[cfg(test)]')[0] ?? gemText;
+  const prodLines = prodText.split(/\r?\n/).length;
+  const delegates = prodText.includes('chem_core::gem::');
+  if (prodLines > 400 || !delegates) {
+    console.error(`FAIL  [Guard] src-tauri/src/inorganic_gem.rs must stay a thin adapter (<= 400 prod LOC & delegates to chem_core::gem); got ${prodLines} LOC, delegates=${delegates}`);
+    errors += 1;
+  } else {
+    console.log(`PASS  [Guard] Single-source desktop adapter: inorganic_gem.rs=${prodLines} prod LOC (cap 400, delegates chem_core::gem)`);
   }
 }
 

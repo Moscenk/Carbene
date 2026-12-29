@@ -49,7 +49,13 @@ fn main() {
             });
             generate_2d_coords(&mut g);
             let res = analyze_molecule_workstation(&mut g);
-            println!("{}", serde_json::to_string_pretty(&res).unwrap());
+            match serde_json::to_string_pretty(&res) {
+                Ok(json) => println!("{json}"),
+                Err(e) => {
+                    eprintln!("JSON 序列化失败: {e}");
+                    std::process::exit(1);
+                }
+            }
         }
         "svg" => {
             let smi = args.get(2).unwrap_or_else(|| {

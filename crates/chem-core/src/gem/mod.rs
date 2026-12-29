@@ -1404,6 +1404,10 @@ pub fn estimate_vbt_salt_thermo(req: &VbtSaltRequest) -> VbtSaltEstimate {
     }
 }
 
+
+pub mod equilibrium;
+pub use equilibrium::*;
+
 #[cfg(test)]
 mod tests {
     use super::*;

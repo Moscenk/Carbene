@@ -1,11 +1,25 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-29 | 当前版本：**`v1.5.1`** | 回归测试：**`213 / 213 PASS`** | Rust `chem-core` 单测：**`102 / 102 PASS`** | `bench:pdf`：**`100.0% (121/121)`**（基线 `81.8%`） | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`dev 96.9%` / `frozen-ood 93.8%` / `FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `TS:Rust`：**`2.21:1`** (`TS=72,528 / Rust=32,892`) | `SECURITY.md` 自动同步 & 架构护栏门禁通过
+> 更新时间：2026-12-29 | 当前版本：**`v1.5.2`** | 回归测试：**`216 / 216 PASS`** | Rust `chem-core` 单测：**`105 / 105 PASS`** | 桌面 `inorganic_gem` 单测：**`6 / 6 PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`dev 96.9%` / `frozen-ood 93.8%` / `FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `TS:Rust`：**`1.99:1`** (`TS=72,528 / Rust=36,527`) | `SECURITY.md` & 单一事实源架构护栏通过
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.5.1）
+## 一、当前已完成进度（v1.1.0 → v1.5.2）
+
+### 0d. `v1.5.2` Phase A 架构瘦身、单一事实源 GEM 统一、BINAP 正多边形修复、刷新提速与 Web CI 全自动 WASM 同步
+- **BINAP 与孤立单环正多边形重建（`src/editor2d/geometry.ts`）**：新增 `regularizeMonocyclicRings2D()`（针对与其他 3–8 元环零共享顶点的畸变单环执行等边正多边形重建，单外环桥键 `-Ph` 自动沿外键对称对齐并刚性随动悬挂子图），同步将 `symmetrizePlanarFusedRings2D` 触发阈值自 `1.25` 收紧至 `1.08` 并优化管线顺序；BINAP 全部 8 个六元环由 OCL 原始 **`1.576×`** 畸变统一修复至 **`1.000–1.002×`** 且 **`0` 交叉**。
+- **刷新去重排、健康 2D 快路径与 `useWorkspaceStore.ts` Slice 拆分（`src/store/slices/`）**：
+  - 拆分出 `canvasRefresh.ts`、`tabPersistence.ts`、`teachingDocs.ts`、`settingsAndThemeSlice.ts`、`sidecarModelsSlice.ts` 5 个独立模块，`useWorkspaceStore.ts` 净减 **1,352 行**。
+  - `refreshAllCanvasCards` 彻底移除越权调用 `applyAutoLayoutToNodes`（严格保留当前排版），对健康 2D 坐标跳过 OCL Worker 往返，合并单次命名解析，并在拓扑未变时保留既有 `sdf_3d` 与优化缓存。
+- **无机 GEM 彻底统一为单一事实源（`crates/chem-core/src/gem/`）**：将原 `src-tauri/src/inorganic_gem.rs`（3,476 行）全部纯计算逻辑（NASA9 GEM、水相离子平衡/氧化还原/Ksp、卤素-叠氮氧化还原、温压扫描）迁入 `crates/chem-core/src/gem/equilibrium.rs`（`InorganicDataProvider` + `BuiltinInorganicProvider`），`src-tauri/src/inorganic_gem.rs` 收敛为 **`143` 行薄 SQLite 适配器**；WASM 同步导出 `solve_inorganic_equilibrium_v2_json` 与 `sweep_inorganic_equilibrium_v2_json`。
+- **`graph_rxn.rs` 插件式模块化（`crates/chem-core/src/graph_rxn/`）**：将 4,916 行巨石文件拆分为 `mod.rs`、`helpers.rs`、`ch_acid_lewis.rs`、`ch_organic_polar.rs`、`ch_redox_inorganic.rs`、`ch_catalysis_general.rs`、`tests.rs` 7 个职责清晰子模块。
+- **架构护栏升级与 Web CI 全自动同步**：
+  - `scripts/audit-architecture-guards.mjs` 升级为递归扫描 `crates/chem-core/src/**/*.rs`（同步清零 `bin/carbene_cli.rs` 1 处历史 `.unwrap()`），并新增 **Guard #5** 强制限制 `inorganic_gem.rs` 生产代码 `<= 400` 行且委托 `chem_core::gem`。
+  - `.github/workflows/pages.yml` 自动安装 `wasm32-unknown-unknown` 与匹配 `Cargo.lock` 的 `wasm-bindgen-cli`，执行 `pnpm build:wasm` 并通过 `bench:pdf` / `bench:v140` 门禁后再构建部署 Cloudflare Pages。
+- **UI 色彩规范复核**：确认顶栏与画布底栏严格遵循 **90% 中性单色 + 品牌蓝（主推进 CTA）+ 警示红（破坏性删除）**。
+- **下一阶段路线**：详见 `docs/ROADMAP_v1.6.0.md`（Phase B 外部引擎与桌面/移动端 UI 升级 + Phase C `TS:Rust < 0.5:1`）。
+- **验证指标**：`TS:Rust` 历史首次跌破 `2:1` 达 **`1.99:1`**（`TS=72,528 / Rust=36,527`），回归测试 **`216/216 PASS`**（新增 `#214–#216`），`chem-core` **`105/105 PASS`**，桌面 `inorganic_gem` **`6/6 PASS`**，`bench:pdf` **`100.0% (121/121)`**，`bench:v140` **`100.0% (92/92)`**，`bench:v150` **`95.3% (123/129)`（`FPR=0`）**。
 
 ### 0c. `v1.5.1` 高中课内 PDF 满分闭环、银催化乙烯环氧化、超大分子子图引擎与桌面端系统集成
 - **高中课内反应 PDF 满分 `100.0% (121/121)`（0 失败）**：
