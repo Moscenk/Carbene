@@ -1,7 +1,7 @@
 {
-  "run_id": "run_20261229_111238",
+  "run_id": "run_20261229_185918",
   "mode": "full-stack",
-  "seed": 854354,
+  "seed": 923757,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
