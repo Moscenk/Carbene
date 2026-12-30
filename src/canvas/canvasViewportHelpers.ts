@@ -8,6 +8,7 @@ import {
   type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
 } from '../editor2d/geometry';
+import { isSubatomicParticleAtom } from '../kernel/localKernel';
 import type { CanvasNode, ChemGraph } from '../kernel/types';
 
 export const CARD_W = 300; // 12U (U = 25px)
@@ -84,7 +85,7 @@ function computeGraphViewBoxUncached(
     minY = Math.min(minY, a.pos_2d[1]);
     maxY = Math.max(maxY, a.pos_2d[1]);
   }
-  const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
+  const hasSubatomic = displayGraph.atoms.some((a) => isSubatomicParticleAtom(a));
   const netCharge = displayGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
   const totalAtoms =
     displayGraph.atoms.length +

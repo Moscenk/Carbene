@@ -1,5 +1,5 @@
 import type { CanvasDocument, CanvasNode } from '../kernel/types';
-import { computeSummary } from '../kernel/localKernel';
+import { computeSummary, isSubatomicParticleAtom } from '../kernel/localKernel';
 import { isEffectiveNuclearEdge } from '../kernel/nuclearChemEngine';
 
 export const CANVAS_GRID_U = 25;
@@ -86,7 +86,7 @@ export function scoreProductMainness(
 
   if (isNuclearEdge) {
     // 亚原子粒子（e⁻, e⁺, n, p⁺, γ, νₑ, ν̄ₑ）永远排在最下方
-    if (atoms.some((a) => a.atomic_num <= 0)) {
+    if (atoms.some((a) => isSubatomicParticleAtom(a))) {
       const lbl = (atoms[0]?.r_group_label || node.title || '').toLowerCase();
       let bonus = 5;
       if (lbl === 'n' || lbl === 'p' || lbl === 'p⁺' || lbl.includes('中子') || lbl.includes('质子')) {

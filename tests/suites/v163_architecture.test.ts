@@ -19,6 +19,7 @@ import {
   stage2ValidateMlSmilesHardWasmSync,
 } from '../../src/kernel/stage2ScorerWasm';
 import { deduceGeneralInorganicAndOrganicRules } from '../../src/kernel/inorganicGeneralRules';
+import { isPureNuclideOrParticleGraph } from '../../src/kernel/nuclearChemEngine';
 import { recommendOptimalSolvent } from '../../src/kernel/propertyReactivityEngine';
 import type { CanvasNode, ChemGraph } from '../../src/kernel/types';
 
@@ -228,6 +229,66 @@ async function main() {
       throw new Error(`Expected neat for piranha mix, got ${JSON.stringify(rec)}`);
     }
     return `solvent=${rec.solvent} | avoid=${rec.avoidSolvents.join(',')}`;
+  });
+
+  // 7. Polymer SRU `*` anchors must NEVER be misclassified as nuclear/subatomic particles
+  check('v1.6.3: 聚合物 * 锚点不误判为核粒子/红框（isSubatomicParticleAtom 统一口径）', () => {
+    const pe = parseSmilesWasmSync('*CC*', 'pe-sru', false);
+    if (!pe) throw new Error('Failed to parse polyethylene SRU *CC*');
+    if (isPureNuclideOrParticleGraph(pe)) {
+      throw new Error('Polyethylene SRU *CC* must NOT be classified as pure nuclide/particle');
+    }
+    const electron: ChemGraph = {
+      id: 'e-minus',
+      revision: 1,
+      atoms: [{ id: 1, atomic_num: 0, formal_charge: -1, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0], pos_3d: null, r_group_label: 'e⁻' }],
+      bonds: [],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    };
+    if (!isPureNuclideOrParticleGraph(electron)) {
+      throw new Error('Subatomic electron e⁻ must be classified as pure nuclide/particle');
+    }
+    const checkedFiles = [
+      'src/canvas/InfiniteCanvas.tsx',
+      'src/services/cardNaming.ts',
+      'src/canvas/canvasAutoLayout.ts',
+      'src/canvas/canvasViewportHelpers.ts',
+      'src/kernel/iupacEngine.ts',
+      'src/editor2d/superatomDisplay.ts',
+      'src/kernel/nuclearChemEngine.ts',
+    ];
+    for (const rel of checkedFiles) {
+      const txt = fs.readFileSync(path.join(root, rel), 'utf8');
+      if (!txt.includes('isSubatomicParticleAtom')) {
+        throw new Error(`${rel} must use isSubatomicParticleAtom`);
+      }
+      if (rel === 'src/canvas/InfiniteCanvas.tsx') {
+        if (txt.includes('!node.graph.atoms.some((a) => a.atomic_num <= 0)')) {
+          throw new Error(`${rel} isRadicalNode must use isSubatomicParticleAtom`);
+        }
+      } else if (/atomic_num\s*<=\s*0/.test(txt)) {
+        throw new Error(`${rel} still contains raw atomic_num <= 0 check`);
+      }
+    }
+    return `PE=non-nuclear | e⁻=nuclear | ${checkedFiles.length}/7 files clean`;
+  });
+
+  // 8. StoichBar (实验 Tab) narrow-mode adaptive width & height layout
+  check('v1.6.3: 实验页签窄栏自适应（无横向滚动条、等当量单行、底部 SOP 自适应填充）', () => {
+    const src = fs.readFileSync(path.join(root, 'src/canvas/StoichBar.tsx'), 'utf8');
+    if (src.includes("isNarrow ? 'px-2 py-2 flex flex-col items-stretch gap-1.5 overflow-x-auto'")) {
+      throw new Error('StoichBar narrow step card must not use overflow-x-auto');
+    }
+    if (!src.includes('overflow-x-hidden') || !src.includes('whitespace-nowrap')) {
+      throw new Error('StoichBar must apply overflow-x-hidden and whitespace-nowrap for narrow layout');
+    }
+    if (/showCompactFooter[\s\S]{0,120}!isNarrow/.test(src)) {
+      throw new Error('StoichBar must not suppress bottom SOP section in narrow mode via !isNarrow');
+    }
+    if (!src.includes('autoShowSop') || !src.includes('effectiveShowSop')) {
+      throw new Error('StoichBar must auto-expand SOP summary when height permits');
+    }
+    return 'narrow=2-row+no-hscroll | limit=nowrap | bottom=autoShowSop';
   });
 
   const failed = results.filter((r) => !r.ok);

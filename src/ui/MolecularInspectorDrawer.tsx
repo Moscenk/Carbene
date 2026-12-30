@@ -520,7 +520,7 @@ export const MolecularInspectorDrawer: React.FC<MolecularInspectorDrawerProps> =
           inspectPhoton({ ...inspectedPhoton, nm: clamped });
         };
         return (
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
             <div
               style={{ borderColor: 'var(--cb-node-border-photon)' }}
               className="rounded-xl border-2 bg-slate-950/80 p-3 space-y-2"

@@ -35,20 +35,21 @@ const SOLVENTS = [
 ];
 
 function extractCoords(graph: ChemGraph): Array<{ sym: string; x: number; y: number; z: number }> {
+  const realAtoms = graph.atoms.filter((a) => a.atomic_num > 0);
   // 若缺失 3D 坐标，按标准 C-C 键长缩放 2D 像素坐标为 Å 兜底
-  const has3d = graph.atoms.some((a) => Array.isArray(a.pos_3d) && (Math.abs(a.pos_3d[0]) > 1e-4 || Math.abs(a.pos_3d[1]) > 1e-4 || Math.abs(a.pos_3d[2]) > 1e-4));
+  const has3d = realAtoms.some((a) => Array.isArray(a.pos_3d) && (Math.abs(a.pos_3d[0]) > 1e-4 || Math.abs(a.pos_3d[1]) > 1e-4 || Math.abs(a.pos_3d[2]) > 1e-4));
   let cx = 0;
   let cy = 0;
-  if (!has3d && graph.atoms.length > 0) {
-    for (const a of graph.atoms) {
+  if (!has3d && realAtoms.length > 0) {
+    for (const a of realAtoms) {
       cx += a.pos_2d[0];
       cy += a.pos_2d[1];
     }
-    cx /= graph.atoms.length;
-    cy /= graph.atoms.length;
+    cx /= realAtoms.length;
+    cy /= realAtoms.length;
   }
   const scale = 1.54 / 42;
-  return graph.atoms.map((a) => {
+  return realAtoms.map((a) => {
     const sym = elementByNum(a.atomic_num)?.symbol ?? 'C';
     if (has3d && a.pos_3d) {
       return { sym, x: a.pos_3d[0], y: a.pos_3d[1], z: a.pos_3d[2] };
@@ -60,12 +61,13 @@ function extractCoords(graph: ChemGraph): Array<{ sym: string; x: number; y: num
 function estimateChargeAndMult(graph: ChemGraph): { charge: number; mult: number } {
   let charge = 0;
   let unpaired = 0;
+  let totalElectrons = 0;
   for (const a of graph.atoms) {
+    if (a.atomic_num <= 0) continue;
     charge += a.formal_charge ?? 0;
     if (typeof a.radical_electrons === 'number' && a.radical_electrons > 0) unpaired += a.radical_electrons;
+    totalElectrons += a.atomic_num;
   }
-  let totalElectrons = 0;
-  for (const a of graph.atoms) totalElectrons += a.atomic_num;
   totalElectrons -= charge;
   if (unpaired === 0 && totalElectrons % 2 !== 0) unpaired = 1;
   return { charge, mult: unpaired + 1 };
@@ -365,7 +367,7 @@ export const TaskInteractionPanel: React.FC = () => {
               </select>
             </label>
 
-            <div className="col-span-2 flex items-center gap-2 pt-0.5">
+            <div className="col-span-2 flex flex-wrap items-center gap-2 pt-0.5">
               <label className="flex items-center gap-1 text-[10px] text-[var(--cb-ink-muted)]">
                 电荷
                 <input

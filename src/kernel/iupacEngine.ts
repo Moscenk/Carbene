@@ -19,7 +19,7 @@ import {
   translateIupacEnToZhWasmSync,
 } from './chemCoreWasm';
 import type { AtomNode, ChemGraph } from './types';
-import { computeSummary } from './localKernel';
+import { computeSummary, isSubatomicParticleAtom } from './localKernel';
 import { detectHeliceneOrder } from '../editor2d/cageLayoutTemplates';
 
 
@@ -782,7 +782,7 @@ export function generateOfflineIupacName(
 ): string {
   if (graph.atoms.length === 0) return 'Empty';
   // 亚原子粒子与单核素节点优先返回规范英文名，避免回退为分子式而被副标题过滤
-  if (graph.atoms.length === 1 && graph.atoms[0].atomic_num <= 0) {
+  if (graph.atoms.length === 1 && isSubatomicParticleAtom(graph.atoms[0])) {
     return resolveSubatomicParticleInfo(graph.atoms[0]).nameEn;
   }
   if (
@@ -1487,7 +1487,7 @@ export function verifyIupacNameAgainstGraph(
   let netCharge = 0;
   let hasParticle = false;
   for (const a of graph.atoms) {
-    if (a.atomic_num <= 0) hasParticle = true;
+    if (isSubatomicParticleAtom(a)) hasParticle = true;
     elCounts.set(a.atomic_num, (elCounts.get(a.atomic_num) ?? 0) + 1);
     netCharge += a.formal_charge || 0;
   }
@@ -1535,7 +1535,7 @@ export function verifyChineseTitleAgainstGraph(
 ): { valid: boolean; reason?: string } {
   const s = (titleZh ?? '').trim();
   if (!s) return { valid: false, reason: 'empty' };
-  const hasParticle = graph.atoms.some((a) => a.atomic_num <= 0);
+  const hasParticle = graph.atoms.some((a) => isSubatomicParticleAtom(a));
   const hasHetero = graph.atoms.some((a) => a.atomic_num !== 6 && a.atomic_num !== 1);
   if (
     hasHetero &&
@@ -1597,7 +1597,7 @@ export function generateSystematicNameOffline(
     }
   }
   const netCharge = graph.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0);
-  const hasParticle = graph.atoms.some((a) => a.atomic_num <= 0);
+  const hasParticle = graph.atoms.some((a) => isSubatomicParticleAtom(a));
   const rawEn = generateOfflineIupacName(graph, opts?.cipLabels, opts?.cipBonds);
   const nameEn = !hasParticle && netCharge !== 0 && rawEn !== 'Empty' ? ensureIonNameEn(rawEn, netCharge) : rawEn;
   const rawZh = translateIupacEnToZh(nameEn);

@@ -22,7 +22,7 @@ import {
   getNuclideMassUSemfWasmSync,
   solveBatemanChainWasmSync,
 } from './chemCoreWasm';
-import { elementByNum } from './localKernel';
+import { elementByNum, isSubatomicParticleAtom } from './localKernel';
 import type { AtomNode, CanvasNode, ChemGraph, ReactionEdge } from './types';
 
 export {
@@ -569,7 +569,7 @@ export function simulateMolecularDecayGraph(node: CanvasNode, atomId: number) {
 
 export function isPureNuclideOrParticleGraph(graph: ChemGraph | undefined | null): boolean {
   if (!graph || graph.atoms.length === 0) return false;
-  if (graph.atoms.some((a) => a.atomic_num <= 0)) return true;
+  if (graph.atoms.some((a) => isSubatomicParticleAtom(a))) return true;
   return graph.atoms.length === 1 && (graph.atoms[0].implicit_h || 0) === 0 && graph.atoms[0].isotope != null && graph.atoms[0].isotope > 0;
 }
 

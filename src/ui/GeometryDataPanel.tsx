@@ -293,9 +293,9 @@ export const GeometryDataPanel: React.FC = () => {
         style={{ backgroundColor: 'var(--cb-surface-alt)', borderColor: 'var(--cb-border)' }}
         className="px-2.5 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <Table2 className="w-3.5 h-3.5 cb-text-accent shrink-0" />
-          <div className="cb-seg-group" role="group" aria-label="几何数据表">
+          <div className="cb-seg-group flex-wrap" role="group" aria-label="几何数据表">
             {(
               [
                 { id: 'atoms', label: '原子与坐标' },

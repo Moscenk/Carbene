@@ -56,6 +56,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
 
   const [expanded, setExpanded] = useState(embedded);
   const [showSopCard, setShowSopCard] = useState(false);
+  const [sopDismissed, setSopDismissed] = useState(false);
   const [showElnMenu, setShowElnMenu] = useState(false);
   const [elnFeedback, setElnFeedback] = useState<string | null>(null);
   const [panelHeight, setPanelHeight] = useState(180);
@@ -150,7 +151,13 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
 
   const isNarrow = embedded && panelWidth < 420;
   const wrapSteps = embedded && (isNarrow || panelHeight >= 175);
-  const showCompactFooter = embedded && expanded && !showSopCard && Boolean(sopCard) && panelHeight >= 180 && !isNarrow;
+  const autoShowSop = embedded && expanded && Boolean(sopCard) && panelHeight >= 460 && doc.edges.length <= 2;
+  const effectiveShowSop = Boolean(sopCard) && (showSopCard || (autoShowSop && !sopDismissed));
+  const toggleSop = () => {
+    if (!expanded) setExpanded(true);
+    if (effectiveShowSop) { setShowSopCard(false); setSopDismissed(true); }
+    else { setShowSopCard(true); setSopDismissed(false); }
+  };
 
   return (
     <section
@@ -234,12 +241,9 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             {sopCard && (
               <button
                 type="button"
-                onClick={() => {
-                  if (!expanded) setExpanded(true);
-                  setShowSopCard((v) => !v);
-                }}
+                onClick={toggleSop}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 font-sans font-medium ${
-                  showSopCard ? 'cb-seg-active' : 'cb-btn-crisp'
+                  effectiveShowSop ? 'cb-seg-active' : 'cb-btn-crisp'
                 }`}
                 title="展开/收起实验室工艺操作卡片 (投料顺序、控温气氛、尾气吸收与淬灭方案)"
               >
@@ -351,39 +355,12 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
         )}
       </div>
 
-      {expanded && showSopCard && sopCard && (
-        <div className="mb-1.5 rounded-lg border border-[color:var(--cb-border)] bg-[var(--cb-surface)] px-3 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-[var(--cb-ink)]">实验室工艺操作卡片 (SOP)</span>
-            {sopCard.ehsAlerts.length > 0 && (
-              <span className="px-1.5 py-0.5 rounded cb-tone-danger border font-medium text-[calc(0.625rem*var(--cb-text-scale))]">
-                EHS 警示：{sopCard.ehsAlerts.join(' · ')}
-              </span>
-            )}
-          </div>
-          <div className={`grid ${isNarrow ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-3'} gap-2 text-[var(--cb-ink-muted)] leading-relaxed`}>
-            <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5">
-              <div className="font-semibold text-[var(--cb-ink)] mb-0.5">1. 投料顺序与滴加控制</div>
-              <div>{sopCard.chargingOrder}</div>
-            </div>
-            <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5">
-              <div className="font-semibold text-[var(--cb-ink)] mb-0.5">2. 控温 / 回流 / 气氛要求</div>
-              <div>{sopCard.tempAtmosphere}</div>
-            </div>
-            <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5">
-              <div className="font-semibold text-[var(--cb-ink)] mb-0.5">3. 尾气吸收与淬灭方案</div>
-              <div>{sopCard.quenchAndScrubber}</div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {expanded && (
       <div
         ref={stepsScrollRef}
         className={
           isNarrow
-            ? 'flex-1 min-h-0 overflow-y-auto flex flex-col items-stretch gap-2 pr-0.5 pb-1'
+            ? 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col items-stretch gap-2 pr-0.5 pb-1'
             : wrapSteps
               ? 'flex-1 min-h-0 overflow-y-auto flex flex-wrap content-start items-stretch gap-2 pr-1 pb-1'
               : 'flex-1 min-h-0 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1'
@@ -416,7 +393,7 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
               }}
               onDragEnd={() => setDragEdgeIdx(null)}
               className={`cb-stoich-step shrink-0 ${
-                isNarrow ? 'px-2 py-2 flex flex-col items-stretch gap-1.5 overflow-x-auto' : 'px-3 py-2 flex items-center gap-2.5'
+                isNarrow ? 'px-2 py-2 flex flex-col items-stretch gap-1.5 min-w-0 overflow-x-hidden' : 'px-3 py-2 flex items-center gap-2.5'
               } transition-colors ${
                 dragEdgeIdx === idx ? 'cb-stoich-step-drag' : ''
               }`}
@@ -483,83 +460,52 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                         setDragEntry(null);
                       }}
                       onDragEnd={() => setDragEntry(null)}
-                      className="cb-stoich-row flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5"
+                      className={`cb-stoich-row text-[calc(0.6875rem*var(--cb-text-scale))] font-mono ${isNarrow ? 'flex flex-col gap-1 min-w-0 px-1.5 py-1' : 'flex items-center gap-1.5 px-1.5 py-0.5'}`}
                     >
-                      <span className="cursor-grab text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]" title="拖动调整反应物顺序">
-                        <GripVertical className="w-3 h-3" />
-                      </span>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0.01"
-                        value={r.coeff}
-                        title="化学计量系数"
-                        onChange={(e) => {
-                          const v = parseFloat(e.target.value);
-                          if (!Number.isNaN(v) && v > 0) {
-                            void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { coeff: v });
-                          }
-                        }}
-                        className="w-10 px-1 py-0.5 text-center"
-                      />
-                      <span className="text-[var(--cb-ink-muted)]">×</span>
-                      <button
-                        type="button"
-                        onClick={() => selectNode(r.node_id)}
-                        className="text-left font-sans font-medium text-[var(--cb-ink)] hover:text-[var(--cb-accent)] truncate max-w-[110px]"
-                        title={rNode?.title || r.node_id}
-                      >
-                        {rNode?.title || r.node_id}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { is_limiting: true })
-                        }
-                        className={`px-1 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] ${
-                          isAllEquimolar
-                            ? 'cb-stoich-chip'
-                            : r.is_limiting
-                              ? 'cb-pill-warn'
-                              : 'cb-btn-secondary'
-                        }`}
-                        title={isAllEquimolar ? '各反应物恰好等当量 (1:1)，点击可手动指定限量试剂' : '点击设为限量试剂'}
-                      >
-                        {isAllEquimolar
-                          ? '等当量'
-                          : r.is_limiting
-                            ? '限量'
-                            : r.equiv === 1
-                              ? '足量'
-                              : `${r.equiv.toFixed(2)}eq`}
-                      </button>
-                      {isUpstreamDerived ? (
-                        <span className="text-[var(--cb-ink-muted)]">承接 {r.mass_g?.toFixed(2) ?? '—'}g</span>
+                      {isNarrow ? (
+                        <>
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="cursor-grab text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] shrink-0" title="拖动调整反应物顺序"><GripVertical className="w-3 h-3" /></span>
+                            <button type="button" onClick={() => selectNode(r.node_id)} className="flex-1 min-w-0 truncate text-left font-sans font-medium text-[var(--cb-ink)] hover:text-[var(--cb-accent)]" title={rNode?.title || r.node_id}>{rNode?.title || r.node_id}</button>
+                            <button type="button" onClick={() => void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { is_limiting: true })} className={`shrink-0 whitespace-nowrap px-1 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] ${isAllEquimolar ? 'cb-stoich-chip' : r.is_limiting ? 'cb-pill-warn' : 'cb-btn-secondary'}`} title={isAllEquimolar ? '各反应物恰好等当量 (1:1)，点击可手动指定限量试剂' : '点击设为限量试剂'}>
+                              {isAllEquimolar ? '等当量' : r.is_limiting ? '限量' : r.equiv === 1 ? '足量' : `${r.equiv.toFixed(2)}eq`}
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                            <input type="number" step="any" min="0.01" value={r.coeff} title="化学计量系数" onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v) && v > 0) void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { coeff: v }); }} className="w-10 px-1 py-0.5 text-center" />
+                            <span className="text-[var(--cb-ink-muted)]">×</span>
+                            {isUpstreamDerived ? (
+                              <span className="text-[var(--cb-ink-muted)]">承接 {r.mass_g?.toFixed(2) ?? '—'}g</span>
+                            ) : (
+                              <label className="inline-flex items-center gap-0.5 text-[var(--cb-ink-muted)]">
+                                <input type="number" step="any" min="0.01" value={unitMass === 'mg' ? Math.round(((r.mass_g ?? 1) * 1000) * 100) / 100 : (r.mass_g ?? 1)} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v) && v > 0) void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { mass_g: unitMass === 'mg' ? v / 1000 : v }); }} className="w-14 px-1 py-0.5" />
+                                {unitMass}
+                              </label>
+                            )}
+                            <span className="ml-auto whitespace-nowrap text-[var(--cb-ink-muted)]">{formatAmount(r.moles_mmol)}</span>
+                          </div>
+                        </>
                       ) : (
-                        <label className="inline-flex items-center gap-0.5 text-[var(--cb-ink-muted)]">
-                          <input
-                            type="number"
-                            step="any"
-                            min="0.01"
-                            value={
-                              unitMass === 'mg'
-                                ? Math.round(((r.mass_g ?? 1) * 1000) * 100) / 100
-                                : (r.mass_g ?? 1)
-                            }
-                            onChange={(e) => {
-                              const v = parseFloat(e.target.value);
-                              if (!Number.isNaN(v) && v > 0) {
-                                const massG = unitMass === 'mg' ? v / 1000 : v;
-                                void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { mass_g: massG });
-                              }
-                            }}
-                            className="w-14 px-1 py-0.5"
-                          />
-                          {unitMass}
-                        </label>
+                        <>
+                          <span className="cursor-grab text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]" title="拖动调整反应物顺序"><GripVertical className="w-3 h-3" /></span>
+                          <input type="number" step="any" min="0.01" value={r.coeff} title="化学计量系数" onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v) && v > 0) void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { coeff: v }); }} className="w-10 px-1 py-0.5 text-center" />
+                          <span className="text-[var(--cb-ink-muted)]">×</span>
+                          <button type="button" onClick={() => selectNode(r.node_id)} className="text-left font-sans font-medium text-[var(--cb-ink)] hover:text-[var(--cb-accent)] truncate max-w-[110px]" title={rNode?.title || r.node_id}>{rNode?.title || r.node_id}</button>
+                          <button type="button" onClick={() => void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { is_limiting: true })} className={`shrink-0 whitespace-nowrap px-1 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] ${isAllEquimolar ? 'cb-stoich-chip' : r.is_limiting ? 'cb-pill-warn' : 'cb-btn-secondary'}`} title={isAllEquimolar ? '各反应物恰好等当量 (1:1)，点击可手动指定限量试剂' : '点击设为限量试剂'}>
+                            {isAllEquimolar ? '等当量' : r.is_limiting ? '限量' : r.equiv === 1 ? '足量' : `${r.equiv.toFixed(2)}eq`}
+                          </button>
+                          {isUpstreamDerived ? (
+                            <span className="text-[var(--cb-ink-muted)]">承接 {r.mass_g?.toFixed(2) ?? '—'}g</span>
+                          ) : (
+                            <label className="inline-flex items-center gap-0.5 text-[var(--cb-ink-muted)]">
+                              <input type="number" step="any" min="0.01" value={unitMass === 'mg' ? Math.round(((r.mass_g ?? 1) * 1000) * 100) / 100 : (r.mass_g ?? 1)} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v) && v > 0) void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { mass_g: unitMass === 'mg' ? v / 1000 : v }); }} className="w-14 px-1 py-0.5" />
+                              {unitMass}
+                            </label>
+                          )}
+                          <span className="text-[var(--cb-ink-muted)]">{formatAmount(r.moles_mmol)}</span>
+                          {rNode && <span className="text-[var(--cb-ink-muted)] hidden xl:inline">({formatDisplayFormulaSubscript(rNode.graph)})</span>}
+                        </>
                       )}
-                      <span className="text-[var(--cb-ink-muted)]">{formatAmount(r.moles_mmol)}</span>
-                      {rNode && <span className="text-[var(--cb-ink-muted)] hidden xl:inline">({formatDisplayFormulaSubscript(rNode.graph)})</span>}
                     </div>
                   );
                 })}
@@ -621,37 +567,33 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                         setDragEntry(null);
                       }}
                       onDragEnd={() => setDragEntry(null)}
-                      className="cb-stoich-row flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5"
+                      className={`cb-stoich-row text-[calc(0.6875rem*var(--cb-text-scale))] font-mono ${isNarrow ? 'flex flex-col gap-1 min-w-0 px-1.5 py-1' : 'flex items-center gap-1.5 px-1.5 py-0.5'}`}
                     >
-                      <span className="cursor-grab text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]" title="拖动调整产物顺序">
-                        <GripVertical className="w-3 h-3" />
-                      </span>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0.01"
-                        value={p.coeff}
-                        title="产物化学计量系数"
-                        onChange={(e) => {
-                          const v = parseFloat(e.target.value);
-                          if (!Number.isNaN(v) && v > 0) {
-                            void updateEdgeStoichEntry(edge.id, 'products', p.node_id, { coeff: v });
-                          }
-                        }}
-                        className="w-10 px-1 py-0.5 text-center"
-                      />
-                      <span className="text-[var(--cb-ink-muted)]">×</span>
-                      <button
-                        type="button"
-                        onClick={() => selectNode(p.node_id)}
-                        className="text-left font-sans font-medium text-[var(--cb-ink)] hover:text-[var(--cb-accent)] truncate max-w-[110px]"
-                        title={pNode?.title || p.node_id}
-                      >
-                        {pNode?.title || p.node_id}
-                      </button>
-                      <span className="text-[var(--cb-ink)] font-semibold">{formatMass(p.mass_g)}</span>
-                      <span className="text-[var(--cb-ink-muted)]">{formatAmount(p.moles_mmol)}</span>
-                      {pNode && <span className="text-[var(--cb-ink-muted)] hidden xl:inline">({formatDisplayFormulaSubscript(pNode.graph)})</span>}
+                      {isNarrow ? (
+                        <>
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="cursor-grab text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)] shrink-0" title="拖动调整产物顺序"><GripVertical className="w-3 h-3" /></span>
+                            <button type="button" onClick={() => selectNode(p.node_id)} className="flex-1 min-w-0 truncate text-left font-sans font-medium text-[var(--cb-ink)] hover:text-[var(--cb-accent)]" title={pNode?.title || p.node_id}>{pNode?.title || p.node_id}</button>
+                            {pNode && <span className="shrink-0 whitespace-nowrap text-[var(--cb-ink-muted)]">{formatDisplayFormulaSubscript(pNode.graph)}</span>}
+                          </div>
+                          <div className="flex items-center gap-1 min-w-0">
+                            <input type="number" step="any" min="0.01" value={p.coeff} title="产物化学计量系数" onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v) && v > 0) void updateEdgeStoichEntry(edge.id, 'products', p.node_id, { coeff: v }); }} className="w-10 px-1 py-0.5 text-center" />
+                            <span className="text-[var(--cb-ink-muted)]">×</span>
+                            <span className="text-[var(--cb-ink)] font-semibold whitespace-nowrap">{formatMass(p.mass_g)}</span>
+                            <span className="ml-auto whitespace-nowrap text-[var(--cb-ink-muted)]">{formatAmount(p.moles_mmol)}</span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <span className="cursor-grab text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]" title="拖动调整产物顺序"><GripVertical className="w-3 h-3" /></span>
+                          <input type="number" step="any" min="0.01" value={p.coeff} title="产物化学计量系数" onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v) && v > 0) void updateEdgeStoichEntry(edge.id, 'products', p.node_id, { coeff: v }); }} className="w-10 px-1 py-0.5 text-center" />
+                          <span className="text-[var(--cb-ink-muted)]">×</span>
+                          <button type="button" onClick={() => selectNode(p.node_id)} className="text-left font-sans font-medium text-[var(--cb-ink)] hover:text-[var(--cb-accent)] truncate max-w-[110px]" title={pNode?.title || p.node_id}>{pNode?.title || p.node_id}</button>
+                          <span className="text-[var(--cb-ink)] font-semibold">{formatMass(p.mass_g)}</span>
+                          <span className="text-[var(--cb-ink-muted)]">{formatAmount(p.moles_mmol)}</span>
+                          {pNode && <span className="text-[var(--cb-ink-muted)] hidden xl:inline">({formatDisplayFormulaSubscript(pNode.graph)})</span>}
+                        </>
+                      )}
                     </div>
                   );
                 })}
@@ -659,27 +601,24 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             </div>
           );
         })}
+        {effectiveShowSop && sopCard && (
+          <div className={`${isNarrow ? 'w-full' : 'flex-1 min-w-[260px]'} rounded-lg border border-[color:var(--cb-border)] bg-[var(--cb-surface)] px-2.5 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1.5 min-w-0`}>
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="font-semibold text-[var(--cb-ink)]">实验室工艺操作要点 (SOP)</span>
+              <button type="button" onClick={toggleSop} className="text-[10px] text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]">收起</button>
+            </div>
+            {sopCard.ehsAlerts.length > 0 && (
+              <div className="px-1.5 py-1 rounded cb-tone-danger border font-medium text-[calc(0.625rem*var(--cb-text-scale))] break-words">EHS 警示：{sopCard.ehsAlerts.join(' · ')}</div>
+            )}
+            <div className={`grid ${isNarrow ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-3'} gap-1.5 text-[var(--cb-ink-muted)] leading-relaxed`}>
+              <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5 break-words"><div className="font-semibold text-[var(--cb-ink)] mb-0.5">1. 投料顺序与滴加控制</div><div>{sopCard.chargingOrder}</div></div>
+              <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5 break-words"><div className="font-semibold text-[var(--cb-ink)] mb-0.5">2. 控温 / 回流 / 气氛要求</div><div>{sopCard.tempAtmosphere}</div></div>
+              <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5 break-words"><div className="font-semibold text-[var(--cb-ink)] mb-0.5">3. 尾气吸收与淬灭方案</div><div>{sopCard.quenchAndScrubber}</div></div>
+            </div>
+            {greenMetrics?.summaryNote && <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] leading-relaxed border-t border-[color:var(--cb-border)] pt-1 break-words">{greenMetrics.summaryNote}</div>}
+          </div>
+        )}
       </div>
-      )}
-
-      {showCompactFooter && sopCard && (
-        <div
-          style={{ borderColor: 'var(--cb-border)' }}
-          className="mt-auto shrink-0 pt-1.5 border-t flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] min-w-0"
-        >
-          <span className="truncate min-w-0" title={`投料：${sopCard.chargingOrder} · 控温：${sopCard.tempAtmosphere}`}>
-            <strong className="text-[var(--cb-ink)] font-semibold">投料</strong>：{sopCard.chargingOrder}
-            <span className="mx-1.5 opacity-40">|</span>
-            <strong className="text-[var(--cb-ink)] font-semibold">控温</strong>：{sopCard.tempAtmosphere}
-          </span>
-          <button
-            type="button"
-            onClick={() => setShowSopCard(true)}
-            className="cb-btn-crisp px-1.5 py-0.5 text-[10px] font-medium shrink-0 whitespace-nowrap"
-          >
-            展开完整 SOP
-          </button>
-        </div>
       )}
     </section>
   );

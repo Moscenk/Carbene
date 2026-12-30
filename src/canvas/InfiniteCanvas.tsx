@@ -5659,7 +5659,7 @@ export const InfiniteCanvas: React.FC = () => {
     const isRadicalNode =
       !isIntermediate &&
       !isTs &&
-      !node.graph.atoms.some((a) => a.atomic_num <= 0) &&
+      !node.graph.atoms.some((a) => isSubatomicParticleAtom(a)) &&
       node.graph.atoms.some((a) => (a.radical_electrons ?? 0) > 0);
     const semanticBorderColor = isSolventConflict
             ? 'var(--cb-node-border-solvent-conflict)'
@@ -5995,8 +5995,8 @@ export const InfiniteCanvas: React.FC = () => {
                     ) : null;
                   })()}
                   {node.graph.atoms.length > 0 && (() => {
-                    // 亚原子粒子 / 单核素无需 2D/3D 构象优化，直接视为已优化
-                    const optStatus = isPureNuclideOrParticle
+                    // 亚原子粒子 / 单核素 / 聚合物 SRU（* 锚点跳过优化队列）直接视为已优化
+                    const optStatus = isPureNuclideOrParticle || isPolymerGraph(node.graph)
                       ? 'optimized'
                       : nodeOptStatusById[node.id] ??
                         (isNodeAlreadyOptimized(node) ? 'optimized' : 'unoptimized');

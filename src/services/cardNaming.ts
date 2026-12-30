@@ -6,7 +6,7 @@ import {
   verifyChineseTitleAgainstGraph,
   verifyIupacNameAgainstGraph,
 } from '../kernel/iupacEngine';
-import { computeSummary } from '../kernel/localKernel';
+import { computeSummary, isSubatomicParticleAtom } from '../kernel/localKernel';
 import { stripFormulaSuffixFromTitle } from '../kernel/physicalStateEngine';
 import { isDatabaseRegistryId } from './structureNamingService';
 
@@ -45,7 +45,7 @@ function isJunkName(s: string, formula: string): boolean {
 
 function isPureNuclideOrParticle(graph: ChemGraph): boolean {
   return (
-    graph.atoms.some((a) => a.atomic_num <= 0) ||
+    graph.atoms.some((a) => isSubatomicParticleAtom(a)) ||
     (graph.atoms.length === 1 && (graph.atoms[0].isotope ?? 0) > 0)
   );
 }

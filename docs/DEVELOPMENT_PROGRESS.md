@@ -18,7 +18,10 @@
 - **架构护栏全面收紧与新增 Guard #8**：
   - `TS_KERNEL_LINE_CEILING` 由 `51,000` 大幅收紧至 **`38,000`**，5 大迁移文件棘轮上限同步锁紧（`700 / 500 / 250 / 2,600 / 2,200`）；
   - 新增 **Guard #8（前端 React 体量收敛棘轮）**：递归统计 `src/**/*.tsx`，锁定 `TSX_TOTAL_LINE_CEILING = 55,600`（实测 `55,519` / `59` 文件）；
-  - 新增回归套件 [v163_architecture.test.ts](../tests/suites/v163_architecture.test.ts)（**`6/6 PASS`**），修复 `catalyst: null` 反序列化与 `refresh_l1_overlays` 单参调用细节。
+  - 新增回归套件 [v163_architecture.test.ts](../tests/suites/v163_architecture.test.ts)（**`8/8 PASS`**），修复 `catalyst: null` 反序列化与 `refresh_l1_overlays` 单参调用细节。
+- **聚合物红框误判清零与侧栏宽高自适应修复（`v1.6.3` 补丁）**：
+  - 将 [nuclearChemEngine.ts](../src/kernel/nuclearChemEngine.ts) `isPureNuclideOrParticleGraph` 及 [InfiniteCanvas.tsx](../src/canvas/InfiniteCanvas.tsx)、[canvasAutoLayout.ts](../src/canvas/canvasAutoLayout.ts)、[canvasViewportHelpers.ts](../src/canvas/canvasViewportHelpers.ts)、[cardNaming.ts](../src/services/cardNaming.ts)、[superatomDisplay.ts](../src/editor2d/superatomDisplay.ts)、[iupacEngine.ts](../src/kernel/iupacEngine.ts) 中 7 处裸 `atomic_num <= 0` 全部统一为 `isSubatomicParticleAtom`（排除聚合物 `*` 锚点），消除聚合物卡片误套核反应红框及误触发核素排版；同步使聚合物卡显示「已优化」并在 [TaskInteractionPanel.tsx](../src/ui/TaskInteractionPanel.tsx) 生成量化脚本时跳过 `atomic_num <= 0` 占位符。
+  - 重构 [StoichBar.tsx](../src/canvas/StoichBar.tsx)（`实验` 页签）窄栏自适应：移除窄栏步骤卡 `overflow-x-auto`，改为 `overflow-x-hidden` + 两行紧凑物质卡片（`等当量`/`限量` 锁定 `whitespace-nowrap shrink-0` 防止竖排折字）；取消 `!isNarrow` 隐藏限制，在高度充裕且少步时于滚动容器内自动展开 SOP 工艺要点与绿色化学摘要填充底部空白；同步补齐 [TaskInteractionPanel.tsx](../src/ui/TaskInteractionPanel.tsx) `flex-wrap`、[MolecularInspectorDrawer.tsx](../src/ui/MolecularInspectorDrawer.tsx) `min-h-0` 与 [GeometryDataPanel.tsx](../src/ui/GeometryDataPanel.tsx) 顶栏分段换行。
 - **`v1.6.2`（Phase 0 基线）vs `v1.6.3` 量化对比**：
 
 | 指标 | `v1.6.2` 基线 | `v1.6.3` | 变化 |

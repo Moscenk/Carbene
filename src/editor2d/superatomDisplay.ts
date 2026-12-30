@@ -7,6 +7,7 @@ import {
   type WasmSuperatomContractOptions,
   type WasmSuperatomContractReport,
 } from '../kernel/chemCoreWasm';
+import { isSubatomicParticleAtom } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, ChemGraph } from '../kernel/types';
 
 export type SuperatomCategoryKey =
@@ -159,7 +160,7 @@ export function detectSuperatomReportForDisplay(
 ): WasmSuperatomContractReport | null {
   if (!opts.enabled || !graph.atoms.length) return null;
   // 若包含亚原子粒子直接跳过
-  if (graph.atoms.some((a) => a.atomic_num <= 0)) return null;
+  if (graph.atoms.some((a) => isSubatomicParticleAtom(a))) return null;
   const req: WasmSuperatomContractOptions = {
     mode: opts.mode,
     enabledAbbrs: opts.enabledAbbrs ?? [],
