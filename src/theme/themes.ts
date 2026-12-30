@@ -97,9 +97,9 @@ export function resolveSemanticArrowsAndStates(theme: ThemePalette): {
     arrowActive: theme.arrowActive || (theme.isDark ? '#FBBF24' : '#F59E0B'),
     arrowNuclear: theme.arrowNuclear || (theme.isDark ? '#F87171' : '#DC2626'),
     semSuccess: theme.semSuccess || (theme.isDark ? '#34D399' : '#15803D'),
-    semWarning: theme.semWarning || (theme.isDark ? '#FBBF24' : '#C25E00'),
+    semWarning: theme.semWarning || (theme.isDark ? '#FDE047' : '#CA8A04'),
     semDanger: theme.semDanger || (theme.isDark ? '#FF6B70' : '#DC2626'),
-    semKinetics: theme.semKinetics || (theme.isDark ? '#818CF8' : '#4F46E5'),
+    semKinetics: theme.semKinetics || (theme.isDark ? '#22D3EE' : '#0891B2'),
   };
 }
 

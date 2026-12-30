@@ -6,39 +6,53 @@ import { compactLongChain2DLayout, refineEmbeddedBridgedRings } from './cageLayo
 
 export const BOND_LEN = 64;
 
-/** 全站 2D 化学结构式统一字体（更纱黑体 Sarasa UI SC）与客观字形度量 */
-export const ARIAL_FONT_FAMILY = "var(--cb-font-sans, 'Sarasa UI SC', sans-serif)";
+/** 全站 2D 化学结构式统一字体（更纱黑体 Sarasa UI SC · SIL OFL 1.1）与实测字形度量 */
+export const SARASA_FONT_FAMILY = "var(--cb-font-sans, 'Sarasa UI SC', sans-serif)";
 export const BASE_ATOM_FONT_SIZE = 14;
 export const BASE_SUB_FONT_SIZE = 9;
-/** Arial/Sarasa CapHeight ratio (standardized to 0.7 = 7/10 F) */
-export const ARIAL_CAP_HEIGHT_RATIO = 0.7;
+/** Sarasa UI SC OS/2.sCapHeight = 727 / 1000 UPEM */
+export const SARASA_CAP_HEIGHT_RATIO = 0.727;
 /** 文字外缘呼吸间隙 p = 0.2 F (standardized to 1/5 F) */
 export const LABEL_PAD_RATIO = 0.2;
 
-const ARIAL_CHAR_WIDTH_RATIO: Record<string, number> = {
-  A: 0.67, B: 0.67, C: 0.72, D: 0.72, E: 0.67, F: 0.61, G: 0.78, H: 0.72, I: 0.28,
-  J: 0.50, K: 0.67, L: 0.56, M: 0.83, N: 0.72, O: 0.78, P: 0.67, Q: 0.78, R: 0.72,
-  S: 0.67, T: 0.61, U: 0.72, V: 0.67, W: 0.94, X: 0.67, Y: 0.67, Z: 0.61,
-  a: 0.56, b: 0.56, c: 0.50, d: 0.56, e: 0.56, f: 0.28, g: 0.56, h: 0.56, i: 0.22,
-  j: 0.22, k: 0.50, l: 0.22, m: 0.83, n: 0.56, o: 0.56, p: 0.56, q: 0.56, r: 0.33,
-  s: 0.50, t: 0.28, u: 0.56, v: 0.50, w: 0.72, x: 0.50, y: 0.50, z: 0.50,
-  '0': 0.56, '1': 0.56, '2': 0.56, '3': 0.56, '4': 0.56, '5': 0.56, '6': 0.56, '7': 0.56, '8': 0.56, '9': 0.56,
-  '+': 0.58, '-': 0.33, '−': 0.58, '·': 0.28, '.': 0.28, ':': 0.28, ' ': 0.28, '(': 0.33, ')': 0.33, '/': 0.28, '#': 0.56, '‡': 0.56, '*': 0.39,
+/** 实测自 public/fonts/SarasaUiSC-Regular.woff2 hmtx / UPEM (UPEM = 1000) */
+const SARASA_CHAR_WIDTH_RATIO: Record<string, number> = {
+  A: 0.69, B: 0.654, C: 0.73, D: 0.722, E: 0.601, F: 0.59, G: 0.757, H: 0.743, I: 0.269,
+  J: 0.571, K: 0.672, L: 0.565, M: 0.903, N: 0.753, O: 0.765, P: 0.639, Q: 0.765, R: 0.644,
+  S: 0.642, T: 0.646, U: 0.744, V: 0.69, W: 0.985, X: 0.682, Y: 0.679, Z: 0.629,
+  a: 0.562, b: 0.612, c: 0.571, d: 0.612, e: 0.583, f: 0.37, g: 0.613, h: 0.591, i: 0.242,
+  j: 0.242, k: 0.549, l: 0.242, m: 0.876, n: 0.591, o: 0.6, p: 0.612, q: 0.612, r: 0.376,
+  s: 0.528, t: 0.327, u: 0.591, v: 0.562, w: 0.818, x: 0.546, y: 0.562, z: 0.552,
+  '0': 0.648, '1': 0.648, '2': 0.648, '3': 0.648, '4': 0.648, '5': 0.648, '6': 0.648, '7': 0.648, '8': 0.648, '9': 0.648,
+  '+': 0.648, '-': 0.46, '−': 0.648, '·': 0.5, '.': 0.269, ':': 0.269, ' ': 0.269, '(': 0.391, ')': 0.391, '/': 0.36, '#': 0.633, '‡': 1.0, '*': 0.648,
+  'Π': 0.743, 'Δ': 0.681, 'δ': 0.584, 'γ': 0.562, 'ν': 0.587, '½': 0.847, '¼': 0.802, '¾': 0.882,
+  '₀': 0.459, '₁': 0.304, '₂': 0.442, '₃': 0.446, '₄': 0.46, '₅': 0.44, '₆': 0.444, '₇': 0.406, '₈': 0.45, '₉': 0.444,
+  '⁰': 0.459, '¹': 0.304, '²': 0.442, '³': 0.446, '⁴': 0.46, '⁵': 0.44, '⁶': 0.444, '⁷': 0.406, '⁸': 0.45, '⁹': 0.444,
+  '⁺': 0.429, '⁻': 0.429,
 };
 
-export function measureArialTextWidth(text: string, fontSize: number): number {
+export function measureSarasaTextWidth(text: string, fontSize: number): number {
   let ratioSum = 0;
   for (const ch of text) {
-    ratioSum += ARIAL_CHAR_WIDTH_RATIO[ch] ?? (ch >= 'A' && ch <= 'Z' ? 0.67 : 0.56);
+    ratioSum +=
+      SARASA_CHAR_WIDTH_RATIO[ch] ??
+      (/[\u3400-\u9fff]/.test(ch) ? 1.0 : ch >= 'A' && ch <= 'Z' ? 0.68 : 0.6);
   }
   return ratioSum * fontSize;
 }
+
+/** @deprecated 使用 SARASA_FONT_FAMILY */
+export const ARIAL_FONT_FAMILY = SARASA_FONT_FAMILY;
+/** @deprecated 使用 SARASA_CAP_HEIGHT_RATIO */
+export const ARIAL_CAP_HEIGHT_RATIO = SARASA_CAP_HEIGHT_RATIO;
+/** @deprecated 使用 measureSarasaTextWidth */
+export const measureArialTextWidth = measureSarasaTextWidth;
 
 export function getAtomTypographyMetrics(scale = 1) {
   const s = Math.max(0.5, Math.min(2.0, Number.isFinite(scale) ? scale : 1));
   const F = BASE_ATOM_FONT_SIZE * s;
   const F_sub = BASE_SUB_FONT_SIZE * s;
-  const H_cap = ARIAL_CAP_HEIGHT_RATIO * F;
+  const H_cap = SARASA_CAP_HEIGHT_RATIO * F;
   const pad = LABEL_PAD_RATIO * F;
   const lpDotRadius = 0.1 * F;
   const lpPairHalfSep = 1.5 * lpDotRadius;
@@ -163,21 +177,17 @@ export function fukuiToHeatmapColor(val: number, kind: 'nuc' | 'elec'): string {
 export type HydrogenPlacement = 'none' | 'right' | 'left' | 'top' | 'bottom';
 export type AtomLabelKind = 'atom' | 'superatom' | 'rgroup' | 'subatomic';
 
-const SUPER_SUB_CHAR_RE = /[₀-₉⁰-⁹⁺⁻]/;
-
 /**
  * 度量含 Unicode 上下标字符（如 O₂N / CO₂Me / CF₃ / Ph）的真实渲染宽度。
+ * 渲染侧直接以 fontSize 绘制单段 <text>，SarasaUiSC 表已包含 ₀-₉⁰-⁹⁺⁻ 的真实字宽比，
+ * 不再对 Unicode 上下标二次缩放（保留 optional 参数签名以兼容旧调用点）。
  */
 export function measureSuperatomTextWidth(
   text: string,
   fontSize: number,
-  subFontSize = fontSize * 0.72
+  _subFontSize = fontSize * 0.72
 ): number {
-  let w = 0;
-  for (const ch of text) {
-    w += measureArialTextWidth(ch, SUPER_SUB_CHAR_RE.test(ch) ? subFontSize : fontSize);
-  }
-  return w;
+  return measureSarasaTextWidth(text, fontSize);
 }
 
 export interface AtomLabelLayout {

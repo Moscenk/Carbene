@@ -352,10 +352,17 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
       setLastAddedLabel(entry.nameZh);
       return;
     }
+    const distinctZhAlias = entry.aliases?.find((a) => /[\u3400-\u9fff]/.test(a) && a.trim() !== entry.nameZh.trim());
     await insertTemplateSmiles(
       entry.nameZh,
       entry.smiles,
-      `CAS ${entry.cas || '—'} | ${entry.formula || '—'} | MW ${entry.mw > 0 ? entry.mw.toFixed(2) : '—'}\n用途：${entry.typicalUses}\n安全：${entry.safetyTips}`
+      `CAS ${entry.cas || '—'} | ${entry.formula || '—'} | MW ${entry.mw > 0 ? entry.mw.toFixed(2) : '—'}\n用途：${entry.typicalUses}\n安全：${entry.safetyTips}`,
+      {
+        speciesId: entry.id,
+        nameZh: entry.nameZh,
+        nameEn: entry.nameEn || entry.nameZh,
+        commonNameZh: distinctZhAlias,
+      }
     );
     setAddedCount((c) => c + 1);
     setLastAddedLabel(entry.nameZh);

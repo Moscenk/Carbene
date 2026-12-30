@@ -184,6 +184,8 @@ pub struct PhyschemPredictionResult {
     pub bp_c: f64,
     pub delta_hf_kj: f64,
     pub mp_c: Option<f64>,
+    pub bp_sigma: Option<f64>,
+    pub mp_sigma: Option<f64>,
     pub elapsed_ms: u64,
 }
 
@@ -563,6 +565,7 @@ pub fn predict_physchem_from_path(
         return Err(format!("Physchem-GNN 输出维度不足: {}", props.len()));
     }
     let has_mp = props.len() >= 7;
+    let has_sigma = props.len() >= 9;
     let mp_c = if has_mp && props[6].is_finite() {
         let v = f64::from(props[6]);
         if v > -272.0 {
@@ -573,6 +576,16 @@ pub fn predict_physchem_from_path(
     } else {
         None
     };
+    let bp_sigma = if has_sigma && props[7].is_finite() && props[7] > 0.0 {
+        Some(f64::from(props[7]))
+    } else {
+        None
+    };
+    let mp_sigma = if has_sigma && props[8].is_finite() && props[8] > 0.0 {
+        Some(f64::from(props[8]))
+    } else {
+        None
+    };
     let bp_raw = f64::from(props[4]);
     let bp_c = if bp_raw.is_finite() && bp_raw > -272.0 {
         bp_raw
@@ -580,7 +593,9 @@ pub fn predict_physchem_from_path(
         f64::NAN
     };
     Ok(PhyschemPredictionResult {
-        model_id: if has_mp {
+        model_id: if has_sigma {
+            "Carbene-Physchem-GNN-v3".to_string()
+        } else if has_mp {
             "Carbene-Physchem-GNN-v2".to_string()
         } else {
             "Carbene-Physchem-GNN-v1".to_string()
@@ -592,6 +607,8 @@ pub fn predict_physchem_from_path(
         bp_c,
         delta_hf_kj: f64::from(props[5]),
         mp_c,
+        bp_sigma,
+        mp_sigma,
         elapsed_ms: t0.elapsed().as_millis() as u64,
     })
 }

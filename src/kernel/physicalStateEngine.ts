@@ -15,7 +15,7 @@ import type { SandboxSolvent } from './universalReactionSandbox';
 
 const ELEMENT_BY_Z = new Map<number, PeriodicElementRecord>(PERIODIC_ELEMENTS.map((e) => [e.z, e]));
 const PHYSCHEM_GNN_ELEMENTS = new Set([1, 6, 7, 8, 9, 15, 16, 17, 35, 53]);
-const PHYSCHEM_GNN_CACHE = new Map<string, { mpC: number | null; bpC: number | null }>();
+const PHYSCHEM_GNN_CACHE = new Map<string, { mpC: number | null; bpC: number | null; mpSigma?: number | null; bpSigma?: number | null }>();
 const PHYSCHEM_GNN_LISTENERS = new Set<() => void>();
 let physchemGnnVersion = 0;
 
@@ -78,16 +78,17 @@ export function getPhyschemGnnCacheKey(graph: ChemGraph): string {
   return `${fKey}|pre:${atomSig}`;
 }
 
-export function registerPhyschemGnnEstimate(
-  cacheKey: string,
-  mpC: number | null,
-  bpC: number | null
-): void {
+export function registerPhyschemGnnEstimate(cacheKey: string, mpC: number | null, bpC: number | null, mpSigma?: number | null, bpSigma?: number | null): void {
   if (!cacheKey) return;
   const cleanMp = mpC !== null && Number.isFinite(mpC) && mpC > -272 ? mpC : null;
   const cleanBp = bpC !== null && Number.isFinite(bpC) && bpC > -272 ? bpC : null;
   if (cleanMp === null && cleanBp === null) return;
-  PHYSCHEM_GNN_CACHE.set(cacheKey, { mpC: cleanMp, bpC: cleanBp });
+  PHYSCHEM_GNN_CACHE.set(cacheKey, {
+    mpC: cleanMp,
+    bpC: cleanBp,
+    mpSigma: mpSigma != null && Number.isFinite(mpSigma) && mpSigma > 0 ? mpSigma : null,
+    bpSigma: bpSigma != null && Number.isFinite(bpSigma) && bpSigma > 0 ? bpSigma : null,
+  });
   emitPhyschemGnnUpdate();
 }
 
@@ -961,6 +962,9 @@ function resolvePhysicalStateUncached(
   const summary = computeSummary(graph);
   const fKey = canonicalFormulaKey(summary.formula);
   const cleanTitle = stripFormulaSuffixFromTitle(titleHint ?? '').toLowerCase();
+  if (/(?:银氨溶液|斐林试剂|氨水|溴水|双氧水|氢氧化钠溶液|盐酸溶液|稀硫酸|稀硝酸|稀盐酸|溶液|tollens|fehling)/i.test(cleanTitle)) {
+    return buildResult('aq', 'measured', null, null, tempC, `水相配置溶液/试剂（${cleanTitle}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent === 'neat' ? 'water(自带)' : solvent}`);
+  }
 
   // 1) L1A：内置高置信实测物理常数库
   const curatedList = CURATED_MEASURED_PHYS[fKey];
@@ -1021,6 +1025,9 @@ function resolvePhysicalStateUncached(
   const { byTitle, byFormula } = getKbIndexes();
   const kbHit = (cleanTitle ? byTitle.get(cleanTitle) : undefined) ?? (fKey ? byFormula.get(fKey) : undefined);
   if (kbHit) {
+    if (/\(aq\)\s*$/i.test(kbHit.formula ?? '') || (kbHit.solubility ?? '').includes('水相')) {
+      return buildResult('aq', 'measured', null, null, tempC, `百科水相溶液条目（${kbHit.formula || kbHit.nameZh}），当前 ${tempC.toFixed(1)} °C`);
+    }
     const mpField = parseTempField(kbHit.mpC);
     const bpField = parseTempField(kbHit.bpC);
     if (mpField.valueC !== null || bpField.valueC !== null) {
@@ -1103,45 +1110,34 @@ function resolvePhysicalStateUncached(
       );
     }
 
-    let mpEst = rustEst.mpC ?? 25;
-    let bpEst: number | null = rustEst.bpC;
+    const decompBeforeMelt = Boolean(rustEst.mpDecomposesBeforeMelt);
+    let mpEst: number | null = decompBeforeMelt ? null : (rustEst.mpC ?? 25);
+    let bpEst: number | null = decompBeforeMelt ? null : rustEst.bpC;
     let methodLabel = rustEst.reasonMethod;
-
-    if (rustEst.withinGnnAd) {
+    if (!decompBeforeMelt && rustEst.withinGnnAd) {
       const gnnHit = PHYSCHEM_GNN_CACHE.get(rustEst.wlCacheKey);
       if (gnnHit) {
         const tdC = rustEst.tdC !== null ? rustEst.tdC : Infinity;
         let usedGnn = false;
-        if (gnnHit.mpC !== null && Math.abs(gnnHit.mpC - mpEst) <= 75) {
-          mpEst = Math.round(Math.min(gnnHit.mpC, tdC));
+        if (gnnHit.mpC !== null && mpEst !== null && Math.abs(gnnHit.mpC - mpEst) <= 90) {
+          const wR = 1 / (28 * 28), sG = Math.max(10, Math.min(120, gnnHit.mpSigma ?? 35)), wG = 1 / (sG * sG);
+          mpEst = Math.round(Math.min((wR * mpEst + wG * gnnHit.mpC) / (wR + wG), tdC));
           usedGnn = true;
         }
-        if (gnnHit.bpC !== null && (bpEst === null || Math.abs(gnnHit.bpC - bpEst) <= 45)) {
-          bpEst = gnnHit.bpC <= tdC ? Math.round(gnnHit.bpC) : null;
+        if (gnnHit.bpC !== null && (bpEst === null || Math.abs(gnnHit.bpC - bpEst) <= 60)) {
+          const sG = Math.max(10, Math.min(90, gnnHit.bpSigma ?? 25));
+          const fused = bpEst === null ? gnnHit.bpC : ((1 / (18 * 18)) * bpEst + (1 / (sG * sG)) * gnnHit.bpC) / (1 / (18 * 18) + 1 / (sG * sG));
+          bpEst = fused <= tdC ? Math.round(fused) : null;
           usedGnn = true;
         }
-        if (bpEst !== null && mpEst >= bpEst) {
-          mpEst = bpEst - 1;
-        }
-        if (usedGnn) {
-          methodLabel = `Physchem-GNN ONNX（AD内融合 · ${rustEst.groups} 基团）`;
-        }
+        if (bpEst !== null && mpEst !== null && mpEst >= bpEst) mpEst = bpEst - 1;
+        if (usedGnn) methodLabel = `Physchem-GNN-v3（逆方差融合 · ${rustEst.groups} 基团）`;
       }
     }
-
-    const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, rustEst.waterSolEst);
-    const bpDesc =
-      bpEst !== null
-        ? `bp ≈ ${bpEst} °C`
-        : `常压沸腾前易热分解${rustEst.decompC !== null ? `（估算 Td ≈ ${rustEst.decompC} °C · ${rustEst.decompMotif ?? '热解'}）` : ''}`;
-    return buildResult(
-      st,
-      'estimated',
-      mpEst,
-      bpEst,
-      tempC,
-      `${methodLabel}（MW ${rustEst.mw.toFixed(1)} · HBD ${rustEst.hbdCount}${rustEst.ringCount > 0 ? ` · ${rustEst.ringCount}环` : ''} · 估算 mp ≈ ${mpEst} °C / ${bpDesc}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
-    );
+    const st: PhysicalStateCode = decompBeforeMelt ? 's' : decideStateFromPoints(fKey, tempC, solvent, mpEst ?? 25, bpEst, rustEst.waterSolEst);
+    const mpDesc = decompBeforeMelt ? `> ${rustEst.decompC ?? 300} °C（预计先分解 · ${rustEst.decompMotif ?? '热解'}）` : `估算 mp ≈ ${mpEst} °C`;
+    const bpDesc = bpEst !== null ? `bp ≈ ${bpEst} °C` : `常压沸腾前易热分解${rustEst.decompC !== null ? `（Td ≈ ${rustEst.decompC} °C · ${rustEst.decompMotif ?? '热解'}）` : ''}`;
+    return buildResult(st, 'estimated', mpEst, bpEst, tempC, `${methodLabel}（MW ${rustEst.mw.toFixed(1)} · HBD ${rustEst.hbdCount}${rustEst.ringCount > 0 ? ` · ${rustEst.ringCount}环` : ''} · ${mpDesc} / ${bpDesc}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`);
   }
 
   // Pre-init minimal fallback (only used before chem-core WASM finishes loading)

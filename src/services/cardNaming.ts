@@ -151,7 +151,7 @@ export function buildCardNameCandidates(node: CanvasNode): CardNameCandidateSet 
     const t = normalizeForGraph(titleRaw, isZh);
     if (t) {
       if (isZh) {
-        titleIsSysZh = Boolean((sys.zh && norm(sys.zh) === norm(t)) || looksLikeSystematicZh(t));
+        titleIsSysZh = looksLikeSystematicZh(t);
         if (titleIsSysZh) {
           pushUnique(candidates.systematicZh, t);
         } else {

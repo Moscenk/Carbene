@@ -7,7 +7,7 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { getThemedElementColor, resolveTheme } from '../theme/themes';
 import type { AtomNode, BondEdge, ChemGraph, CurvedArrowOp } from '../kernel/types';
 import {
-  ARIAL_FONT_FAMILY,
+  SARASA_FONT_FAMILY,
   chargeToHeatmapColor,
   clipBondEndpoints,
   clipParallelBondLine,
@@ -23,7 +23,7 @@ import {
   getAtomTypographyMetrics,
   getStandardDrawingMetrics,
   getMetalLonePairPolicy,
-  measureArialTextWidth,
+  measureSarasaTextWidth,
   resolveAtomDisplayFlags,
   buildForceShowCarbonSet,
   splitCircleByOverSegments,
@@ -450,7 +450,7 @@ function computeMoleculeVisualBoundsUncached(
         cursor += qr * 2 + dm.badgeClearance;
       }
       if (hasH) {
-        const hw = measureArialTextWidth('HBA', tm.F_sub) * 0.5 + dm.pillPadX;
+        const hw = measureSarasaTextWidth('HBA', tm.F_sub) * 0.5 + dm.pillPadX;
         const hh = dm.pillHeight * 0.5;
         const hx = ax + ox * (cursor + Math.max(hw * Math.abs(ox), hh * Math.abs(oy)));
         const hy = ay + oy * (cursor + Math.max(hw * Math.abs(ox), hh * Math.abs(oy)));
@@ -490,7 +490,7 @@ function computeMoleculeVisualBoundsUncached(
           ? 'n'
           : chargeLabel;
     const rightLabelW = topRightLabel
-      ? dm.bracketChargeGap + measureArialTextWidth(topRightLabel, tm.F) + rawTextStroke + dm.bracketChargeGap
+      ? dm.bracketChargeGap + measureSarasaTextWidth(topRightLabel, tm.F) + rawTextStroke + dm.bracketChargeGap
       : 0;
     minX -= padX;
     maxX += padX + rightLabelW;
@@ -514,17 +514,17 @@ function computeMoleculeVisualBoundsUncached(
           : [{ count: 1, centers: sys.centers, piElectrons: sys.piElectrons }];
         const idxF = estPiF * idxRatio;
         const swMain = rawTextStroke * (estPiF / tm.F);
-        const piW = measureArialTextWidth('H', estPiF);
+        const piW = measureSarasaTextWidth('Π', estPiF);
         const idxGap = swMain * 0.5;
-        const plusW = measureArialTextWidth(' + ', estPiF);
+        const plusW = measureSarasaTextWidth(' + ', estPiF);
         const countGap = estPiF * 0.1 + swMain * 0.5;
         let inkW = 0;
         terms.forEach((t, ti) => {
           if (ti > 0) inkW += plusW;
-          if (t.count > 1) inkW += String(t.count).length * (estPiF * 0.6) + swMain + countGap;
+          if (t.count > 1) inkW += measureSarasaTextWidth(String(t.count), estPiF) + swMain + countGap;
           const idxW = Math.max(
-            measureArialTextWidth(String(t.centers), idxF),
-            measureArialTextWidth(String(t.piElectrons), idxF)
+            measureSarasaTextWidth(String(t.centers), idxF),
+            measureSarasaTextWidth(String(t.piElectrons), idxF)
           );
           inkW += piW + idxGap + idxW;
         });
@@ -1136,7 +1136,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
     }
     if (showCipLabels && cipAtomMap.has(a.id)) {
       const cipTxt = `(${cipAtomMap.get(a.id)})`;
-      const cipW = measureArialTextWidth(cipTxt, tm.F_sub) + tm.pad * 1.6;
+      const cipW = measureSarasaTextWidth(cipTxt, tm.F_sub) + tm.pad * 1.6;
       const cipH = tm.F_sub + tm.pad * 1.2;
       badgeRequests.push({
         atomId: a.id,
@@ -1149,7 +1149,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
       });
     }
     if (showHbdHbaBadges && (hbdSet.has(a.id) || hbaSet.has(a.id))) {
-      const hbdW = measureArialTextWidth('HBD', tm.F_sub) + tm.pad;
+      const hbdW = measureSarasaTextWidth('HBD', tm.F_sub) + tm.pad;
       const hbdH = tm.F_sub * 1.15;
       badgeRequests.push({
         atomId: a.id,
@@ -1160,7 +1160,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
       });
     }
     if (showAtomIds) {
-      const idW = measureArialTextWidth(`#${a.id}`, tm.F_sub) + tm.pad;
+      const idW = measureSarasaTextWidth(`#${a.id}`, tm.F_sub) + tm.pad;
       const idH = tm.F_sub * 1.15;
       badgeRequests.push({
         atomId: a.id,
@@ -1183,7 +1183,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
       (displayFukui.isUniform ? graph.atoms.length <= 2 : fRel >= 0.22);
     if (shouldShowChargeBadge || shouldShowFukuiBadge) {
       const lbl = labelLayouts.get(a.id);
-      const pqW = measureArialTextWidth('+0.00', tm.F_sub) + tm.pad;
+      const pqW = measureSarasaTextWidth('+0.00', tm.F_sub) + tm.pad;
       const pqH = tm.F_sub * 1.2;
       badgeRequests.push({
         atomId: a.id,
@@ -1435,7 +1435,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
       const nx = -dy / len;
       const ny = dx / len;
       const bTxt = `(${cfg})`;
-      const bW = measureArialTextWidth(bTxt, tm.F_sub) + tm.pad * 1.6;
+      const bW = measureSarasaTextWidth(bTxt, tm.F_sub) + tm.pad * 1.6;
       const bH = tm.F_sub + tm.pad * 1.2;
       const baseOff = unifiedMultiBondGap * 0.5 + bH * 0.5 + tm.pad;
       const step = tm.pad * 1.5;
@@ -2067,7 +2067,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
   };
 
   return (
-    <g fontFamily={ARIAL_FONT_FAMILY}>
+    <g fontFamily={SARASA_FONT_FAMILY}>
       {/* 1. 电子密度 / 福井指数热图底层光晕 */}
       {activeHeatmapMode !== 'none' && (() => {
         return graph.atoms.map((atom, idx) => {
@@ -2649,7 +2649,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             {renderLines()}
             {bondCip && (() => {
               const bTxt = `(${bondCip})`;
-              const bW = measureArialTextWidth(bTxt, tm.F_sub) + tm.pad * 1.6;
+              const bW = measureSarasaTextWidth(bTxt, tm.F_sub) + tm.pad * 1.6;
               const bH = tm.F_sub + tm.pad * 1.2;
               const bOff = multiBondGap * 0.5 + bH * 0.5 + tm.pad;
               const cipPos = bondCipPlacements.get(bond.id);
@@ -2863,10 +2863,35 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                       );
                     }
                     segParts.push('Z');
+                    const ringClipCircles: ClipCircle2D[] = [...chargeBadgeCircles];
+                    for (const aid of ring.atomIds) {
+                      const atom = atomMap.get(aid);
+                      if (!atom || atom.atomic_num === 6) continue;
+                      const pos = getAtomPos(graph, aid);
+                      if (!pos) continue;
+                      const [ax, ay] = pos;
+                      const lay = labelLayouts.get(aid);
+                      if (lay?.visible) {
+                        ringClipCircles.push({
+                          cx: ax,
+                          cy: ay,
+                          r: Math.max(lay.boxHalfW, lay.boxHalfH) + dm.badgeClearance * 0.4,
+                        });
+                      }
+                      if (showLonePairs) {
+                        for (const [lx, ly] of lonePairsByAtom.get(aid) ?? []) {
+                          ringClipCircles.push({
+                            cx: lx,
+                            cy: ly,
+                            r: tm.lpDotRadius + dm.badgeClearance * 0.6,
+                          });
+                        }
+                      }
+                    }
                     const dPathRaw = segParts.join(' ');
                     const dPath = clipSvgPathByCircles(
                       splitSvgPathByOverSegments(dPathRaw, foregroundOverSegments, crossingGapPx),
-                      chargeBadgeCircles
+                      ringClipCircles
                     );
                     return (
                       <g key={`aromatic-ring-${rIdx}`}>
@@ -3416,9 +3441,9 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
         ) => {
           const idxF = fontSize * idxRatio;
           const swMain = rawTextStroke * (fontSize / tm.F);
-          const piW = measureArialTextWidth('H', fontSize);
+          const piW = measureSarasaTextWidth('Π', fontSize);
           const idxGap = swMain * 0.5;
-          const plusW = measureArialTextWidth(' + ', fontSize);
+          const plusW = measureSarasaTextWidth(' + ', fontSize);
           const countGap = fontSize * 0.1 + swMain * 0.5;
           const parts: Array<{
             countStr: string;
@@ -3432,12 +3457,12 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
           terms.forEach((t, ti) => {
             if (ti > 0) inkW += plusW;
             const countStr = t.count > 1 ? String(t.count) : '';
-            const countW = countStr ? countStr.length * (fontSize * 0.6) + swMain + countGap : 0;
+            const countW = countStr ? measureSarasaTextWidth(countStr, fontSize) + swMain + countGap : 0;
             const mStr = String(t.centers);
             const nStr = String(t.piElectrons);
             const idxW = Math.max(
-              measureArialTextWidth(mStr, idxF),
-              measureArialTextWidth(nStr, idxF)
+              measureSarasaTextWidth(mStr, idxF),
+              measureSarasaTextWidth(nStr, idxF)
             );
             parts.push({ countStr, countW, mStr, nStr, idxW, offsetX: inkW });
             inkW += countW + piW + idxGap + idxW;
@@ -4129,7 +4154,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
       {/* 3.5 螺旋手性 (P)/(M) 与轴手性 (Ra)/(Sa) 标注（与 R/S、E/Z 统一纳入 CIP 开关，优先置正上方并避碰原子与键） */}
       {showCipLabels && helicalChirality && (() => {
         const hTxt = `(${helicalChirality.label})`;
-        const hW = measureArialTextWidth(hTxt, tm.F_sub) + tm.pad * 2;
+        const hW = measureSarasaTextWidth(hTxt, tm.F_sub) + tm.pad * 2;
         const hH = tm.F_sub + tm.pad * 1.4;
         const minMolY = graph.atoms.reduce((m, a) => Math.min(m, a.pos_2d[1]), Infinity);
         const topAnchorY = Number.isFinite(minMolY)
@@ -4221,7 +4246,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             const mx = (a1.pos_2d[0] + a2.pos_2d[0]) / 2;
             const my = (a1.pos_2d[1] + a2.pos_2d[1]) / 2;
             const aTxt = `(${ax.config})`;
-            const aW = measureArialTextWidth(aTxt, tm.F_sub) + tm.pad * 1.8;
+            const aW = measureSarasaTextWidth(aTxt, tm.F_sub) + tm.pad * 1.8;
             const aH = tm.F_sub + tm.pad * 1.2;
             const ay = my - tm.H_cap * 0.5 - tm.pad - aH * 0.5;
             return (
@@ -4643,7 +4668,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
             {/* CIP 手性构型 (R)/(S) 角标（统一 2D 避碰布局） */}
             {atomCip && cipPos && (() => {
               const cTxt = `(${atomCip})`;
-              const cW = measureArialTextWidth(cTxt, tm.F_sub) + tm.pad * 1.6;
+              const cW = measureSarasaTextWidth(cTxt, tm.F_sub) + tm.pad * 1.6;
               const cH = tm.F_sub + tm.pad * 1.2;
               const cCol = isDark ? '#f3e8ff' : '#6b21a8';
               return (
@@ -4805,7 +4830,7 @@ const MoleculeSvgInner: React.FC<MoleculeSvgProps> = ({
                   </g>
                 );
               }
-              const pillW = Math.max(tm.F * 1.7, measureArialTextWidth(tag, tm.F) + tm.pad * 2.5);
+              const pillW = Math.max(tm.F * 1.7, measureSarasaTextWidth(tag, tm.F) + tm.pad * 2.5);
               const pillH = tm.H_cap + tm.pad * 2;
               const tagCol = '#a855f7';
               return (

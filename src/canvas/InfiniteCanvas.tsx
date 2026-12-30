@@ -429,7 +429,9 @@ export const InfiniteCanvas: React.FC = () => {
             registerPhyschemGnnEstimate(
               key,
               pred.mpC ?? null,
-              Number.isFinite(pred.bpC) ? pred.bpC : null
+              Number.isFinite(pred.bpC) ? pred.bpC : null,
+              pred.mpSigma ?? null,
+              pred.bpSigma ?? null
             );
             updated = true;
           } catch {
@@ -6560,6 +6562,17 @@ export const InfiniteCanvas: React.FC = () => {
               <Sparkles className="w-3 h-3" />
               {nameDisplayLocale === 'en' ? 'Predict' : '自动推演'}
             </button>
+            {!isEdgeSelectionMode && validSelectedIds.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => setShowMacroLabModal(true, validSelectedIds)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full cb-bg-accent-soft hover:cb-bg-accent-soft-hover cb-text-accent border cb-border-accent-soft"
+                title="带入当前选中的物质进入宏观实验仿真"
+              >
+                <FlaskConical className="w-3 h-3" />
+                {nameDisplayLocale === 'en' ? 'Macro' : '宏观实验'}
+              </button>
+            )}
             {/* 自适应蓝色主操作按钮（5 态合一）：溶剂冲突反应→更换溶剂；常规反应→更新条件；全为异常卡→清除标记；单物质→添加物质；多物质→顺序连接 */}
             {isEdgeSelectionMode && selectedEdge ? (
               isSolventConflictEdge ? (
@@ -7180,108 +7193,6 @@ export const InfiniteCanvas: React.FC = () => {
       )}
 
       {/* 画布自定义右键上下文菜单 */}
-      {/* v1.6.0 画布选中上下文悬浮微工具条（90% 中性 + 品牌蓝主 CTA + 警示红删除） */}
-      {!draggingNodeId && !marqueeBox && !canvasCtxMenu && (() => {
-        const ids =
-          selectedNodeIds.length > 0
-            ? selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id))
-            : activeNodeId && doc.nodes.some((n) => n.id === activeNodeId)
-              ? [activeNodeId]
-              : [];
-        if (ids.length === 0 || openEdgeId) return null;
-        const nodes = doc.nodes.filter((n) => ids.includes(n.id));
-        if (nodes.length === 0) return null;
-        const minX = Math.min(...nodes.map((n) => n.x));
-        const maxX = Math.max(...nodes.map((n) => n.x + CARD_W));
-        const minY = Math.min(...nodes.map((n) => n.y));
-        const screenX = Math.max(120, Math.min(window.innerWidth - 180, ((minX + maxX) * 0.5) * zoom + pan.x));
-        const screenY = Math.max(58, minY * zoom + pan.y - 40);
-        return (
-          <div
-            data-testid="canvas-context-micro-toolbar"
-            className="pointer-events-auto absolute z-20 -translate-x-1/2 flex items-center gap-1 px-1.5 py-1 bg-[var(--cb-surface)] border border-[color:var(--cb-border)] shadow-md"
-            style={{ left: screenX, top: screenY }}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            {nodes.length === 1 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => openNodeEditor(nodes[0].id)}
-                  className="cb-touch-target h-6 px-2 text-[11px] font-medium bg-[var(--cb-accent)] text-white inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <Edit3 className="w-3 h-3" />
-                  {nameDisplayLocale === 'en' ? 'Edit 2D' : '编辑 2D'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => duplicateNodes([nodes[0].id])}
-                  className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <Copy className="w-3 h-3" />
-                  {nameDisplayLocale === 'en' ? 'Copy' : '复制'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void useWorkspaceStore.getState().favoriteNodeById(nodes[0].id);
-                  }}
-                  className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  {nameDisplayLocale === 'en' ? 'Save' : '收藏'}
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void openPredictWithNodes(ids)}
-                  className="cb-touch-target h-6 px-2 text-[11px] font-medium bg-[var(--cb-accent)] text-white inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <Play className="w-3 h-3" />
-                  {nameDisplayLocale === 'en' ? 'Predict' : '自动推演'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowMacroLabModal(true, ids)}
-                  className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <FlaskConical className="w-3 h-3" />
-                  {nameDisplayLocale === 'en' ? 'Macro' : '宏观实验'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const avgY = Math.round(nodes.reduce((s, n) => s + n.y, 0) / nodes.length);
-                    const sorted = [...nodes].sort((a, b) => a.x - b.x || a.y - b.y);
-                    let cursorX = sorted[0].x;
-                    moveNodesBatch(
-                      sorted.map((n, idx) => {
-                        const targetX = idx === 0 ? n.x : Math.max(n.x, cursorX + 276);
-                        cursorX = targetX;
-                        return { nodeId: n.id, x: Math.round(targetX), y: avgY };
-                      })
-                    );
-                  }}
-                  className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <AlignCenterHorizontal className="w-3 h-3" />
-                  {nameDisplayLocale === 'en' ? 'Align' : '对齐'}
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => void deleteNodesBatch(ids)}
-              className="cb-btn-ghost cb-touch-target h-6 px-2 text-[11px] cb-text-danger inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <Trash2 className="w-3 h-3" />
-              {nameDisplayLocale === 'en' ? 'Delete' : '删除'}
-            </button>
-          </div>
-        );
-      })()}
-
       {canvasCtxMenu && (
         <div
           data-layer="overlay"

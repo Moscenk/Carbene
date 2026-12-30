@@ -979,7 +979,7 @@ export interface WorkspaceState {
   resetEdgeDetailEdits: (edgeId: string) => void;
   spawnReactionStepFromNode: (nodeId: string) => Promise<void>;
   applyEdgeMechanismProduct: (edgeId: string, productGraph: ChemGraph, mechanismTitle: string) => Promise<void>;
-  insertTemplateSmiles: (name: string, smiles: string, note?: string) => Promise<void>;
+  insertTemplateSmiles: (name: string, smiles: string, note?: string, speciesMeta?: SpeciesCardMeta) => Promise<void>;
   updateEdgeYield: (edgeId: string, yieldPercent: number) => Promise<void>;
   updateEdgeReactantMass: (edgeId: string, nodeId: string, massG: number) => Promise<void>;
   updateEdgeStoichEntry: (
@@ -6067,12 +6067,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     void get().refreshActive3D();
   },
 
-  insertTemplateSmiles: async (name, smiles, note) => {
+  insertTemplateSmiles: async (name, smiles, note, speciesMeta) => {
     set({ statusMessage: `正在生成模板「${name}」的规范 2D 结构…` });
     try {
       const mol2d = await smilesTo2DMolfileWorker(smiles);
       const [, parsedGraph] = await parseMolfileV2000(mol2d, `tpl-${Date.now()}`);
-      await get().importGraphAsNewNode(name, parsedGraph, note || '内置模板库');
+      await get().importGraphAsNewNode(name, parsedGraph, note || '内置模板库', speciesMeta);
     } catch (err: unknown) {
       set({
         statusMessage: `插入模板「${name}」失败：${err instanceof Error ? err.message : String(err)}`,

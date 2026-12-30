@@ -93,6 +93,125 @@ pub struct SpeciationReport {
     pub notes: Vec<String>,
 }
 
+/// Pure-topology Layer 0 cyclic hemiacetal ring-chain tautomer opener (D-glucose/galactose/mannose/ribose/maltose -> open-chain -CHO).
+/// Strictly ignores acetals/glycosides (no free `-OH` on the anomeric carbon). Zero production `.unwrap()`.
+pub fn open_cyclic_hemiacetal(graph: &ChemGraph) -> Option<ChemGraph> {
+    use crate::descriptors::refresh_l1_overlays;
+    use crate::rings::perceive_rings_and_aromaticity;
+    use crate::topology::MolTopology;
+
+    let topo = MolTopology::from_graph(graph);
+    let rings = perceive_rings_and_aromaticity(graph, &topo);
+    let mut candidate: Option<(u32, u32, u32, u32)> = None; // (c_anom_id, o_ring_id, o_oh_id, ring_bond_id)
+
+    for ring in &rings.rings {
+        if ring.len() != 5 && ring.len() != 6 {
+            continue;
+        }
+        let r_set: std::collections::HashSet<usize> = ring.iter().copied().collect();
+        for (ri, &o_idx) in ring.iter().enumerate() {
+            let o_atom = &graph.atoms[o_idx];
+            if o_atom.atomic_num != 8 || o_atom.formal_charge != 0 || topo.degree[o_idx] != 2 {
+                continue;
+            }
+            let adj_in_ring = [ring[(ri + ring.len() - 1) % ring.len()], ring[(ri + 1) % ring.len()]];
+            for c_idx in adj_in_ring {
+                let c_atom = &graph.atoms[c_idx];
+                if c_atom.atomic_num != 6 || c_atom.formal_charge != 0 {
+                    continue;
+                }
+                let c_nbs = topo.neighbors(c_idx);
+                if c_nbs.iter().any(|e| e.order > 1) {
+                    continue;
+                }
+                let c_exp_h = c_nbs.iter().filter(|e| graph.atoms[e.to].atomic_num == 1).count();
+                if (c_atom.implicit_h as usize) + c_exp_h < 1 {
+                    continue;
+                }
+                let Some(ring_edge) = c_nbs.iter().find(|e| e.to == o_idx && e.order == 1) else {
+                    continue;
+                };
+                // Must have an exocyclic free -OH on the anomeric carbon (rules out glycosides/acetals!)
+                let exo_oh = c_nbs.iter().find(|e| {
+                    if r_set.contains(&e.to) || e.order != 1 {
+                        return false;
+                    }
+                    let oa = &graph.atoms[e.to];
+                    if oa.atomic_num != 8 || oa.formal_charge != 0 {
+                        return false;
+                    }
+                    let o_exp_h = topo
+                        .neighbors(e.to)
+                        .iter()
+                        .filter(|ne| graph.atoms[ne.to].atomic_num == 1)
+                        .count();
+                    let o_heavy = topo
+                        .neighbors(e.to)
+                        .iter()
+                        .filter(|ne| graph.atoms[ne.to].atomic_num > 1)
+                        .count();
+                    o_heavy == 1 && (oa.implicit_h as usize) + o_exp_h >= 1
+                });
+                if let Some(oh_edge) = exo_oh {
+                    candidate = Some((
+                        c_atom.id,
+                        o_atom.id,
+                        graph.atoms[oh_edge.to].id,
+                        graph.bonds[ring_edge.bond_idx].id,
+                    ));
+                    break;
+                }
+            }
+            if candidate.is_some() {
+                break;
+            }
+        }
+        if candidate.is_some() {
+            break;
+        }
+    }
+
+    let (c_id, o_ring_id, o_oh_id, ring_bond_id) = candidate?;
+    let mut out = graph.clone();
+    out.bonds.retain(|b| b.id != ring_bond_id);
+    for b in &mut out.bonds {
+        if (b.from == c_id && b.to == o_oh_id) || (b.from == o_oh_id && b.to == c_id) {
+            b.order = 2;
+            b.stereo = crate::graph::BondStereo::None;
+        }
+    }
+    let mut exp_h_to_drop: Option<u32> = None;
+    for b in &out.bonds {
+        let other = if b.from == o_oh_id {
+            Some(b.to)
+        } else if b.to == o_oh_id {
+            Some(b.from)
+        } else {
+            None
+        };
+        if let Some(oid) = other {
+            if out.atoms.iter().any(|a| a.id == oid && a.atomic_num == 1) {
+                exp_h_to_drop = Some(oid);
+                break;
+            }
+        }
+    }
+    if let Some(hid) = exp_h_to_drop {
+        out.bonds.retain(|b| b.from != hid && b.to != hid);
+        out.atoms.retain(|a| a.id != hid);
+    } else if let Some(oh) = out.atoms.iter_mut().find(|a| a.id == o_oh_id) {
+        oh.implicit_h = oh.implicit_h.saturating_sub(1);
+    }
+    if let Some(orng) = out.atoms.iter_mut().find(|a| a.id == o_ring_id) {
+        orng.implicit_h = orng.implicit_h.saturating_add(1);
+    }
+    // Clear stereo markers invalidated by ring opening
+    out.stereo.chiral_centers.retain(|c| c.atom_id != c_id);
+    out.perceive_implicit_h_and_lone_pairs();
+    refresh_l1_overlays(&mut out);
+    Some(out)
+}
+
 fn is_transition_metal(z: u8) -> bool {
     matches!(z, 21..=30 | 39..=48 | 72..=80)
 }
@@ -621,5 +740,18 @@ mod tests {
         }
         let macro_rep = solve_speciation(&[big, mk("Br", "hbr")], "dcm", 298.15);
         assert_eq!(macro_rep.paradigm, "macromol_local_active");
+    }
+
+    #[test]
+    fn cyclic_hemiacetal_opens_glucose_and_rejects_methyl_glycoside() {
+        let glc = mk("OC[C@H]1OC(O)[C@H](O)[C@@H](O)[C@@H]1O", "glc");
+        let opened = open_cyclic_hemiacetal(&glc).expect("D-glucose pyranose must open");
+        assert_eq!(opened.atoms.iter().filter(|a| a.atomic_num == 6).count(), 6);
+        assert_eq!(opened.atoms.iter().filter(|a| a.atomic_num == 8).count(), 6);
+        let has_cho = opened.bonds.iter().any(|b| b.order == 2);
+        assert!(has_cho, "opened glucose must contain C=O aldehyde bond");
+
+        let me_glc = mk("CO[C@H]1O[C@H](CO)[C@@H](O)[C@H](O)[C@H]1O", "me_glc");
+        assert!(open_cyclic_hemiacetal(&me_glc).is_none(), "methyl glycoside (acetal) must NOT open");
     }
 }

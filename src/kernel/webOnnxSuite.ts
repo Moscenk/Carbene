@@ -640,20 +640,17 @@ export async function predictWebPhyschem(smiles: string): Promise<PhyschemPredic
   const { outputs, elapsedMs } = await runGraphOnnxOutputs(spec, smiles);
   const p = outputs[0] ?? new Float32Array(6);
   const hasMp = p.length >= 7;
+  const hasSig = p.length >= 9;
   const rawMp = hasMp ? p[6] : NaN;
   const mpC = Number.isFinite(rawMp) && rawMp > -272 ? Math.round(rawMp * 10) / 10 : null;
   const rawBp = p[4];
   const bpC = Number.isFinite(rawBp) && rawBp > -272 ? rawBp : NaN;
+  const bpSigma = hasSig && Number.isFinite(p[7]) && p[7] > 0 ? p[7] : null;
+  const mpSigma = hasSig && Number.isFinite(p[8]) && p[8] > 0 ? p[8] : null;
   return {
-    modelId: hasMp ? 'Carbene-Physchem-GNN-Web-v2' : 'Carbene-Physchem-GNN-Web-v1',
-    logP: p[0] ?? 0,
-    logS: p[1] ?? 0,
-    pkaAcid: p[2] ?? 15,
-    pkaBase: p[3] ?? 0,
-    bpC,
-    deltaHfKj: p[5] ?? 0,
-    mpC,
-    elapsedMs,
+    modelId: hasSig ? 'Carbene-Physchem-GNN-Web-v3' : hasMp ? 'Carbene-Physchem-GNN-Web-v2' : 'Carbene-Physchem-GNN-Web-v1',
+    logP: p[0] ?? 0, logS: p[1] ?? 0, pkaAcid: p[2] ?? 15, pkaBase: p[3] ?? 0,
+    bpC, deltaHfKj: p[5] ?? 0, mpC, bpSigma, mpSigma, elapsedMs,
   };
 }
 

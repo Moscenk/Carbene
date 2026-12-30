@@ -39,6 +39,7 @@ import initWasm, {
   query_pka_anchors_json,
   detect_contractible_groups_v2_json,
   synthesize_inorganic_smiles_str,
+  open_cyclic_hemiacetal_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -551,6 +552,7 @@ export interface WasmPhyschemEstimateResult {
   tdC: number | null;
   decompC: number | null;
   decompMotif: string | null;
+  mpDecomposesBeforeMelt?: boolean;
   uLatticeKj: number | null;
   groups: number;
   phi: number;
@@ -1000,4 +1002,8 @@ export function detectContractibleGroupsV2WasmSync(
 export function synthesizeInorganicSmilesWasmSync(formula: string): string | null {
   if (!wasmReady) return null;
   try { const out = synthesize_inorganic_smiles_str(formula); return out ? out : null; } catch { return null; }
+}
+export function openCyclicHemiacetalWasmSync(graph: ChemGraph): ChemGraph | null {
+  if (!wasmReady) return null;
+  try { const out = open_cyclic_hemiacetal_json(JSON.stringify(graph)); return out ? (JSON.parse(out) as ChemGraph) : null; } catch { return null; }
 }

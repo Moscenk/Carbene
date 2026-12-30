@@ -2225,6 +2225,8 @@ export interface PhyschemPredictionResult {
   bpC: number;
   deltaHfKj: number;
   mpC?: number | null;
+  bpSigma?: number | null;
+  mpSigma?: number | null;
   elapsedMs: number;
 }
 

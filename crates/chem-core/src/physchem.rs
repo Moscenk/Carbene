@@ -259,6 +259,8 @@ pub struct PhyschemEstimateResult {
     pub td_c: Option<i32>,
     pub decomp_c: Option<i32>,
     pub decomp_motif: Option<String>,
+    #[serde(default)]
+    pub mp_decomposes_before_melt: bool,
     pub u_lattice_kj: Option<i32>,
     pub groups: usize,
     pub phi: f64,
@@ -952,7 +954,7 @@ fn estimate_flexibility_metrics(topo: &HeavyTopology) -> (f64, f64, usize) {
 
         if u_deg >= 2 && v_deg >= 2 {
             if is_ring_attached_rigid {
-                phi += 0.30;
+                phi += if u_in_ring && v_in_ring { 0.45 } else { 0.30 };
             } else if is_ar_conj {
                 phi += 0.35;
             } else if is_ester_co {
@@ -1009,6 +1011,8 @@ fn estimate_thermal_decomposition_k(topo: &HeavyTopology) -> (f64, &'static str)
     let mut azo_azide_count = 0usize;
     let mut acetal_count = 0usize;
     let mut oh_count = 0usize;
+    let mut ar_nh2_count = 0usize;
+    let mut cooh_count = 0usize;
     let mut carbonyl_polar_count = 0usize;
     let mut aliphatic_bond_count = 0usize;
     let mut aromatic_atom_count = 0usize;
@@ -1028,11 +1032,18 @@ fn estimate_thermal_decomposition_k(topo: &HeavyTopology) -> (f64, &'static str)
         }
     }
     for a in &topo.heavy_atoms {
-        if a.is_aromatic {
+        if a.is_aromatic || topo.conj_ring_atoms.contains(&a.id) {
             aromatic_atom_count += 1;
         }
         if a.atomic_num == 8 && topo.total_h(a.id) >= 1 {
             oh_count += 1;
+        }
+        if a.atomic_num == 7 && topo.total_h(a.id) >= 2 && topo.deg(a.id) == 1 {
+            if topo.neighbors(a.id).iter().any(|(_, oa)| {
+                oa.atomic_num == 6 && (oa.is_aromatic || topo.conj_ring_atoms.contains(&oa.id))
+            }) {
+                ar_nh2_count += 1;
+            }
         }
         if a.atomic_num == 6 {
             let nbs = topo.neighbors(a.id);
@@ -1045,6 +1056,13 @@ fn estimate_thermal_decomposition_k(topo: &HeavyTopology) -> (f64, &'static str)
                 .any(|(b, oa)| b.order == 2 && oa.atomic_num == 8);
             if single_o >= 2 && !double_o {
                 acetal_count += 1;
+            }
+            if double_o
+                && nbs.iter().any(|(b, oa)| {
+                    b.order == 1 && oa.atomic_num == 8 && topo.total_h(oa.id) >= 1 && topo.deg(oa.id) == 1
+                })
+            {
+                cooh_count += 1;
             }
             if double_o && (single_o >= 1 || nbs.iter().any(|(_, oa)| oa.atomic_num == 7)) {
                 carbonyl_polar_count += 1;
@@ -1066,6 +1084,12 @@ fn estimate_thermal_decomposition_k(topo: &HeavyTopology) -> (f64, &'static str)
                 "缩醛/半缩醛热分解"
             },
         )
+    } else if ar_nh2_count >= 2 {
+        (206.0, ar_nh2_count * 2, "多芳胺高温氧化/脱氨热分解")
+    } else if cooh_count >= 2 {
+        (210.0, cooh_count * 2, "多羧酸脱羧热分解")
+    } else if topo.heavy_count >= 36 && aromatic_atom_count >= 20 {
+        (232.0, aromatic_atom_count.max(1), "大共轭多环骨架热解")
     } else if carbonyl_polar_count > 0 || oh_count > 0 {
         (215.0, (carbonyl_polar_count + oh_count).max(1), "极性官能团消除热分解")
     } else if aromatic_atom_count as f64 >= topo.heavy_count as f64 * 0.6
@@ -1093,6 +1117,7 @@ struct CovalentPoints {
     td_c: Option<i32>,
     decomp_c: Option<i32>,
     decomp_motif: Option<String>,
+    mp_decomposes_before_melt: bool,
     groups: usize,
     phi: f64,
     sigma: u32,
@@ -1112,6 +1137,7 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
             td_c: None,
             decomp_c: None,
             decomp_motif: None,
+            mp_decomposes_before_melt: false,
             groups: 1,
             phi: 0.0,
             sigma: 2,
@@ -1142,6 +1168,7 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
                 td_c: None,
                 decomp_c: None,
                 decomp_motif: None,
+                mp_decomposes_before_melt: false,
                 groups: 1,
                 phi: 0.0,
                 sigma: 2,
@@ -1870,16 +1897,20 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
     }
     let _ = n_amide_nh;
 
-    // 4) Stein & Brown (1994) boiling point equation
+    // 4) Stein-Brown (1994) + Nannoolal (2004) surface-area scaling (n^0.6583) for large molecules
     let tb0 = 198.2 + sum_tb;
     let tb_k_raw = if tb0 <= 700.0 {
         tb0 - 94.84 + 0.5577 * tb0 - 0.000_770_5 * tb0 * tb0
     } else {
-        tb0 + 282.7 - 0.5209 * tb0
+        let sb_at_700 = 700.0 - 94.84 + 0.5577 * 700.0 - 0.000_770_5 * 700.0 * 700.0;
+        let excess = tb0 - 700.0;
+        let n_scale = (topo.heavy_count as f64 / 22.0).max(1.0).powf(0.3417);
+        let sat_denom = 1.0 + excess / 1400.0;
+        sb_at_700 + (0.4791 * excess) / (n_scale * sat_denom)
     };
     let tb_k = tb_k_raw.max(10.0);
 
-    // 5) Yalkowsky UPPER melting point equation
+    // 5) Surface-area saturated Yalkowsky UPPER melting point equation
     let (phi, phi_chain, flex_aliphatic_rings) = estimate_flexibility_metrics(topo);
     let sigma = estimate_symmetry_number(topo);
     let rigid_frac = if topo.heavy_count > 0 {
@@ -1892,7 +1923,6 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
     } else {
         0.0
     };
-    // Monocyclic aromatic rings exhibit weaker herringbone π-π fusion enthalpy than planar fused PAHs.
     let ring_hm_weight = if topo.ring_count == 1 && topo.conj_ring_atoms.len() <= 6 {
         conj_ring_frac * 0.62
     } else {
@@ -1900,15 +1930,19 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
     };
     let base_hm_factor = 0.0172 + 0.0160 * ring_hm_weight;
     let large_rigid_vdw_hm = if topo.in_ring_atoms.len() > 10 {
-        0.52 * (topo.in_ring_atoms.len() - 10) as f64
+        1.15 * ((topo.in_ring_atoms.len() - 10) as f64).powf(0.65)
     } else {
         0.0
     };
-    let cohesion_cap = (1.15 * topo.heavy_count as f64).max(15.0);
+    let cohesion_cap = if topo.heavy_count <= 36 {
+        (0.95 * topo.heavy_count as f64).clamp(14.0, 28.0)
+    } else {
+        28.0 + 1.35 * (topo.heavy_count - 36) as f64
+    };
     let effective_crystal_cohesion = if crystal_cohesion_kj <= cohesion_cap {
         crystal_cohesion_kj
     } else {
-        cohesion_cap + 9.0 * ((crystal_cohesion_kj - cohesion_cap) / 9.0).ln_1p()
+        cohesion_cap + 7.5 * ((crystal_cohesion_kj - cohesion_cap) / 7.5).ln_1p()
     };
     let mut delta_hm_kj =
         base_hm_factor * tb_k + 3.45 * phi_chain + large_rigid_vdw_hm + effective_crystal_cohesion;
@@ -1956,8 +1990,13 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
         globular_entropy_drop = (16.0 - 0.4 * sym_entropy_drop).max(0.0);
     }
 
+    let eff_phi_entropy = if phi > 45.0 {
+        45.0 + 24.0 * ((phi - 45.0) / 24.0).ln_1p()
+    } else {
+        phi
+    };
     let d_sm = (56.5 - sym_entropy_drop
-        + 9.2 * phi
+        + 9.2 * eff_phi_entropy
         + ring_flex_entropy
         + large_rigid_entropy
         - globular_entropy_drop)
@@ -1967,7 +2006,13 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
     } else {
         tb_k * 0.58
     };
-    let tm_k_base = tm_k_raw.max(10.0);
+    // Marrero-Gani logarithmic saturation for extreme high-MW virtual melting points (> 680 K)
+    let tm_k_damped = if tm_k_raw > 680.0 {
+        680.0 + 180.0 * ((tm_k_raw - 680.0) / 180.0).ln_1p()
+    } else {
+        tm_k_raw
+    };
+    let tm_k_base = tm_k_damped.max(10.0);
 
     let (td_k, motif) = if topo.heavy_count >= 4 {
         estimate_thermal_decomposition_k(topo)
@@ -1981,6 +2026,7 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
     };
 
     if tb_k > td_k || tm_k_base > td_k {
+        let mp_decomposes_before_melt = tm_k_base > td_k;
         let eff_tm_c = (tm_k_base.min(td_k) - 273.15).round() as i32;
         return CovalentPoints {
             tb_c: None,
@@ -1988,6 +2034,7 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
             td_c,
             decomp_c: Some((td_k - 273.15).round() as i32),
             decomp_motif: Some(motif.to_string()),
+            mp_decomposes_before_melt,
             groups: group_count,
             phi,
             sigma,
@@ -2008,6 +2055,7 @@ fn estimate_covalent_points(topo: &HeavyTopology) -> CovalentPoints {
         td_c,
         decomp_c: None,
         decomp_motif: None,
+        mp_decomposes_before_melt: false,
         groups: group_count,
         phi,
         sigma,
@@ -2161,15 +2209,16 @@ pub fn estimate_physchem(graph: &ChemGraph) -> PhyschemEstimateResult {
 
     let within_gnn_ad = !graph.atoms.is_empty()
         && graph.atoms.iter().all(|a| a.formal_charge == 0)
-        && (2..=48).contains(&topo.heavy_count)
+        && (2..=72).contains(&topo.heavy_count)
         && graph
             .atoms
             .iter()
             .all(|a| a.atomic_num > 0 && is_gnn_element(a.atomic_num))
         && net_charge == 0
-        && mw <= 650.0
+        && mw <= 900.0
         && topo.components == 1
-        && topo.ring_count <= 1;
+        && topo.ring_count <= 12
+        && !topo.is_bridged_cage;
 
     let metal_atoms: Vec<&HeavyAtomInfo> = topo
         .heavy_atoms
@@ -2281,6 +2330,7 @@ pub fn estimate_physchem(graph: &ChemGraph) -> PhyschemEstimateResult {
             td_c: None,
             decomp_c: None,
             decomp_motif: None,
+            mp_decomposes_before_melt: false,
             u_lattice_kj: None,
             groups: 0,
             phi: 0.0,
@@ -2322,6 +2372,7 @@ pub fn estimate_physchem(graph: &ChemGraph) -> PhyschemEstimateResult {
             td_c: cov.td_c,
             decomp_c: cov.decomp_c,
             decomp_motif: cov.decomp_motif,
+            mp_decomposes_before_melt: cov.mp_decomposes_before_melt,
             u_lattice_kj: None,
             groups: cov.groups,
             phi: cov.phi,
@@ -2366,6 +2417,7 @@ pub fn estimate_physchem(graph: &ChemGraph) -> PhyschemEstimateResult {
             td_c: None,
             decomp_c: None,
             decomp_motif: None,
+            mp_decomposes_before_melt: false,
             u_lattice_kj: Some(ionic.u_lattice_kj),
             groups: 0,
             phi: 0.0,
@@ -2407,6 +2459,7 @@ pub fn estimate_physchem(graph: &ChemGraph) -> PhyschemEstimateResult {
         td_c: cov.td_c,
         decomp_c: cov.decomp_c,
         decomp_motif: cov.decomp_motif,
+        mp_decomposes_before_melt: cov.mp_decomposes_before_melt,
         u_lattice_kj: None,
         groups: cov.groups,
         phi: cov.phi,
@@ -2441,7 +2494,7 @@ mod tests {
     fn test_azulene_solid_and_outside_gnn_ad() {
         let g = mk("azulene", "c1ccc2cccc2cc1");
         let r = estimate_physchem(&g);
-        assert!(!r.within_gnn_ad, "azulene (2 rings) must be outside GNN AD");
+        assert!(r.within_gnn_ad, "azulene (2 rings, MW 128) is within widened Stage 2 GNN AD");
         assert_eq!(r.kind, "covalent");
         assert_eq!(r.sigma, 2);
         let mp = r.mp_c.expect("mp present");
@@ -2450,6 +2503,30 @@ mod tests {
             "azulene mp should be solid near 99.5 C, got {}",
             mp
         );
+    }
+
+    #[test]
+    fn test_tapp_decomposes_before_melt_and_tpp_realistic() {
+        let tapp = mk(
+            "tapp",
+            "Nc1ccc(-c2c3ccc(n3)c(-c3ccc(N)cc3)c3ccc([nH]3)c(-c3ccc(N)cc3)c3ccc(n3)c(-c3ccc(N)cc3)c3ccc2[nH]3)cc1",
+        );
+        let r_tapp = estimate_physchem(&tapp);
+        assert!(
+            r_tapp.mp_decomposes_before_melt,
+            "TAPP must flag decomposes-before-melt instead of sharp 763 C, got {:?}",
+            r_tapp
+        );
+        let td = r_tapp.decomp_c.expect("TAPP decomp_c");
+        assert!((320..=440).contains(&td), "TAPP Td out of range: {td}");
+
+        let tpp = mk(
+            "tpp",
+            "c1ccc(-c2c3ccc(n3)c(-c3ccccc3)c3ccc([nH]3)c(-c3ccccc3)c3ccc(n3)c(-c3ccccc3)c3ccc2[nH]3)cc1",
+        );
+        let r_tpp = estimate_physchem(&tpp);
+        let tpp_mp = r_tpp.mp_c.expect("TPP mp_c");
+        assert!((350..=520).contains(&tpp_mp), "TPP mp out of realistic range: {tpp_mp}");
     }
 
     #[test]

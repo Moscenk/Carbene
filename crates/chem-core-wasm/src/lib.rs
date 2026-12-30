@@ -524,6 +524,14 @@ pub fn estimate_physchem_json(graph_json: &str) -> Result<String, JsValue> {
     serde_json::to_string(&res).map_err(to_js_err)
 }
 
+/// Layer 0 通用环状半缩醛（还原糖吡喃/呋喃糖）开链变旋平衡：返回开链醛式 ChemGraph JSON，非半缩醛返回 "null"。
+#[wasm_bindgen]
+pub fn open_cyclic_hemiacetal_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let res = chem_core::speciation::open_cyclic_hemiacetal(&graph);
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
 /// P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
 #[wasm_bindgen]
 pub fn create_reaction_session_json(req_json: &str) -> Result<String, JsValue> {

@@ -1844,7 +1844,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   },
   {
     id: 'mix-tollens',
-    nameZh: '银氨溶液 (托伦斯试剂)',
+    nameZh: '银氨溶液',
     nameEn: "Tollens' reagent",
     aliases: ['Tollens reagent', '托伦斯试剂'],
     cas: '',
@@ -2130,6 +2130,8 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     safetyTips: 'CO 极毒且无色无味，必须在配备 CO 报警器的通风系统内操作。',
     typicalUses: '费托合成、甲醇合成、氢甲酰化（Oxo 反应）等大宗工业催化原料。',
   },
+  { id: 'tapp', nameZh: '四(4-氨基苯基)卟啉', nameEn: '5,10,15,20-Tetrakis(4-aminophenyl)porphyrin', aliases: ['TAPP', '氨基四苯基卟啉'], cas: '22112-84-1', category: '有机原料', formula: 'C₄₄H₃₄N₈', mw: 674.81, smiles: 'Nc1ccc(cc1)c2c3ccc([nH]3)c(c4ccc(N)cc4)c5ccc(n5)c(c6ccc(N)cc6)c7ccc([nH]7)c(c8ccc(N)cc8)c9ccc2n9', mpC: '>300 °C (分解)', bpC: '分解', density: '—', solubility: '微溶于 DMF / DMSO，难溶于水', ghsHazards: ['刺激性'], safetyTips: '避光干燥密封保存；操作时佩戴防护口罩与手套。', typicalUses: 'COF/MOF 共价有机框架、光动力治疗与电催化氧还原前驱体。' },
+  { id: 'annulene-18', nameZh: '[18]轮烯', nameEn: '[18]Annulene', aliases: ['18-轮烯', '十八轮烯', 'cyclooctadecanonaene'], cas: '2040-73-5', category: '有机原料', formula: 'C₁₈H₁₈', mw: 234.34, smiles: 'C1=CC=CC=CC=CC=CC=CC=CC=CC=C1', mpC: '230 °C (分解)', bpC: '分解', density: '—', solubility: '微溶于苯/THF，难溶于水', ghsHazards: ['刺激性'], safetyTips: '避光低温惰性气氛保存，防止光致异构化或氧化分解。', typicalUses: '经典 18π Hückel 芳香大环教学与核磁环电流示范分子。' },
 ];
 
 const CUSTOM_SUBSTANCES_KEY = 'carbene.custom_substances.v1';

@@ -11400,11 +11400,20 @@ async function runAsyncArchitectureTests() {
     if (!isWithinPhyschemGnnAD(smallOrg) || isWithinPhyschemGnnAD(palyG) || isWithinPhyschemGnnAD(parseSmilesV08('[Na+].[Cl-]'))) {
       throw new Error('Physchem-GNN AD gate failed for small organic / Palytoxin / ionic salt');
     }
+    const baseState = resolvePhysicalState(smallOrg, 298.15, 'neat', 'test_gnn_2eh');
     const gKey = getPhyschemGnnCacheKey(smallOrg);
-    registerPhyschemGnnEstimate(gKey, -72.5, 184.2);
+    registerPhyschemGnnEstimate(gKey, -72.5, 184.2, 20.0, 15.0);
     const gnnState = resolvePhysicalState(smallOrg, 298.15, 'neat', 'test_gnn_2eh');
-    if (!gnnState.reason.includes('Physchem-GNN ONNX') || gnnState.bpC !== 184 || gnnState.mpC !== -72) {
-      throw new Error(`Physchem-GNN L2 cache fusion failed: mp=${gnnState.mpC}, bp=${gnnState.bpC}, reason=${gnnState.reason}`);
+    if (
+      !gnnState.reason.includes('Physchem-GNN-v3') ||
+      gnnState.mpC === null ||
+      baseState.mpC === null ||
+      gnnState.bpC === null ||
+      baseState.bpC === null ||
+      Math.abs(gnnState.mpC - -72.5) >= Math.abs(baseState.mpC - -72.5) ||
+      Math.abs(gnnState.bpC - 184.2) >= Math.abs(baseState.bpC - 184.2)
+    ) {
+      throw new Error(`Physchem-GNN L2 cache fusion failed: base=${baseState.mpC}/${baseState.bpC} -> fused=${gnnState.mpC}/${gnnState.bpC}, reason=${gnnState.reason}`);
     }
     clearPhyschemGnnCache();
 
@@ -13631,7 +13640,7 @@ async function runAsyncArchitectureTests() {
       throw new Error('Dashed non-covalent bond polluted GNN AD');
     }
     const azRust = estimatePhyschemWasmSync(parseSmilesV08('c1ccc2cccc2cc1'));
-    if (!azRust || azRust.withinGnnAd || (azRust.mpC ?? 0) < 60) {
+    if (!azRust || !azRust.withinGnnAd || (azRust.mpC ?? 0) < 60) {
       throw new Error(`Rust physchem azulene mismatch: ${JSON.stringify(azRust)}`);
     }
 
@@ -13675,7 +13684,7 @@ async function runAsyncArchitectureTests() {
     const tm1 = getAtomTypographyMetrics(1);
     const dm1 = getStandardDrawingMetrics(tm1, BOND_LEN, 1);
     if (
-      Math.abs(tm1.H_cap - 0.7 * tm1.F) > 1e-6 ||
+      Math.abs(tm1.H_cap - 0.727 * tm1.F) > 1e-6 ||
       Math.abs(tm1.pad - 0.2 * tm1.F) > 1e-6 ||
       Math.abs(tm1.lpDotRadius - 0.1 * tm1.F) > 1e-6 ||
       Math.abs(dm1.chargeRadiusSingle - 0.5 * tm1.F) > 1e-6 ||
@@ -14733,9 +14742,9 @@ async function runAsyncArchitectureTests() {
     if (!msSrc.includes('x={piX - m.countGap}') || !msSrc.includes('textAnchor="end"')) {
       throw new Error('Coefficient must right-align to (piX - m.countGap) to prevent sticking or oversized gaps on multi-digit counts');
     }
-    const { measureArialTextWidth } = await import('../src/editor2d/geometry');
-    if (!(measureArialTextWidth(' ', 14) < measureArialTextWidth('4', 14))) {
-      throw new Error(`Expected space width < digit "4" width, got space=${measureArialTextWidth(' ', 14)} vs digit=${measureArialTextWidth('4', 14)}`);
+    const { measureSarasaTextWidth } = await import('../src/editor2d/geometry');
+    if (!(measureSarasaTextWidth(' ', 14) < measureSarasaTextWidth('4', 14))) {
+      throw new Error(`Expected space width < digit "4" width, got space=${measureSarasaTextWidth(' ', 14)} vs digit=${measureSarasaTextWidth('4', 14)}`);
     }
     if (!msSrc.includes('molAllMinX + molAllMaxX) * 0.5')) {
       throw new Error('below-system Π anchorX must use full rendered molecule horizontal midpoint');
@@ -14747,7 +14756,7 @@ async function runAsyncArchitectureTests() {
     results.push({
       name: '回归测试 #206：Π 严格水平居中 + 系数紧致右对齐间距 + 反应物不全提示不遮挡',
       ok: true,
-      detail: `countGap=0.1F+0.5sw | rightAligned=OK | spaceW=${measureArialTextWidth(' ', 14).toFixed(2)} | midpointAnchor=OK | bottomFullPill=OK`,
+      detail: `countGap=0.1F+0.5sw | rightAligned=OK | spaceW=${measureSarasaTextWidth(' ', 14).toFixed(2)} | midpointAnchor=OK | bottomFullPill=OK`,
     });
   } catch (err) {
     results.push({
@@ -15489,20 +15498,20 @@ async function runAsyncArchitectureTests() {
     if (!themeSrc.includes('SETTINGS_SEARCH_INDEX') || !themeSrc.includes('matchedSettingsSearch')) {
       throw new Error('ThemeModal missing SETTINGS_SEARCH_INDEX instant search');
     }
-    if (!canvasSrc.includes('canvas-context-micro-toolbar') || !canvasSrc.includes('cb-touch-state-label')) {
-      throw new Error('InfiniteCanvas missing context micro-toolbar or touch state label');
+    if (canvasSrc.includes('canvas-context-micro-toolbar') || !canvasSrc.includes('cb-selection-bar') || !canvasSrc.includes('cb-touch-state-label')) {
+      throw new Error('InfiniteCanvas must use single top cb-selection-bar (no duplicate canvas-context-micro-toolbar) and touch state label');
     }
     if (!cssSrc.includes('@media (pointer: coarse)') || !cssSrc.includes('.cb-touch-target')) {
       throw new Error('index.css missing coarse-pointer touch target sizing');
     }
     results.push({
-      name: '回归测试 #223：v1.6.0 设置即时搜索 + 画布上下文微工具条 + 移动端 >=40px 触控热区',
+      name: '回归测试 #223：v1.6.0 设置即时搜索 + 单一顶置选择操作条 + 移动端 >=40px 触控热区',
       ok: true,
-      detail: 'SETTINGS_SEARCH_INDEX=OK | micro-toolbar=OK | coarse-pointer=OK',
+      detail: 'SETTINGS_SEARCH_INDEX=OK | single-toolbar=OK | coarse-pointer=OK',
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #223：v1.6.0 设置即时搜索 + 画布上下文微工具条 + 移动端 >=40px 触控热区',
+      name: '回归测试 #223：v1.6.0 设置即时搜索 + 单一顶置选择操作条 + 移动端 >=40px 触控热区',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
@@ -15842,6 +15851,162 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #230：清除 4 处装饰性小方块（调用计算引擎优化 / 加号 / 警示胶囊 / AI 工具调用）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #231：TAPP 熔前分解门控 + 吡咯 NH 仅 HBD 非 HBA =====
+  try {
+    const { estimatePhyschemWasmSync } = await import('../src/kernel/chemCoreWasm');
+    const { detectHbdHba } = await import('../src/kernel/localKernel');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const OCLMod = await import('openchemlib');
+    const OCL = OCLMod.default ?? OCLMod;
+    const tappMol = OCL.Molecule.fromSmiles('Nc1ccc(cc1)c2c3ccc([nH]3)c(c4ccc(N)cc4)c5ccc(n5)c(c6ccc(N)cc6)c7ccc([nH]7)c(c8ccc(N)cc8)c9ccc2n9');
+    tappMol.inventCoordinates();
+    const [, tappRaw] = parseV2000MolfileLocal(tappMol.toMolfile(), 'tapp');
+    const tappGraph = analyzeGraphLocal(tappRaw as unknown as ChemGraph, true).graph;
+    const est = estimatePhyschemWasmSync(tappGraph);
+    if (!est || !est.mpDecomposesBeforeMelt) {
+      throw new Error(`Expected TAPP mpDecomposesBeforeMelt=true, got ${JSON.stringify(est)}`);
+    }
+    const { hbd, hba } = detectHbdHba(tappGraph);
+    const hbaSet = new Set(hba);
+    const pyrroleNH = tappGraph.atoms.filter((a) => a.atomic_num === 7 && (a.implicit_h ?? 0) === 1);
+    if (pyrroleNH.length !== 2) throw new Error(`Expected 2 pyrrole NH in TAPP, got ${pyrroleNH.length}`);
+    for (const n of pyrroleNH) {
+      if (hbaSet.has(n.id)) throw new Error(`Pyrrole NH atom #${n.id} must NOT be classified as HBA`);
+      if (!hbd.includes(n.id)) throw new Error(`Pyrrole NH atom #${n.id} must be classified as HBD`);
+    }
+    results.push({
+      name: '回归测试 #231：TAPP 熔前分解门控 + 吡咯 NH 仅 HBD 非 HBA',
+      ok: true,
+      detail: `decompBeforeMelt=${est.mpDecomposesBeforeMelt} | pyrroleNH=2(HBD-only)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #231：TAPP 熔前分解门控 + 吡咯 NH 仅 HBD 非 HBA',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #232：命名优先级（高锰酸钾主标题/灰锰氧副标题）+ 银氨 (aq) + 百科新增 TAPP/[18]轮烯 =====
+  try {
+    const { resolveCardNames } = await import('../src/services/cardNaming');
+    const { resolvePhysicalState } = await import('../src/kernel/physicalStateEngine');
+    const { BUILTIN_SUBSTANCES } = await import('../src/kernel/substanceEncyclopedia');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const OCLMod = await import('openchemlib');
+    const OCL = OCLMod.default ?? OCLMod;
+    const kmMol = OCL.Molecule.fromSmiles('[O-][Mn](=O)(=O)=O.[K+]');
+    kmMol.inventCoordinates();
+    const [, kmRaw] = parseV2000MolfileLocal(kmMol.toMolfile(), 'kmno4');
+    const kmGraph = analyzeGraphLocal(kmRaw as unknown as ChemGraph, true).graph;
+    const kmNames = resolveCardNames({ id: 'n1', title: '高锰酸钾', common_name: '灰锰氧', iupac_en: 'Potassium permanganate', x: 0, y: 0, graph: kmGraph } as any, 'zh');
+    if (kmNames.title !== '高锰酸钾' || kmNames.subtitle !== '灰锰氧') {
+      throw new Error(`Expected 高锰酸钾 / 灰锰氧, got ${kmNames.title} / ${kmNames.subtitle}`);
+    }
+    const tol = BUILTIN_SUBSTANCES.find((s) => s.id === 'mix-tollens');
+    const tapp = BUILTIN_SUBSTANCES.find((s) => s.id === 'tapp');
+    const ann18 = BUILTIN_SUBSTANCES.find((s) => s.id === 'annulene-18');
+    if (!tol || tol.nameZh !== '银氨溶液' || !tapp || !ann18) {
+      throw new Error(`Encyclopedia missing/invalid entries: tol=${tol?.nameZh} tapp=${Boolean(tapp)} ann18=${Boolean(ann18)}`);
+    }
+    const tolMol = OCL.Molecule.fromSmiles(tol.smiles);
+    tolMol.inventCoordinates();
+    const [, tolRaw] = parseV2000MolfileLocal(tolMol.toMolfile(), 'tol');
+    const tolState = resolvePhysicalState(analyzeGraphLocal(tolRaw as unknown as ChemGraph, true).graph, 298.15, 'neat', tol.nameZh);
+    if (tolState.state !== 'aq') throw new Error(`Expected 银氨溶液 phase 'aq', got '${tolState.state}'`);
+    results.push({
+      name: '回归测试 #232：常用名优先（高锰酸钾/灰锰氧）+ 银氨 (aq) + 百科收录 TAPP 与 [18]轮烯',
+      ok: true,
+      detail: `kmno4=${kmNames.title}/${kmNames.subtitle} | tollens=${tolState.state} | tapp+ann18=OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #232：常用名优先（高锰酸钾/灰锰氧）+ 银氨 (aq) + 百科收录 TAPP 与 [18]轮烯',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #233：银氨 + 环状 D-葡萄糖半缩醛开环 2e 银镜配平 + 甲基糖苷阴性 =====
+  try {
+    const { openCyclicHemiacetalWasmSync } = await import('../src/kernel/chemCoreWasm');
+    const { evaluateSynergisticMixtureReaction, preprocessMixtureNodes } = await import('../src/kernel/mixtureEngine');
+    const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
+    const OCLMod = await import('openchemlib');
+    const OCL = OCLMod.default ?? OCLMod;
+    const glcMol = OCL.Molecule.fromSmiles('OC[C@H]1OC(O)[C@H](O)[C@@H](O)[C@@H]1O');
+    glcMol.inventCoordinates();
+    const [, glcRaw] = parseV2000MolfileLocal(glcMol.toMolfile(), 'glc');
+    const glcGraph = analyzeGraphLocal(glcRaw as unknown as ChemGraph, true).graph;
+    const meMol = OCL.Molecule.fromSmiles('CO[C@H]1O[C@H](CO)[C@@H](O)[C@H](O)[C@H]1O');
+    meMol.inventCoordinates();
+    const [, meRaw] = parseV2000MolfileLocal(meMol.toMolfile(), 'meglc');
+    const meGraph = analyzeGraphLocal(meRaw as unknown as ChemGraph, true).graph;
+    if (!openCyclicHemiacetalWasmSync(glcGraph)) throw new Error('Expected cyclic D-glucose hemiacetal to open via WASM');
+    if (openCyclicHemiacetalWasmSync(meGraph)) throw new Error('Expected methyl glucoside acetal NOT to open');
+    const tolMol = OCL.Molecule.fromSmiles('[Ag+].N.N.[OH-].O');
+    tolMol.inventCoordinates();
+    const [, tolRaw] = parseV2000MolfileLocal(tolMol.toMolfile(), 'tol');
+    const tolGraph = analyzeGraphLocal(tolRaw as unknown as ChemGraph, true).graph;
+    const rawPair = [
+      { id: 'r1', title: 'D-葡萄糖', x: 0, y: 0, graph: glcGraph } as any,
+      { id: 'r2', title: '银氨溶液', x: 0, y: 0, graph: tolGraph } as any,
+    ];
+    const cond = { tempK: 298.15, pressureBar: 1, solvent: 'neat' as const };
+    const prep = preprocessMixtureNodes(rawPair, cond.solvent, cond.tempK);
+    const res = evaluateSynergisticMixtureReaction(prep, rawPair, cond);
+    if (!res?.matched || res.conditionsUsed?.solvent !== 'water' || res.newEdges[0]?.reactantCoeffs?.join(',') !== '1,2') {
+      throw new Error(`Unexpected Tollens+glucose result: ${JSON.stringify({ matched: res?.matched, solvent: res?.conditionsUsed?.solvent, rc: res?.newEdges[0]?.reactantCoeffs })}`);
+    }
+    const pc = res.newEdges[0]?.productCoeffs ?? [];
+    if (pc[0] !== 1 || pc[1] !== 2 || pc[2] !== 3 || pc[3] < 1) {
+      throw new Error(`Unexpected Tollens+glucose productCoeffs: ${JSON.stringify(pc)}`);
+    }
+    results.push({
+      name: '回归测试 #233：银氨 + 环状 D-葡萄糖半缩醛开环 2e 银镜反应配平与水相自动推断',
+      ok: true,
+      detail: `solvent=${res.conditionsUsed.solvent} | rc=1,2 | pc=${pc.join(',')} | methylGlycoside=blocked`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #233：银氨 + 环状 D-葡萄糖半缩醛开环 2e 银镜反应配平与水相自动推断',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #234：更纱黑体 SarasaUiSC 实测字宽 + Π₁₆¹⁸ 杂原子与孤对电子裁切（零 Bézier） =====
+  try {
+    const { measureSarasaTextWidth, SARASA_CAP_HEIGHT_RATIO } = await import('../src/editor2d/geometry');
+    if (Math.abs(measureSarasaTextWidth('0', 10) - 6.48) > 1e-3) {
+      throw new Error(`Sarasa digit '0' width mismatch: ${measureSarasaTextWidth('0', 10)}`);
+    }
+    if (Math.abs(measureSarasaTextWidth('Π', 10) - 7.43) > 1e-3) {
+      throw new Error(`Sarasa 'Π' width mismatch: ${measureSarasaTextWidth('Π', 10)}`);
+    }
+    if (Math.abs(measureSarasaTextWidth(' ', 10) - 2.69) > 1e-3) {
+      throw new Error(`Sarasa space width mismatch: ${measureSarasaTextWidth(' ', 10)}`);
+    }
+    if (Math.abs(SARASA_CAP_HEIGHT_RATIO - 0.727) > 1e-3) {
+      throw new Error(`Sarasa cap height mismatch: ${SARASA_CAP_HEIGHT_RATIO}`);
+    }
+    const msSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/editor2d/MoleculeSvg.tsx'), 'utf8');
+    if (!msSrc.includes('ringClipCircles') || !msSrc.includes('measureSarasaTextWidth') || msSrc.includes('measureArialTextWidth(')) {
+      throw new Error('MoleculeSvg.tsx missing Sarasa migration or ringClipCircles heteroatom/LP clipping');
+    }
+    results.push({
+      name: '回归测试 #234：SarasaUiSC 实测字宽度量 + Π₁₆¹⁸ 杂原子与孤对电子裁切避让',
+      ok: true,
+      detail: `digit0=6.48 | Π=7.43 | space=2.69 | cap=0.727 | ringClipCircles=OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #234：SarasaUiSC 实测字宽度量 + Π₁₆¹⁸ 杂原子与孤对电子裁切避让',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

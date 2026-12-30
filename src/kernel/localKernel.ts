@@ -466,25 +466,21 @@ export function runValenceDiagnostics(graph: ChemGraph): ValenceDiag[] {
 export function detectHbdHba(graph: ChemGraph): { hbd: number[]; hba: number[] } {
   const hbd: number[] = [];
   const hba: number[] = [];
-
+  const atomById = new Map(graph.atoms.map((a) => [a.id, a]));
   for (const atom of graph.atoms) {
     if (atom.atomic_num !== 7 && atom.atomic_num !== 8 && atom.atomic_num !== 9) continue;
-    const isNeutralRadicalN =
-      (atom.radical_electrons ?? 0) > 0 && atom.atomic_num === 7 && atom.formal_charge === 0;
-    if (atom.lone_pairs > 0 && atom.formal_charge <= 0 && !isNeutralRadicalN) {
-      hba.push(atom.id);
-    }
-    if (atom.atomic_num === 7 || atom.atomic_num === 8) {
-      const hasExplicitH = getNeighbors(graph, atom.id).some(([nid]) => {
-        const nb = graph.atoms.find((a) => a.id === nid);
-        return nb?.atomic_num === 1;
-      });
-      if (atom.implicit_h > 0 || hasExplicitH) {
-        hbd.push(atom.id);
-      }
-    }
+    const nbs = getNeighbors(graph, atom.id);
+    const isNeutralRadicalN = (atom.radical_electrons ?? 0) > 0 && atom.atomic_num === 7 && atom.formal_charge === 0;
+    const hasExpH = nbs.some(([nid]) => atomById.get(nid)?.atomic_num === 1);
+    const nhCount = (atom.implicit_h ?? 0) + (hasExpH ? 1 : 0);
+    // 排除孤对参与共轭的吡咯型 NH 与酰胺/磺酰胺 N（仅作 HBD，不作 HBA）
+    const isConjN = atom.atomic_num === 7 && (
+      (nhCount > 0 && nbs.filter(([nid]) => { const nb = atomById.get(nid); return nb && nb.atomic_num === 6 && (Boolean(nb.is_aromatic) || getNeighbors(graph, nb.id).some(([, bo]) => bo >= 1.5)); }).length >= 2) ||
+      nbs.some(([nid, bo]) => { const nb = atomById.get(nid); return bo === 1 && nb && (nb.atomic_num === 6 || nb.atomic_num === 16) && getNeighbors(graph, nb.id).some(([on, obo]) => obo >= 2 && atomById.get(on)?.atomic_num === 8); })
+    );
+    if (atom.lone_pairs > 0 && atom.formal_charge <= 0 && !isNeutralRadicalN && !isConjN) hba.push(atom.id);
+    if ((atom.atomic_num === 7 || atom.atomic_num === 8) && nhCount > 0) hbd.push(atom.id);
   }
-
   return { hbd, hba };
 }
 

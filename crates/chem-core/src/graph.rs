@@ -400,7 +400,21 @@ impl ChemGraph {
             let is_neutral_radical_n = atom.atomic_num == 7
                 && atom.formal_charge == 0
                 && atom.radical_electrons > 0;
-            if atom.lone_pairs > 0 && atom.formal_charge <= 0 && !is_neutral_radical_n {
+            let is_conjugated_n = if atom.atomic_num == 7 && atom.formal_charge == 0 && topo.max_bond_order[idx] == 1 {
+                let nbs = topo.neighbors(idx);
+                let sp2_ring_nbs = nbs.iter().filter(|e| {
+                    let z = self.atoms[e.to].atomic_num;
+                    (z == 6 || z == 7) && topo.neighbors(e.to).iter().any(|ne| ne.to != idx && ne.order >= 2)
+                }).count();
+                let is_amide_or_sulf = nbs.iter().any(|e| {
+                    let z = self.atoms[e.to].atomic_num;
+                    (z == 6 || z == 16) && topo.neighbors(e.to).iter().any(|ne| ne.order == 2 && matches!(self.atoms[ne.to].atomic_num, 8 | 16))
+                });
+                sp2_ring_nbs >= 2 || is_amide_or_sulf
+            } else {
+                false
+            };
+            if atom.lone_pairs > 0 && atom.formal_charge <= 0 && !is_neutral_radical_n && !is_conjugated_n {
                 hba.push(atom.id);
             }
             if matches!(atom.atomic_num, 7 | 8) {

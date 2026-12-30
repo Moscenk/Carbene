@@ -2083,31 +2083,34 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
           let candDeltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est' = 'L1-BDE-Est';
           let candConserved = true;
           if (candGraph) {
-            const reactantsHaveRadicals = reactantGraphs.some((rg) =>
-              rg.atoms.some((a) => (a.radical_electrons || 0) > 0)
-            );
-            const valCheck = validateClosedShellGraphValence(candGraph, reactantsHaveRadicals);
-            if (!valCheck.ok) {
-              continue;
-            }
-            const bal = checkReactionAtomBalance(reactantGraphs, [candGraph], opts.reactantCoeffs, [1]);
-            candConserved = bal.balanced;
+            const reactantsHaveRadicals = reactantGraphs.some((rg) => rg.atoms.some((a) => (a.radical_electrons || 0) > 0));
+            if (!validateClosedShellGraphValence(candGraph, reactantsHaveRadicals).ok) continue;
+            candConserved = checkReactionAtomBalance(reactantGraphs, [candGraph], opts.reactantCoeffs, [1]).balanced;
             if (candConserved) {
-              const webLiteThermo = estimateWebLiteReactionDeltaG(
-                reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
-                [{ graph: candGraph, coeff: 1 }],
-                conditions.solvent
-              );
-              if (typeof webLiteThermo === 'number' && Number.isFinite(webLiteThermo)) {
-                candDeltaG = webLiteThermo;
-                candDeltaGSource = 'Benson-GA-Est';
+              const isPtEdit = /质子转移|proton/i.test(gc.editSummary || '');
+              const hasAqOrBase = conditions.solvent === 'water' || reactantNodes.some((n) => {
+                const f = computeSummary(n.graph).formula;
+                return f === 'H2O' || f === 'HO-' || f === 'OH-' || f === 'H3N' || f === 'NH3';
+              });
+              if (isPtEdit) {
+                const mixPw = evaluateMixtureReactivityLocal(reactantNodes, conditions.solvent, conditions.tempK).pathways.find((pw) => pw.reactionClass === 'acid_base' && typeof pw.deltaGKjMol === 'number');
+                if (mixPw && typeof mixPw.deltaGKjMol === 'number') {
+                  candDeltaG = mixPw.deltaGKjMol;
+                } else {
+                  const profs = reactantNodes.map((n) => profileSpeciesLocal(n));
+                  const pkaA = profs.map((p) => p.pkaAcid).filter((v): v is number => v !== null).sort((a, b) => a - b)[0] ?? (hasAqOrBase ? 15.7 : 18);
+                  const pkaB = profs.map((p) => p.pkaConjAcid).filter((v): v is number => v !== null).sort((a, b) => b - a)[0] ?? (hasAqOrBase ? 9.25 : 5);
+                  candDeltaG = Math.round(5.708 * (pkaA - pkaB) * 10) / 10;
+                }
+                candDeltaGSource = 'pKa-Eq';
               } else {
-                candDeltaG = estimateReactionDeltaGLocal(
-                  reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
-                  [{ graph: candGraph, coeff: 1 }],
-                  conditions.tempK,
-                  conditions.pressureBar ?? 1.0
-                ).reliableDeltaGKjMol;
+                const webLiteThermo = estimateWebLiteReactionDeltaG(reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })), [{ graph: candGraph, coeff: 1 }], conditions.solvent);
+                if (typeof webLiteThermo === 'number' && Number.isFinite(webLiteThermo)) {
+                  candDeltaG = webLiteThermo;
+                  candDeltaGSource = 'Benson-GA-Est';
+                } else {
+                  candDeltaG = estimateReactionDeltaGLocal(reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })), [{ graph: candGraph, coeff: 1 }], conditions.tempK, conditions.pressureBar ?? 1.0).reliableDeltaGKjMol;
+                }
               }
             }
           }

@@ -279,7 +279,11 @@ pub fn classify_mixture_pool(req: &MixtureClassifyRequest) -> MixtureClassifyRep
     let is_piranha = has_kw(&["食人鱼", "piranha"]);
     let is_soda_lime = has_kw(&["碱石灰", "soda lime"]);
     let is_fehling = has_kw(&["斐林", "fehling"]);
-    let is_tollens = has_kw(&["银氨", "tollens"]);
+    let is_tollens = has_kw(&["银氨", "tollens"])
+        || req.nodes.iter().any(|n| {
+            let c = simple_element_counts(&n.graph);
+            c.get(&47).copied().unwrap_or(0) >= 1 && c.get(&7).copied().unwrap_or(0) >= 2 && c.get(&8).copied().unwrap_or(0) >= 1
+        });
     let has_hno3 = req.nodes.iter().any(|n| {
         let c = simple_element_counts(&n.graph);
         n.title.contains("硝酸") || (c.get(&7).copied().unwrap_or(0) == 1 && c.get(&8).copied().unwrap_or(0) == 3 && c.get(&6).copied().unwrap_or(0) == 0)

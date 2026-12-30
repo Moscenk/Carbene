@@ -1,6 +1,6 @@
 import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
 import { computeSummary } from './localKernel';
-import { classifyMixtureWasmSync } from './chemCoreWasm';
+import { classifyMixtureWasmSync, openCyclicHemiacetalWasmSync } from './chemCoreWasm';
 import type { SandboxDeductionResult, SandboxReactionConditions, SandboxSolvent } from './universalReactionSandbox';
 
 export type MixtureComponentRole =
@@ -281,24 +281,19 @@ export function evaluateSynergisticMixtureReaction(
     };
   }
 
-  // 4. 斐林试剂 / 银氨溶液：选择性氧化醛基，酮类阴性对照
+  // 4. 斐林试剂 / 银氨溶液：选择性氧化醛基（含环状半缩醛如 D-葡萄糖开环），酮类阴性对照
   if (prep.isFehling || prep.isTollens) {
+    const effCond: SandboxReactionConditions = cond.solvent === 'neat' ? { ...cond, solvent: 'water' } : cond;
     const organic = rawNodes.find((n) => !/斐林|fehling|银氨|tollens/i.test(n.title));
     if (organic) {
       if (hasKetoneOnly(organic.graph)) {
-        return {
-          matched: false,
-          title: `${prep.isFehling ? '斐林试剂' : '银氨溶液'}对酮类不反应（鉴别阴性）`,
-          summary: `「${organic.title}」仅含酮羰基且无活泼醛基氢，不能被弱氧化性的 ${prep.isFehling ? 'Cu²⁺/酒石酸根' : '[Ag(NH₃)₂]⁺'} 氧化。`,
-          conditionsUsed: cond,
-          stage1Blocked: true,
-          newNodes: [],
-          newEdges: [],
-        };
+        return { matched: false, title: `${prep.isFehling ? '斐林试剂' : '银氨溶液'}对酮类不反应（鉴别阴性）`, summary: `「${organic.title}」仅含酮羰基且无活泼醛基氢，不能被弱氧化性的 ${prep.isFehling ? 'Cu²⁺/酒石酸根' : '[Ag(NH₃)₂]⁺'} 氧化。`, conditionsUsed: effCond, stage1Blocked: true, newNodes: [], newEdges: [] };
       }
-      if (hasAldehydeGroup(organic.graph)) {
+      const openedG = !hasAldehydeGroup(organic.graph) ? openCyclicHemiacetalWasmSync(organic.graph) : null;
+      const activeG = hasAldehydeGroup(organic.graph) ? organic.graph : (openedG && hasAldehydeGroup(openedG) ? openedG : null);
+      if (activeG) {
         const reagentNode = rawNodes.find((n) => n.id !== organic.id) ?? organic;
-        const acidG: ChemGraph = JSON.parse(JSON.stringify(organic.graph));
+        const acidG: ChemGraph = JSON.parse(JSON.stringify(activeG));
         const nextAid = Math.max(0, ...acidG.atoms.map((a) => a.id)) + 1;
         const nextBid = Math.max(0, ...acidG.bonds.map((b) => b.id)) + 1;
         const cAtom = acidG.atoms.find((a) => a.atomic_num === 6 && acidG.bonds.some((b) => b.order === 2 && (b.from === a.id || b.to === a.id) && acidG.atoms.some((o) => o.id === (b.from === a.id ? b.to : b.from) && o.atomic_num === 8)) && (a.implicit_h || 0) >= 1);
@@ -306,33 +301,38 @@ export function evaluateSynergisticMixtureReaction(
           cAtom.implicit_h = Math.max(0, (cAtom.implicit_h || 1) - 1);
           acidG.atoms.push({ id: nextAid, atomic_num: 8, formal_charge: -1, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [cAtom.pos_2d[0] + 44, cAtom.pos_2d[1] + 24], pos_3d: null });
           acidG.bonds.push({ id: nextBid, from: cAtom.id, to: nextAid, order: 1, stereo: 'None' });
+          if (prep.isTollens) acidG.atoms.push({ id: nextAid + 1, atomic_num: 7, formal_charge: 1, lone_pairs: 0, radical_electrons: 0, implicit_h: 4, pos_2d: [cAtom.pos_2d[0] + 92, cAtom.pos_2d[1] + 24], pos_3d: null });
         }
-        const pptG = prep.isFehling
-          ? mkG('feh-cu2o', [[1, 29, 1, 0, 0, -48, 0], [2, 8, -2, 4, 0, 0, 0], [3, 29, 1, 0, 0, 48, 0]], [])
-          : mkG('tol-ag', [[1, 47, 0, 0, 0, 0, 0]], []);
+        const coolNote = effCond.tempK < 318.15 ? ' 常温反应较慢，标准银镜/斐林实验需 60–80 °C 水浴加热以获得均匀银镜/Cu₂O 沉淀。' : '';
+        const openNote = openedG ? '（水相平衡下环状半缩醛可逆开环暴露 -CHO）' : '';
+        const acidTitle = openedG && /葡萄糖|glucose/i.test(organic.title) ? (prep.isTollens ? 'D-葡萄糖酸铵' : 'D-葡萄糖酸根') : `${organic.title.replace(/\s*\(.*\)$/, '')}${prep.isTollens ? '酸铵' : '酸根'}`;
+        if (prep.isTollens) {
+          const rWater = reagentNode.graph.atoms.filter((a) => a.atomic_num === 8 && (a.formal_charge || 0) === 0 && (a.implicit_h || 0) === 2 && !reagentNode.graph.bonds.some((b) => b.from === a.id || b.to === a.id)).length;
+          return {
+            matched: true, stage2Resolved: true, funnelStage: 'Stage 2B', reactionClass: 'inorganic_redox_fast', deltaGKjMol: -92.0, deltaGDaggerKjMol: 62.0,
+            title: '银镜反应（R-CHO + 2[Ag(NH₃)₂]OH → R-COONH₄ + 2Ag↓ + 3NH₃↑ + H₂O）',
+            summary: `银氨配离子选择性氧化醛基${openNote}生成羧酸铵并析出光亮银镜 (Ag↓)。${coolNote}`,
+            safetyWarning: '银氨溶液使用后须及时酸化销毁，严禁久置干涸以防生成爆炸性雷酸银/氮化银！',
+            conditionsUsed: effCond,
+            newNodes: [
+              { tempKey: 'ald_acid', title: acidTitle, graph: acidG, notes: openedG ? '半缩醛开环后醛基氧化产物' : '醛基氧化产物' },
+              { tempKey: 'ald_ppt', title: '单质银', graph: mkG('tol-ag', [[1, 47, 0, 0, 0, 0, 0]], []), spinLabel: '银镜沉淀', notes: '鉴别特征产物 (Ag↓)' },
+              { tempKey: 'ald_nh3', title: '氨', graph: mkG('tol-nh3', [[1, 7, 0, 1, 3, 0, 0]], []), notes: '银氨还原副产物 (NH₃↑)' },
+              { tempKey: 'ald_h2o', title: '水', graph: mkG('tol-h2o', [[1, 8, 0, 2, 2, 0, 0]], []), notes: '氧化还原副产物 (H₂O)' },
+            ],
+            newEdges: [{ reactantRefs: [`existing:${organic.id}`, `existing:${reagentNode.id}`], reactantCoeffs: [1, 2], productRefs: ['new:ald_acid', 'new:ald_ppt', 'new:ald_nh3', 'new:ald_h2o'], productCoeffs: [1, 2, 3, 1 + 2 * rWater], reagentsText: '水浴加热 (银氨)', stepLabel: '银镜反应', yieldPercent: 92, arrowKind: 'forward' }],
+          };
+        }
         return {
-          matched: true,
-          stage2Resolved: true,
-          funnelStage: 'Stage 2B',
-          reactionClass: 'inorganic_redox_fast',
-          deltaGKjMol: prep.isFehling ? -78.0 : -92.0,
-          deltaGDaggerKjMol: 62.0,
-          title: prep.isFehling ? '斐林试剂鉴别氧化（R-CHO → R-COO⁻ + Cu₂O↓）' : '银镜反应（R-CHO → R-COO⁻ + Ag↓）',
-          summary: `弱氧化性配合物选择性氧化醛基生成羧酸盐，并析出${prep.isFehling ? '砖红色氧化亚铜沉淀 (Cu₂O↓)' : '光亮银镜 (Ag↓)'}。`,
-          safetyWarning: prep.isTollens ? '银氨溶液使用后须及时酸化销毁，严禁久置干涸以防生成爆炸性雷酸银/氮化银！' : undefined,
-          conditionsUsed: cond,
+          matched: true, stage2Resolved: true, funnelStage: 'Stage 2B', reactionClass: 'inorganic_redox_fast', deltaGKjMol: -78.0, deltaGDaggerKjMol: 62.0,
+          title: '斐林试剂鉴别氧化（R-CHO → R-COO⁻ + Cu₂O↓）',
+          summary: `弱氧化性 Cu²⁺/酒石酸根选择性氧化醛基${openNote}生成羧酸盐并析出砖红色氧化亚铜沉淀 (Cu₂O↓)。${coolNote}`,
+          conditionsUsed: effCond,
           newNodes: [
-            { tempKey: 'ald_acid', title: `${organic.title}氧化羧酸盐`, graph: acidG, notes: '醛基氧化产物' },
-            { tempKey: 'ald_ppt', title: prep.isFehling ? '氧化亚铜 (Cu₂O)' : '单质银 (Ag)', graph: pptG, spinLabel: prep.isFehling ? '砖红色沉淀' : '银镜沉淀', notes: '鉴别特征产物' },
+            { tempKey: 'ald_acid', title: acidTitle, graph: acidG, notes: '醛基氧化产物' },
+            { tempKey: 'ald_ppt', title: '氧化亚铜', graph: mkG('feh-cu2o', [[1, 29, 1, 0, 0, -48, 0], [2, 8, -2, 4, 0, 0, 0], [3, 29, 1, 0, 0, 48, 0]], []), spinLabel: '砖红色沉淀', notes: '鉴别特征产物 (Cu₂O↓)' },
           ],
-          newEdges: [{
-            reactantRefs: [`existing:${organic.id}`, `existing:${reagentNode.id}`],
-            productRefs: ['new:ald_acid', 'new:ald_ppt'],
-            reagentsText: prep.isFehling ? '水浴加热 (斐林)' : '水浴加热 (银氨)',
-            stepLabel: prep.isFehling ? '斐林鉴别' : '银镜反应',
-            yieldPercent: 92,
-            arrowKind: 'forward',
-          }],
+          newEdges: [{ reactantRefs: [`existing:${organic.id}`, `existing:${reagentNode.id}`], productRefs: ['new:ald_acid', 'new:ald_ppt'], reagentsText: '水浴加热 (斐林)', stepLabel: '斐林鉴别', yieldPercent: 92, arrowKind: 'forward' }],
         };
       }
     }

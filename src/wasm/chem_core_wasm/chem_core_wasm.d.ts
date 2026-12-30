@@ -63,6 +63,10 @@ export function generate_graph_reactions_json(req_json: string): string;
  */
 export function generate_iupac_name_json(graph_json: string): string;
 /**
+ * 纯 Rust 温度 × 时间 二维条件选择性热力图。
+ */
+export function compute_condition_selectivity_map_json(req_json: string): string;
+/**
  * 纯 Rust 广义大 Clar 与离域 π 体系核心分析器（与桌面端同源单一事实来源）。
  */
 export function analyze_delocalized_pi_core_json(graph_json: string): string;
@@ -94,10 +98,6 @@ export function evaluate_ghs_hazards_json(reactants_json: string, solvent: strin
  * 纯 Rust 难溶盐溶度积常数 (Ksp, 298.15 K) 表查询。
  */
 export function query_ksp_table_json(query: string): string;
-/**
- * 纯 Rust IUPAC 高精度 pKa 参考锚点表查询。
- */
-export function query_pka_anchors_json(query: string): string;
 export function chem_core_version(): string;
 /**
  * 纯 Rust v1.2.4 多保真度六边形反应引擎（L0 物种分布 + L2/L3 图算子 + L4 打分 + L5 微动力学选择性 + L6 非拦截安全评估）。
@@ -107,6 +107,10 @@ export function run_reaction_engine_v2_json(req_json: string): string;
  * 纯 Rust 第一性原理熔沸点/相态估算器（含 3-round WL 缓存键与严格 GNN AD 判定）。
  */
 export function estimate_physchem_json(graph_json: string): string;
+/**
+ * Layer 0 通用环状半缩醛（还原糖吡喃/呋喃糖）开链变旋平衡：返回开链醛式 ChemGraph JSON，非半缩醛返回 "null"。
+ */
+export function open_cyclic_hemiacetal_json(graph_json: string): string;
 /**
  * P3 Sans-I/O `ReactionSession` 创建导出（返回序列化后的会话状态 JSON）。
  */
@@ -132,9 +136,9 @@ export function compute_eht_mo_cube_json(graph_json: string, orbital_index: numb
  */
 export function solve_reaction_kinetics_ode_json(req_json: string): string;
 /**
- * 纯 Rust 温度 × 时间 二维条件选择性热力图。
+ * 纯 Rust IUPAC 高精度 pKa 参考锚点表查询。
  */
-export function compute_condition_selectivity_map_json(req_json: string): string;
+export function query_pka_anchors_json(query: string): string;
 /**
  * 纯 Rust 通用无机物价态与 Lewis 拓扑 SMILES 合成器（绝不输出裸自由基原子堆）。
  */
@@ -217,6 +221,7 @@ export interface InitOutput {
   readonly generate_3d_conformers_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly generate_graph_reactions_json: (a: number, b: number) => [number, number, number, number];
   readonly generate_iupac_name_json: (a: number, b: number) => [number, number, number, number];
+  readonly open_cyclic_hemiacetal_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_cdxml_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly parse_clipboard_svg_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_molfile_v2000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];

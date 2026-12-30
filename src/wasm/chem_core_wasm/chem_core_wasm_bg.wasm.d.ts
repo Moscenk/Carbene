@@ -38,6 +38,7 @@ export const generate_3d_conformer_json: (a: number, b: number, c: number) => [n
 export const generate_3d_conformers_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const generate_graph_reactions_json: (a: number, b: number) => [number, number, number, number];
 export const generate_iupac_name_json: (a: number, b: number) => [number, number, number, number];
+export const open_cyclic_hemiacetal_json: (a: number, b: number) => [number, number, number, number];
 export const parse_cdxml_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const parse_clipboard_svg_json: (a: number, b: number) => [number, number, number, number];
 export const parse_molfile_v2000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
