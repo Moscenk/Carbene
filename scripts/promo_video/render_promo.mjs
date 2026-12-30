@@ -201,10 +201,19 @@ class CdpClient {
       }
     });
   }
-  send(method, params = {}) {
+  send(method, params = {}, timeoutMs = 45000) {
     const id = this.nextId++;
     return new Promise((res, rej) => {
-      this.pending.set(id, { res, rej });
+      const timer = setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          rej(new Error(`CDP timeout after ${timeoutMs}ms: ${method}`));
+        }
+      }, timeoutMs);
+      this.pending.set(id, {
+        res: (v) => { clearTimeout(timer); res(v); },
+        rej: (e) => { clearTimeout(timer); rej(e); },
+      });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -977,10 +986,31 @@ async function captureAllClips(edgeBin) {
         await ctx.waitUntilVirtual(3100);
         await clickAnyText(cdp, ['写入全套产物', 'Write All', 'Add All']);
         await ctx.waitUntilVirtual(4200);
-        await glideAndClickSelector(cdp, '[data-slot-tab="reaction"]', { ms: 180, hoverPause: 40 });
+        const tabClicked = await glideAndClickSelector(cdp, '[data-slot-tab="reaction"]', { ms: 180, hoverPause: 40 });
+        if (!tabClicked) {
+          const textTabClicked = await glideAndClickAnyText(cdp, ['反应', 'Reaction', 'Rxn'], { exact: true, ms: 180, hoverPause: 40 });
+          if (!textTabClicked) {
+            await cdp.evalVal(`(() => {
+              globalThis.__CARBENE_STORE__?.getState()?.openWidget?.('reaction');
+              const btn = Array.from(document.querySelectorAll('button')).find((b) => {
+                const t = (b.textContent || '').trim();
+                return b.offsetParent !== null && (t === '反应' || t === 'Reaction' || t === 'Rxn');
+              });
+              btn?.click();
+            })()`);
+          }
+        }
         await settleLocale(cdp, 260);
         await glideAndClickAnyText(cdp, ['能垒曲线', 'Barrier Curve'], { ms: 180, hoverPause: 40 });
         await ctx.waitUntilVirtual(5000);
+        // Ensure the header feedback button is scrolled into the visible viewport before clicking
+        await cdp.evalVal(`(() => {
+          document.querySelectorAll('.overflow-y-auto').forEach((el) => {
+            if ((el.textContent || '').includes('算错了？一键反馈问题') || (el.textContent || '').includes('Wrong result? Report bug')) {
+              el.scrollTop = 0;
+            }
+          });
+        })()`);
         // Click One-Click Reaction Bug Feedback button visibly!
         const fbOk = await glideAndClickAnyText(cdp, ['算错了？一键反馈问题', 'Wrong result? Report bug'], { ms: 200, hoverPause: 50 });
         await cdp.evalVal(`(() => {
@@ -1025,6 +1055,7 @@ async function captureAllClips(edgeBin) {
     if (shouldCapture('04_3d_traj_smooth')) {
       await exitEditorIfNeeded(cdp);
       await closeAllOverlays(cdp);
+      await sleep(500);
       await ensureSlots(cdp, ['3d']);
       await recordStepped3DTrajectory(cdp, '04_3d_traj_smooth', 4.0);
     }
