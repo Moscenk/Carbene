@@ -229,10 +229,13 @@ import {
   resolvePhysicalState,
   stripFormulaSuffixFromTitle,
 } from '../src/kernel/physicalStateEngine';
+import fsNode from 'node:fs';
+import pathNode from 'node:path';
 import {
   detectContractibleGroupsV2WasmSync,
   ensureChemCoreWasm,
   getChemCoreWasmVersion,
+  initChemCoreWasmFromBytes,
   synthesizeInorganicSmilesWasmSync,
   estimatePhyschemWasmSync,
   createReactionSessionWasmSync,
@@ -347,6 +350,11 @@ import {
   generateElnStoichCsv,
 } from '../src/services/elnExport';
 import type { CanvasDocument, ChemGraph } from '../src/kernel/types';
+
+const _wasmBytes = fsNode.readFileSync(
+  pathNode.resolve(process.cwd(), 'src', 'wasm', 'chem_core_wasm', 'chem_core_wasm_bg.wasm')
+);
+initChemCoreWasmFromBytes(_wasmBytes);
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
 function check(name: string, fn: () => string) {

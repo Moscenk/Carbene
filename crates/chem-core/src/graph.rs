@@ -53,11 +53,17 @@ pub struct ValenceDiag {
 pub struct AtomNode {
     pub id: u32,
     pub atomic_num: u8,
+    #[serde(default)]
     pub formal_charge: i8,
+    #[serde(default)]
     pub lone_pairs: u8,
+    #[serde(default)]
     pub radical_electrons: u8,
+    #[serde(default)]
     pub implicit_h: u8,
+    #[serde(default)]
     pub pos_2d: [f64; 2],
+    #[serde(default)]
     pub pos_3d: Option<[f64; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isotope: Option<u16>,
@@ -107,11 +113,18 @@ impl AtomNode {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BondEdge {
+    #[serde(default)]
     pub id: u32,
     pub from: u32,
     pub to: u32,
+    #[serde(default = "default_bond_order")]
     pub order: u8, // 1, 2, 3（芳香环在弯箭头推演前均保持凯库勒化单双键）
+    #[serde(default)]
     pub stereo: BondStereo,
+}
+
+fn default_bond_order() -> u8 {
+    1
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -127,7 +140,7 @@ pub struct AtomOverlayCache {
 }
 
 /// 分子的单一真相源（L1 chem-core 独占修改权）
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ChemGraph {
     pub id: String,
     #[serde(default)]

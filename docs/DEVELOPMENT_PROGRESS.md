@@ -1,11 +1,39 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-30 | 当前版本：**`v1.6.2`** | 回归测试：**`240 / 240 PASS` + `geometry2d (3/3)` + `v161_architecture (4/4)` + `v162_architecture (7/7)` + `v162_random_audit_regressions (7/7)`** | Rust `chem-core` 单测：**`115 / 115 PASS`** | 内核倒挂彻底反转：**`TS=50,387 | Rust=51,924 | ratio=0.97:1 (< 1.0)`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`100.0% (129/129)`**（`dev=100%` / `frozen-ood=100%` / `FPR=0` / `ECE=0.11` / `pKaMAE=0.19`） | Rust 生产 `.unwrap()`：**`0`**（74 文件） | `IPC_CONTRACT: PASS`（128 项 WASM 导出） | `ARCH_GUARD: PASS` | 随机多反应物 100 例盲测：**`0` 崩溃 / `0` 安全拦截 / `41/45` 单对守恒**
+> 更新时间：2026-12-30 | 当前版本：**`v1.6.3`** | 回归测试：**`240 / 240 PASS` + `geometry2d (3/3)` + `v161_architecture (4/4)` + `v162_architecture (7/7)` + `v162_random_audit_regressions (7/7)` + `v163_architecture (6/6)`** | Rust `chem-core` 单测：**`135 / 135 PASS`（`0` 警告）** | 纯 Rust 占比进一步拉大：**`TS=37,038 | Rust=67,526 | ratio=0.55:1 (< 1.0)`** | `> 3,000` 行 TS 迁移债：**`0`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`100.0% (129/129)`**（`dev=100%` / `frozen-ood=100%` / `FPR=0` / `ECE=0.11` / `pKaMAE=0.19`） | Rust 生产 `.unwrap()`：**`0`**（84 文件） | `IPC_CONTRACT: PASS`（180 项 WASM 导出） | `ARCH_GUARD: PASS`（含 Guard #8 `TSX=55,519 / 55,600`） | 随机多反应物 100 例盲测：**`0` 崩溃 / `0` 安全拦截 / `41/45` 守恒**
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`，合规扫描见 `docs/LICENSE_COMPLIANCE_AUDIT.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.6.2）
+## 一、当前已完成进度（v1.1.0 → v1.6.3）
+
+### 0h. `v1.6.3` 五大反应内核全面下沉纯 Rust、零 3,000+ 行 TS 迁移债与前端收敛护栏
+- **五大巨石 TS 反应内核全面迁入 `crates/chem-core/src/reaction_pipeline/`（零生产 `.unwrap()`、`0` 编译警告）**：
+  - `propertyReactivityEngine.ts`：`5,742 → 639` 行（`-88.9%`），物种画像、弯箭头建议、溶剂推荐/冲突与副产物/BEP 动力学全部迁入 `species_profiler.rs`、`solvent_advisor.rs`、`byproducts.rs`、`kinetics_bep.rs`、`mixture_eval.rs`；
+  - `productGraphRewriter.ts`：`3,900 → 361` 行（`-90.8%`），22 类守恒产物图重写器全部迁入 `product_rewriter.rs` / `product_rewriter_ops.rs`；
+  - `inorganicGeneralRules.ts`：`3,413 → 164` 行（`-95.3%`），单组分热分解、无机通则与 128 位精确有理数高系数配平（支持 `As₂S₃ + 28 HNO₃` 等大系数）以及有机通则全部迁入 `inorganic_general.rs` / `organic_general_rewriter.rs`；
+  - `stage2Verification.ts`：`3,086 → 2,557` 行（`-17.1%`），18 项确定性校验、守恒检查、Ksp/凝聚相修正与置信度校准迁入 `stage2_scorer.rs`（保留异步多引擎编排）；
+  - `universalReactionSandbox.ts`：`3,917 → 2,170` 行（`-44.6%`），条件/光照归一化、理想气体压力修正、表面钝化门控、路易斯配位加合、硫代亚磺酸酯碱促歧化、碱金属与活泼氢/芳基卤反应、Haber–Bosch 与经典卡宾/配合物通道全部迁入 `sandbox_core.rs`；
+  - 新增紧凑 WASM 同步桥接模块 `src/kernel/reactionPipelineWasm.ts`、`src/kernel/stage2ScorerWasm.ts` 与 `src/kernel/sandboxCoreWasm.ts`，`IPC_CONTRACT` 扩充至 **180 项 WASM 导出**。
+- **架构护栏全面收紧与新增 Guard #8**：
+  - `TS_KERNEL_LINE_CEILING` 由 `51,000` 大幅收紧至 **`38,000`**，5 大迁移文件棘轮上限同步锁紧（`700 / 500 / 250 / 2,600 / 2,200`）；
+  - 新增 **Guard #8（前端 React 体量收敛棘轮）**：递归统计 `src/**/*.tsx`，锁定 `TSX_TOTAL_LINE_CEILING = 55,600`（实测 `55,519` / `59` 文件）；
+  - 新增回归套件 [v163_architecture.test.ts](../tests/suites/v163_architecture.test.ts)（**`6/6 PASS`**），修复 `catalyst: null` 反序列化与 `refresh_l1_overlays` 单参调用细节。
+- **`v1.6.2`（Phase 0 基线）vs `v1.6.3` 量化对比**：
+
+| 指标 | `v1.6.2` 基线 | `v1.6.3` | 变化 |
+| --- | ---: | ---: | ---: |
+| TS 内核总行数 (`src/kernel/**/*.ts`) | `50,387` | **`37,038`** | **`-13,349 (-26.5%)`** |
+| Rust `chem-core` 总行数 | `52,056` | **`67,526`** | **`+15,470 (+29.7%)`** |
+| `TS : Rust` 行数比 | `0.97:1` | **`0.55:1`** | **`-0.42`** |
+| `> 3,000` 行 TS 迁移债 | `5` | **`0`** | **`清零`** |
+| WASM 导出函数数 | `128` | **`180`** | **`+52`** |
+| WASM 产物体积 | `4,354.5 KB` | `6,294.1 KB` | `+1,939.6 KB` |
+| Rust `chem-core` 单元测试 | `115/115` | **`135/135`** | **`+20`**（`0` 警告 / `0` `.unwrap()`） |
+| `bench:pdf` (`121/121`) | `2,812 ms` | **`2,542 ms`** | **`-9.6%`** |
+| `bench:v140` (`92/92`) | `2,376 ms` | `2,442 ms` | `+2.8%` |
+| `bench:v150` (`129/129`) | `2,752 ms` | **`2,588 ms`** | **`-6.0%`** |
+| `audit:random100 --seed 20261231` | `167.8 ms/例` | `173.8 ms/例` | `conserved=41/45` / `safety_blocked=0` / `crashes=0` |
 
 ### 0g. `v1.6.2` 内核倒挂正式反转（`0.97:1 < 1.0`）、设置与控制台整洁重构、70 种超原子缩写与随机多反应物 100 例审计
 - **纯 Rust 内核反超 TS（`TS=50,387 | Rust=51,924 | ratio=0.97:1`，零 `.unwrap()`）**：

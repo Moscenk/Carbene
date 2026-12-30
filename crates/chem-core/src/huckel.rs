@@ -555,6 +555,420 @@ pub fn eval_hydrogen_psi_core(n: i32, l: i32, m: i32, x: f64, y: f64, z: f64, z_
     eval_radial_r_core(n, l, r, z_nuc) * eval_real_spherical_y_core(l, m, x, y, z, r)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HuckelRingReportCore {
+    pub atom_ids: Vec<u32>,
+    pub ring_size: usize,
+    pub pi_electrons: i32,
+    /// "aromatic" | "antiaromatic" | "nonaromatic"
+    pub classification: String,
+    pub rule_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HmoFmoReportCore {
+    pub pi_atom_ids: Vec<u32>,
+    pub pi_electrons: i32,
+    pub homo_energy_beta: f64,
+    pub lumo_energy_beta: f64,
+    pub homo_lumo_gap_beta: f64,
+    pub homo_coeffs_sq: HashMap<u32, f64>,
+    pub lumo_coeffs_sq: HashMap<u32, f64>,
+    pub top_homo_atom_id: Option<u32>,
+    pub top_lumo_atom_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HuckelRingsAndFmoCore {
+    pub rings: Vec<HuckelRingReportCore>,
+    pub aromatic_atom_ids: Vec<u32>,
+    pub antiaromatic_atom_ids: Vec<u32>,
+    pub fmo: Option<HmoFmoReportCore>,
+}
+
+fn round3_h(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
+/// Analyze 3..7-membered chordless Hückel (4n+2) / anti-Hückel (4n) rings and
+/// Streitwieser heteroatom HMO frontier orbitals (HOMO/LUMO) matching `propertyReactivityEngine.ts`.
+pub fn analyze_huckel_rings_and_fmo_core(graph: &ChemGraph) -> HuckelRingsAndFmoCore {
+    use std::collections::VecDeque;
+    let amap: HashMap<u32, &AtomNode> = graph.atoms.iter().map(|a| (a.id, a)).collect();
+    let mut adj: HashMap<u32, Vec<(u32, u8)>> = HashMap::new();
+    for a in &graph.atoms {
+        adj.insert(a.id, Vec::new());
+    }
+    for b in &graph.bonds {
+        adj.entry(b.from).or_default().push((b.to, b.order));
+        adj.entry(b.to).or_default().push((b.from, b.order));
+    }
+
+    let is_ring_atom_conjugable = |a: &AtomNode, ring_set: &HashSet<u32>| -> (bool, i32, bool) {
+        let nbs = adj.get(&a.id).map(Vec::as_slice).unwrap_or(&[]);
+        let has_ring_unsat = nbs.iter().any(|(to, ord)| ring_set.contains(to) && *ord >= 2);
+        let has_exo_double = nbs.iter().any(|(to, ord)| !ring_set.contains(to) && *ord >= 2);
+        let ring_edges = nbs.iter().filter(|(to, _)| ring_set.contains(to)).count();
+        let heavy_deg = nbs
+            .iter()
+            .filter(|(to, _)| amap.get(to).map(|x| x.atomic_num != 1).unwrap_or(false))
+            .count();
+        match a.atomic_num {
+            6 => {
+                if has_ring_unsat {
+                    (true, 1, has_exo_double)
+                } else if a.formal_charge < 0 {
+                    (true, 2, has_exo_double)
+                } else if a.formal_charge > 0 {
+                    (true, 0, has_exo_double)
+                } else if has_exo_double {
+                    (true, 0, true)
+                } else {
+                    (false, 0, false)
+                }
+            }
+            5 => (true, 0, has_exo_double),
+            7 => {
+                if has_ring_unsat {
+                    (true, 1, has_exo_double)
+                } else if a.formal_charge == 0 && heavy_deg <= 3 {
+                    (true, 2, has_exo_double)
+                } else {
+                    (false, 0, false)
+                }
+            }
+            8 | 16 => {
+                if has_ring_unsat && a.formal_charge > 0 {
+                    (true, 1, has_exo_double)
+                } else if a.formal_charge == 0 && ring_edges == 2 && !has_exo_double {
+                    (true, 2, false)
+                } else {
+                    (false, 0, false)
+                }
+            }
+            _ => (false, 0, false),
+        }
+    };
+
+    let mut rings: Vec<HuckelRingReportCore> = Vec::new();
+    let mut aromatic_ids: HashSet<u32> = HashSet::new();
+    let mut antiaromatic_ids: HashSet<u32> = HashSet::new();
+    let mut seen_keys: HashSet<Vec<u32>> = HashSet::new();
+
+    let mut atom_ids: Vec<u32> = graph
+        .atoms
+        .iter()
+        .filter(|a| a.atomic_num != 1 && adj.get(&a.id).map(Vec::len).unwrap_or(0) >= 2)
+        .map(|a| a.id)
+        .collect();
+    atom_ids.sort();
+
+    fn dfs_rings(
+        start: u32,
+        cur: u32,
+        depth: usize,
+        path: &mut Vec<u32>,
+        adj: &HashMap<u32, Vec<(u32, u8)>>,
+        seen_keys: &mut HashSet<Vec<u32>>,
+        out_paths: &mut Vec<Vec<u32>>,
+    ) {
+        let Some(nbs) = adj.get(&cur) else { return; };
+        for &(next, _) in nbs {
+            if next == start && depth >= 3 {
+                let mut sorted = path.clone();
+                sorted.sort();
+                if seen_keys.contains(&sorted) {
+                    continue;
+                }
+                let mut has_chord = false;
+                let plen = path.len();
+                for i in 0..plen {
+                    if has_chord {
+                        break;
+                    }
+                    for j in (i + 2)..plen {
+                        if i == 0 && j == plen - 1 {
+                            continue;
+                        }
+                        if adj
+                            .get(&path[i])
+                            .map(|xs| xs.iter().any(|(to, _)| *to == path[j]))
+                            .unwrap_or(false)
+                        {
+                            has_chord = true;
+                            break;
+                        }
+                    }
+                }
+                if !has_chord {
+                    seen_keys.insert(sorted);
+                    out_paths.push(path.clone());
+                }
+                continue;
+            }
+            if depth < 7 && next > start && !path.contains(&next) {
+                path.push(next);
+                dfs_rings(start, next, depth + 1, path, adj, seen_keys, out_paths);
+                path.pop();
+            }
+        }
+    }
+
+    let mut ring_paths: Vec<Vec<u32>> = Vec::new();
+    for start in atom_ids {
+        let mut path = vec![start];
+        dfs_rings(start, start, 1, &mut path, &adj, &mut seen_keys, &mut ring_paths);
+    }
+
+    for path in ring_paths {
+        let ring_set: HashSet<u32> = path.iter().copied().collect();
+        let mut all_conj = true;
+        let mut pi_sum = 0i32;
+        let mut exo_double_count = 0usize;
+        for &id in &path {
+            let Some(atom) = amap.get(&id) else {
+                all_conj = false;
+                break;
+            };
+            let (ok, pi_e, exo) = is_ring_atom_conjugable(atom, &ring_set);
+            if !ok {
+                all_conj = false;
+                break;
+            }
+            pi_sum += pi_e;
+            if exo {
+                exo_double_count += 1;
+            }
+        }
+        if !all_conj {
+            continue;
+        }
+        let (classification, rule_label) = if pi_sum >= 2 && (pi_sum - 2) % 4 == 0 && exo_double_count <= 1 {
+            for &id in &path {
+                aromatic_ids.insert(id);
+            }
+            (
+                "aromatic".to_string(),
+                format!("Hückel 4n+2 芳香环 ({pi_sum}π, n={})", (pi_sum - 2) / 4),
+            )
+        } else if pi_sum >= 4 && pi_sum % 4 == 0 && exo_double_count == 0 {
+            for &id in &path {
+                antiaromatic_ids.insert(id);
+            }
+            (
+                "antiaromatic".to_string(),
+                format!("反休克尔 4n 反芳香环 ({pi_sum}π, n={})", pi_sum / 4),
+            )
+        } else {
+            let lbl = if exo_double_count > 0 {
+                format!("{pi_sum}π 交叉共轭非芳香环")
+            } else {
+                format!("{pi_sum}π 非芳香环")
+            };
+            ("nonaromatic".to_string(), lbl)
+        };
+        rings.push(HuckelRingReportCore {
+            ring_size: path.len(),
+            atom_ids: path,
+            pi_electrons: pi_sum,
+            classification,
+            rule_label,
+        });
+    }
+
+    // Fallback: include order == 4 aromatic bonds if present
+    for b in &graph.bonds {
+        if b.order == 4 {
+            aromatic_ids.insert(b.from);
+            aromatic_ids.insert(b.to);
+        }
+    }
+
+    // Also include Rust ring perceiver aromatic atoms (covers fused 10π naphthalene/azulene etc.)
+    let topo = crate::topology::MolTopology::from_graph(graph);
+    let ring_info = crate::rings::perceive_rings_and_aromaticity(graph, &topo);
+    for (idx, a) in graph.atoms.iter().enumerate() {
+        if ring_info.atom_is_aromatic.get(idx).copied().unwrap_or(false) {
+            aromatic_ids.insert(a.id);
+        }
+    }
+
+    // --- Streitwieser heteroatom HMO/FMO ---
+    let mut unsat_set: HashSet<u32> = HashSet::new();
+    for b in &graph.bonds {
+        if b.order >= 2 {
+            if let Some(a1) = amap.get(&b.from) {
+                if matches!(a1.atomic_num, 5 | 6 | 7 | 8 | 16) {
+                    unsat_set.insert(a1.id);
+                }
+            }
+            if let Some(a2) = amap.get(&b.to) {
+                if matches!(a2.atomic_num, 5 | 6 | 7 | 8 | 16) {
+                    unsat_set.insert(a2.id);
+                }
+            }
+        }
+    }
+    for &id in &aromatic_ids {
+        unsat_set.insert(id);
+    }
+
+    let fmo = if unsat_set.len() < 2 {
+        None
+    } else {
+        let mut pi_set = unsat_set.clone();
+        for &id in &unsat_set {
+            if let Some(nbs) = adj.get(&id) {
+                for &(to, _) in nbs {
+                    if pi_set.contains(&to) {
+                        continue;
+                    }
+                    if let Some(nb) = amap.get(&to) {
+                        if matches!(nb.atomic_num, 7 | 8 | 16) && nb.formal_charge <= 0 {
+                            pi_set.insert(nb.id);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut visited: HashSet<u32> = HashSet::new();
+        let mut best_comp: Vec<u32> = Vec::new();
+        let mut sorted_pi: Vec<u32> = pi_set.iter().copied().collect();
+        sorted_pi.sort();
+        for id in sorted_pi {
+            if !visited.insert(id) {
+                continue;
+            }
+            let mut comp = Vec::new();
+            let mut q = VecDeque::new();
+            q.push_back(id);
+            while let Some(cur) = q.pop_front() {
+                comp.push(cur);
+                if let Some(nbs) = adj.get(&cur) {
+                    for &(to, _) in nbs {
+                        if pi_set.contains(&to) && visited.insert(to) {
+                            q.push_back(to);
+                        }
+                    }
+                }
+            }
+            if comp.len() > best_comp.len() {
+                best_comp = comp;
+            }
+        }
+        if best_comp.len() < 2 || best_comp.len() > 24 {
+            None
+        } else {
+            let n = best_comp.len();
+            let idx_map: HashMap<u32, usize> = best_comp.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+            let mut h_mat = vec![vec![0.0_f64; n]; n];
+            let mut total_pi_e = 0i32;
+
+            for (i, &aid) in best_comp.iter().enumerate() {
+                let Some(a) = amap.get(&aid) else { continue; };
+                let in_unsat = unsat_set.contains(&a.id);
+                let (h_x, pi_e) = match a.atomic_num {
+                    6 => (
+                        if a.formal_charge < 0 { -0.5 } else if a.formal_charge > 0 { 0.5 } else { 0.0 },
+                        if a.formal_charge < 0 { 2 } else if a.formal_charge > 0 { 0 } else { 1 },
+                    ),
+                    7 => {
+                        let has_pi_bond = adj
+                            .get(&a.id)
+                            .map(|xs| xs.iter().any(|(to, ord)| *ord >= 2 && idx_map.contains_key(to)))
+                            .unwrap_or(false)
+                            || aromatic_ids.contains(&a.id);
+                        if in_unsat && has_pi_bond { (0.5, 1) } else { (1.5, 2) }
+                    }
+                    8 => {
+                        let has_dbl = adj
+                            .get(&a.id)
+                            .map(|xs| xs.iter().any(|(to, ord)| *ord >= 2 && idx_map.contains_key(to)))
+                            .unwrap_or(false);
+                        if in_unsat && has_dbl { (1.0, 1) } else { (2.0, 2) }
+                    }
+                    16 => if in_unsat { (0.5, 1) } else { (1.0, 2) },
+                    5 => (-1.0, 0),
+                    _ => (0.0, 1),
+                };
+                h_mat[i][i] = h_x;
+                total_pi_e += pi_e;
+            }
+            for b in &graph.bonds {
+                let (Some(&i), Some(&j)) = (idx_map.get(&b.from), idx_map.get(&b.to)) else { continue; };
+                let (Some(a1), Some(a2)) = (amap.get(&b.from), amap.get(&b.to)) else { continue; };
+                let (z1, z2) = (a1.atomic_num, a2.atomic_num);
+                let k_xy = if z1 == 6 && z2 == 6 {
+                    1.0
+                } else if (z1 == 6 && z2 == 8) || (z1 == 8 && z2 == 6) || (z1 == 6 && z2 == 7) || (z1 == 7 && z2 == 6) {
+                    if b.order >= 2 { 1.0 } else { 0.8 }
+                } else if z1 == 16 || z2 == 16 {
+                    0.7
+                } else {
+                    1.0
+                };
+                h_mat[i][j] = k_xy;
+                h_mat[j][i] = k_xy;
+            }
+
+            let eig = jacobi_eigen_solver(&h_mat, 6, 1e-8);
+            let occ_count = (total_pi_e / 2).max(1).min(n as i32) as usize;
+            let homo_idx = occ_count - 1;
+            let lumo_idx = if occ_count < n { occ_count } else { n - 1 };
+            let homo_e = round3_h(eig.eigenvalues[homo_idx]);
+            let lumo_e = round3_h(eig.eigenvalues[lumo_idx]);
+            let gap = round3_h((homo_e - lumo_e).max(0.0));
+
+            let mut homo_coeffs_sq = HashMap::new();
+            let mut lumo_coeffs_sq = HashMap::new();
+            let mut top_homo_atom_id = None;
+            let mut top_homo_val = -1.0_f64;
+            let mut top_lumo_atom_id = None;
+            let mut top_lumo_val = -1.0_f64;
+            for (i, &aid) in best_comp.iter().enumerate() {
+                let hc = round3_h(eig.eigenvectors[homo_idx][i].powi(2));
+                let lc = round3_h(eig.eigenvectors[lumo_idx][i].powi(2));
+                homo_coeffs_sq.insert(aid, hc);
+                lumo_coeffs_sq.insert(aid, lc);
+                if hc > top_homo_val {
+                    top_homo_val = hc;
+                    top_homo_atom_id = Some(aid);
+                }
+                if lc > top_lumo_val {
+                    top_lumo_val = lc;
+                    top_lumo_atom_id = Some(aid);
+                }
+            }
+            Some(HmoFmoReportCore {
+                pi_atom_ids: best_comp,
+                pi_electrons: total_pi_e,
+                homo_energy_beta: homo_e,
+                lumo_energy_beta: lumo_e,
+                homo_lumo_gap_beta: gap,
+                homo_coeffs_sq,
+                lumo_coeffs_sq,
+                top_homo_atom_id,
+                top_lumo_atom_id,
+            })
+        }
+    };
+
+    let mut arom_vec: Vec<u32> = aromatic_ids.into_iter().collect();
+    arom_vec.sort();
+    let mut anti_vec: Vec<u32> = antiaromatic_ids.into_iter().collect();
+    anti_vec.sort();
+    HuckelRingsAndFmoCore {
+        rings,
+        aromatic_atom_ids: arom_vec,
+        antiaromatic_atom_ids: anti_vec,
+        fmo,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

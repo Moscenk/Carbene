@@ -28,14 +28,57 @@ use chem_core::{
     lookup_inorganic_formula_en, translate_iupac_en_to_zh,
     ensure_ion_name_en, ensure_ion_title_zh, has_untranslated_english_residue,
     reaction_pipeline::{
-        audit_reaction_conservation, recommend_optimal_solvent_core,
-        solve_positive_stoich_balance, validate_closed_shell_graph_valence, SolventRecRequest,
+        audit_reaction_conservation, audit_unchanged_reactants_for_candidate_core,
+        auto_complete_small_byproducts_core, build_canonical_multiset_key_core,
+        calibrate_candidate_confidence_core, check_candidate_excess_atoms_core,
+        check_reaction_atom_balance_core, clamp_confidence_score_core, classify_simple_role_core,
+        compute_condensed_phase_driving_correction_core,
+        deduce_general_inorganic_and_organic_rules_core,
+        deduce_single_reactant_thermal_decomp_core, format_gem_equation_integer_core,
+        has_invalid_bare_metal_fragment_core, is_multi_salt_metal_coordination_system_core,
+        is_organic_carbon_graph_core, is_proton_transfer_graph_rewrite_core,
+        map_sandbox_solvent_to_alpb_core, matches_rule_product_canonical_core,
+        parse_ksp_precipitation_delta_g_core, solvent_to_reagent_smiles_core,
+        validate_ml_candidate_smiles_hard_core, CalibrateConfidenceRequest,
+        CondensedDrivingRequest, UnchangedReactantAuditRequest,
+        check_edge_conservation_core, check_surface_passivation_core,
+        compute_pressure_dg_correction_core, has_hyper_reactive_group_core,
+        light_mode_to_default_wavelength_core, normalize_light_mode_core,
+        normalize_sandbox_conditions_core, score_multi_pair_label_core,
+        try_classic_sandbox_channel_core,
+        try_haber_bosch_core, try_lewis_adduct_core,
+        try_thiosulfinate_alkaline_cleavage_core, wavelength_to_light_mode_core,
+        SandboxChannelRequest, SandboxCondCore,
+        build_acyl_substitution_products, build_alkene_addition_products,
+        build_alkene_epoxidation_products, build_aromatic_halogenation_products,
+        build_aromatic_sulfonation_products, build_carbonyl_addition_products,
+        build_carbonyl_reduction_products, build_complex_hydride_reduction_products,
+        build_diels_alder_products, build_enhanced_proton_transfer_products,
+        build_full_ion_pair_graph, build_grignard_addition_products,
+        build_halogen_azide_products, build_hydride_quench_products,
+        build_inorganic_halide_hydrolysis_products, build_inorganic_redox_products,
+        build_ionic_precipitation_products, build_isocyanate_addition_products,
+        build_kinetic_from_barrier_core, build_michael_addition_products,
+        build_proton_transfer_products_core, build_selective_alcohol_oxidation_products,
+        build_sn2_products, build_standard_small_graph, build_thermal_decarboxylation_products,
+        build_vilsmeier_amide_activation_products, check_rearrangement_plausibility_core,
+        decompose_residual_byproducts_core, estimate_kinetic_barrier_bep_core,
+        evaluate_mixture_reactivity_core, finalize_and_validate_graph,
+        has_isocyanate_group, has_transition_metal_coordination_complex,
+        inspect_solvent_reagent_conflicts_core, is_inert_unstrained_alkane_graph,
+        profile_species_full_core, propose_curved_arrows_core,
+        recommend_optimal_solvent_core, solve_positive_stoich_balance,
+        try_auto_repair_mild_hallucination_core, validate_closed_shell_graph_valence,
+        AutoCompleteByproductsRequest, MixtureEvalRequest, ProfilerNodeInput,
+        ProtonTransferRequest, RearrangementPlausibilityRequest, RuleConditionsInput,
+        RuleDeductionRequest, RuleNodeInput, SolventConflictRequest,
+        SolventRecRequest,
     },
     build_nucleic_from_sequence, build_peptide_from_sequence,
     compute_cft_analysis, CftRequest,
     build_condensed_formula_core, compute_exact_mass_core,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 #[derive(Serialize)]
@@ -1220,4 +1263,724 @@ pub fn derive_solubility_ksp_json(
         temp_k,
     ))
     .map_err(to_js_err)
+}
+
+// === v1.6.3 Pure-Rust Reaction Pipeline & Huckel Rings/FMO Exports ===
+
+#[wasm_bindgen]
+pub fn analyze_huckel_rings_and_fmo_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::huckel::analyze_huckel_rings_and_fmo_core(&graph))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn estimate_kinetic_barrier_bep_json(
+    reaction_class: &str,
+    delta_g_kj_mol: f64,
+    temp_k: f64,
+) -> Result<String, JsValue> {
+    serde_json::to_string(&estimate_kinetic_barrier_bep_core(
+        reaction_class,
+        delta_g_kj_mol,
+        temp_k,
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn build_kinetic_from_barrier_json(
+    reaction_class: &str,
+    delta_g_kj_mol: f64,
+    delta_g_dagger_kj_mol: f64,
+    temp_k: f64,
+) -> Result<String, JsValue> {
+    serde_json::to_string(&build_kinetic_from_barrier_core(
+        reaction_class,
+        delta_g_kj_mol,
+        delta_g_dagger_kj_mol,
+        temp_k,
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn profile_species_full_json(req_json: &str) -> Result<String, JsValue> {
+    let req: ProfilerNodeInput = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&profile_species_full_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn build_proton_transfer_products_json(req_json: &str) -> Result<String, JsValue> {
+    let req: ProtonTransferRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&build_proton_transfer_products_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn propose_curved_arrows_full_json(nodes_json: &str, top_k: usize) -> Result<String, JsValue> {
+    let nodes: Vec<ProfilerNodeInput> = serde_json::from_str(nodes_json).map_err(to_js_err)?;
+    serde_json::to_string(&propose_curved_arrows_core(&nodes, top_k)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn evaluate_mixture_reactivity_full_json(req_json: &str) -> Result<String, JsValue> {
+    let req: MixtureEvalRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&evaluate_mixture_reactivity_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn inspect_solvent_reagent_conflicts_json(req_json: &str) -> Result<String, JsValue> {
+    let req: SolventConflictRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&inspect_solvent_reagent_conflicts_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn auto_complete_small_byproducts_json(req_json: &str) -> Result<String, JsValue> {
+    let req: AutoCompleteByproductsRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&auto_complete_small_byproducts_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn decompose_residual_byproducts_json(
+    reactants_json: &str,
+    candidate_json: &str,
+    reactant_coeffs_json: &str,
+    solvent: &str,
+) -> Result<String, JsValue> {
+    let reactants: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let candidate: ChemGraph = serde_json::from_str(candidate_json).map_err(to_js_err)?;
+    let coeffs: Option<Vec<f64>> = serde_json::from_str(reactant_coeffs_json).map_err(to_js_err)?;
+    let solv_opt = if solvent.is_empty() { None } else { Some(solvent) };
+    serde_json::to_string(&decompose_residual_byproducts_core(
+        &reactants,
+        &candidate,
+        coeffs.as_deref(),
+        solv_opt,
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn try_auto_repair_mild_hallucination_json(
+    reactants_json: &str,
+    candidate_json: &str,
+    reactant_coeffs_json: &str,
+) -> Result<String, JsValue> {
+    let reactants: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let candidate: ChemGraph = serde_json::from_str(candidate_json).map_err(to_js_err)?;
+    let coeffs: Option<Vec<f64>> = serde_json::from_str(reactant_coeffs_json).map_err(to_js_err)?;
+    serde_json::to_string(&try_auto_repair_mild_hallucination_core(
+        &reactants,
+        &candidate,
+        coeffs.as_deref(),
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn is_inert_unstrained_alkane_bool(graph_json: &str) -> Result<bool, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    Ok(is_inert_unstrained_alkane_graph(&graph))
+}
+
+#[wasm_bindgen]
+pub fn check_rearrangement_plausibility_json(req_json: &str) -> Result<String, JsValue> {
+    let req: RearrangementPlausibilityRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&check_rearrangement_plausibility_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn has_transition_metal_coordination_complex_bool(
+    graphs_json: &str,
+) -> Result<bool, JsValue> {
+    let graphs: Vec<ChemGraph> = serde_json::from_str(graphs_json).map_err(to_js_err)?;
+    Ok(has_transition_metal_coordination_complex(&graphs))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SingleThermalDecompRequest {
+    node: RuleNodeInput,
+    cond: RuleConditionsInput,
+}
+
+#[wasm_bindgen]
+pub fn deduce_single_reactant_thermal_decomp_json(req_json: &str) -> Result<String, JsValue> {
+    let req: SingleThermalDecompRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&deduce_single_reactant_thermal_decomp_core(&req.node, &req.cond))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn deduce_general_inorganic_and_organic_rules_json(req_json: &str) -> Result<String, JsValue> {
+    let req: RuleDeductionRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&deduce_general_inorganic_and_organic_rules_core(&req))
+        .map_err(to_js_err)
+}
+
+// === v1.6.3 Stage 2 Verification Deterministic Scorers ===
+
+#[wasm_bindgen]
+pub fn stage2_check_atom_balance_json(
+    reactants_json: &str,
+    products_json: &str,
+    r_coeffs_json: &str,
+    p_coeffs_json: &str,
+) -> Result<String, JsValue> {
+    let r: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let p: Vec<ChemGraph> = serde_json::from_str(products_json).map_err(to_js_err)?;
+    let rc: Option<Vec<f64>> = serde_json::from_str(r_coeffs_json).map_err(to_js_err)?;
+    let pc: Option<Vec<f64>> = serde_json::from_str(p_coeffs_json).map_err(to_js_err)?;
+    serde_json::to_string(&check_reaction_atom_balance_core(&r, &p, rc.as_deref(), pc.as_deref()))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn stage2_check_excess_atoms_json(
+    reactants_json: &str,
+    candidate_json: &str,
+    r_coeffs_json: &str,
+    assume_all_excess: bool,
+) -> Result<String, JsValue> {
+    let r: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let c: ChemGraph = serde_json::from_str(candidate_json).map_err(to_js_err)?;
+    let rc: Option<Vec<f64>> = serde_json::from_str(r_coeffs_json).map_err(to_js_err)?;
+    serde_json::to_string(&check_candidate_excess_atoms_core(&r, &c, rc.as_deref(), assume_all_excess))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn stage2_parse_ksp_delta_g_json(text: &str, temp_k: f64) -> Result<String, JsValue> {
+    serde_json::to_string(&parse_ksp_precipitation_delta_g_core(text, temp_k)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn stage2_map_solvent_alpb_str(solvent: &str) -> String {
+    map_sandbox_solvent_to_alpb_core(solvent).unwrap_or_default()
+}
+
+#[wasm_bindgen]
+pub fn stage2_solvent_reagent_smiles_str(solvent: &str) -> String {
+    solvent_to_reagent_smiles_core(solvent)
+}
+
+#[wasm_bindgen]
+pub fn stage2_clamp_confidence_num(score: f64) -> f64 {
+    clamp_confidence_score_core(score)
+}
+
+#[wasm_bindgen]
+pub fn stage2_has_invalid_bare_metal_bool(graphs_json: &str) -> Result<bool, JsValue> {
+    let gs: Vec<ChemGraph> = serde_json::from_str(graphs_json).map_err(to_js_err)?;
+    Ok(has_invalid_bare_metal_fragment_core(&gs))
+}
+
+#[wasm_bindgen]
+pub fn stage2_is_multi_salt_coord_bool(
+    reactants_json: &str,
+    products_json: &str,
+    funnel_stage: &str,
+    stage1_reaction_class: &str,
+) -> Result<bool, JsValue> {
+    let r: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let p: Vec<ChemGraph> = serde_json::from_str(products_json).map_err(to_js_err)?;
+    Ok(is_multi_salt_metal_coordination_system_core(&r, &p, funnel_stage, stage1_reaction_class))
+}
+
+#[wasm_bindgen]
+pub fn stage2_validate_ml_smiles_hard_json(smiles: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&validate_ml_candidate_smiles_hard_core(smiles)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn stage2_calibrate_confidence_num(req_json: &str) -> Result<f64, JsValue> {
+    let req: CalibrateConfidenceRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    Ok(calibrate_candidate_confidence_core(&req))
+}
+
+#[wasm_bindgen]
+pub fn stage2_matches_rule_canonical_bool(
+    rule_main_smiles: &str,
+    cand_smiles: &str,
+    all_rule_smiles_json: &str,
+) -> Result<bool, JsValue> {
+    let all_r: Vec<String> = serde_json::from_str(all_rule_smiles_json).map_err(to_js_err)?;
+    Ok(matches_rule_product_canonical_core(rule_main_smiles, cand_smiles, &all_r))
+}
+
+#[wasm_bindgen]
+pub fn stage2_condensed_driving_json(req_json: &str) -> Result<String, JsValue> {
+    let req: CondensedDrivingRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&compute_condensed_phase_driving_correction_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn stage2_canonical_multiset_key_str(
+    main_smiles: &str,
+    byproducts_json: &str,
+) -> Result<String, JsValue> {
+    let bps: Vec<(String, i32)> = serde_json::from_str(byproducts_json).map_err(to_js_err)?;
+    Ok(build_canonical_multiset_key_core(main_smiles, &bps))
+}
+
+#[wasm_bindgen]
+pub fn stage2_is_organic_carbon_bool(graph_json: &str) -> Result<bool, JsValue> {
+    let g: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    Ok(is_organic_carbon_graph_core(&g))
+}
+
+#[wasm_bindgen]
+pub fn stage2_classify_simple_role_str(graph_json: &str) -> Result<String, JsValue> {
+    let g: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    Ok(classify_simple_role_core(&g).to_string())
+}
+
+#[wasm_bindgen]
+pub fn stage2_is_proton_transfer_rewrite_bool(
+    reactants_json: &str,
+    products_json: &str,
+) -> Result<bool, JsValue> {
+    let r: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let p: Vec<ChemGraph> = serde_json::from_str(products_json).map_err(to_js_err)?;
+    Ok(is_proton_transfer_graph_rewrite_core(&r, &p))
+}
+
+#[wasm_bindgen]
+pub fn stage2_format_gem_eq_str(raw_eq: &str) -> String {
+    format_gem_equation_integer_core(raw_eq)
+}
+
+#[wasm_bindgen]
+pub fn stage2_audit_unchanged_reactants_json(req_json: &str) -> Result<String, JsValue> {
+    let req: UnchangedReactantAuditRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&audit_unchanged_reactants_for_candidate_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn finalize_and_validate_graph_json(
+    graph_json: &str,
+    id_suffix: &str,
+) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&finalize_and_validate_graph(&graph, id_suffix)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn build_standard_small_graph_json(key: &str, suffix: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&build_standard_small_graph(key, suffix)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn build_full_ion_pair_graph_json(
+    cation: &str,
+    anion: &str,
+    suffix: &str,
+) -> Result<String, JsValue> {
+    serde_json::to_string(&build_full_ion_pair_graph(cation, anion, suffix)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn has_isocyanate_group_bool(graph_json: &str) -> Result<bool, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    Ok(has_isocyanate_group(&graph))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum ProductRewriterOpRequest {
+    IonicPrecipitation {
+        g1: ChemGraph,
+        g2: ChemGraph,
+        #[serde(rename = "catLabel")]
+        cat_label: String,
+        #[serde(rename = "anLabel")]
+        an_label: String,
+        #[serde(rename = "pptTitle")]
+        ppt_title: String,
+    },
+    EnhancedProtonTransfer {
+        #[serde(rename = "acidGraph")]
+        acid_graph: ChemGraph,
+        #[serde(rename = "acidProtonAtomId")]
+        acid_proton_atom_id: u32,
+        #[serde(rename = "acidTitle")]
+        acid_title: String,
+        #[serde(rename = "baseGraph")]
+        base_graph: ChemGraph,
+        #[serde(rename = "baseAcceptorAtomId")]
+        base_acceptor_atom_id: u32,
+        #[serde(rename = "baseTitle")]
+        base_title: String,
+    },
+    AcylSubstitution {
+        #[serde(rename = "elecGraph")]
+        elec_graph: ChemGraph,
+        #[serde(rename = "nuGraph")]
+        nu_graph: ChemGraph,
+        #[serde(rename = "elecTitle")]
+        elec_title: String,
+        #[serde(rename = "nuTitle")]
+        nu_title: String,
+    },
+    Sn2 {
+        #[serde(rename = "subGraph")]
+        sub_graph: ChemGraph,
+        #[serde(rename = "nuGraph")]
+        nu_graph: ChemGraph,
+        #[serde(rename = "subTitle")]
+        sub_title: String,
+        #[serde(rename = "nuTitle")]
+        nu_title: String,
+    },
+    AlkeneAddition {
+        #[serde(rename = "alkGraph")]
+        alk_graph: ChemGraph,
+        #[serde(rename = "elecGraph")]
+        elec_graph: ChemGraph,
+        #[serde(rename = "alkTitle")]
+        alk_title: String,
+        #[serde(rename = "elecTitle")]
+        elec_title: String,
+    },
+    CarbonylReduction {
+        #[serde(rename = "carbGraph")]
+        carb_graph: ChemGraph,
+        #[serde(rename = "carbTitle")]
+        carb_title: String,
+    },
+    SelectiveAlcoholOxidation {
+        #[serde(rename = "alcGraph")]
+        alc_graph: ChemGraph,
+        #[serde(rename = "alcTitle")]
+        alc_title: String,
+        #[serde(rename = "oxTitle")]
+        ox_title: String,
+        #[serde(default, rename = "requireActivated")]
+        require_activated: bool,
+        #[serde(default, rename = "oxKind")]
+        ox_kind: String,
+    },
+    CarbonylAddition {
+        #[serde(rename = "carbGraph")]
+        carb_graph: ChemGraph,
+        #[serde(rename = "nuGraph")]
+        nu_graph: ChemGraph,
+        #[serde(rename = "carbTitle")]
+        carb_title: String,
+        #[serde(rename = "nuTitle")]
+        nu_title: String,
+    },
+    DielsAlder {
+        #[serde(rename = "dieneGraph")]
+        diene_graph: ChemGraph,
+        #[serde(rename = "dienophileGraph")]
+        dienophile_graph: ChemGraph,
+        #[serde(rename = "dieneTitle")]
+        diene_title: String,
+        #[serde(rename = "dienophileTitle")]
+        dienophile_title: String,
+    },
+    MichaelAddition {
+        #[serde(rename = "enoneGraph")]
+        enone_graph: ChemGraph,
+        #[serde(rename = "nuGraph")]
+        nu_graph: ChemGraph,
+        #[serde(rename = "enoneTitle")]
+        enone_title: String,
+        #[serde(rename = "nuTitle")]
+        nu_title: String,
+    },
+    VilsmeierAmideActivation {
+        #[serde(rename = "electrophileFormula")]
+        electrophile_formula: String,
+    },
+    IsocyanateAddition {
+        #[serde(rename = "isoGraph")]
+        iso_graph: ChemGraph,
+        #[serde(rename = "nuGraph")]
+        nu_graph: ChemGraph,
+        #[serde(rename = "isoTitle")]
+        iso_title: String,
+        #[serde(rename = "nuTitle")]
+        nu_title: String,
+    },
+    InorganicHalideHydrolysis {
+        #[serde(rename = "halideFormula")]
+        halide_formula: String,
+        #[serde(default, rename = "baseAlkaliSymbol")]
+        base_alkali_symbol: Option<String>,
+    },
+    HydrideQuench {
+        #[serde(rename = "hydrideGraph")]
+        hydride_graph: ChemGraph,
+        #[serde(rename = "proticGraph")]
+        protic_graph: ChemGraph,
+        #[serde(rename = "proticTitle")]
+        protic_title: String,
+    },
+    InorganicRedox {
+        #[serde(rename = "oxGraph")]
+        ox_graph: ChemGraph,
+        #[serde(rename = "redGraph")]
+        red_graph: ChemGraph,
+        #[serde(default)]
+        solvent: Option<String>,
+        #[serde(default, rename = "hasStrongAcid")]
+        has_strong_acid: bool,
+        #[serde(default, rename = "acidFormula")]
+        acid_formula: Option<String>,
+    },
+    AlkeneEpoxidation {
+        #[serde(rename = "alkeneGraph")]
+        alkene_graph: ChemGraph,
+        #[serde(rename = "peroxyacidGraph")]
+        peroxyacid_graph: ChemGraph,
+        #[serde(rename = "alkeneTitle")]
+        alkene_title: String,
+        #[serde(rename = "peroxyacidTitle")]
+        peroxyacid_title: String,
+    },
+    GrignardAddition {
+        #[serde(rename = "carbGraph")]
+        carb_graph: ChemGraph,
+        #[serde(rename = "grignardGraph")]
+        grignard_graph: ChemGraph,
+        #[serde(rename = "carbTitle")]
+        carb_title: String,
+        #[serde(rename = "grignardTitle")]
+        grignard_title: String,
+    },
+    ComplexHydrideReduction {
+        #[serde(rename = "carbGraph")]
+        carb_graph: ChemGraph,
+        #[serde(rename = "hydrideGraph")]
+        hydride_graph: ChemGraph,
+        #[serde(rename = "carbTitle")]
+        carb_title: String,
+        #[serde(rename = "hydrideTitle")]
+        hydride_title: String,
+    },
+    AromaticSulfonation {
+        #[serde(rename = "areneGraph")]
+        arene_graph: ChemGraph,
+        #[serde(rename = "areneTitle")]
+        arene_title: String,
+        #[serde(rename = "acidGraph")]
+        acid_graph: ChemGraph,
+    },
+    AromaticHalogenation {
+        #[serde(rename = "areneGraph")]
+        arene_graph: ChemGraph,
+        #[serde(rename = "areneTitle")]
+        arene_title: String,
+        #[serde(rename = "halogenGraph")]
+        halogen_graph: ChemGraph,
+        #[serde(default, rename = "catalystTitle")]
+        catalyst_title: Option<String>,
+    },
+    HalogenAzide {
+        #[serde(rename = "halogenGraph")]
+        halogen_graph: ChemGraph,
+        #[serde(rename = "azideGraph")]
+        azide_graph: ChemGraph,
+        #[serde(rename = "halogenTitle")]
+        halogen_title: String,
+        #[serde(rename = "azideTitle")]
+        azide_title: String,
+    },
+    ThermalDecarboxylation {
+        #[serde(rename = "acidGraph")]
+        acid_graph: ChemGraph,
+        #[serde(rename = "acidTitle")]
+        acid_title: String,
+    },
+}
+
+#[wasm_bindgen]
+pub fn run_product_rewriter_op_json(req_json: &str) -> Result<String, JsValue> {
+    let req: ProductRewriterOpRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    let out = match req {
+        ProductRewriterOpRequest::IonicPrecipitation { g1, g2, cat_label, an_label, ppt_title } => {
+            serde_json::to_string(&build_ionic_precipitation_products(&g1, &g2, &cat_label, &an_label, &ppt_title))
+        }
+        ProductRewriterOpRequest::EnhancedProtonTransfer {
+            acid_graph, acid_proton_atom_id, acid_title, base_graph, base_acceptor_atom_id, base_title,
+        } => serde_json::to_string(&build_enhanced_proton_transfer_products(
+            &acid_graph, acid_proton_atom_id, &acid_title, &base_graph, base_acceptor_atom_id, &base_title,
+        )),
+        ProductRewriterOpRequest::AcylSubstitution { elec_graph, nu_graph, elec_title, nu_title } => {
+            serde_json::to_string(&build_acyl_substitution_products(&elec_graph, &nu_graph, &elec_title, &nu_title))
+        }
+        ProductRewriterOpRequest::Sn2 { sub_graph, nu_graph, sub_title, nu_title } => {
+            serde_json::to_string(&build_sn2_products(&sub_graph, &nu_graph, &sub_title, &nu_title))
+        }
+        ProductRewriterOpRequest::AlkeneAddition { alk_graph, elec_graph, alk_title, elec_title } => {
+            serde_json::to_string(&build_alkene_addition_products(&alk_graph, &elec_graph, &alk_title, &elec_title))
+        }
+        ProductRewriterOpRequest::CarbonylReduction { carb_graph, carb_title } => {
+            serde_json::to_string(&build_carbonyl_reduction_products(&carb_graph, &carb_title))
+        }
+        ProductRewriterOpRequest::SelectiveAlcoholOxidation {
+            alc_graph, alc_title, ox_title, require_activated, ox_kind,
+        } => {
+            let kind_str = if ox_kind.is_empty() { "generic" } else { ox_kind.as_str() };
+            let res = build_selective_alcohol_oxidation_products(
+                &alc_graph, &alc_title, &ox_title, require_activated, kind_str,
+            )
+            .map(|(products, is_aldehyde, site_kind)| {
+                serde_json::json!({
+                    "products": products,
+                    "isAldehyde": is_aldehyde,
+                    "siteKind": site_kind,
+                })
+            });
+            serde_json::to_string(&res)
+        }
+        ProductRewriterOpRequest::CarbonylAddition { carb_graph, nu_graph, carb_title, nu_title } => {
+            serde_json::to_string(&build_carbonyl_addition_products(&carb_graph, &nu_graph, &carb_title, &nu_title))
+        }
+        ProductRewriterOpRequest::DielsAlder { diene_graph, dienophile_graph, diene_title, dienophile_title } => {
+            serde_json::to_string(&build_diels_alder_products(&diene_graph, &dienophile_graph, &diene_title, &dienophile_title))
+        }
+        ProductRewriterOpRequest::MichaelAddition { enone_graph, nu_graph, enone_title, nu_title } => {
+            serde_json::to_string(&build_michael_addition_products(&enone_graph, &nu_graph, &enone_title, &nu_title))
+        }
+        ProductRewriterOpRequest::VilsmeierAmideActivation { electrophile_formula } => {
+            serde_json::to_string(&build_vilsmeier_amide_activation_products(&electrophile_formula))
+        }
+        ProductRewriterOpRequest::IsocyanateAddition { iso_graph, nu_graph, iso_title, nu_title } => {
+            let res = build_isocyanate_addition_products(&iso_graph, &nu_graph, &iso_title, &nu_title)
+                .map(|(products, kind)| serde_json::json!({ "products": products, "kind": kind }));
+            serde_json::to_string(&res)
+        }
+        ProductRewriterOpRequest::InorganicHalideHydrolysis { halide_formula, base_alkali_symbol } => {
+            let res = build_inorganic_halide_hydrolysis_products(&halide_formula, base_alkali_symbol.as_deref())
+                .map(|products| serde_json::json!({ "products": products }));
+            serde_json::to_string(&res)
+        }
+        ProductRewriterOpRequest::HydrideQuench { hydride_graph, protic_graph, protic_title } => {
+            serde_json::to_string(&build_hydride_quench_products(&hydride_graph, &protic_graph, &protic_title))
+        }
+        ProductRewriterOpRequest::InorganicRedox { ox_graph, red_graph, solvent, has_strong_acid, acid_formula } => {
+            serde_json::to_string(&build_inorganic_redox_products(
+                &ox_graph, &red_graph, solvent.as_deref(), has_strong_acid, acid_formula.as_deref(),
+            ))
+        }
+        ProductRewriterOpRequest::AlkeneEpoxidation { alkene_graph, peroxyacid_graph, alkene_title, peroxyacid_title } => {
+            serde_json::to_string(&build_alkene_epoxidation_products(&alkene_graph, &peroxyacid_graph, &alkene_title, &peroxyacid_title))
+        }
+        ProductRewriterOpRequest::GrignardAddition { carb_graph, grignard_graph, carb_title, grignard_title } => {
+            serde_json::to_string(&build_grignard_addition_products(&carb_graph, &grignard_graph, &carb_title, &grignard_title))
+        }
+        ProductRewriterOpRequest::ComplexHydrideReduction { carb_graph, hydride_graph, carb_title, hydride_title } => {
+            serde_json::to_string(&build_complex_hydride_reduction_products(&carb_graph, &hydride_graph, &carb_title, &hydride_title))
+        }
+        ProductRewriterOpRequest::AromaticSulfonation { arene_graph, arene_title, acid_graph } => {
+            serde_json::to_string(&build_aromatic_sulfonation_products(&arene_graph, &arene_title, &acid_graph))
+        }
+        ProductRewriterOpRequest::AromaticHalogenation { arene_graph, arene_title, halogen_graph, catalyst_title } => {
+            serde_json::to_string(&build_aromatic_halogenation_products(
+                &arene_graph, &arene_title, &halogen_graph, catalyst_title.as_deref(),
+            ))
+        }
+        ProductRewriterOpRequest::HalogenAzide { halogen_graph, azide_graph, halogen_title, azide_title } => {
+            serde_json::to_string(&build_halogen_azide_products(&halogen_graph, &azide_graph, &halogen_title, &azide_title))
+        }
+        ProductRewriterOpRequest::ThermalDecarboxylation { acid_graph, acid_title } => {
+            let res = build_thermal_decarboxylation_products(&acid_graph, &acid_title)
+                .map(|(products, kind)| serde_json::json!({ "products": products, "kind": kind }));
+            serde_json::to_string(&res)
+        }
+    };
+    out.map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_wavelength_to_light_mode_str(nm: f64) -> String {
+    let opt = if nm.is_finite() && nm > 0.0 { Some(nm) } else { None };
+    wavelength_to_light_mode_core(opt).to_string()
+}
+
+#[wasm_bindgen]
+pub fn sandbox_light_mode_to_wavelength_num(mode: &str) -> f64 {
+    light_mode_to_default_wavelength_core(Some(mode)).unwrap_or(0.0)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_normalize_light_mode_str(raw: &str) -> String {
+    normalize_light_mode_core(Some(raw)).to_string()
+}
+
+#[wasm_bindgen]
+pub fn sandbox_normalize_conditions_json(raw_json: &str) -> Result<String, JsValue> {
+    let cond: SandboxCondCore = serde_json::from_str(raw_json).map_err(to_js_err)?;
+    serde_json::to_string(&normalize_sandbox_conditions_core(&cond)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_check_edge_conservation_json(
+    r_graphs_json: &str,
+    p_graphs_json: &str,
+    r_coeffs_json: &str,
+    p_coeffs_json: &str,
+) -> Result<String, JsValue> {
+    let r: Vec<ChemGraph> = serde_json::from_str(r_graphs_json).map_err(to_js_err)?;
+    let p: Vec<ChemGraph> = serde_json::from_str(p_graphs_json).map_err(to_js_err)?;
+    let rc: Vec<i32> = serde_json::from_str(r_coeffs_json).map_err(to_js_err)?;
+    let pc: Vec<i32> = serde_json::from_str(p_coeffs_json).map_err(to_js_err)?;
+    serde_json::to_string(&check_edge_conservation_core(&r, &p, &rc, &pc)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_score_multi_pair_i32(text: &str) -> i32 {
+    score_multi_pair_label_core(text)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_pressure_dg_corr_num(
+    r_formulas_json: &str,
+    p_formulas_json: &str,
+    temp_k: f64,
+    pressure_bar: f64,
+) -> Result<f64, JsValue> {
+    let rf: Vec<String> = serde_json::from_str(r_formulas_json).map_err(to_js_err)?;
+    let pf: Vec<String> = serde_json::from_str(p_formulas_json).map_err(to_js_err)?;
+    Ok(compute_pressure_dg_correction_core(&rf, &pf, temp_k, pressure_bar))
+}
+
+#[wasm_bindgen]
+pub fn sandbox_has_hyper_reactive_bool(graph_json: &str) -> Result<bool, JsValue> {
+    let g: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    Ok(has_hyper_reactive_group_core(&g))
+}
+
+#[wasm_bindgen]
+pub fn sandbox_check_surface_passivation_json(req_json: &str) -> Result<String, JsValue> {
+    let req: SandboxChannelRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&check_surface_passivation_core(&req.nodes, &req.cond)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_try_lewis_adduct_json(req_json: &str) -> Result<String, JsValue> {
+    let req: SandboxChannelRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&try_lewis_adduct_core(&req.nodes, &req.cond)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_try_thiosulfinate_json(req_json: &str) -> Result<String, JsValue> {
+    let req: SandboxChannelRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&try_thiosulfinate_alkaline_cleavage_core(&req.nodes, &req.cond)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_try_haber_bosch_json(req_json: &str) -> Result<String, JsValue> {
+    let req: SandboxChannelRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&try_haber_bosch_core(&req.nodes, &req.cond, req.inferred_catalyst.as_deref())).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn sandbox_try_classic_channel_json(req_json: &str) -> Result<String, JsValue> {
+    let req: SandboxChannelRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&try_classic_sandbox_channel_core(&req.nodes, &req.cond, req.conflict_banner.as_deref())).map_err(to_js_err)
 }

@@ -12,8 +12,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rustSrcDir = path.join(root, 'crates', 'chem-core', 'src');
 const tsKernelDir = path.join(root, 'src', 'kernel');
 
-// 当前棘轮上限（2026-12-30 v1.6.2：纯 Rust 单一事实来源正式反超 TS 内核）
-const TS_KERNEL_LINE_CEILING = 51000;
+// 当前棘轮上限（2026-12-30 v1.6.3：五大 TS 反应内核全部下沉纯 Rust，零 3,000+ 行 TS 迁移债）
+const TS_KERNEL_LINE_CEILING = 38000;
+const TSX_TOTAL_LINE_CEILING = 55600;
 
 let errors = 0;
 let warnings = 0;
@@ -146,14 +147,14 @@ const NEW_FILE_MAX_LINES = 1500;
 const GRANDFATHERED_MAX_LINES = new Map([
   ['src/store/useWorkspaceStore.ts', 12000],
   ['src/canvas/InfiniteCanvas.tsx', 8150],
-  ['src/kernel/propertyReactivityEngine.ts', 5750],
+  ['src/kernel/propertyReactivityEngine.ts', 700],
   ['src/editor2d/MoleculeSvg.tsx', 5150],
   ['src/editor2d/geometry.ts', 5100],
-  ['src/kernel/universalReactionSandbox.ts', 3950],
-  ['src/kernel/productGraphRewriter.ts', 3920],
-  ['src/kernel/inorganicGeneralRules.ts', 3450],
+  ['src/kernel/universalReactionSandbox.ts', 2200],
+  ['src/kernel/productGraphRewriter.ts', 500],
+  ['src/kernel/inorganicGeneralRules.ts', 250],
   ['src/data/substanceEncyclopedia.ts', 3200],
-  ['src/kernel/stage2Verification.ts', 3120],
+  ['src/kernel/stage2Verification.ts', 2600],
   ['src/viewer3d/trajectoryBuilder.ts', 3100],
   ['src/editor2d/Editor2DCanvas.tsx', 2800],
   ['src/ui/ThemeModal.tsx', 700],
@@ -213,6 +214,23 @@ if (forbiddenHits.length > 0) {
   errors += 1;
 } else {
   console.log('PASS  [Guard] Docs style-word hygiene clean');
+}
+
+// 8. 前端 React 组件体量收敛棘轮（src/**/*.tsx 总行数只降不升）
+const tsxFiles = walkTsFiles(path.join(root, 'src')).filter((f) => f.endsWith('.tsx'));
+let tsxTotalLines = 0;
+for (const full of tsxFiles) {
+  tsxTotalLines += fs.readFileSync(full, 'utf8').split(/\r?\n/).length;
+}
+if (tsxTotalLines > TSX_TOTAL_LINE_CEILING) {
+  console.error(
+    `FAIL  [Guard] Frontend React TSX grew beyond ratchet ceiling: ${tsxTotalLines} > ${TSX_TOTAL_LINE_CEILING} lines across ${tsxFiles.length} files`
+  );
+  errors += 1;
+} else {
+  console.log(
+    `PASS  [Guard] Frontend React convergence: TSX=${tsxTotalLines} (cap ${TSX_TOTAL_LINE_CEILING} across ${tsxFiles.length} files)`
+  );
 }
 
 console.log(`ARCH_GUARD: ${errors === 0 ? 'PASS' : 'FAIL'} (${errors} errors, ${warnings} migration targets)`);

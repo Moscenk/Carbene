@@ -130,6 +130,23 @@ export function getChemCoreWasmError(): string | null {
 }
 
 /**
+ * Node 同步测试入口：由调用方传入 `chem_core_wasm_bg.wasm` 字节并立即完成同步实例化。
+ */
+export function initChemCoreWasmFromBytes(bytes: Uint8Array): boolean {
+  if (wasmReady) return true;
+  try {
+    initSync({ module: bytes });
+    wasmReady = true;
+    wasmInitError = null;
+    return true;
+  } catch (err) {
+    wasmInitError = err instanceof Error ? err.message : String(err);
+    wasmReady = false;
+    return false;
+  }
+}
+
+/**
  * 幂等初始化 Rust `chem-core` WASM 模块：
  * - 浏览器环境：使用 Vite 打包后的 `.wasm` 资源 URL 异步流式实例化
  * - Node 测试环境：直接同步读取本地 `.wasm` 字节并调用 `initSync`

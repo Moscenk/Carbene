@@ -6,15 +6,35 @@ import {
   synthesizeInorganicSmilesWasmSync,
   validateClosedShellValenceWasmSync,
 } from './chemCoreWasm';
+import {
+  stage2AuditUnchangedReactantsWasmSync,
+  stage2CalibrateConfidenceWasmSync,
+  stage2CanonicalMultisetKeyWasmSync,
+  stage2CheckAtomBalanceWasmSync,
+  stage2CheckExcessAtomsWasmSync,
+  stage2ClampConfidenceWasmSync,
+  stage2ClassifySimpleRoleWasmSync,
+  stage2CondensedDrivingWasmSync,
+  stage2FormatGemEqWasmSync,
+  stage2HasInvalidBareMetalWasmSync,
+  stage2IsMultiSaltCoordWasmSync,
+  stage2IsOrganicCarbonWasmSync,
+  stage2IsProtonTransferRewriteWasmSync,
+  stage2MapSolventAlpbWasmSync,
+  stage2MatchesRuleCanonicalWasmSync,
+  stage2ParseKspDeltaGWasmSync,
+  stage2SolventReagentSmilesWasmSync,
+  stage2ValidateMlSmilesHardWasmSync,
+} from './stage2ScorerWasm';
 import { resolveCanonicalReactionName } from '../data/reactionNameRegistry';
-import { formatDisplayFormulaSubscript, resolveFormulaPhaseCode } from './physicalStateEngine';
+import { resolveFormulaPhaseCode } from './physicalStateEngine';
 import { estimateReactionDeltaGBenson } from './thermoGroupEstimator';
 import {
   estimateWebLiteReactionDeltaG,
   predictWebLiteReactionT5,
   runWebLiteXtbEstimate,
 } from './webLiteChemEngine';
-import { analyzeGraphLocal, computeSummary, elementByNum } from './localKernel';
+import { analyzeGraphLocal, computeSummary } from './localKernel';
 import { estimateGraphStabilizationKj, estimateReactionDeltaGLocal } from './thermoLite';
 export { estimateReactionDeltaGLocal };
 import { evaluateRedoxEvidence } from './redoxEvidence';
@@ -67,105 +87,36 @@ import { graphToSmilesWorker, smilesTo2DMolfileWorker } from '../services/oclWor
 
 const HARTREE_TO_KJ_MOL = 2625.499639;
 
-function countElements(graphs: ChemGraph[], coeffs?: number[]): Map<number, number> {
-  const counts = new Map<number, number>();
-  graphs.forEach((g, idx) => {
-    const c = coeffs?.[idx] ?? 1;
-    for (const a of g.atoms) {
-      counts.set(a.atomic_num, (counts.get(a.atomic_num) ?? 0) + c);
-      if (a.implicit_h > 0) {
-        counts.set(1, (counts.get(1) ?? 0) + a.implicit_h * c);
-      }
-    }
-  });
-  return counts;
-}
-
 export function checkReactionAtomBalance(
   reactantGraphs: ChemGraph[],
   productGraphs: ChemGraph[],
   reactantCoeffs?: number[],
   productCoeffs?: number[]
 ): { balanced: boolean; diffText: string } {
-  const rCounts = countElements(reactantGraphs, reactantCoeffs);
-  const pCounts = countElements(productGraphs, productCoeffs);
-  const allZ = new Set([...rCounts.keys(), ...pCounts.keys()]);
-  const diffs: string[] = [];
-  for (const z of Array.from(allZ).sort((a, b) => a - b)) {
-    const r = rCounts.get(z) ?? 0;
-    const p = pCounts.get(z) ?? 0;
-    if (r !== p) {
-      const sym = elementByNum(z).symbol;
-      diffs.push(`${sym}: 左${r}/右${p}`);
+  return (
+    stage2CheckAtomBalanceWasmSync(reactantGraphs, productGraphs, reactantCoeffs, productCoeffs) ?? {
+      balanced: true,
+      diffText: '',
     }
-  }
-  // 电荷守恒与元素守恒同等重要：带电候选不能因原子数量凑巧相同而放行
-  const rCharge = reactantGraphs.reduce(
-    (acc, g, i) => acc + g.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0) * (reactantCoeffs?.[i] ?? 1),
-    0
   );
-  const pCharge = productGraphs.reduce(
-    (acc, g, i) => acc + g.atoms.reduce((sum, a) => sum + (a.formal_charge || 0), 0) * (productCoeffs?.[i] ?? 1),
-    0
-  );
-  if (Math.abs(rCharge - pCharge) > 1e-6) {
-    diffs.push(`电荷: 左${rCharge}/右${pCharge}`);
-  }
-  return { balanced: diffs.length === 0, diffText: diffs.join(', ') };
 }
 
-/**
- * 校验候选主产物是否出现“无中生有”的超额重原子（例如 1 equiv 苯凭空生成含 3 个苯环的 Ph3PO）。
- * ReactionT5 只输出主产物时允许少于反应物原子（省略副产物），但绝不允许某元素重原子数超过反应物总和。
- */
 export function checkCandidateExcessAtoms(
   reactantGraphs: ChemGraph[],
   candidateGraph: ChemGraph,
   reactantCoeffs?: number[],
   assumeAllExcess = false
 ): { hasExcess: boolean; excessText: string } {
-  const rCounts = countElements(reactantGraphs, reactantCoeffs);
-  const pCounts = countElements([candidateGraph], [1]);
-  const excesses: string[] = [];
-  for (const [z, pVal] of Array.from(pCounts.entries()).sort((a, b) => a[0] - b[0])) {
-    const rVal = rCounts.get(z) ?? 0;
-    const sym = elementByNum(z).symbol;
-    if (rVal === 0 && pVal > 0) {
-      excesses.push(`${sym}: 反应物无/产物${pVal}`);
-    } else if (!assumeAllExcess && pVal > rVal) {
-      excesses.push(`${sym}: 反应物${rVal}/产物${pVal}`);
-    } else if (assumeAllExcess && z !== 1 && pVal > rVal) {
-      const rC = rCounts.get(6) ?? 0;
-      const pC = pCounts.get(6) ?? 0;
-      const carbonBearingReactants = reactantGraphs.filter((g) => g.atoms.some((a) => a.atomic_num === 6)).length;
-      // 若碳骨架未发生多聚增长(pC <= rC)却凭空多出杂原子(如 DBU 9C 2N -> 9C 3N)、重原子超 2 倍、
-      // 或仅单一含碳底物却非整倍增碳（如 C6 邻苯醌凭空长出 C7/C8），均判为 AI 幻觉
-      if (
-        pVal > rVal * 2 ||
-        (z !== 6 && pC <= rC) ||
-        (carbonBearingReactants === 1 && rC > 0 && pC > rC && pC < rC * 2)
-      ) {
-        excesses.push(`${sym}: 反应物${rVal}/产物${pVal}（骨架未增长或非整倍增碳，疑为 AI 幻觉）`);
-      }
-    }
-  }
-  // 当已检测到超额原子时，同步补全反应物中丢失的重杂原子（如 Br: 反应物1/产物0）以便审计完整
-  if (excesses.length > 0) {
-    for (const [z, rVal] of Array.from(rCounts.entries()).sort((a, b) => a[0] - b[0])) {
-      if (z === 1 || z === 6) continue;
-      const pVal = pCounts.get(z) ?? 0;
-      if (rVal > 0 && pVal === 0) {
-        excesses.push(`${elementByNum(z).symbol}: 反应物${rVal}/产物0`);
-      }
-    }
-  }
-  return { hasExcess: excesses.length > 0, excessText: excesses.join(', ') };
+  return (
+    stage2CheckExcessAtomsWasmSync(
+      reactantGraphs,
+      candidateGraph,
+      reactantCoeffs,
+      assumeAllExcess
+    ) ?? { hasExcess: false, excessText: '' }
+  );
 }
 
-/**
- * 为 ReactionT5v2 自动挑选主要有机底物（含碳数最多优先，其次重原子数最多），
- * 避免画布首节点为无机酸（如 HNO3）时把无机酸错喂进 REACTANT: 槽位引发分布外幻觉。
- */
 function pickPrimarySubstrateIndex(nodes: CanvasNode[], validMask: boolean[]): number {
   let bestIdx = -1;
   let bestC = -1;
@@ -191,27 +142,13 @@ function parseKspPrecipitationDeltaG(
   const text = productBlueprints
     .map((bp) => `${bp.title} ${bp.spinLabel ?? ''} ${bp.notes}`)
     .join(' ');
-  const isPrecipitation = text.includes('沉淀') || text.includes('Ksp');
-  if (!isPrecipitation) {
-    return { isPrecipitation: false, deltaGKjMol: null, label: '' };
-  }
-  // 解析如 "Ksp 1.8×10⁻¹⁰" 或 "Ksp = 1.8e-10"
-  const supMap: Record<string, string> = {
-    '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
-    '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-',
-  };
-  const normText = text.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]/g, (ch) => supMap[ch] ?? ch);
-  const m = normText.match(/Ksp\s*=?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[×x*]\s*10\^?(-?[0-9]+)|e(-?[0-9]+))/i);
-  if (m) {
-    const mantissa = parseFloat(m[1]);
-    const exp = parseInt(m[2] ?? m[3], 10);
-    const ksp = mantissa * Math.pow(10, exp);
-    if (ksp > 0 && Number.isFinite(ksp)) {
-      const dg = Math.round(((8.31446 * tempK * Math.log(ksp)) / 1000) * 10) / 10;
-      return { isPrecipitation: true, deltaGKjMol: dg, label: `${mantissa}×10^${exp}` };
+  return (
+    stage2ParseKspDeltaGWasmSync(text, tempK) ?? {
+      isPrecipitation: false,
+      deltaGKjMol: null,
+      label: '',
     }
-  }
-  return { isPrecipitation: true, deltaGKjMol: null, label: '' };
+  );
 }
 
 export interface Stage2VerifyOptions {
@@ -289,73 +226,20 @@ export function mapSandboxSolventToAlpb(
   solvent: SandboxReactionConditions['solvent'] | string | undefined
 ): string | null {
   if (!solvent) return null;
-  const s = solvent.trim().toLowerCase();
-  if (s === 'water' || s === 'aqueous') return 'water';
-  if (s === 'anhydrous_thf' || s === 'thf') return 'thf';
-  if (s === 'protic_alcohol' || s === 'ethanol' || s === 'etoh') return 'ethanol';
-  if (s === 'methanol' || s === 'meoh') return 'methanol';
-  if (s === 'dmso') return 'dmso';
-  if (s === 'dmf') return 'dmf';
-  if (s === 'acetonitrile' || s === 'mecn') return 'acetonitrile';
-  if (s === 'dcm' || s === 'ch2cl2') return 'ch2cl2';
-  if (s === 'toluene') return 'toluene';
-  if (s === 'acetone') return 'acetone';
-  if (s === 'liquid_nh3' || s === 'neat' || s === 'gas') return null;
-  return null;
+  const r = stage2MapSolventAlpbWasmSync(solvent);
+  return r === undefined ? null : r;
 }
 
 function solventToReagentSmiles(solvent: SandboxReactionConditions['solvent']): string {
-  switch (solvent) {
-    case 'water':
-      return 'O';
-    case 'protic_alcohol':
-      return 'CCO';
-    case 'liquid_nh3':
-      return 'N';
-    case 'ccl4':
-      return 'ClC(Cl)(Cl)Cl';
-    case 'dcm':
-      return 'ClCCl';
-    case 'toluene':
-      return 'Cc1ccccc1';
-    case 'acetonitrile':
-      return 'CC#N';
-    case 'dmso':
-      return 'CS(=O)C';
-    case 'dmf':
-      return 'CN(C)C=O';
-    case 'anhydrous_thf':
-      return 'C1CCOC1';
-    case 'neat':
-    default:
-      return '';
-  }
+  return stage2SolventReagentSmilesWasmSync(solvent) ?? '';
 }
 
 export function clampConfidenceScore(score: number): number {
-  if (!Number.isFinite(score)) return 0;
-  return Math.round(Math.max(0, Math.min(0.999, score)) * 1000) / 1000;
+  return stage2ClampConfidenceWasmSync(score) ?? 0;
 }
 
 export function hasInvalidBareMetalFragment(graphs: ChemGraph[]): boolean {
-  for (const g of graphs) {
-    for (const a of g.atoms) {
-      if ((a.formal_charge ?? 0) !== 0) continue;
-      const minVal =
-        a.atomic_num === 5 || a.atomic_num === 13
-          ? 3
-          : a.atomic_num === 12 || a.atomic_num === 30
-            ? 2
-            : 0;
-      if (minVal === 0) continue;
-      let bondOrderSum = 0;
-      for (const b of g.bonds) {
-        if (b.from === a.id || b.to === a.id) bondOrderSum += b.order || 1;
-      }
-      if (bondOrderSum + (a.implicit_h || 0) < minVal) return true;
-    }
-  }
-  return false;
+  return stage2HasInvalidBareMetalWasmSync(graphs) ?? false;
 }
 
 function isMultiSaltMetalCoordinationSystem(
@@ -363,56 +247,19 @@ function isMultiSaltMetalCoordinationSystem(
   productBlueprints: SandboxNodeBlueprint[],
   opts: Stage2VerifyOptions
 ): boolean {
-  if (opts.stage1ReactionClass === 'hydride_quench') return true;
-  if (opts.funnelStage !== 'Stage 2A') return false;
-  // 单一碱金属盐的酸碱质子转移（如 H2SO4 + KSCN）不应误归类为“多金属盐与强配位试剂体系”
-  if (opts.stage1ReactionClass === 'acid_base') return false;
-  const allGraphs = [...reactantGraphs, ...productBlueprints.map((bp) => bp.graph)];
-  const metalSpeciesCount = reactantGraphs.filter((g) =>
-    g.atoms.some((a) => [3, 11, 12, 13, 19, 20, 26, 29, 30].includes(a.atomic_num))
-  ).length;
-  const hasMetalSalt = allGraphs.some((g) =>
-    g.atoms.some((a) => [3, 11, 13, 19].includes(a.atomic_num))
+  return (
+    stage2IsMultiSaltCoordWasmSync(
+      reactantGraphs,
+      productBlueprints.map((bp) => bp.graph),
+      opts.funnelStage ?? '',
+      opts.stage1ReactionClass ?? ''
+    ) ?? false
   );
-  const hasH2 = productBlueprints.some((bp) => computeSummary(bp.graph).formula === 'H2');
-  const hasMultiProductsWithMultiMetal = productBlueprints.length >= 2 && metalSpeciesCount >= 2;
-  return (hasMetalSalt && hasH2) || hasMultiProductsWithMultiMetal;
 }
 
-/** Stage 3 硬过滤：校验 SMILES 括号闭合、环闭合数字成对以及拦截非法金属双键/裸金属碎片（Al=O / C([Al])=O 等） */
+/** Stage 3 硬过滤（委托纯 Rust `stage2_scorer.rs`） */
 export function validateMlCandidateSmilesHard(smiles: string): { ok: boolean; reason?: string } {
-  const s = smiles.trim();
-  if (!s) return { ok: false, reason: '空 SMILES 字符串' };
-  let paren = 0;
-  let bracket = 0;
-  for (const ch of s) {
-    if (ch === '(') paren++;
-    else if (ch === ')') {
-      paren--;
-      if (paren < 0) return { ok: false, reason: '括号未正确配对（截断串）' };
-    } else if (ch === '[') bracket++;
-    else if (ch === ']') {
-      bracket--;
-      if (bracket < 0) return { ok: false, reason: '方括号未正确配对' };
-    }
-  }
-  if (paren !== 0 || bracket !== 0) {
-    return { ok: false, reason: '括号未闭合（典型 T5 截断幻觉）' };
-  }
-  if (/(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)\s*[=#]|(?:\[?(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)[^\]]*\])[=#]|[=#](?:\[?(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)[^\]]*\])|B=O|O=B/i.test(s)) {
-    return { ok: false, reason: '含非法金属/硼双键或三键（如 Al=O / Mg=O / B=O）' };
-  }
-  if (/\(\[(?:Al|B)\]\)|\[(?:Al|B)\][=(]/.test(s)) {
-    return { ok: false, reason: '含未配位裸原子单价金属/硼碎片（如 C([Al])=O）' };
-  }
-  if (/=\[OH\+\]|\[O-\]\)\(=\[OH\+\]|\[OH\+\]=/.test(s)) {
-    return { ok: false, reason: '含羧基伪两性离子质子共振结构（C([O-])=[OH+]）' };
-  }
-  // 拦截全杂原子三元环（如三氮杂环丙烷/三氮杂环丙烯 N1=N[N-]1、O1OO1 等高张力幻觉环）
-  if (/(?:^|\.)(?:\[?[NOS][+-]?\]?[=#-]?1)(?:\[?[NOS][+-]?\]?[=#-]?){2}1(?:\.|$)/i.test(s)) {
-    return { ok: false, reason: '含全杂原子高张力三元环（如 N1=N[N-]1 / O1OO1 幻觉结构）' };
-  }
-  return { ok: true };
+  return stage2ValidateMlSmilesHardWasmSync(smiles) ?? { ok: true };
 }
 
 /** 校验解析后的闭壳层候选分子图是否含非法价态（如 3 价中性 O、5 价中性 S、4 价中性 N、4 价 9 电子 [C-]） */
@@ -528,35 +375,7 @@ export function calibrateCandidateConfidence(params: {
   isRuleMatch: boolean;
   mode: 'verify' | 'fallback_predict';
 }): number {
-  const T = Math.E;
-  const clamped = Math.max(0.01, Math.min(0.999, Number.isFinite(params.rawScore) ? params.rawScore : 0.5));
-  const logit = Math.log(clamped / (1 - clamped));
-  const mlPrior = 1 / (1 + Math.exp(-logit / T));
-
-  const conservationScore = !params.atomConserved ? 0.12 : params.suspiciousByproduct ? 0.45 : 1.0;
-  let thermoScore = 0.60;
-  if (params.deltaGKjMol !== null) {
-    if (params.deltaGKjMol <= -20) thermoScore = 1.0;
-    else if (params.deltaGKjMol <= 15) thermoScore = 0.78;
-    else if (params.deltaGKjMol <= 60) thermoScore = 0.45;
-    else thermoScore = 0.15;
-  }
-  const ruleScore = params.isRuleMatch ? 1.0 : params.mode === 'fallback_predict' ? 0.55 : 0.30;
-
-  const combined = 0.40 * mlPrior + 0.25 * conservationScore + 0.20 * thermoScore + 0.15 * ruleScore;
-  return Math.round(Math.max(0.05, Math.min(0.96, combined)) * 1000) / 1000;
-}
-
-function canonicalizeSmilesComponent(smi: string): string {
-  const s = smi.trim();
-  if (!s) return '';
-  try {
-    const mol = OCL.Molecule.fromSmiles(s);
-    const idCode = mol.getIDCode();
-    return idCode || s;
-  } catch {
-    return s;
-  }
+  return stage2CalibrateConfidenceWasmSync(params) ?? 0.5;
 }
 
 export function matchesRuleProductCanonical(
@@ -564,112 +383,39 @@ export function matchesRuleProductCanonical(
   candSmiles: string,
   allRuleProductSmiles?: string[]
 ): boolean {
-  const splitCanon = (s: string) =>
-    s
-      .split('.')
-      .map((p) => canonicalizeSmilesComponent(p))
-      .filter(Boolean)
-      .sort();
-  const cParts = splitCanon(candSmiles);
-  if (cParts.length === 0) return false;
-
-  const rMainParts = splitCanon(ruleMainSmiles);
-  if (rMainParts.length === 0) return false;
-
-  if (
-    cParts.length === rMainParts.length &&
-    cParts.every((p, idx) => p === rMainParts[idx])
-  ) {
-    return true;
-  }
-
-  if (allRuleProductSmiles && allRuleProductSmiles.length > 0) {
-    const rAllParts = allRuleProductSmiles
-      .flatMap((s) => s.split('.'))
-      .map((p) => canonicalizeSmilesComponent(p))
-      .filter(Boolean)
-      .sort();
-    if (
-      cParts.length === rAllParts.length &&
-      cParts.every((p, idx) => p === rAllParts[idx])
-    ) {
-      return true;
-    }
-    const rAllSet = new Set(rAllParts);
-    if (rMainParts.length === 1 && cParts.includes(rMainParts[0]) && cParts.every((p) => rAllSet.has(p))) {
-      return true;
-    }
-  }
-  return false;
+  return (
+    stage2MatchesRuleCanonicalWasmSync(
+      ruleMainSmiles,
+      candSmiles,
+      allRuleProductSmiles ?? []
+    ) ?? false
+  );
 }
 
-/**
- * 凝聚相反应介质耦合驱动修正：
- * GFN2-xTB（尤其未开启显式水合溶剂层时）计算单分子气相能量差时，会丢失浓硫酸/发烟硫酸/五氧化二磷等
- * 强脱水酸性介质中 `H2O + H2SO4 -> H3O+ + HSO4-` 的剧烈质子化脱水放能驱动（约 -72 kJ/mol），
- * 从而把实际常温顺利发生的放热磺化反应误判为正值吸能不利（+55.9 kJ/mol）。
- */
 export function computeCondensedPhaseDrivingCorrection(
   reactantGraphs: ChemGraph[],
   productGraphs: ChemGraph[],
   conditions: SandboxReactionConditions,
   extraProductFormulas?: string[]
 ): { deltaGMediumKjMol: number; reason: string } | null {
-  if (conditions.solvent === 'water') return null;
-  const rFormulas = new Set(reactantGraphs.map((g) => computeSummary(g).formula));
-  const pFormulas = new Set([
-    ...productGraphs.map((g) => computeSummary(g).formula),
-    ...(extraProductFormulas ?? []),
-  ]);
-  const releasesWater = pFormulas.has('H2O') || pFormulas.has('OH2');
-  if (!releasesWater) return null;
-
-  if (rFormulas.has('H2O4S') || rFormulas.has('H2SO4')) {
-    return {
-      deltaGMediumKjMol: -72.0,
-      reason: '浓硫酸介质质子化脱水耦合（H₂O + H₂SO₄ → H₃O⁺ + HSO₄⁻）与极性溶剂化效应',
-    };
-  }
-  if (
-    rFormulas.has('O3S') ||
-    rFormulas.has('H2O7S2') ||
-    rFormulas.has('Cl3OP') ||
-    rFormulas.has('O5P2') ||
-    rFormulas.has('O10P4')
-  ) {
-    return {
-      deltaGMediumKjMol: -65.0,
-      reason: '强脱水试剂介质溶剂化与水合驱动耦合',
-    };
-  }
-  return null;
+  const res = stage2CondensedDrivingWasmSync({
+    reactants: reactantGraphs,
+    products: productGraphs,
+    solvent: conditions.solvent ?? 'neat',
+    extraProductFormulas: extraProductFormulas ?? [],
+  });
+  return res === undefined ? null : res;
 }
 
-/**
- * 副产物补全后的多组分集合归一化键（Canonical Multiset Key）：
- * 将主产物按 '.' 拆分的全部碎片与补全副产物统一规范化并排序拼接，
- * 彻底合并如 "Cc1ccccc1S(=O)(=O)O.O" 与 "Cc1ccccc1S(=O)(=O)O + H2O" 这类同反应分裂候选。
- */
 export function buildCanonicalMultisetKey(
   mainSmiles: string,
   byproducts?: Stage2ByproductItem[]
 ): string {
-  const parts: string[] = [];
-  for (const seg of mainSmiles.split('.')) {
-    const c = canonicalizeSmilesComponent(seg);
-    if (c) parts.push(c);
-  }
-  if (byproducts && byproducts.length > 0) {
-    for (const bp of byproducts) {
-      const cnt = Math.max(1, Math.round(bp.coeff || 1));
-      const c = canonicalizeSmilesComponent(bp.smiles);
-      if (c) {
-        for (let k = 0; k < cnt; k++) parts.push(c);
-      }
-    }
-  }
-  parts.sort();
-  return parts.join('||');
+  const bps: Array<[string, number]> = (byproducts ?? []).map((bp) => [
+    bp.smiles,
+    Math.max(1, Math.round(bp.coeff || 1)),
+  ]);
+  return stage2CanonicalMultisetKeyWasmSync(mainSmiles, bps) ?? mainSmiles.trim();
 }
 
 
@@ -767,26 +513,8 @@ export async function runStage2ReactionVerification(
   // --- Stage 2A: ReactionT5v2-forward 独立交叉验证 / NR 兜底预测 ---
   // 判定是否为有机反应物：单碳无机物种（CN-/HCN/CO/CO2/CO3^2-/HCO3-/CS2/OCN-/SCN-）不视为有机碳骨架，
   // 防止 NaCN + H2SO4 等纯无机酸碱/复分解体系被送入训练于有机专利库的 ReactionT5 产生碳硫成键幻觉。
-  const isOrganicCarbonGraph = (g: ChemGraph): boolean => {
-    const carbons = g.atoms.filter((a) => a.atomic_num === 6);
-    if (carbons.length === 0) return false;
-    if (carbons.length >= 2) return true;
-    const cAtom = carbons[0];
-    const amap = new Map(g.atoms.map((a) => [a.id, a]));
-    const nbs = g.bonds
-      .filter((b) => b.from === cAtom.id || b.to === cAtom.id)
-      .map((b) => ({
-        order: b.order,
-        nb: amap.get(b.from === cAtom.id ? b.to : b.from),
-      }))
-      .filter((x): x is { order: number; nb: NonNullable<typeof x.nb> } => Boolean(x.nb));
-    const hasTripleN = nbs.some((x) => x.order >= 3 && x.nb.atomic_num === 7);
-    if (hasTripleN) return false; // CN- / HCN / OCN- / SCN-
-    const onlyOorS = nbs.length > 0 && nbs.every((x) => x.nb.atomic_num === 8 || x.nb.atomic_num === 16);
-    const hasExplicitOrImplicitH = (cAtom.implicit_h || 0) > 0 || nbs.some((x) => x.nb.atomic_num === 1);
-    if (onlyOorS && !hasExplicitOrImplicitH) return false; // CO / CO2 / CO3^2- / HCO3- / CS2
-    return true;
-  };
+  const isOrganicCarbonGraph = (g: ChemGraph): boolean =>
+    stage2IsOrganicCarbonWasmSync(g) ?? false;
   const hasAnyOrganicReactant = reactantNodes.some((n) => isOrganicCarbonGraph(n.graph));
   const isPureInorganicMixture = reactantNodes.length > 0 && !hasAnyOrganicReactant;
   const rProfiles = reactantNodes.map((n) => profileSpeciesLocal(n));
@@ -914,40 +642,8 @@ export async function runStage2ReactionVerification(
               }
               return inorganicFormulaToSmiles(s || fallbackFormula);
             };
-            const formatGemEquationInteger = (rawEq: string): string => {
-              if (!rawEq || !rawEq.includes('->')) return rawEq;
-              const [lhsRaw, rhsRaw] = rawEq.split('->').map((s) => s.trim());
-              if (!lhsRaw || !rhsRaw) return rawEq;
-              const parseSide = (side: string) =>
-                side.split(/\s+\+\s+/).map((tok) => {
-                  const m = /^(\d+(?:\.\d+)?)\s+(.+)$/.exec(tok.trim());
-                  const coeff = m ? parseFloat(m[1]) : 1;
-                  const body = (m ? m[2] : tok.trim()).trim();
-                  const pm = /^(.+?)(\([sglaq]+\))$/i.exec(body);
-                  const rawF = pm ? pm[1].trim() : body;
-                  const phaseTag = pm ? pm[2] : '';
-                  const niceF = rawF === 'Fe2O12S3' ? 'Fe₂(SO₄)₃' : formatDisplayFormulaSubscript(rawF);
-                  return { coeff: Number.isFinite(coeff) && coeff > 0 ? coeff : 1, formula: `${niceF}${phaseTag}` };
-                });
-              const lhs = parseSide(lhsRaw);
-              const rhs = parseSide(rhsRaw);
-              const allCoeffs = [...lhs.map((x) => x.coeff), ...rhs.map((x) => x.coeff)];
-              let mult = 1;
-              for (let k = 1; k <= 24; k++) {
-                if (allCoeffs.every((c) => Math.abs(c * k - Math.round(c * k)) < 0.03)) {
-                  mult = k;
-                  break;
-                }
-              }
-              const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-              const scaled = allCoeffs.map((c) => Math.max(1, Math.round(c * mult)));
-              const g = scaled.reduce((acc, v) => gcd(acc, v), scaled[0] ?? 1) || 1;
-              const fmtTerm = (t: { coeff: number; formula: string }) => {
-                const n = Math.max(1, Math.round((t.coeff * mult) / g));
-                return n > 1 ? `${n} ${t.formula}` : t.formula;
-              };
-              return `${lhs.map(fmtTerm).join(' + ')} → ${rhs.map(fmtTerm).join(' + ')}`;
-            };
+            const formatGemEquationInteger = (rawEq: string): string =>
+              stage2FormatGemEqWasmSync(rawEq) ?? rawEq;
             const niceEqText = formatGemEquationInteger(eqText);
             const canonicalGemName = resolveCanonicalReactionName(
               inorganicGemResult!.summaryZh || niceEqText,
@@ -1798,58 +1494,10 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
   // 双轨路由 + 角色/惰性溶剂白名单拦截：
   // 1) 若 ReactionT5v2 已明确原样回显未反应底物（无新产物），尊重 ML 无反应先验，不再强行 Fukui-BE 枚举
   // 2) 若体系为室温双亲电/双氧化剂（E+E，如 DDQ + SOCl2）或「惰性溶剂 + 亲电试剂」（如 CHCl3 + SOCl2），跳过 Fukui-BE 伪结构枚举
-  const classifySimpleRole = (g: ChemGraph): 'inert_solvent' | 'electrophile_oxidant' | 'active_nucleophile_or_reductant' | 'general' => {
-    const formula = computeSummary(g).formula;
-    if (
-      formula === 'CHCl3' ||
-      formula === 'CH2Cl2' ||
-      formula === 'CCl4' ||
-      formula === 'C4H8O' ||
-      formula === 'C4H10O' ||
-      formula === 'C7H8' ||
-      formula === 'C6H14'
-    ) {
-      // 仅对无 O-H / N-H / C=O / 负电荷的中性常见溶剂标为惰性溶剂
-      const hasActivePolar = g.atoms.some(
-        (a) =>
-          a.formal_charge !== 0 ||
-          ((a.atomic_num === 8 || a.atomic_num === 7) && (a.implicit_h ?? 0) > 0)
-      );
-      const hasDoubleBond = g.bonds.some((b) => b.order >= 2 && formula !== 'C7H8');
-      if (!hasActivePolar && !hasDoubleBond) return 'inert_solvent';
-    }
-    // 含金属氢化物（Al/B/Li/Na/K）或带负电荷强碱/亲核试剂
-    const hasHydrideOrAnion = g.atoms.some(
-      (a) =>
-        a.formal_charge < 0 ||
-        a.atomic_num === 13 ||
-        a.atomic_num === 5 ||
-        a.atomic_num === 3 ||
-        a.atomic_num === 11 ||
-        a.atomic_num === 19
-    );
-    if (hasHydrideOrAnion) return 'active_nucleophile_or_reductant';
-    // 含活泼氢（O-H / N-H / S-H）的亲核/质子给体（如羧酸、醇、胺）
-    const hasProticNu = g.atoms.some(
-      (a) => (a.atomic_num === 8 || a.atomic_num === 7 || a.atomic_num === 16) && (a.implicit_h ?? 0) > 0
-    );
-    if (hasProticNu) return 'active_nucleophile_or_reductant';
-    // 典型中性亲电试剂/氧化剂（如 SOCl2, POCl3, 苯醌/DDQ 等：无活泼氢、含强吸电子 S=O / C=O + 卤素/氰基）
-    const hasSoCl =
-      g.atoms.some((a) => a.atomic_num === 16 || a.atomic_num === 15) &&
-      g.atoms.some((a) => a.atomic_num === 17 || a.atomic_num === 35);
-    const exoCarbonylCount = g.bonds.filter((b) => {
-      if (b.order < 2) return false;
-      const u = g.atoms.find((a) => a.id === b.from);
-      const v = g.atoms.find((a) => a.id === b.to);
-      return (u?.atomic_num === 6 && v?.atomic_num === 8) || (v?.atomic_num === 6 && u?.atomic_num === 8);
-    }).length;
-    const hasEwg = g.atoms.some((a) => a.atomic_num === 17 || a.atomic_num === 9 || a.atomic_num === 7);
-    if (hasSoCl || (exoCarbonylCount >= 2 && hasEwg)) {
-      return 'electrophile_oxidant';
-    }
-    return 'general';
-  };
+  const classifySimpleRole = (
+    g: ChemGraph
+  ): 'inert_solvent' | 'electrophile_oxidant' | 'active_nucleophile_or_reductant' | 'general' =>
+    stage2ClassifySimpleRoleWasmSync(g) ?? 'general';
 
   const reactantRoles = reactantNodes.map((n) => classifySimpleRole(n.graph));
   const isAllElectrophile =
@@ -2364,63 +2012,8 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
   // 1) 通过重原子骨架（排除 H 与 Li/Na/K/Rb/Cs 碱金属抗衡离子）+ 氢原子数变化图判定纯质子迁移（支持 2/3/多反应物）；
   // 2) 同时结合 evaluateMixtureReactivityLocal 的 ΔpKa 平衡基准（覆盖独立点击「重算 ΔG」未传 stage1ReactionClass 场景）；
   // 3) 即使桌面端已安装 GFN2-xTB，对酸碱质子转移也强制采用 pKa-Eq 凝聚相平衡基准，避免气相/孤立离子 xTB 或共价均裂 BDE 误算。
-  const heavySkeletonAndH = (g: ChemGraph): { skel: string; hCount: number } => {
-    const counts = new Map<number, number>();
-    let hCount = 0;
-    for (const a of g.atoms) {
-      if (a.atomic_num === 1) {
-        hCount += 1;
-        continue;
-      }
-      hCount += Math.max(0, a.implicit_h ?? 0);
-      // 碱金属抗衡离子（Li/Na/K/Rb/Cs）在质子转移中常作为离子对转移，不计入共价重原子骨架
-      if (a.atomic_num === 3 || a.atomic_num === 11 || a.atomic_num === 19 || a.atomic_num === 37 || a.atomic_num === 55) {
-        continue;
-      }
-      counts.set(a.atomic_num, (counts.get(a.atomic_num) ?? 0) + 1);
-    }
-    const skel = [...counts.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([z, c]) => `${z}:${c}`)
-      .join(',');
-    return { skel, hCount };
-  };
-  const isProtonTransferGraphRewrite = (rGraphs: ChemGraph[], pGraphs: ChemGraph[]): boolean => {
-    if (rGraphs.length < 2 || pGraphs.length < 2) return false;
-    const rMap = new Map<string, number[]>();
-    const pMap = new Map<string, number[]>();
-    for (const g of rGraphs) {
-      const { skel, hCount } = heavySkeletonAndH(g);
-      if (!skel) continue;
-      const arr = rMap.get(skel) ?? [];
-      arr.push(hCount);
-      rMap.set(skel, arr);
-    }
-    for (const g of pGraphs) {
-      const { skel, hCount } = heavySkeletonAndH(g);
-      if (!skel) continue;
-      const arr = pMap.get(skel) ?? [];
-      arr.push(hCount);
-      pMap.set(skel, arr);
-    }
-    if (rMap.size === 0 || rMap.size !== pMap.size) return false;
-    let totalDeltaH = 0;
-    let hasLoss = false;
-    let hasGain = false;
-    for (const [skel, rHs] of rMap.entries()) {
-      const pHs = pMap.get(skel);
-      if (!pHs || pHs.length !== rHs.length) return false;
-      const rSorted = [...rHs].sort((a, b) => a - b);
-      const pSorted = [...pHs].sort((a, b) => a - b);
-      for (let i = 0; i < rSorted.length; i++) {
-        const d = pSorted[i] - rSorted[i];
-        totalDeltaH += d;
-        if (d < 0) hasLoss = true;
-        if (d > 0) hasGain = true;
-      }
-    }
-    return totalDeltaH === 0 && hasLoss && hasGain;
-  };
+  const isProtonTransferGraphRewrite = (rGraphs: ChemGraph[], pGraphs: ChemGraph[]): boolean =>
+    stage2IsProtonTransferRewriteWasmSync(rGraphs, pGraphs) ?? false;
 
   let acidBaseRefDeltaG: number | null = null;
   let isAcidBaseProtonTransfer =
@@ -2924,38 +2517,6 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
   };
 }
 
-const SPECTATOR_COUNTERION_SMILES = new Set<string>([
-  '[Na+]',
-  '[K+]',
-  '[Li+]',
-  '[Cs+]',
-  '[Rb+]',
-  '[Mg+2]',
-  '[Mg++]',
-  '[Ca+2]',
-  '[Ca++]',
-  '[Ba+2]',
-  '[Ba++]',
-  '[NH4+]',
-]);
-
-function canonicalizeFragmentSmiles(frag: string): string {
-  const trimmed = frag.trim();
-  if (!trimmed) return '';
-  try {
-    return OCL.Molecule.fromSmiles(trimmed).toSmiles();
-  } catch {
-    return trimmed;
-  }
-}
-
-function splitNonSpectatorFragments(smiles: string): string[] {
-  return smiles
-    .split('.')
-    .map((p) => canonicalizeFragmentSmiles(p))
-    .filter((p) => Boolean(p) && !SPECTATOR_COUNTERION_SMILES.has(p));
-}
-
 export interface UnchangedReactantAuditResult {
   accepted: boolean;
   unchangedNodeIds: string[];
@@ -2965,14 +2526,6 @@ export interface UnchangedReactantAuditResult {
   reason: string;
 }
 
-/**
- * 检验二阶段候选产物中是否存在“维持原状”的输入反应物：
- * 1. 若所有反应物均未变化 → 判定不反应；
- * 2. 若有反应物维持原状且仅 <=1 个反应物变化：
- *    仅当维持原状者全部属于内置催化剂库且总自由能下降（ΔG < -5 kJ/mol）时按单底物催化放行，否则判定不反应；
- * 3. 若 >=2 个反应物变化且另有维持原状组分：
- *    命中催化剂库且热力学放能（ΔG < 0）则自动识别为催化反应并剥离催化剂碎片；若存在非催化旁观者则按不反应拦截。
- */
 export function auditUnchangedReactantsForCandidate(params: {
   reactantNodes: CanvasNode[];
   reactantSmiles: string[];
@@ -2980,106 +2533,24 @@ export function auditUnchangedReactantsForCandidate(params: {
   deltaGKjMol: number | null;
 }): UnchangedReactantAuditResult {
   const { reactantNodes, reactantSmiles, candidateSmiles, deltaGKjMol } = params;
-  if (reactantNodes.length < 2) {
-    return {
+  const catLabels = reactantNodes.map((n) => {
+    const m = identifyCatalyst({ graph: n.graph, title: n.title });
+    return m ? (m.nameZh || n.title) : null;
+  });
+  return (
+    stage2AuditUnchangedReactantsWasmSync<UnchangedReactantAuditResult>({
+      reactantIds: reactantNodes.map((n) => n.id),
+      reactantTitles: reactantNodes.map((n) => n.title),
+      reactantSmiles,
+      catalystLabels: catLabels,
+      candidateSmiles,
+      deltaGKjMol,
+    }) ?? {
       accepted: true,
       unchangedNodeIds: [],
       catalystNodeIds: [],
       changedNodeIds: reactantNodes.map((n) => n.id),
-      reason: '单组分输入，跳过多组分未变化拦截',
-    };
-  }
-
-  const candFrags = splitNonSpectatorFragments(candidateSmiles);
-  const candFragCounts = new Map<string, number>();
-  for (const f of candFrags) {
-    candFragCounts.set(f, (candFragCounts.get(f) ?? 0) + 1);
-  }
-
-  const unchangedNodes: Array<{ node: CanvasNode; activeFrags: string[]; catMatch: ReturnType<typeof identifyCatalyst> }> = [];
-  const changedNodeIds: string[] = [];
-
-  for (let i = 0; i < reactantNodes.length; i++) {
-    const node = reactantNodes[i];
-    const rSmiles = reactantSmiles[i] ?? '';
-    const activeFrags = splitNonSpectatorFragments(rSmiles);
-    if (activeFrags.length === 0) {
-      changedNodeIds.push(node.id);
-      continue;
+      reason: 'WASM 未就绪',
     }
-    const isUnchanged = activeFrags.every((f) => (candFragCounts.get(f) ?? 0) > 0);
-    if (isUnchanged) {
-      unchangedNodes.push({
-        node,
-        activeFrags,
-        catMatch: identifyCatalyst({ graph: node.graph, title: node.title }),
-      });
-    } else {
-      changedNodeIds.push(node.id);
-    }
-  }
-
-  if (unchangedNodes.length === 0) {
-    return {
-      accepted: true,
-      unchangedNodeIds: [],
-      catalystNodeIds: [],
-      changedNodeIds,
-      reason: '全部反应物均参与化学变化',
-    };
-  }
-
-  if (changedNodeIds.length === 0) {
-    return {
-      accepted: false,
-      unchangedNodeIds: unchangedNodes.map((u) => u.node.id),
-      catalystNodeIds: [],
-      changedNodeIds: [],
-      reason: '全部反应物均维持原状，判定为不反应',
-    };
-  }
-
-  const nonCatalystUnchanged = unchangedNodes.filter((u) => !u.catMatch);
-  if (nonCatalystUnchanged.length > 0) {
-    const names = nonCatalystUnchanged.map((u) => u.node.title).join('、');
-    return {
-      accepted: false,
-      unchangedNodeIds: unchangedNodes.map((u) => u.node.id),
-      catalystNodeIds: [],
-      changedNodeIds,
-      reason: `反应物「${names}」维持原状且不属于催化剂，直接判定模型结论为不反应`,
-    };
-  }
-
-  // 全部维持原状者均命中催化剂库 → 执行热力学自由能检验（催化反应变化后总自由能应下降）
-  const freeEnergyDecreased = deltaGKjMol !== null && deltaGKjMol < -5;
-  if (!freeEnergyDecreased) {
-    const catNames = unchangedNodes.map((u) => u.node.title).join('、');
-    const dgDesc = deltaGKjMol === null ? '缺少有效 ΔG' : `ΔG = ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol 未下降`;
-    return {
-      accepted: false,
-      unchangedNodeIds: unchangedNodes.map((u) => u.node.id),
-      catalystNodeIds: [],
-      changedNodeIds,
-      reason: `虽识别到催化剂「${catNames}」，但反应后产物总自由能未下降（${dgDesc}），判定不反应`,
-    };
-  }
-
-  // 从候选 SMILES 中剥离维持原状的催化剂碎片，得到净产物 SMILES
-  const remainingFrags = [...candFrags];
-  for (const u of unchangedNodes) {
-    for (const f of u.activeFrags) {
-      const idx = remainingFrags.indexOf(f);
-      if (idx >= 0) remainingFrags.splice(idx, 1);
-    }
-  }
-  const catNames = unchangedNodes.map((u) => u.catMatch?.nameZh || u.node.title).join('、');
-  return {
-    accepted: true,
-    unchangedNodeIds: unchangedNodes.map((u) => u.node.id),
-    catalystNodeIds: unchangedNodes.map((u) => u.node.id),
-    changedNodeIds,
-    netProductSmiles: remainingFrags.length > 0 ? remainingFrags.join('.') : undefined,
-    reason: `识别为催化反应（催化剂：${catNames}；总自由能下降 ΔG ≈ ${deltaGKjMol} kJ/mol < 0）`,
-  };
+  );
 }
