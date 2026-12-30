@@ -27,7 +27,7 @@ import {
   type ElementBlock,
   type ElementCategory,
   type PeriodicElementRecord,
-} from '../kernel/periodicTableData';
+} from '../data/periodicTableData';
 
 const EN_SCALES: ElectronegativityScale[] = ['pauling', 'allen', 'allred-rochow', 'mulliken'];
 

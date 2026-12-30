@@ -2,7 +2,7 @@ import { evaluateRouteGreenMetrics } from './greenChemMetrics';
 import { computeSummary } from './localKernel';
 import { exportPublicationSchemeSvg } from './publicationExport';
 import { checkReagentCompatibility } from './reagentSafety';
-import { getAllSubstances, type SubstanceEntry } from './substanceEncyclopedia';
+import { getAllSubstances, type SubstanceEntry } from '../data/substanceEncyclopedia';
 import type { CanvasDocument, CanvasNode } from './types';
 
 export interface ElnStoichRow {

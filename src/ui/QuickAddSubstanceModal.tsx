@@ -13,7 +13,7 @@ import {
   subscribeSubstancesLoaded,
   type SubstanceCategory,
   type SubstanceEntryWithSource,
-} from '../kernel/substanceEncyclopedia';
+} from '../data/substanceEncyclopedia';
 import {
   classifySubstance,
   computeDynamicSubcategories,
@@ -35,7 +35,7 @@ import {
   subscribeTemplatesLoaded,
   TEMPLATE_CATEGORIES,
   type TemplateCategory,
-} from '../kernel/templateLibrary';
+} from '../data/templateLibrary';
 import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
 import { lookupStructureByName } from '../services/lookupService';
 import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';

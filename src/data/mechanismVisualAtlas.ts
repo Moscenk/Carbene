@@ -1,4 +1,4 @@
-import rawMechanismVisualAtlas from '../data/mechanism_visual_atlas.json';
+import rawMechanismVisualAtlas from './mechanism_visual_atlas.json';
 
 /**
  * Carbene 教材级分步反应机理可视化图谱（启发自 PMechDB / RMechDB / Clayden / Shriver & Atkins）

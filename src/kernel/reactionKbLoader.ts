@@ -5,7 +5,7 @@
  * - 支持在浏览器/桌面端通过 UI 增删、导入、导出自定义反应词条（持久化于 localStorage + 桌面 data/kb/custom.json）
  */
 
-import type { MechanismStep, ReactionCategory, ReactionKbEntry } from './reactionKnowledgeBase';
+import type { MechanismStep, ReactionCategory, ReactionKbEntry } from '../data/reactionKnowledgeBase';
 
 export interface SerializedReactionKbEntry {
   id: string;

@@ -69,6 +69,9 @@ fn compute_summary_with_counts(
     let h_info = element_by_num(1);
 
     for atom in &graph.atoms {
+        if atom.is_polymer_anchor() {
+            continue;
+        }
         if atom.atomic_num == 0 {
             let p_label = atom
                 .r_group_label

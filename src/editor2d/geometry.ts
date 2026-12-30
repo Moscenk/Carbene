@@ -1,6 +1,6 @@
 import type { Molecule as OclMolecule } from 'openchemlib';
 import { Molecule as OclMoleculeImpl } from 'openchemlib';
-import { elementByNum, isCovalentStructuralBond, normalizeStereoDirection } from '../kernel/localKernel';
+import { elementByNum, isCovalentStructuralBond, isPolymerAnchorAtom, normalizeStereoDirection } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, BondStereo, ChemGraph, CurvedArrowOp } from '../kernel/types';
 import { compactLongChain2DLayout, refineEmbeddedBridgedRings } from './cageLayoutTemplates';
 
@@ -377,6 +377,26 @@ export function computeAtomLabelLayout(
 ): AtomLabelLayout {
   const m = getAtomTypographyMetrics(labelScale);
   if (atom.atomic_num <= 0) {
+    if (isPolymerAnchorAtom(atom)) {
+      return {
+        visible: false,
+        kind: 'atom',
+        symbol: '',
+        implicitH: 0,
+        hPlacement: 'none',
+        symWidth: 0,
+        boxHalfW: 0,
+        boxHalfH: 0,
+        boxLeft: 0,
+        boxRight: 0,
+        boxTop: 0,
+        boxBottom: 0,
+        textXOffset: 0,
+        labelScale: m.scale,
+        text: '',
+        hOnLeft: false,
+      };
+    }
     return {
       visible: false,
       kind: 'subatomic',

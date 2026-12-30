@@ -40,6 +40,10 @@ import initWasm, {
   detect_contractible_groups_v2_json,
   synthesize_inorganic_smiles_str,
   open_cyclic_hemiacetal_json,
+  analyze_polymer_sru_json,
+  expand_polymer_to_oligomer_json,
+  evaluate_polymer_reaction_json,
+  parse_smiles_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -853,6 +857,111 @@ export function analyzeDelocalizedPiCoreWasmSync(
   if (!wasmReady) return null;
   try {
     return JSON.parse(analyze_delocalized_pi_core_json(JSON.stringify(graph))) as WasmDelocalizedPiCoreReport;
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmPolymerMeta {
+  isPolymer: boolean;
+  repeatFormula: string;
+  displayFormula: string;
+  repeatUnitMw: number;
+  polymerClass: string;
+  anchorIds: number[];
+  headAtomId: number;
+  tailAtomId: number;
+  hasEsterBackbone: boolean;
+  hasAmideBackbone: boolean;
+  hasHalideSide: boolean;
+  hasHydroxylSide: boolean;
+  hasPhenylSide: boolean;
+  hasConjugatedBackbone: boolean;
+  estimatedTgC: number | null;
+  estimatedTmC: number | null;
+  estimatedTdC: number | null;
+}
+
+export interface WasmPolymerOligomerExpansion {
+  units: number;
+  graph: ChemGraph;
+  smiles: string;
+  unitAtomIds: number[][];
+  middleUnitAtomIds: number[];
+}
+
+export interface WasmPolymerProductSpec {
+  smiles: string;
+  nameZh: string;
+  nameEn: string;
+  formulaDisplay: string;
+  stoichLabel: string;
+  isPolymer: boolean;
+  mw: number;
+}
+
+export interface WasmPolymerReactionReport {
+  channel: string;
+  titleZh: string;
+  titleEn: string;
+  mechanismSummaryZh: string;
+  mechanismSummaryEn: string;
+  isInert: boolean;
+  deltaGKjPerUnit: number | null;
+  activationKj: number | null;
+  safetyWarning: string | null;
+  products: WasmPolymerProductSpec[];
+}
+
+export function analyzePolymerSruWasmSync(graph: ChemGraph): WasmPolymerMeta | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(analyze_polymer_sru_json(JSON.stringify(graph))) as WasmPolymerMeta;
+  } catch {
+    return null;
+  }
+}
+
+export function expandPolymerToOligomerWasmSync(
+  graph: ChemGraph,
+  nUnits: number
+): WasmPolymerOligomerExpansion | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(expand_polymer_to_oligomer_json(JSON.stringify(graph), nUnits)) as WasmPolymerOligomerExpansion;
+  } catch {
+    return null;
+  }
+}
+
+export function evaluatePolymerReactionWasmSync(
+  reactants: ChemGraph[],
+  tempK: number,
+  solvent: string
+): WasmPolymerReactionReport | null {
+  if (!wasmReady) return null;
+  try {
+    const raw = evaluate_polymer_reaction_json(JSON.stringify(reactants), tempK, solvent);
+    return raw ? (JSON.parse(raw) as WasmPolymerReactionReport | null) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseSmilesWasmSync(
+  smiles: string,
+  id: string,
+  autoLayout2d = true
+): ChemGraph | null {
+  if (!wasmReady) return null;
+  try {
+    const parsed = JSON.parse(parse_smiles_json(smiles, id, autoLayout2d)) as
+      | AnalyzeGraphResponse
+      | ChemGraph;
+    if ('graph' in parsed && parsed.graph && Array.isArray(parsed.graph.atoms)) {
+      return parsed.graph;
+    }
+    return parsed as ChemGraph;
   } catch {
     return null;
   }

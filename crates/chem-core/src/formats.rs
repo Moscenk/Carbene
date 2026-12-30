@@ -61,10 +61,19 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
         let sym = line.get(31..34).unwrap_or("C").trim();
         let mass_diff: i32 = line.get(34..36).unwrap_or("0").trim().parse().unwrap_or(0);
         let valence_code: u8 = line.get(48..51).unwrap_or("0").trim().parse().unwrap_or(0);
-        let atomic_num = element_by_symbol(sym).map(|e| e.atomic_num).unwrap_or(6);
+        let is_wildcard = matches!(sym, "*" | "A" | "R#");
+        let atomic_num = if is_wildcard {
+            0
+        } else {
+            element_by_symbol(sym).map(|e| e.atomic_num).unwrap_or(6)
+        };
 
         let mut atom = AtomNode::new((i + 1) as u32, atomic_num, 300.0 + x * 46.0, 240.0 - y * 46.0);
-        if mass_diff != 0 {
+        if is_wildcard {
+            atom.r_group_label = Some("*".to_string());
+            atom.explicit_zero_h = Some(true);
+        }
+        if mass_diff != 0 && !is_wildcard {
             if let Some(el) = element_by_symbol(sym) {
                 let m = el.exact_mass.round() as i32 + mass_diff;
                 if m > 0 {
@@ -245,7 +254,11 @@ pub fn export_xyz(graph: &ChemGraph, comment: &str) -> String {
     lines.push(comment.to_string());
 
     for a in &graph.atoms {
-        let sym = element_by_num(a.atomic_num).symbol;
+        let sym = if a.is_polymer_anchor() {
+            "*"
+        } else {
+            element_by_num(a.atomic_num).symbol
+        };
         let [x, y, z] = a
             .pos_3d
             .unwrap_or([(a.pos_2d[0] - 300.0) / 42.0, -(a.pos_2d[1] - 240.0) / 42.0, 0.0]);

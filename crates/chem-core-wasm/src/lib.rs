@@ -20,6 +20,7 @@ use chem_core::{
     all_ghs_profiles, classify_mixture_pool, evaluate_ghs_hazards, predict_redox_cell,
     query_ksp_table, query_pka_anchors, query_standard_potentials, synthesize_inorganic_smiles,
     MixtureClassifyRequest,
+    analyze_polymer_sru, evaluate_polymer_reaction, expand_polymer_to_oligomer,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -622,6 +623,34 @@ pub fn analyze_bimolecular_fmo_json(
 pub fn classify_mixture_json(req_json: &str) -> Result<String, JsValue> {
     let req: MixtureClassifyRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
     let rep = classify_mixture_pool(&req);
+    serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 纯 Rust 聚合物重复单元 (SRU) 拓扑分析。
+#[wasm_bindgen]
+pub fn analyze_polymer_sru_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let rep = analyze_polymer_sru(&graph);
+    serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 纯 Rust 聚合物头尾寡聚展开（用于 3D 展示与反应推演代理）。
+#[wasm_bindgen]
+pub fn expand_polymer_to_oligomer_json(graph_json: &str, n_units: usize) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    let rep = expand_polymer_to_oligomer(&graph, n_units).map_err(to_js_err)?;
+    serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 纯 Rust 聚合物通用反应通道评估。
+#[wasm_bindgen]
+pub fn evaluate_polymer_reaction_json(
+    reactants_json: &str,
+    temp_k: f64,
+    solvent: &str,
+) -> Result<String, JsValue> {
+    let reactants: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let rep = evaluate_polymer_reaction(&reactants, temp_k, solvent);
     serde_json::to_string(&rep).map_err(to_js_err)
 }
 

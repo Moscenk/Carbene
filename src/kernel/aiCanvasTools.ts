@@ -21,7 +21,7 @@ import type {
   ReactionArrowKind,
 } from './types';
 import { applyAutoLayoutToNodes } from '../canvas/canvasAutoLayout';
-import { MECHANISM_VISUAL_ATLAS } from './mechanismVisualAtlas';
+import { MECHANISM_VISUAL_ATLAS } from '../data/mechanismVisualAtlas';
 import { lookupStructureByName } from '../services/lookupService';
 import {
   clean2DGraphWorker,

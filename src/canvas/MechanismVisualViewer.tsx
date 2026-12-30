@@ -8,14 +8,14 @@ import {
   type VisualArrowAnchor,
   type VisualAtom,
   type VisualElectronArrow,
-} from '../kernel/mechanismVisualAtlas';
+} from '../data/mechanismVisualAtlas';
 import {
   ensureExtendedReactionKbLoaded,
   getAllReactionKbEntries,
   subscribeReactionKbLoaded,
   type ReactionCategory,
   type ReactionKbEntry,
-} from '../kernel/reactionKnowledgeBase';
+} from '../data/reactionKnowledgeBase';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveTheme } from '../theme/themes';
 import { useImeSearchQuery } from '../ui/useImeSearchQuery';

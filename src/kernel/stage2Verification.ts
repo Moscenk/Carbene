@@ -1,7 +1,7 @@
 import * as OCL from 'openchemlib';
-import { identifyCatalyst } from './catalystRegistry';
+import { identifyCatalyst } from '../data/catalystRegistry';
 import { synthesizeInorganicSmilesWasmSync } from './chemCoreWasm';
-import { resolveCanonicalReactionName } from './reactionNameRegistry';
+import { resolveCanonicalReactionName } from '../data/reactionNameRegistry';
 import { formatDisplayFormulaSubscript, resolveFormulaPhaseCode } from './physicalStateEngine';
 import { estimateReactionDeltaGBenson } from './thermoGroupEstimator';
 import {

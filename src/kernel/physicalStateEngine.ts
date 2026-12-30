@@ -5,10 +5,10 @@
  *    实时计算每个分子的物理形态 (s) / (l) / (g) / (aq)，并显式区分「实测值」与「估算值」。
  */
 
-import { estimatePhyschemWasmSync } from './chemCoreWasm';
-import { computeSummary, isCovalentStructuralBond } from './localKernel';
-import { PERIODIC_ELEMENTS, type PeriodicElementRecord } from './periodicTableData';
-import { getAllSubstances, type SubstanceEntry } from './substanceEncyclopedia';
+import { analyzePolymerSruWasmSync, estimatePhyschemWasmSync } from './chemCoreWasm';
+import { computeSummary, isCovalentStructuralBond, isPolymerGraph } from './localKernel';
+import { PERIODIC_ELEMENTS, type PeriodicElementRecord } from '../data/periodicTableData';
+import { getAllSubstances, type SubstanceEntry } from '../data/substanceEncyclopedia';
 import { resolveSubatomicParticleInfo } from './nuclearChemEngine';
 import type { ChemGraph } from './types';
 import type { SandboxSolvent } from './universalReactionSandbox';
@@ -105,7 +105,7 @@ export interface PhysicalStateResult {
   badge: '(s)' | '(l)' | '(g)' | '(aq)';
   labelZh: '固态' | '液态' | '气态' | '水溶液';
   source: PhysicalStateSource;
-  sourceLabel: '实测值' | '估算值';
+  sourceLabel: '实测值' | '估算值' | '高聚物';
   mpC: number | null;
   bpC: number | null;
   tempC: number;
@@ -959,6 +959,26 @@ function resolvePhysicalStateUncached(
   titleHint?: string
 ): PhysicalStateResult {
   const tempC = (Number.isFinite(tempK) ? tempK : 298) - 273.15;
+  if (isPolymerGraph(graph)) {
+    const pMeta = analyzePolymerSruWasmSync(graph);
+    const mp = pMeta?.estimatedTmC ?? null;
+    const bp = pMeta?.estimatedTdC ?? null;
+    const thermalNote =
+      mp !== null || bp !== null
+        ? `（${mp !== null ? `Tm ≈ ${mp} °C` : ''}${mp !== null && bp !== null ? ' / ' : ''}${bp !== null ? `Td ≈ ${bp} °C` : ''}）`
+        : '';
+    return {
+      state: 's',
+      badge: '(s)',
+      labelZh: '固态',
+      source: 'estimated',
+      sourceLabel: '高聚物',
+      mpC: mp,
+      bpC: bp,
+      tempC: Math.round(tempC * 10) / 10,
+      reason: `聚合物重复单元 ${pMeta?.displayFormula ?? ''} 按宏观固态高聚物判定${thermalNote}，当前 ${tempC.toFixed(1)} °C`,
+    };
+  }
   const summary = computeSummary(graph);
   const fKey = canonicalFormulaKey(summary.formula);
   const cleanTitle = stripFormulaSuffixFromTitle(titleHint ?? '').toLowerCase();

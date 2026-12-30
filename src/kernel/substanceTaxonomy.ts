@@ -7,7 +7,7 @@
  * 4. 二级标题：与当前筛选命中的物质集合动态取交集，避免出现 0 结果的废标签
  */
 
-import type { SubstanceEntry } from './substanceEncyclopedia';
+import type { SubstanceEntry } from '../data/substanceEncyclopedia';
 
 export type SubstanceDomain = '单质' | '无机物' | '有机物' | '混合物';
 

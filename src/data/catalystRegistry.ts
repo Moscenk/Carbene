@@ -1,6 +1,6 @@
-import { computeSummary } from './localKernel';
-import type { ChemGraph } from './types';
-import rawCatalystCatalog from '../data/catalysts.json';
+import { computeSummary } from '../kernel/localKernel';
+import type { ChemGraph } from '../kernel/types';
+import rawCatalystCatalog from './catalysts.json';
 
 export type CatalystCategory =
   | 'transition_metal'

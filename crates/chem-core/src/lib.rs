@@ -29,6 +29,7 @@ pub mod macromol;
 pub mod mixture;
 pub mod orbitals;
 pub mod physchem;
+pub mod polymer;
 pub mod projections;
 pub mod pub_tools;
 pub mod rings;
@@ -123,6 +124,11 @@ pub use mixture::{
     MixtureNodeInput,
 };
 pub use physchem::{estimate_physchem, PhyschemEstimateResult};
+pub use polymer::{
+    analyze_polymer_sru, evaluate_polymer_reaction, expand_polymer_to_oligomer,
+    fold_oligomer_back_to_polymer, orient_polymer_sru_2d, PolymerMeta, PolymerOligomerExpansion,
+    PolymerProductSpec, PolymerReactionReport,
+};
 pub use projections::{
     convert_projection, project_3d_to_2d_with_wedges, Projection2DReport, ProjectionKind,
 };

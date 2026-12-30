@@ -1,5 +1,5 @@
-import { PERIODIC_ELEMENTS } from '../kernel/periodicTableData';
-import type { SubstanceEntry } from '../kernel/substanceEncyclopedia';
+import { PERIODIC_ELEMENTS } from './periodicTableData';
+import type { SubstanceEntry } from './substanceEncyclopedia';
 
 export const WATER_SOLVENT_ENTRY: SubstanceEntry = {
   id: 'water',

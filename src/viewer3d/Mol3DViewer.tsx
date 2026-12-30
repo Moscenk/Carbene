@@ -442,17 +442,22 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       }
     : doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
+  const polymerOligomerUnits = useWorkspaceStore((s) => s.polymerOligomerUnits);
   const subatomicParticleInfo = React.useMemo(() => {
     if (
       activeNode?.graph &&
       activeNode.graph.atoms.length > 0 &&
-      activeNode.graph.atoms.every((a) => a.atomic_num <= 0)
+      activeNode.graph.atoms.every((a) => a.atomic_num <= 0 && !a.r_group_label?.trimStart().startsWith('*'))
     ) {
       const pAtom = activeNode.graph.atoms[0];
       return resolveSubatomicParticleInfo(pAtom, pAtom.formal_charge, activeNode.title);
     }
     return null;
   }, [activeNode?.graph, activeNode?.title]);
+  const isPolymer3DNode = Boolean(
+    activeNode?.graph &&
+      activeNode.graph.atoms.filter((a) => a.atomic_num <= 0 && a.r_group_label?.trimStart().startsWith('*')).length >= 2
+  );
   const isSubatomicParticleNode = Boolean(subatomicParticleInfo);
 
   useEffect(() => {
@@ -1926,6 +1931,11 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/90 border cb-border-accent-soft text-[calc(0.6875rem*var(--cb-text-scale))] cb-text-accent">
             <Loader2 className="w-3 h-3 animate-spin" />
             生成 3D 构象…
+          </div>
+        )}
+        {!activeTrajectory && isPolymer3DNode && active3DSdf && (
+          <div className="pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 bg-slate-900/90 border border-[color:var(--cb-border)] text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-[var(--cb-accent)]">
+            {polymerOligomerUnits} 聚体 3D 链段
           </div>
         )}
         {!activeTrajectory && isSubatomicParticleNode && subatomicParticleInfo && (

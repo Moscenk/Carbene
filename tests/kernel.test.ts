@@ -1,7 +1,7 @@
 import { formatCardFormulaSubscript } from '../src/kernel/condensedFormula';
 import { repairOclMacrocycleKekule } from '../src/services/oclMacrocycleRepair';
-import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/kernel/mechanismVisualAtlas';
-import { searchReactionKb } from '../src/kernel/reactionKnowledgeBase';
+import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/data/mechanismVisualAtlas';
+import { searchReactionKb } from '../src/data/reactionKnowledgeBase';
 import {
   applyDockWidgetBack,
   applyOpenWidget,
@@ -46,7 +46,7 @@ import { simulateMacroProcess, formatMacroTime } from '../src/kernel/macroLabEng
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
 import { createConstitutionalIsomerSession, queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
 import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webXtbApprox';
-import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
+import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/data/catalystRegistry';
 import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
 import { buildMechanismPlan, buildReactionIntermediates } from '../src/kernel/mechanismStageBuilder';
 import {
@@ -70,10 +70,10 @@ import {
   DOMAIN_SUBCATEGORIES,
   SUBSTANCE_STATES,
 } from '../src/kernel/substanceTaxonomy';
-import { getAllSubstances, registerSubstancePack } from '../src/kernel/substanceEncyclopedia';
+import { getAllSubstances, registerSubstancePack } from '../src/data/substanceEncyclopedia';
 import { runValenceDiagnostics } from '../src/kernel/localKernel';
 import { translateIupacEnToZh, verifyChineseTitleAgainstGraph } from '../src/kernel/iupacEngine';
-import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/kernel/periodicTableData';
+import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/data/periodicTableData';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
 import { computeRuntimeEdition } from '../src/kernel/runtimeEdition';
 import {
@@ -177,8 +177,8 @@ import {
   runReactionEngineV2WasmSync,
   solveEhtOrbitalsWasmSync,
 } from '../src/kernel/chemCoreWasm';
-import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/kernel/mechanismVisualAtlas';
-import { searchReactionKb } from '../src/kernel/reactionKnowledgeBase';
+import { MECHANISM_VISUAL_ATLAS, searchMechanismVisualAtlas } from '../src/data/mechanismVisualAtlas';
+import { searchReactionKb } from '../src/data/reactionKnowledgeBase';
 import {
   applyDockWidgetBack,
   applyOpenWidget,
@@ -268,7 +268,7 @@ import { exportCanvasToCdxml, importCdxmlToCanvasNodes } from '../src/kernel/cdx
 import { COMMERCIAL_BUILDING_BLOCKS, searchMultiStepRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
 import { addPolymerSGroup, assignEnhancedStereoGroup, computeAtomAtomMapping, setAtomRGroupLabel } from '../src/kernel/advancedChemFeatures';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from '../src/kernel/pkaMicrospeciesEngine';
-import { searchLocalSubstances } from '../src/kernel/substanceEncyclopedia';
+import { searchLocalSubstances } from '../src/data/substanceEncyclopedia';
 import { lookupStructureByName } from '../src/services/lookupService';
 import { computeDynamicBondTelemetry, computeThermalAmplitude, computeThermalVibrationMetrics } from '../src/viewer3d/vibrationEngine';
 import {
@@ -310,21 +310,21 @@ import {
   analyzeReactionEdge,
   applyReactionTransformOnGraph,
   REACTION_KNOWLEDGE_BASE,
-} from '../src/kernel/reactionKnowledgeBase';
+} from '../src/data/reactionKnowledgeBase';
 import {
   BUILTIN_SUBSTANCES,
   getAllSubstances,
   registerSubstancePack,
-} from '../src/kernel/substanceEncyclopedia';
+} from '../src/data/substanceEncyclopedia';
 import {
   getAllStructureTemplates,
   registerTemplatePack,
   STRUCTURE_TEMPLATES,
-} from '../src/kernel/templateLibrary';
+} from '../src/data/templateLibrary';
 import {
   getAllReactionKbEntries,
   registerReactionKbPack,
-} from '../src/kernel/reactionKnowledgeBase';
+} from '../src/data/reactionKnowledgeBase';
 import {
   buildNucleicFromSequence,
   buildPeptideFromSequence,
@@ -3440,7 +3440,7 @@ async function runAsyncArchitectureTests() {
   // 回归测试 #53：焦点层隔离 + 弯箭头元素符号防 undefined + 苯醌离线命中 + 高能垒跳过 --path
   try {
     const { shouldCanvasHandleWheel, shouldCanvasHandleKeyboard } = await import('../src/ui/layerFocus');
-    const { searchLocalSubstances } = await import('../src/kernel/substanceEncyclopedia');
+    const { searchLocalSubstances } = await import('../src/data/substanceEncyclopedia');
     const { proposeCurvedArrowsLocal } = await import('../src/kernel/propertyReactivityEngine');
 
     const makeMockEl = (opts: { tagName?: string; layer?: string; insideHost?: boolean }) => {
@@ -12953,7 +12953,7 @@ async function runAsyncArchitectureTests() {
 
   // 回归测试 #169（v1.1.2 物种层）：同素异形体/CAS 别名解析与独立卡片条目
   try {
-    const speciesMod = await import('../src/kernel/speciesRegistry');
+    const speciesMod = await import('../src/data/speciesRegistry');
     const OCLmod = await import('openchemlib');
     const casCases: Array<[string, string]> = [
       ['7704-34-9', 'S8.alpha'],
@@ -15721,8 +15721,12 @@ async function runAsyncArchitectureTests() {
       throw new Error('delocalizedPi3D.ts missing stale-SDF atom-count guard or non-crossing 2-lobe pairing');
     }
     const themeModalSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8');
-    if (themeModalSrc.includes('bauhaus-red') || themeModalSrc.includes('cb-major-active')) {
-      throw new Error('ThemeModal.tsx still contains un-unified bauhaus-red or cb-major-active styling');
+    if (
+      !themeModalSrc.includes('cb-major-active') ||
+      themeModalSrc.includes('cb-btn-primary') ||
+      themeModalSrc.includes('cb-seg-active')
+    ) {
+      throw new Error('ThemeModal.tsx must use cb-major-active on left tabs and have zero black primary/seg buttons');
     }
     const mechSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/kernel/mechanismStageBuilder.ts'), 'utf8');
     if (mechSrc.includes('title: `配阴离子 ${formula}`')) {
@@ -15896,7 +15900,7 @@ async function runAsyncArchitectureTests() {
   try {
     const { resolveCardNames } = await import('../src/services/cardNaming');
     const { resolvePhysicalState } = await import('../src/kernel/physicalStateEngine');
-    const { BUILTIN_SUBSTANCES } = await import('../src/kernel/substanceEncyclopedia');
+    const { BUILTIN_SUBSTANCES } = await import('../src/data/substanceEncyclopedia');
     const { parseV2000MolfileLocal } = await import('../src/kernel/dagAndExport');
     const OCLMod = await import('openchemlib');
     const OCL = OCLMod.default ?? OCLMod;
@@ -16043,6 +16047,137 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #235：高危反应只警告不拦截（食人鱼+乙醚/王水分解）+ 强氧化酸混液禁推 DCM',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #236：设置中心色彩分层（左红右蓝、零黑色按钮）与废弃项清理 =====
+  try {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const themeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8');
+    if (!themeSrc.includes("cb-major-active font-semibold")) {
+      throw new Error('ThemeModal left tabs must use cb-major-active (red)');
+    }
+    if (!themeSrc.includes('cb-text-danger') || !themeSrc.includes('--cb-bauhaus-red')) {
+      throw new Error('ThemeModal header Settings icon must use red (--cb-bauhaus-red)');
+    }
+    for (const forbidden of ['cb-btn-primary', 'cb-seg-active', 'cb-pill-warn', 'cb-text-warn', 'canvasMinWidthPx']) {
+      if (themeSrc.includes(forbidden)) {
+        throw new Error(`ThemeModal must NOT contain ${forbidden}`);
+      }
+    }
+    for (const required of ['showCanvasDotGrid', 'polymerDegreeSymbol', 'polymerOligomerUnits', 'defaultReactionTempC', 'defaultReactionSolvent', 'autoOptimizeOnCanvasUpdate']) {
+      if (!themeSrc.includes(required)) {
+        throw new Error(`ThemeModal missing expected setting: ${required}`);
+      }
+    }
+    results.push({
+      name: '回归测试 #236：设置中心色彩分层（左红右蓝、零黑按钮）与移除 canvasMinWidthPx',
+      ok: true,
+      detail: 'left=cb-major-active | header=red | right=blue-only | 0 black/warn/canvasMinWidthPx',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #236：设置中心色彩分层（左红右蓝、零黑按钮）与移除 canvasMinWidthPx',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #237：聚合物 SRU 全链路（Rust 引擎、寡聚展开、反应、物态、目录与 2D GR-7） =====
+  try {
+    const { searchLocalSubstances } = await import('../src/data/substanceEncyclopedia');
+    const {
+      analyzePolymerSruWasmSync,
+      expandPolymerToOligomerWasmSync,
+      evaluatePolymerReactionWasmSync,
+      parseSmilesWasmSync,
+    } = await import('../src/kernel/chemCoreWasm');
+    const { isPolymerGraph } = await import('../src/kernel/localKernel');
+    const { resolvePhysicalState } = await import('../src/kernel/physicalStateEngine');
+    const { analyzeDelocalizedPiSystems } = await import('../src/kernel/delocalizedPi');
+    const peHits = searchLocalSubstances('聚乙烯', 'all', 10);
+    const peEntry = peHits.find((e) => e.nameZh === '聚乙烯');
+    if (!peEntry || peEntry.smiles !== '*CC*' || peEntry.structureKind !== 'polymer') {
+      throw new Error(`Expected 聚乙烯 SRU *CC* / polymer, got ${JSON.stringify(peEntry)}`);
+    }
+    const pe = parseSmilesWasmSync('*CC*', 'pe-test', true);
+    if (!pe || !isPolymerGraph(pe)) throw new Error('parseSmilesWasmSync(*CC*) did not yield polymer graph');
+    const peMeta = analyzePolymerSruWasmSync(pe);
+    if (!peMeta || !peMeta.isPolymer || peMeta.repeatFormula !== 'C2H4' || Math.abs(peMeta.repeatUnitMw - 28.05) > 0.1) {
+      throw new Error(`PE meta mismatch: ${JSON.stringify(peMeta)}`);
+    }
+    const pePhys = resolvePhysicalState(pe, 298.15, 'neat', '聚乙烯');
+    if (pePhys.state !== 's' || pePhys.sourceLabel !== '高聚物') {
+      throw new Error(`PE physical state must be (s) 高聚物, got ${pePhys.badge} ${pePhys.sourceLabel}`);
+    }
+    const exp3 = expandPolymerToOligomerWasmSync(pe, 3);
+    if (!exp3 || exp3.graph.atoms.filter((a) => a.atomic_num === 6).length !== 6) {
+      throw new Error('PE 3-mer expansion must contain 6 carbons');
+    }
+    const hcl = parseSmilesWasmSync('Cl', 'hcl-t', true);
+    const o2 = parseSmilesWasmSync('O=O', 'o2-t', true);
+    if (!hcl || !o2) throw new Error('Failed to parse reagent SMILES');
+    const inert = evaluatePolymerReactionWasmSync([pe, hcl], 298.15, 'water');
+    if (!inert || !inert.isInert) throw new Error(`PE+HCl at 25C must be inert, got ${JSON.stringify(inert)}`);
+    const comb = evaluatePolymerReactionWasmSync([pe, o2], 700, 'neat');
+    if (!comb || comb.channel !== 'polymer_oxidative_mineralization' || comb.products[0]?.stoichLabel !== '2n') {
+      throw new Error(`PE+O2 hot combustion mismatch: ${JSON.stringify(comb)}`);
+    }
+    const ps = parseSmilesWasmSync('*CC(c1ccccc1)*', 'ps-test', true);
+    if (!ps) throw new Error('Failed to parse polystyrene');
+    const psPi = analyzeDelocalizedPiSystems(ps);
+    if (psPi.aromaticRings.length < 1) throw new Error('Polystyrene SRU must retain aromatic Π₆⁶ ring');
+    results.push({
+      name: '回归测试 #237：聚合物 SRU 全链路（目录/Rust/寡聚/反应/高聚物固相/苯环芳香）',
+      ok: true,
+      detail: `PE=${peMeta.displayFormula} MW=${peMeta.repeatUnitMw} | 3mer=C6 | HCl=inert | O2=2nCO2 | PS_arom=${psPi.aromaticRings.length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #237：聚合物 SRU 全链路（目录/Rust/寡聚/反应/高聚物固相/苯环芳香）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #238：首批静态数据迁出 src/kernel/ 至 src/data/ 与架构棘轮收紧 =====
+  try {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const moved = [
+      'substanceEncyclopedia.ts',
+      'reactionKnowledgeBase.ts',
+      'periodicTableData.ts',
+      'speciesRegistry.ts',
+      'catalystRegistry.ts',
+      'reactionNameRegistry.ts',
+      'mechanismVisualAtlas.ts',
+      'templateLibrary.ts',
+    ];
+    for (const f of moved) {
+      if (fs.existsSync(path.resolve(process.cwd(), 'src/kernel', f))) {
+        throw new Error(`Static data module must NOT remain in src/kernel/: ${f}`);
+      }
+      if (!fs.existsSync(path.resolve(process.cwd(), 'src/data', f))) {
+        throw new Error(`Static data module missing in src/data/: ${f}`);
+      }
+    }
+    const guardSrc = fs.readFileSync(path.resolve(process.cwd(), 'scripts/audit-architecture-guards.mjs'), 'utf8');
+    const m = /TS_KERNEL_LINE_CEILING\s*=\s*(\d+)/.exec(guardSrc);
+    if (!m || Number(m[1]) > 67000) {
+      throw new Error(`Expected tightened TS_KERNEL_LINE_CEILING <= 67000, got ${m?.[1]}`);
+    }
+    results.push({
+      name: '回归测试 #238：8 个静态数据表迁至 src/data/ 且 TS 棘轮上限显著下降',
+      ok: true,
+      detail: `moved=${moved.length}/8 | ceiling=${m[1]}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #238：8 个静态数据表迁至 src/data/ 且 TS 棘轮上限显著下降',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

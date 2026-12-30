@@ -87,6 +87,22 @@ impl AtomNode {
             explicit_zero_h: None,
         }
     }
+
+    /// Polymer SRU crossing-bond anchor (`*`, `*:1`, etc.) stored as `atomic_num == 0`
+    /// with `r_group_label` starting with `*`. Distinct from unbonded subatomic particles.
+    pub fn is_polymer_anchor(&self) -> bool {
+        self.atomic_num == 0
+            && self
+                .r_group_label
+                .as_deref()
+                .map(|s| s.trim_start().starts_with('*'))
+                .unwrap_or(false)
+    }
+
+    /// Subatomic particle pseudo-atom (`e⁻`, `p⁺`, `n`, `γ`, `νₑ`, etc.).
+    pub fn is_subatomic_particle(&self) -> bool {
+        self.atomic_num == 0 && !self.is_polymer_anchor()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,6 +157,11 @@ impl ChemGraph {
             stereo: StereoLayer::default(),
             coordination: CoordinationLayer::default(),
         }
+    }
+
+    /// True when the graph represents a polymer SRU containing at least 2 `*` crossing anchors.
+    pub fn is_polymer(&self) -> bool {
+        self.atoms.iter().filter(|a| a.is_polymer_anchor()).count() >= 2
     }
 
     /// 构建扁平 CSR 拓扑视图（单次 O(V + E) 扫描，供下游环感知/描述符/CIP/指纹复用）

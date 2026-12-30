@@ -1148,7 +1148,8 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
   };
 
   for (const a of graph.atoms) {
-    const sym = elementByNum(a.atomic_num).symbol.padEnd(3, ' ');
+    const isAnchor = a.atomic_num <= 0 && Boolean(a.r_group_label?.trimStart().startsWith('*'));
+    const sym = (isAnchor ? '*' : elementByNum(a.atomic_num).symbol).padEnd(3, ' ');
     const x = a.pos_3d ? a.pos_3d[0] : (a.pos_2d[0] - 300) / 46;
     const y = a.pos_3d ? a.pos_3d[1] : -(a.pos_2d[1] - 240) / 46;
     const z = a.pos_3d ? a.pos_3d[2] : 0;
@@ -1251,16 +1252,18 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
     const z = parseFloat(line.slice(20, 30).trim()) || 0;
     const sym = line.slice(31, 34).trim() || 'C';
     const valenceCode = parseInt(line.slice(48, 51).trim(), 10) || 0;
-    const meta = elementBySymbol(sym);
+    const isWildcard = sym === '*' || sym === 'A' || sym === 'R#';
+    const meta = isWildcard ? null : elementBySymbol(sym);
     raw.atoms.push({
       id: i + 1,
-      atomic_num: meta ? meta.atomic_num : 6,
+      atomic_num: isWildcard ? 0 : meta ? meta.atomic_num : 6,
       formal_charge: 0,
       lone_pairs: 0,
       radical_electrons: 0,
       implicit_h: 0,
       pos_2d: [Math.round((300 + x * 46) * 10) / 10, Math.round((240 - y * 46) * 10) / 10],
       pos_3d: Math.abs(z) > 1e-4 ? [x, y, z] : null,
+      ...(isWildcard ? { r_group_label: '*', explicit_zero_h: true } : {}),
       ...(valenceCode === 15 ? { explicit_zero_h: true } : {}),
     });
   }

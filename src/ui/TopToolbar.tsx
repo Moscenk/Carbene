@@ -64,7 +64,7 @@ import {
   searchLocalSubstances,
   searchSqliteSubstances,
   type SubstanceEntryWithSource,
-} from '../kernel/substanceEncyclopedia';
+} from '../data/substanceEncyclopedia';
 import { CarbeneLogo } from './CarbeneLogo';
 import {
   favoriteSubstanceKey,

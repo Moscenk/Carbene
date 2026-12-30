@@ -11,11 +11,11 @@ import {
   type KbSqliteStats,
   type KbTierSearchMode,
   type SqliteSubstanceRow,
-} from './kernelBridge';
-import { isStrictElementalSubstance } from './substanceTaxonomy';
-import type { MediumState } from './types';
+} from '../kernel/kernelBridge';
+import { isStrictElementalSubstance } from '../kernel/substanceTaxonomy';
+import type { MediumState } from '../kernel/types';
 import { searchSpeciesRegistry } from './speciesRegistry';
-import { PERIODIC_ELEMENTAL_SUBSTANCES, WATER_SOLVENT_ENTRY } from '../data/periodicElementSubstances';
+import { PERIODIC_ELEMENTAL_SUBSTANCES, WATER_SOLVENT_ENTRY } from './periodicElementSubstances';
 
 export type SubstanceCategory =
   | '溶剂'
@@ -43,6 +43,10 @@ export interface SubstanceEntry {
   density: string;
   pka?: string;
   solubility: string;
+  structureKind?: string;
+  formulaUnit?: string;
+  phaseAtSTP?: string;
+  allotrope?: string;
   ghsHazards: string[];
   safetyTips: string;
   typicalUses: string;
@@ -3098,7 +3102,7 @@ export function searchLocalSubstances(
     source: customIds && customIds.has(s.id) ? ('custom' as const) : ('builtin' as const),
     tier: 0,
   }));
-  const allowAllotrope = !category || category === 'all' || category === '单质';
+  const allowAllotrope = !category || category === 'all' || category === '单质' || category === '有机原料';
   if (!allowAllotrope || !query.trim()) return base;
   const speciesEntries: SubstanceEntryWithSource[] = searchSpeciesRegistry(query).map((sp) => ({
     id: `species:${sp.speciesId}`,
@@ -3106,7 +3110,7 @@ export function searchLocalSubstances(
     nameEn: sp.nameEn,
     aliases: [...sp.aliases, ...(sp.casAliases ?? [])],
     cas: sp.casPrimary ?? '',
-    category: '单质',
+    category: sp.structureKind === 'polymer' ? '有机原料' : '单质',
     formula: sp.formulaDisplay,
     mw: sp.mw,
     smiles: sp.smiles,
@@ -3114,6 +3118,10 @@ export function searchLocalSubstances(
     bpC: sp.bpC !== undefined && sp.bpC !== null ? `${sp.bpC} °C` : '—',
     density: '—',
     solubility: '—',
+    structureKind: sp.structureKind,
+    formulaUnit: sp.formulaUnit,
+    phaseAtSTP: sp.phaseAtSTP,
+    allotrope: sp.allotrope,
     ghsHazards: [],
     safetyTips: sp.notes || '同素异形体/晶型条目（Carbene Species Registry）；结构类型与相态按物种记录区分。',
     typicalUses: sp.typicalUses || '同素异形体/晶型物种条目。',

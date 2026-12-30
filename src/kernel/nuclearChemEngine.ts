@@ -11,7 +11,7 @@
  */
 
 import { elementByNum } from './localKernel';
-import { PERIODIC_ELEMENTS } from './periodicTableData';
+import { PERIODIC_ELEMENTS } from '../data/periodicTableData';
 import type { AtomNode, CanvasNode, ChemGraph, ReactionEdge } from './types';
 
 const ELEMENT_EN_BY_Z = new Map<number, string>(

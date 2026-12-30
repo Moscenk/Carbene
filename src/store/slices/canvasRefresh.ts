@@ -8,7 +8,7 @@
  * 4. Preserves existing `sdf_3d` and optimization cache fingerprints when topology is unchanged.
  */
 import type { CanvasDocument, CanvasNode, ChemGraph, ReactionEdge } from '../../kernel/types';
-import { computeSummary } from '../../kernel/localKernel';
+import { computeSummary, isPolymerGraph } from '../../kernel/localKernel';
 import {
   sanitizeNodeSpinLabel,
   stripFormulaSuffixFromTitle,
@@ -373,7 +373,11 @@ export async function executeRefreshAllCanvasCards(deps: RefreshCardsDeps): Prom
       let nextInchiKey = node.inchikey;
       let offlineSource: string | undefined;
 
-      try {
+      const isPolyRefresh =
+        node.structure_kind === 'polymer' || isPolymerGraph(analyzedGraph);
+      if (isPolyRefresh) {
+        if (node.title.trim()) nextTitle = node.title.trim();
+      } else try {
         const offlineHit = await deps.resolveStructureName(analyzedGraph, { allowOnline: false });
         offlineSource = offlineHit.source;
         const hitValid =

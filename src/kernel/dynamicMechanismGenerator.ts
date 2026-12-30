@@ -4,7 +4,7 @@ import type {
   MechVisualStep,
   VisualAtom,
   VisualBond,
-} from './mechanismVisualAtlas';
+} from '../data/mechanismVisualAtlas';
 import type { ChemGraph } from './types';
 
 function toSubscriptDigits(n: number): string {

@@ -29,6 +29,7 @@ struct ParsedAtom {
     /// 记录按 SMILES 出现顺序连接的邻居占位符（用于精确四面体手性奇偶性判定）
     /// `u32::MAX` 代表该位置是方括号内联氢（如 `[C@@H]`）
     order_slots: Vec<u32>,
+    r_group_label: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -237,15 +238,16 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
                 i = end + 1;
             }
             b'*' => {
-                // 通配原子，暂映射为虚拟碳（atomic_num = 0 或 6，为兼容元素表映射为 6）
+                // Polymer SRU / attachment wildcard (`*`): atomic_num = 0, r_group_label = "*"
                 let mut atom = ParsedAtom {
-                    atomic_num: 6,
+                    atomic_num: 0,
                     formal_charge: 0,
                     explicit_h: Some(0),
                     is_aromatic: false,
                     chiral: None,
                     isotope: None,
                     order_slots: Vec::new(),
+                    r_group_label: Some("*".to_string()),
                 };
                 let new_idx = parsed_atoms.len();
                 let new_id = (new_idx + 1) as u32;
@@ -279,6 +281,7 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
                     chiral: None,
                     isotope: None,
                     order_slots: Vec::new(),
+                    r_group_label: None,
                 };
                 let new_idx = parsed_atoms.len();
                 let new_id = (new_idx + 1) as u32;
@@ -328,6 +331,12 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
         if let Some(eh) = pa.explicit_h {
             node.implicit_h = eh;
         }
+        if let Some(ref rg) = pa.r_group_label {
+            node.r_group_label = Some(rg.clone());
+            if rg.starts_with('*') {
+                node.explicit_zero_h = Some(true);
+            }
+        }
         graph.atoms.push(node);
     }
 
@@ -347,6 +356,12 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
     for (idx, (node, pa)) in graph.atoms.iter_mut().zip(parsed_atoms.iter()).enumerate() {
         let elem = element_by_num(node.atomic_num);
         let explicit_sum = topo.bond_order_sum[idx];
+
+        if node.atomic_num == 0 {
+            node.implicit_h = 0;
+            node.lone_pairs = 0;
+            continue;
+        }
 
         let imp_h = if let Some(eh) = pa.explicit_h {
             eh
@@ -603,7 +618,12 @@ fn parse_bracket_atom(inner: &str) -> Result<ParsedAtom, String> {
         }
     }
 
-    // 6. 可选原子映射号 :class（忽略）
+    // 6. 可选原子映射号 :class（对 `*` 保留 r_group_label）
+    let r_group_label = if sym == "*" {
+        Some("*".to_string())
+    } else {
+        None
+    };
     Ok(ParsedAtom {
         atomic_num,
         formal_charge,
@@ -612,12 +632,13 @@ fn parse_bracket_atom(inner: &str) -> Result<ParsedAtom, String> {
         chiral,
         isotope,
         order_slots: Vec::new(),
+        r_group_label,
     })
 }
 
 fn symbol_to_atomic_num(sym: &str) -> Option<u8> {
     match sym {
-        "*" => Some(6),
+        "*" => Some(0),
         "b" => Some(5),
         "c" => Some(6),
         "n" => Some(7),
@@ -1007,6 +1028,10 @@ fn emit_smiles_dfs(
 }
 
 fn emit_atom_token(atom: &AtomNode, is_arom: bool, buf: &mut String) {
+    if atom.is_polymer_anchor() {
+        buf.push('*');
+        return;
+    }
     let elem = element_by_num(atom.atomic_num);
     let is_organic_subset = matches!(atom.atomic_num, 5 | 6 | 7 | 8 | 9 | 15 | 16 | 17 | 35 | 53);
     let needs_bracket = !is_organic_subset

@@ -274,9 +274,10 @@ export const DockSlotContainer: React.FC<DockSlotContainerProps> = ({
         const otherEntry = layout.slots[otherRightSlot];
         const otherOpen = otherEntry.open && otherEntry.mode === 'docked' && getInSlotTabs(layout, otherRightSlot).length > 0;
         const otherSize = otherOpen ? otherEntry.dockedSize ?? (DEFAULT_SLOT_DOCKED_SIZE[otherRightSlot] ?? 251) : 0;
+        const responsiveCanvasFloor = Math.min(300, Math.round(window.innerWidth * 0.35));
         const maxAllowed = Math.max(
           limits.min,
-          Math.min(limits.max, window.innerWidth - otherSize - layout.canvasMinWidthPx)
+          Math.min(limits.max, window.innerWidth - otherSize - responsiveCanvasFloor)
         );
         const next = Math.max(limits.min, Math.min(maxAllowed, Math.round(startSize - (ev.clientX - startX))));
         setSlotDockedSize(slot, next);

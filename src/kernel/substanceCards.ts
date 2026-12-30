@@ -6,7 +6,7 @@
  * 其余数万条词条依据熔沸点/分类/GHS/SMILES 自动推导，确保全库零空白。
  */
 
-import type { SubstanceEntry } from './substanceEncyclopedia';
+import type { SubstanceEntry } from '../data/substanceEncyclopedia';
 import rawCuratedDualCards from '../data/substance_cards.json';
 
 export type MacroContainerKind = 'beaker' | 'reagent_bottle' | 'amber_bottle' | 'jar' | 'cylinder';

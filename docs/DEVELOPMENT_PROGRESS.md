@@ -1,6 +1,6 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-30 | 当前版本：**`v1.6.0`** | 回归测试：**`235 / 235 PASS`** | Rust `chem-core` 单测：**`113 / 113 PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `LICENSE_AUDIT: PASS`（0 GPL/AGPL/NC/SA） | `SECURITY.md` & 单一事实源架构护栏通过
+> 更新时间：2026-12-30 | 当前版本：**`v1.6.0`** | 回归测试：**`238 / 238 PASS`** | Rust `chem-core` 单测：**`115 / 115 PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `LICENSE_AUDIT: PASS`（0 GPL/AGPL/NC/SA） | `SECURITY.md` & 单一事实源架构护栏通过
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`，合规扫描见 `docs/LICENSE_COMPLIANCE_AUDIT.md`。
 
 ---
@@ -24,6 +24,10 @@
   - `cardNaming.ts` 保持常用名 `高锰酸钾` 居主标题、`灰锰氧` 居副标题；`substanceEncyclopedia.ts` 新增 `四(4-氨基苯基)卟啉 (TAPP)` 与 `[18]轮烯`，并修复 `银氨溶液` 水相 `(aq)` 与 `QuickAddSubstanceModal` 透传 `speciesMeta` 补齐副标题；移除画布重复悬浮工具条并将「宏观实验」合并入顶置 `cb-selection-bar`；`ThemeModal` 合并中间体/过渡态色块，`semWarning` 改为柠檬黄（`#CA8A04` / `#FDE047`）、`semKinetics` 改为青色（`#0891B2` / `#22D3EE`）；
   - `crates/chem-core/src/speciation.rs` 新增拓扑级 `open_cyclic_hemiacetal`（经 WASM 暴露），`mixtureEngine.ts` 支持环状 D-葡萄糖等还原糖开环并严格按 2e 银镜反应配平（`[1,2] -> [1,2,3,1]`，自动推断水相介质，拒绝甲基糖苷），`stage2Verification.ts` 将 GraphEdit 质子转移候选路由至 `pKa-Eq`（消除气相 `Benson-GA-Est` `+405.7 kJ/mol` 误否决）；
   - 落实高危反应「只警告、严禁拦截推演」铁律（写入 `AGENTS.md`）：`mixtureEngine.ts` 移除食人鱼洗液 + 有机物与王水自发分解的 `stage1Blocked` 拦截，改为输出严格守恒的氧化矿化/分解产物（`CO₂↑ + H₂O + H₂SO₄` / `NOCl↑ + Cl₂↑ + H₂O`）并附加高危 `safetyWarning`；`propertyReactivityEngine.ts::recommendOptimalSolvent` 禁止对强氧化性无机酸/过氧化物混液推荐 DCM 或任何有机溶剂（固定为 `neat` 自身酸/水相）。
+- **设置中心色彩与内容重构 + 聚合物 SRU 全链路（`crates/chem-core/src/polymer.rs`）+ 首批 TS→Rust 瘦身（`v1.6.0` 覆盖）**：
+  - **设置中心（`ThemeModal.tsx`）**：严格执行「红左蓝右、零黑色按钮」分层（仅顶部标题齿轮图标与左侧 6 大分类激活页签使用主题强调红 `cb-major-active`，右侧全部按钮、分段开关与小节图标统一使用蓝色 `cb-block-active` / `cb-text-accent`）；移除未启用的「画布最小保护宽度（360/420/520px）」并改为响应式下限；补齐点阵背景开关、新增卡片自动优化开关、聚合物聚合度符号（`n/m/x`）与 3D 寡聚链长（`3/6/9`）、新反应默认温度与溶剂（全部持久化、导出导入、重置与跨栏搜索）；
+  - **聚合物端到端（`polymer.rs` + WASM + 2D/3D/UI/反应）**：修复 SMILES `*`/`[*]` 与 V2000 `*`/`A`/`R#` 锚点解析导出（不再误映为碳 `C`，亦不触发亚原子粒子逻辑）；内置 9 种聚合物真实 SRU（修正聚乙烯 `*CC*` 等 6 种，新增 `PET`、`尼龙-6,6`、`PVA`）；2D 实现 IUPAC GR-7 交叉键方括号（`—[—CH₂—CH₂—]ₙ—`）并保持聚苯乙烯 `Π₆⁶` 芳香环；卡片底栏显示 `(C₂H₄)ₙ`、`MW / 单元` 与 `(s) 高聚物`；3D 自动展开为 `3/6/9` 聚体寡聚链；接入纯 Rust 6 通道通用聚合物反应评估（氧化矿化、聚酯/聚酰胺水解、PVC 脱 HCl、侧链取代/酯化、聚烯烃/PTFE 惰性、烯烃加聚）；
+  - **首批架构瘦身**：将 8 个纯静态数据表（`substanceEncyclopedia.ts`、`reactionKnowledgeBase.ts`、`periodicTableData.ts`、`speciesRegistry.ts`、`catalystRegistry.ts`、`reactionNameRegistry.ts`、`mechanismVisualAtlas.ts`、`templateLibrary.ts`，6,706 行）迁出 `src/kernel/` 至 `src/data/`，棘轮上限由 `72,550` 收紧至 `66,500`（`TS=66,241 | Rust=38,423 | ratio=1.72:1`）。
 
 ### 0d. `v1.5.2` Phase A 架构瘦身、单一事实源 GEM 统一、BINAP 正多边形修复、刷新提速与 Web CI 全自动 WASM 同步
 - **BINAP 与孤立单环正多边形重建（`src/editor2d/geometry.ts`）**：新增 `regularizeMonocyclicRings2D()`（针对与其他 3–8 元环零共享顶点的畸变单环执行等边正多边形重建，单外环桥键 `-Ph` 自动沿外键对称对齐并刚性随动悬挂子图），同步将 `symmetrizePlanarFusedRings2D` 触发阈值自 `1.25` 收紧至 `1.08` 并优化管线顺序；BINAP 全部 8 个六元环由 OCL 原始 **`1.576×`** 畸变统一修复至 **`1.000–1.002×`** 且 **`0` 交叉**。

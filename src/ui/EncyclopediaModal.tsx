@@ -10,7 +10,7 @@ import {
   searchSqliteSubstances,
   subscribeSubstancesLoaded,
   type SubstanceEntryWithSource,
-} from '../kernel/substanceEncyclopedia';
+} from '../data/substanceEncyclopedia';
 import {
   computeDynamicSubcategories,
   isFilterEmpty,

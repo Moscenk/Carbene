@@ -6,10 +6,10 @@
  * 2. 同时提供分步弯箭头机理讲解、Eyring 竞争分支比 ΔG‡(T) 与同锅试剂安全红牌，直接内嵌于主画布反应边。
  */
 
-import { sanitizeChemGraphStereoLocal } from './chemSanitizer';
-import { analyzeGraphLocal, cloneGraph } from './localKernel';
-import { checkReagentCompatibility, type ReagentConflict } from './reagentSafety';
-import type { AtomNode, ChemGraph } from './types';
+import { sanitizeChemGraphStereoLocal } from '../kernel/chemSanitizer';
+import { analyzeGraphLocal, cloneGraph } from '../kernel/localKernel';
+import { checkReagentCompatibility, type ReagentConflict } from '../kernel/reagentSafety';
+import type { AtomNode, ChemGraph } from '../kernel/types';
 import {
   getExternalAndCustomReactionEntries,
   ensureExtendedReactionKbLoaded,
@@ -23,7 +23,7 @@ import {
   subscribeReactionKbLoaded,
   type SerializedReactionKbEntry,
   type SerializedReactionKbPack,
-} from './reactionKbLoader';
+} from '../kernel/reactionKbLoader';
 
 export {
   ensureExtendedReactionKbLoaded,

@@ -29,8 +29,8 @@ const ghsAnomalies = [];
 const fakeOxideRe = /O=\[(Fe|Al|Cr|Mn|Cu|Zn|Ni|Co|Ti|Pb|Sn|Mg|Ca|Ba|Na|K)\]/;
 const nonIupacParenRe = /^\(\d+\)[A-Za-z]/;
 
-// Also scan inline curated entries in src/kernel/substanceEncyclopedia.ts
-const encTs = fs.readFileSync(path.join(REPO, 'src', 'kernel', 'substanceEncyclopedia.ts'), 'utf8');
+// Also scan inline curated entries in src/data/substanceEncyclopedia.ts
+const encTs = fs.readFileSync(path.join(REPO, 'src', 'data', 'substanceEncyclopedia.ts'), 'utf8');
 for (const m of encTs.matchAll(/id:\s*'([^']+)'[\s\S]{0,420}?smiles:\s*'([^']+)'/g)) {
   const [, id, smi] = m;
   totalSubstances++;

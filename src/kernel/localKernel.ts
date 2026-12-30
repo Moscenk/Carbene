@@ -287,6 +287,28 @@ export function cloneGraph(graph: ChemGraph): ChemGraph {
   };
 }
 
+export function isPolymerAnchorAtom(atom: AtomNode | undefined | null): boolean {
+  if (!atom) return false;
+  return atom.atomic_num <= 0 && Boolean(atom.r_group_label?.trimStart().startsWith('*'));
+}
+
+export function isSubatomicParticleAtom(atom: AtomNode | undefined | null): boolean {
+  if (!atom) return false;
+  return atom.atomic_num <= 0 && !isPolymerAnchorAtom(atom);
+}
+
+export function isPolymerGraph(graph: ChemGraph | undefined | null): boolean {
+  if (!graph || !Array.isArray(graph.atoms)) return false;
+  let anchors = 0;
+  for (const a of graph.atoms) {
+    if (isPolymerAnchorAtom(a)) {
+      anchors++;
+      if (anchors >= 2) return true;
+    }
+  }
+  return false;
+}
+
 export function perceiveImplicitHAndLonePairs(graph: ChemGraph): void {
   for (const atom of graph.atoms) {
     // 核粒子/占位伪原子（atomic_num <= 0）不参与化学隐式氢与孤对电子推算
@@ -573,6 +595,7 @@ export function computeSummary(graph: ChemGraph): GraphSummary {
   const hInfo = elementByNum(1);
 
   for (const atom of materialized.atoms) {
+    if (isPolymerAnchorAtom(atom)) continue;
     if (atom.atomic_num <= 0) {
       const pLabel =
         (atom.r_group_label || atom.superatom_label || '').trim() ||

@@ -7,11 +7,12 @@ import {
   verifyIupacNameAgainstGraph,
 } from '../kernel/iupacEngine';
 import { searchKbSqlite } from '../kernel/kernelBridge';
-import { computeSummary } from '../kernel/localKernel';
+import { computeSummary, isPolymerGraph } from '../kernel/localKernel';
+import { analyzePolymerSruWasmSync } from '../kernel/chemCoreWasm';
 import {
   ensureExtendedSubstancesLoaded,
   getAllSubstances,
-} from '../kernel/substanceEncyclopedia';
+} from '../data/substanceEncyclopedia';
 import type { ChemGraph } from '../kernel/types';
 import { LOCAL_MOLECULE_DICT } from './lookupService';
 
@@ -191,6 +192,15 @@ export function resolveStructureNameSync(
     cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
   }
 ): ResolvedStructureName {
+  if (isPolymerGraph(graph)) {
+    const pm = analyzePolymerSruWasmSync(graph);
+    const unitF = pm?.displayFormula ?? `(${computeSummary(graph).formula})ₙ`;
+    return {
+      nameZh: `聚合物 ${unitF}`,
+      nameEn: `polymer ${unitF}`,
+      source: 'iupac-rules',
+    };
+  }
   const sys = generateSystematicNameOffline(graph, opts);
   const formula = computeSummary(graph).formula;
   const l0 = getUserOverrideNameSync([sys.nameEn, formula]);
@@ -325,6 +335,15 @@ export async function resolveStructureName(
   const fallbackSys = generateSystematicNameOffline(graph, opts);
   if (graph.atoms.length === 0) {
     return { nameZh: '空结构', nameEn: 'Empty', source: 'iupac-rules' };
+  }
+  if (isPolymerGraph(graph)) {
+    const pm = analyzePolymerSruWasmSync(graph);
+    const unitF = pm?.displayFormula ?? `(${computeSummary(graph).formula})ₙ`;
+    return {
+      nameZh: `聚合物 ${unitF}`,
+      nameEn: `polymer ${unitF}`,
+      source: 'iupac-rules',
+    };
   }
 
   // 多组分图检测：若包含 >=2 个不相连的独立中性组分（例如在编辑器里同时画了环庚烷 + 棱柱烷二烯），

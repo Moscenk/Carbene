@@ -9,7 +9,7 @@ import { Molecule } from 'openchemlib';
 import { repairOclMacrocycleKekule } from '../services/oclMacrocycleRepair';
 import { analyzeGraphLocal, elementByNum } from './localKernel';
 import { buildNuclideCanvasNode } from './nuclearChemEngine';
-import { PERIODIC_ELEMENTS } from './periodicTableData';
+import { PERIODIC_ELEMENTS } from '../data/periodicTableData';
 import type { CanvasNode, ChemGraph, ReactionEdge } from './types';
 
 function buildGraphFromSmilesSync(smiles: string, id: string): ChemGraph {

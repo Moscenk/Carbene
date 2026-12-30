@@ -117,9 +117,9 @@ import {
   type SolventRecommendation,
 } from '../kernel/propertyReactivityEngine';
 import { runStage2ReactionVerification } from '../kernel/stage2Verification';
-import { partitionCatalystsContextual } from '../kernel/catalystRegistry';
+import { partitionCatalystsContextual } from '../data/catalystRegistry';
 import { detectL0CascadeDecomposition, lcm } from '../kernel/cascadeDecomposition';
-import type { SpeciesCardMeta } from '../kernel/speciesRegistry';
+import type { SpeciesCardMeta } from '../data/speciesRegistry';
 import { splitMultiComponentSmilesIntoSpecies } from '../kernel/reactionConsensus';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
@@ -136,7 +136,7 @@ import {
   type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
 } from '../editor2d/geometry';
-import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
+import { resolveCanonicalReactionName } from '../data/reactionNameRegistry';
 import {
   alignGraph2DKabsch,
   createEditorSessionSnapshot,
@@ -246,7 +246,18 @@ import {
   type ManualOptEngineId,
   type NodeOptimizationStatus,
 } from '../kernel/computeEngineScheduler';
-import { analyzeGraphLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
+import {
+  analyzeGraphLocal,
+  cloneGraph,
+  computeSummary,
+  isPolymerAnchorAtom,
+  isPolymerGraph,
+  isSubatomicParticleAtom,
+} from '../kernel/localKernel';
+import {
+  analyzePolymerSruWasmSync,
+  expandPolymerToOligomerWasmSync,
+} from '../kernel/chemCoreWasm';
 import { runWebLiteXtbEstimate } from '../kernel/webLiteChemEngine';
 import type { MultiStepRetroRoute, RetrosynthesisDisconnection } from '../kernel/retrosynthesisEngine';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
@@ -715,6 +726,11 @@ export interface WorkspaceState {
   canvasMinWidthPx: number;
   autoComputeDeltaG: boolean;
   isomerBatchSize: 50 | 100 | 200;
+  showCanvasDotGrid: boolean;
+  polymerDegreeSymbol: 'n' | 'm' | 'x';
+  polymerOligomerUnits: 3 | 6 | 9;
+  defaultReactionTempC: number;
+  defaultReactionSolvent: string;
   draggingFloatWidgetId: WorkspaceWidgetId | null;
   showExportModal: boolean;
   showEnginesModal: boolean;
@@ -1109,6 +1125,11 @@ export interface WorkspaceState {
   setCanvasMinWidthPx: (px: number) => void;
   setAutoComputeDeltaG: (enabled: boolean) => void;
   setIsomerBatchSize: (size: 50 | 100 | 200) => void;
+  setShowCanvasDotGrid: (show: boolean) => void;
+  setPolymerDegreeSymbol: (sym: 'n' | 'm' | 'x') => void;
+  setPolymerOligomerUnits: (units: 3 | 6 | 9) => void;
+  setDefaultReactionTempC: (tempC: number) => void;
+  setDefaultReactionSolvent: (solvent: string) => void;
   resetWorkspaceLayout: () => void;
   setDraggingFloatWidgetId: (id: WorkspaceWidgetId | null) => void;
   setShowExportModal: (open: boolean) => void;
@@ -1645,6 +1666,11 @@ interface PersistedExtPrefs {
   defaultExportBg?: 'transparent' | 'white' | 'theme';
   renderStyle3D?: RenderStyle3D;
   viewer3dLowPower?: boolean;
+  showCanvasDotGrid?: boolean;
+  polymerDegreeSymbol?: 'n' | 'm' | 'x';
+  polymerOligomerUnits?: 3 | 6 | 9;
+  defaultReactionTempC?: number;
+  defaultReactionSolvent?: string;
 }
 
 const initialExtPrefs: PersistedExtPrefs = (() => {
@@ -2158,6 +2184,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   canvasMinWidthPx: initialWorkspaceLayout.canvasMinWidthPx,
   autoComputeDeltaG: initialWorkspaceLayout.autoComputeDeltaG,
   isomerBatchSize: loadIsomerBatchSizePref(),
+  showCanvasDotGrid: initialExtPrefs.showCanvasDotGrid ?? true,
+  polymerDegreeSymbol:
+    initialExtPrefs.polymerDegreeSymbol === 'm' || initialExtPrefs.polymerDegreeSymbol === 'x'
+      ? initialExtPrefs.polymerDegreeSymbol
+      : 'n',
+  polymerOligomerUnits:
+    initialExtPrefs.polymerOligomerUnits === 3 || initialExtPrefs.polymerOligomerUnits === 9
+      ? initialExtPrefs.polymerOligomerUnits
+      : 6,
+  defaultReactionTempC:
+    typeof initialExtPrefs.defaultReactionTempC === 'number' && Number.isFinite(initialExtPrefs.defaultReactionTempC)
+      ? initialExtPrefs.defaultReactionTempC
+      : 25,
+  defaultReactionSolvent:
+    typeof initialExtPrefs.defaultReactionSolvent === 'string' && initialExtPrefs.defaultReactionSolvent.trim()
+      ? initialExtPrefs.defaultReactionSolvent
+      : 'neat',
   draggingFloatWidgetId: null,
   showExportModal: false,
   showEnginesModal: false,
@@ -7401,6 +7444,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     st.setDefaultExportBg('white');
     st.setRenderStyle3D('ball-stick');
     st.setViewer3dLowPower(false);
+    st.setShowCanvasDotGrid(true);
+    st.setPolymerDegreeSymbol('n');
+    st.setPolymerOligomerUnits(6);
+    st.setDefaultReactionTempC(25);
+    st.setDefaultReactionSolvent('neat');
     st.setNetworkProxyMode('system');
     st.setNetworkProxyUrl('');
     st.setModelMirrorMode('auto');
@@ -7977,6 +8025,30 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     } catch {}
     set({ isomerBatchSize: safe });
   },
+  setShowCanvasDotGrid: (show) => {
+    saveExtPrefsPatch({ showCanvasDotGrid: show });
+    set({ showCanvasDotGrid: show });
+  },
+  setPolymerDegreeSymbol: (sym) => {
+    const safe: 'n' | 'm' | 'x' = sym === 'm' || sym === 'x' ? sym : 'n';
+    saveExtPrefsPatch({ polymerDegreeSymbol: safe });
+    set({ polymerDegreeSymbol: safe });
+  },
+  setPolymerOligomerUnits: (units) => {
+    const safe: 3 | 6 | 9 = units === 3 || units === 9 ? units : 6;
+    saveExtPrefsPatch({ polymerOligomerUnits: safe });
+    set({ polymerOligomerUnits: safe });
+  },
+  setDefaultReactionTempC: (tempC) => {
+    const safe = Number.isFinite(tempC) ? Math.max(-200, Math.min(2000, Math.round(tempC))) : 25;
+    saveExtPrefsPatch({ defaultReactionTempC: safe });
+    set({ defaultReactionTempC: safe });
+  },
+  setDefaultReactionSolvent: (solvent) => {
+    const safe = (solvent || 'neat').trim() || 'neat';
+    saveExtPrefsPatch({ defaultReactionSolvent: safe });
+    set({ defaultReactionSolvent: safe });
+  },
   resetWorkspaceLayout: () => {
     const st = get();
     const cur = st.workspaceLayout;
@@ -8512,6 +8584,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       defaultExportBg: s.defaultExportBg,
       renderStyle3D: s.renderStyle3D,
       viewer3dLowPower: s.viewer3dLowPower,
+      showCanvasDotGrid: s.showCanvasDotGrid,
+      polymerDegreeSymbol: s.polymerDegreeSymbol,
+      polymerOligomerUnits: s.polymerOligomerUnits,
+      defaultReactionTempC: s.defaultReactionTempC,
+      defaultReactionSolvent: s.defaultReactionSolvent,
       hydrogenDisplayMode: s.hydrogenDisplayMode,
       customAtomDisplay: s.customAtomDisplay,
       enabledSuperatoms: s.enabledSuperatoms,
@@ -8693,6 +8770,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         parsed.defaultExportBg === 'theme'
       ) {
         st.setDefaultExportBg(parsed.defaultExportBg);
+      }
+      if (typeof parsed.showCanvasDotGrid === 'boolean') {
+        st.setShowCanvasDotGrid(parsed.showCanvasDotGrid);
+      }
+      if (parsed.polymerDegreeSymbol === 'n' || parsed.polymerDegreeSymbol === 'm' || parsed.polymerDegreeSymbol === 'x') {
+        st.setPolymerDegreeSymbol(parsed.polymerDegreeSymbol);
+      }
+      if (parsed.polymerOligomerUnits === 3 || parsed.polymerOligomerUnits === 6 || parsed.polymerOligomerUnits === 9) {
+        st.setPolymerOligomerUnits(parsed.polymerOligomerUnits);
+      }
+      if (typeof parsed.defaultReactionTempC === 'number' && Number.isFinite(parsed.defaultReactionTempC)) {
+        st.setDefaultReactionTempC(parsed.defaultReactionTempC);
+      }
+      if (typeof parsed.defaultReactionSolvent === 'string' && parsed.defaultReactionSolvent.trim()) {
+        st.setDefaultReactionSolvent(parsed.defaultReactionSolvent);
       }
       if (
         parsed.renderStyle3D === 'ball-stick' ||
@@ -10331,9 +10423,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
-    // 亚原子粒子（中微子 νₑ/ν̄ₑ、电子 e⁻、正电子 e⁺、γ 光子、中子 n、质子 p⁺，atomic_num <= 0）：
+    // 亚原子粒子（中微子 νₑ/ν̄ₑ、电子 e⁻、正电子 e⁺、γ 光子、中子 n、质子 p⁺）：
     // 绝不导出伪碳 V2000 或送入 OCL 加氢生成 3D（防止中微子连出 4 个 H 原子），由 Mol3DViewer 渲染专属独立粒子球。
-    if (target.graph.atoms.every((a) => a.atomic_num <= 0)) {
+    if (target.graph.atoms.every((a) => isSubatomicParticleAtom(a))) {
       set({
         active3DSdf: '',
         active3DTargetKey: null,
@@ -10344,8 +10436,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
-    // 若该节点已存在完整含氢 3D SDF（L3 GFN2-xTB / Web-UFF 持久化），直接展示最高精度构象
-    if (target.graph.sdf_3d && target.graph.sdf_3d.includes('V2000')) {
+    // 聚合物 SRU：自动在纯 Rust 内核中头尾展开为 capped n-聚体寡聚链（设置中可选 3/6/9 聚体）生成 3D 构象
+    let effective3DGraph = target.graph;
+    if (isPolymerGraph(target.graph)) {
+      const units = get().polymerOligomerUnits || 6;
+      const expanded = expandPolymerToOligomerWasmSync(target.graph, units);
+      if (expanded?.graph) {
+        effective3DGraph = expanded.graph;
+      }
+    }
+
+    // 若该节点已存在完整含氢 3D SDF（L3 GFN2-xTB / Web-UFF 持久化，且非聚合物 SRU），直接展示最高精度构象
+    if (effective3DGraph === target.graph && target.graph.sdf_3d && target.graph.sdf_3d.includes('V2000')) {
       set({
         active3DSdf: target.graph.sdf_3d,
         active3DTargetKey: targetKey,
@@ -10358,7 +10460,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     // 仅当无隐式氢（全显式原子或纯无机重原子）且全原子具备 pos_3d 时才直接导出 V2000，避免 3D 视图丢失隐式氢
     const hasImplicitH = target.graph.atoms.some((a) => a.implicit_h > 0);
-    if (!hasImplicitH && target.graph.atoms.every((a) => a.pos_3d !== null)) {
+    if (effective3DGraph === target.graph && !hasImplicitH && target.graph.atoms.every((a) => a.pos_3d !== null)) {
       set({
         active3DSdf: exportV2000Molfile(target.graph, target.title),
         active3DTargetKey: targetKey,
@@ -10371,7 +10473,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     set({ active3DSdf: '', active3DTargetKey: null, active3DSource: null, is3DLoading: true, active3DError: null });
     try {
-      const mol2d = exportV2000Molfile(target.graph, target.title);
+      const mol2d = exportV2000Molfile(effective3DGraph, target.title);
       const sdf3d = await molfileTo3DSdfWorker(mol2d);
       const latest = get();
       const latestKey = latest.inspectedIntermediate
@@ -10553,15 +10655,46 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const id = `node-${Date.now()}`;
     const analyzed = await analyzeGraph(graph, true);
     const importedGraph = cloneGraph(analyzed.graph);
-    applyCageLayoutToGraph(importedGraph);
+    const isPolyImport =
+      speciesMeta?.structureKind === 'polymer' || isPolymerGraph(importedGraph);
+    let polymerMetaAuto: ReturnType<typeof analyzePolymerSruWasmSync> = null;
+    if (isPolyImport) {
+      polymerMetaAuto = analyzePolymerSruWasmSync(importedGraph);
+      // 水平对齐两个 * 锚点，使 IUPAC GR-7 交叉键方括号左右对称展开
+      const anchors = importedGraph.atoms.filter((a) => isPolymerAnchorAtom(a));
+      if (anchors.length >= 2) {
+        const dx = anchors[1].pos_2d[0] - anchors[0].pos_2d[0];
+        const dy = anchors[1].pos_2d[1] - anchors[0].pos_2d[1];
+        if (Math.hypot(dx, dy) > 1e-3) {
+          const ang = -Math.atan2(dy, dx);
+          const cosA = Math.cos(ang);
+          const sinA = Math.sin(ang);
+          const cx = (anchors[0].pos_2d[0] + anchors[1].pos_2d[0]) * 0.5;
+          const cy = (anchors[0].pos_2d[1] + anchors[1].pos_2d[1]) * 0.5;
+          for (const a of importedGraph.atoms) {
+            const rx = a.pos_2d[0] - cx;
+            const ry = a.pos_2d[1] - cy;
+            a.pos_2d = [cx + rx * cosA - ry * sinA, cy + rx * sinA + ry * cosA];
+          }
+        }
+      }
+    } else {
+      applyCageLayoutToGraph(importedGraph);
+    }
     const sysImported = generateSystematicNameOffline(importedGraph);
     const hasZhTitle = /[\u4e00-\u9fff]/.test(title);
     const isRegistryOrRaw =
       isDatabaseRegistryId(title) || looksLikeRawSmilesOrFormula(title) || !title.trim();
     // 强制优先采用常用名/系统命名：若传入标题为 CAS 号、数据库编号、裸 SMILES/分子式或无中文名，自动解析规范名称
-    const needsNameResolution = isRegistryOrRaw || !hasZhTitle;
+    const needsNameResolution = !isPolyImport && (isRegistryOrRaw || !hasZhTitle);
     const speciesTitle = speciesMeta?.nameZh?.trim() || '';
-    let resolvedTitle = speciesTitle || (isRegistryOrRaw ? (sysImported.nameZh || title) : title);
+    let resolvedTitle =
+      speciesTitle ||
+      (isPolyImport && isRegistryOrRaw
+        ? `聚合物 ${polymerMetaAuto?.displayFormula ?? ''}`.trim()
+        : isRegistryOrRaw
+          ? (sysImported.nameZh || title)
+          : title);
     const formulaPlain = computeSummary(importedGraph).formula;
     let resolvedIupacEn =
       sysImported.nameEn &&
@@ -10636,13 +10769,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ? {
             species_id: speciesMeta.speciesId,
             allotrope: speciesMeta.allotrope,
-            structure_kind: speciesMeta.structureKind,
+            structure_kind: isPolyImport ? 'polymer' : speciesMeta.structureKind,
             cas: speciesMeta.cas,
-            formula_unit: speciesMeta.formulaUnit,
+            formula_unit:
+              speciesMeta.formulaUnit ?? (isPolyImport ? polymerMetaAuto?.displayFormula : undefined),
             thermo_key: speciesMeta.thermoKey,
-            phase_at_stp: speciesMeta.phaseAtSTP,
+            phase_at_stp: isPolyImport ? 's' : speciesMeta.phaseAtSTP,
           }
-        : {}),
+        : isPolyImport
+          ? {
+              structure_kind: 'polymer' as const,
+              formula_unit: polymerMetaAuto?.displayFormula,
+              phase_at_stp: 's' as const,
+            }
+          : {}),
     };
     const needFocusImported = (() => {
       if (!activeViewport) return true;

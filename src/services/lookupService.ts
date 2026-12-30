@@ -1,9 +1,9 @@
 import { buildNucleicFromSequence, buildPeptideFromSequence } from '../kernel/biopolymerEngine';
 import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
 import { searchKbSqlite } from '../kernel/kernelBridge';
-import { ensureExtendedSubstancesLoaded, getAllSubstances } from '../kernel/substanceEncyclopedia';
-import { getAllStructureTemplates } from '../kernel/templateLibrary';
-import { findSpeciesByQuery, speciesToCardMeta, type SpeciesCardMeta } from '../kernel/speciesRegistry';
+import { ensureExtendedSubstancesLoaded, getAllSubstances } from '../data/substanceEncyclopedia';
+import { getAllStructureTemplates } from '../data/templateLibrary';
+import { findSpeciesByQuery, speciesToCardMeta, type SpeciesCardMeta } from '../data/speciesRegistry';
 
 const UNICODE_SUB_MAP: Record<string, string> = {
   '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',

@@ -9,7 +9,7 @@
 import { computeMolecularAnnotation, formatCardFormulaSubscript } from './condensedFormula';
 import { isTauriRuntime, type AiToolCall, type AiToolDefinition } from './kernelBridge';
 import { computeSummary } from './localKernel';
-import { searchMechanismVisualAtlas } from './mechanismVisualAtlas';
+import { searchMechanismVisualAtlas } from '../data/mechanismVisualAtlas';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from './pkaMicrospeciesEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
@@ -17,7 +17,7 @@ import {
   ensureExtendedReactionKbLoaded,
   searchReactionKb,
   type ReactionCategory,
-} from './reactionKnowledgeBase';
+} from '../data/reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
 import { predictSpectroscopy } from './spectroscopyEngine';
 import {
@@ -27,9 +27,9 @@ import {
   searchLocalSubstances,
   searchSqliteSubstances,
   type SubstanceCategory,
-} from './substanceEncyclopedia';
+} from '../data/substanceEncyclopedia';
 import type { ChemGraph } from './types';
-import { findSpeciesByQuery, searchSpeciesRegistry } from './speciesRegistry';
+import { findSpeciesByQuery, searchSpeciesRegistry } from '../data/speciesRegistry';
 import { evaluateRedoxEvidence } from './redoxEvidence';
 
 export type ReadOnlyChemToolName =

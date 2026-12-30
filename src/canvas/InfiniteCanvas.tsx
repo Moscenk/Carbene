@@ -77,7 +77,7 @@ import {
   formatDistinctCommonName,
   formatIupacDisplaySuperscripts,
 } from '../services/structureNamingService';
-import { computeSummary } from '../kernel/localKernel';
+import { computeSummary, isPolymerGraph, isSubatomicParticleAtom } from '../kernel/localKernel';
 import { isEffectiveNuclearEdge, isPureNuclideOrParticleGraph } from '../kernel/nuclearChemEngine';
 import { formatCardFormulaSubscript, type CardFormulaMode } from '../kernel/condensedFormula';
 import { contractGraphForSuperatomsDisplay, detectSuperatomReportForDisplay } from '../editor2d/superatomDisplay';
@@ -108,12 +108,12 @@ import {
   inspectSolventReagentConflicts,
   recommendOptimalSolvent,
 } from '../kernel/propertyReactivityEngine';
-import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
-import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
+import { resolveCanonicalReactionName } from '../data/reactionNameRegistry';
+import { matchVisualMechanismForEdge } from '../data/mechanismVisualAtlas';
 import {
   ensureExtendedReactionKbLoaded,
   subscribeReactionKbLoaded,
-} from '../kernel/reactionKnowledgeBase';
+} from '../data/reactionKnowledgeBase';
 import type { CanvasNode, ChemGraph } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { QuickAddSubstanceModal } from '../ui/QuickAddSubstanceModal';
@@ -527,7 +527,8 @@ export const InfiniteCanvas: React.FC = () => {
   } | null>(null);
   const panZoomLatestRef = useRef({ pan: { x: 30, y: 20 }, zoom: 0.95 });
   const [isRefreshingCards, setIsRefreshingCards] = useState(false);
-  const [showCanvasGrid, setShowCanvasGrid] = useState(true);
+  const showCanvasGrid = useWorkspaceStore((s) => s.showCanvasDotGrid);
+  const setShowCanvasGrid = useWorkspaceStore((s) => s.setShowCanvasDotGrid);
   const [editingZoom, setEditingZoom] = useState(false);
   const [zoomDraft, setZoomDraft] = useState('95');
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -1151,7 +1152,7 @@ export const InfiniteCanvas: React.FC = () => {
           return;
         }
         if (lower === 'g') {
-          setShowCanvasGrid((prev) => !prev);
+          setShowCanvasGrid(!useWorkspaceStore.getState().showCanvasDotGrid);
           return;
         }
         if (lower === 'l') {
@@ -6281,7 +6282,15 @@ export const InfiniteCanvas: React.FC = () => {
                 {/* 底部理化摘要 + 实时温度/溶剂相态（瞬态中间体、过渡态与亚原子粒子不显示宏观相态估算值） */}
                 {(() => {
                   void physchemGnnVersion;
-                  const isSubatomicParticle = node.graph.atoms.some((a) => a.atomic_num <= 0);
+                  const isSubatomicParticle = node.graph.atoms.some((a) => isSubatomicParticleAtom(a));
+                  const isPolymerCard =
+                    node.structure_kind === 'polymer' || isPolymerGraph(node.graph);
+                  const polymerDegChar =
+                    useWorkspaceStore.getState().polymerDegreeSymbol === 'm'
+                      ? 'ₘ'
+                      : useWorkspaceStore.getState().polymerDegreeSymbol === 'x'
+                        ? 'ₓ'
+                        : 'ₙ';
                   const physState =
                     !isIntermediate && !isTs && !isSubatomicParticle && node.graph.atoms.length > 0
                       ? resolvePhysicalState(node.graph, sandboxConditions.tempK, sandboxConditions.solvent, node.title)
@@ -6313,10 +6322,14 @@ export const InfiniteCanvas: React.FC = () => {
                     if (saContracted.standaloneLabel) return { standaloneLabel: saContracted.standaloneLabel };
                     return { contractedGraph: saContracted.graph };
                   })();
-                  const formulaText =
-                    node.structure_kind === 'polymer' && node.formula_unit
-                      ? node.formula_unit
-                      : formatCardFormulaSubscript(node.graph, effectiveMode, saOverride) || '空';
+                  const formulaText = isPolymerCard
+                    ? (() => {
+                        const rawUnit = node.formula_unit
+                          ? node.formula_unit.replace(/[ₙₘₓ]$/, polymerDegChar)
+                          : `(${formatCardFormulaSubscript(node.graph, 'molecular')})${polymerDegChar}`;
+                        return rawUnit;
+                      })()
+                    : formatCardFormulaSubscript(node.graph, effectiveMode, saOverride) || '空';
                   const isFormulaExpanded = expandedFormulaNodeId === node.id;
                   return (
                     <div
@@ -6376,13 +6389,21 @@ export const InfiniteCanvas: React.FC = () => {
                           >
                             {physState.badge}{' '}
                             {nameDisplayLocale === 'en'
-                              ? (physState.sourceLabel === '实测值' ? 'Exp.' : physState.sourceLabel === '估算值' ? 'Est.' : physState.sourceLabel)
+                              ? (physState.sourceLabel === '实测值'
+                                ? 'Exp.'
+                                : physState.sourceLabel === '高聚物'
+                                  ? 'Polymer'
+                                  : physState.sourceLabel === '估算值'
+                                    ? 'Est.'
+                                    : physState.sourceLabel)
                               : physState.sourceLabel}
                           </span>
                         )}
                       </div>
                       {!isFormulaExpanded && cardShowMw && (
-                        <span className="shrink-0">MW {summary.mol_weight.toFixed(2)}</span>
+                        <span className="shrink-0">
+                          MW {summary.mol_weight.toFixed(2)}{isPolymerCard ? (nameDisplayLocale === 'en' ? ' / unit' : ' / 单元') : ''}
+                        </span>
                       )}
                       {isFormulaExpanded && (
                         <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/70 w-full font-sans">
@@ -6411,7 +6432,7 @@ export const InfiniteCanvas: React.FC = () => {
                           </div>
                           {cardShowMw && (
                             <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                              MW {summary.mol_weight.toFixed(2)}
+                              MW {summary.mol_weight.toFixed(2)}{isPolymerCard ? (nameDisplayLocale === 'en' ? ' / unit' : ' / 单元') : ''}
                             </span>
                           )}
                         </div>
@@ -8110,7 +8131,7 @@ export const InfiniteCanvas: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setShowCanvasGrid((v) => !v)}
+          onClick={() => setShowCanvasGrid(!showCanvasGrid)}
           className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center transition-colors"
           title={showCanvasGrid ? '隐藏背景网格（快捷键 G）' : '显示背景网格（快捷键 G）'}
         >

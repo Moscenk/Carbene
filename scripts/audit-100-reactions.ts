@@ -8,7 +8,7 @@ import {
   deduceUniverseSandboxReaction,
   type SandboxReactionConditions,
 } from '../src/kernel/universalReactionSandbox';
-import { CANONICAL_REACTION_NAMES } from '../src/kernel/reactionNameRegistry';
+import { CANONICAL_REACTION_NAMES } from '../src/data/reactionNameRegistry';
 import { resolvePhysicalState } from '../src/kernel/physicalStateEngine';
 import { evaluateContinuousEquilibrium } from '../src/kernel/phaseDiagramEngine';
 import type { CanvasNode, ChemGraph } from '../src/kernel/types';

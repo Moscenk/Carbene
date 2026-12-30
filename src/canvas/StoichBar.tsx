@@ -18,7 +18,7 @@ import {
   generateElnStoichCsv,
 } from '../kernel/elnExport';
 import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
-import { formatCatalystDisplayName } from '../kernel/catalystRegistry';
+import { formatCatalystDisplayName } from '../data/catalystRegistry';
 import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';

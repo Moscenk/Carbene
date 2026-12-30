@@ -251,12 +251,20 @@ export const ThemeModal: React.FC = () => {
   const setRememberLastWidgets = useWorkspaceStore((s) => s.setRememberLastWidgets);
   const startupLayoutPref = useWorkspaceStore((s) => s.startupLayoutPref);
   const setStartupLayoutPref = useWorkspaceStore((s) => s.setStartupLayoutPref);
-  const canvasMinWidthPx = useWorkspaceStore((s) => s.canvasMinWidthPx);
-  const setCanvasMinWidthPx = useWorkspaceStore((s) => s.setCanvasMinWidthPx);
   const autoComputeDeltaG = useWorkspaceStore((s) => s.autoComputeDeltaG);
   const setAutoComputeDeltaG = useWorkspaceStore((s) => s.setAutoComputeDeltaG);
   const isomerBatchSize = useWorkspaceStore((s) => s.isomerBatchSize);
   const setIsomerBatchSize = useWorkspaceStore((s) => s.setIsomerBatchSize);
+  const showCanvasDotGrid = useWorkspaceStore((s) => s.showCanvasDotGrid);
+  const setShowCanvasDotGrid = useWorkspaceStore((s) => s.setShowCanvasDotGrid);
+  const polymerDegreeSymbol = useWorkspaceStore((s) => s.polymerDegreeSymbol);
+  const setPolymerDegreeSymbol = useWorkspaceStore((s) => s.setPolymerDegreeSymbol);
+  const polymerOligomerUnits = useWorkspaceStore((s) => s.polymerOligomerUnits);
+  const setPolymerOligomerUnits = useWorkspaceStore((s) => s.setPolymerOligomerUnits);
+  const defaultReactionTempC = useWorkspaceStore((s) => s.defaultReactionTempC);
+  const setDefaultReactionTempC = useWorkspaceStore((s) => s.setDefaultReactionTempC);
+  const defaultReactionSolvent = useWorkspaceStore((s) => s.defaultReactionSolvent);
+  const setDefaultReactionSolvent = useWorkspaceStore((s) => s.setDefaultReactionSolvent);
   const resetWorkspaceLayout = useWorkspaceStore((s) => s.resetWorkspaceLayout);
   const rememberLastDisplay = useWorkspaceStore((s) => s.rememberLastDisplay);
   const setRememberLastDisplay = useWorkspaceStore((s) => s.setRememberLastDisplay);
@@ -376,6 +384,9 @@ export const ThemeModal: React.FC = () => {
     { id: 'stroke', tab: 'canvas', titleZh: '粗细倍率（键 / 离域弧 / 箭头 / 方括号）', titleEn: 'Line Thickness Scale', keywords: 'stroke width thickness bold 粗细 线宽 倍率' },
     { id: 'halflife', tab: 'canvas', titleZh: '反应动力学观察窗（半衰期阈值）', titleEn: 'Reaction Half-Life Threshold', keywords: 'half life barrier kinetics 半衰期 能垒 动力学 阈值' },
     { id: 'isomer-batch', tab: 'canvas', titleZh: '构造异构枚举分批数量（50 / 100 / 200）', titleEn: 'Isomer Enumeration Batch Size', keywords: 'isomer batch 50 100 200 异构 分批' },
+    { id: 'dot-grid', tab: 'canvas', titleZh: '画布点阵背景与新增卡片自动优化', titleEn: 'Canvas Dot Grid & Auto-Optimize New Cards', keywords: 'grid dot auto optimize 网格 点阵 自动优化' },
+    { id: 'polymer-display', tab: 'canvas', titleZh: '聚合物聚合度下标与 3D 寡聚链长', titleEn: 'Polymer Degree Symbol & 3D Oligomer Length', keywords: 'polymer sru oligomer n m x 聚合物 寡聚 高聚物' },
+    { id: 'default-rxn-cond', tab: 'compute', titleZh: '新反应默认温度与溶剂', titleEn: 'Default Reaction Temperature & Solvent', keywords: 'temperature solvent default neat water 默认 温度 溶剂' },
     { id: 'reagent-feed', tab: 'canvas', titleZh: '左侧原料汇总与分流线', titleEn: 'Reactant Feed Lines', keywords: 'feed line reagent 原料 分流 汇总' },
     { id: 'status-dur', tab: 'canvas', titleZh: '状态指示灯停留时长', titleEn: 'Status Light Duration', keywords: 'status light duration 指示灯 时长' },
     { id: 'units', tab: 'units', titleZh: '单位制（温度 / 压强 / 物质的量 / 质量 / 能量）', titleEn: 'Units (Temp / Pressure / Energy)', keywords: 'unit celsius kelvin atm bar kcal kj 单位 温度 压强 能量' },
@@ -574,7 +585,7 @@ export const ThemeModal: React.FC = () => {
       >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 shrink-0">
-            <Settings className="w-4 h-4 cb-text-accent" />
+            <Settings className="w-4 h-4 cb-text-danger" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">{isEn ? 'Settings' : '设置'}</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
               v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.0'}
@@ -644,7 +655,7 @@ export const ThemeModal: React.FC = () => {
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex items-center gap-2 px-2.5 py-2 text-xs whitespace-nowrap shrink-0 text-left transition-colors ${
                     active
-                      ? 'cb-block-active font-semibold'
+                      ? 'cb-major-active font-semibold'
                       : 'cb-btn-ghost text-slate-300'
                   }`}
                 >
@@ -1073,7 +1084,7 @@ export const ThemeModal: React.FC = () => {
                       onClick={() => setCardFormulaMode(val)}
                       title={tip}
                       className={`px-2 py-1.5 text-xs text-center ${
-                        cardFormulaMode === val ? 'cb-seg-active' : 'cb-seg-item'
+                        cardFormulaMode === val ? 'cb-block-active font-semibold' : 'cb-seg-item'
                       }`}
                     >
                       {lbl}
@@ -1319,19 +1330,64 @@ export const ThemeModal: React.FC = () => {
                   ))}
                 </div>
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">{isEn ? 'Show canvas dot grid' : '显示画布点阵背景'}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowCanvasDotGrid(!showCanvasDotGrid)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
+                    showCanvasDotGrid ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {showCanvasDotGrid ? (isEn ? 'On' : '开') : (isEn ? 'Off' : '关')}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">{isEn ? 'Auto-optimize new cards (2D/3D)' : '新增卡片自动进入 2D/3D 优化队列'}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateComputeSettings({
+                      autoOptimizeOnCanvasUpdate: !computeSettings.autoOptimizeOnCanvasUpdate,
+                    })
+                  }
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
+                    computeSettings.autoOptimizeOnCanvasUpdate ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {computeSettings.autoOptimizeOnCanvasUpdate ? (isEn ? 'On' : '开') : (isEn ? 'Off' : '关')}
+                </button>
+              </div>
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-slate-200">画布最小保护宽度</span>
+                <span className="text-slate-200">{isEn ? 'Polymer bracket degree symbol' : '聚合物括号聚合度符号'}</span>
                 <div className="inline-flex border border-[color:var(--cb-border)] overflow-hidden">
-                  {([360, 420, 520] as const).map((px) => (
+                  {(['n', 'm', 'x'] as const).map((sym) => (
                     <button
-                      key={px}
+                      key={sym}
                       type="button"
-                      onClick={() => setCanvasMinWidthPx(px)}
-                      className={`px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono font-medium transition-colors ${
-                        canvasMinWidthPx === px ? 'cb-block-active font-semibold' : 'bg-[var(--cb-surface)] text-[var(--cb-ink)] hover:bg-[var(--cb-surface-alt)]'
+                      onClick={() => setPolymerDegreeSymbol(sym)}
+                      className={`px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono italic transition-colors ${
+                        polymerDegreeSymbol === sym ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
                       }`}
                     >
-                      {px}px
+                      {sym}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-slate-200">{isEn ? '3D polymer oligomer length' : '聚合物 3D 寡聚展示链长'}</span>
+                <div className="inline-flex border border-[color:var(--cb-border)] overflow-hidden">
+                  {([3, 6, 9] as const).map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => setPolymerOligomerUnits(u)}
+                      className={`px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
+                        polymerOligomerUnits === u ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                      }`}
+                    >
+                      {u}{isEn ? '-mer' : ' 聚体'}
                     </button>
                   ))}
                 </div>
@@ -1977,6 +2033,53 @@ export const ThemeModal: React.FC = () => {
               </div>
 
               <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">{isEn ? 'Default reaction temperature' : '新反应默认温度'}</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([25, 60, 80, 100] as const).map((tC) => (
+                    <button
+                      key={tC}
+                      type="button"
+                      onClick={() => setDefaultReactionTempC(tC)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors ${
+                        defaultReactionTempC === tC
+                          ? 'cb-block-active font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tC}°C
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-slate-300">{isEn ? 'Default reaction solvent' : '新反应默认溶剂'}</span>
+                <div className="inline-flex flex-wrap rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([
+                    ['neat', isEn ? 'Neat' : '无溶剂'],
+                    ['water', isEn ? 'Water' : '水'],
+                    ['ethanol', isEn ? 'EtOH' : '乙醇'],
+                    ['toluene', isEn ? 'Tol' : '甲苯'],
+                    ['thf', 'THF'],
+                    ['dmf', 'DMF'],
+                  ] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setDefaultReactionSolvent(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                        defaultReactionSolvent === val
+                          ? 'cb-block-active font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">默认理论级别</span>
                 <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
                   {([
@@ -2039,7 +2142,7 @@ export const ThemeModal: React.FC = () => {
                       type="button"
                       onClick={() => setIsomerBatchSize(n)}
                       className={`px-2.5 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono whitespace-nowrap ${
-                        isomerBatchSize === n ? 'cb-seg-active' : 'cb-seg-item'
+                        isomerBatchSize === n ? 'cb-block-active font-semibold' : 'cb-seg-item'
                       }`}
                     >
                       {n} 个
@@ -2175,7 +2278,7 @@ export const ThemeModal: React.FC = () => {
           <section className="pt-3 border-t border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 cb-text-success" />
+                <Globe className="w-3.5 h-3.5 cb-text-accent" />
                 模型下载与镜像加速
               </div>
               <button
@@ -2318,7 +2421,7 @@ export const ThemeModal: React.FC = () => {
                         setConfigNotice('已生成 portable.flag 与同级 data/ 目录，重启后生效')
                       )
                     }
-                    className="cb-pill-warn px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
+                    className="cb-block-active px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
                   >
                     切换为便携模式
                   </button>
@@ -2331,7 +2434,7 @@ export const ThemeModal: React.FC = () => {
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Star className="w-3.5 h-3.5 cb-text-warn" />
+                <Star className="w-3.5 h-3.5 cb-text-accent" />
                 配置导入 / 导出
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
@@ -2343,7 +2446,7 @@ export const ThemeModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleExportConfig()}
-                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+                  className="cb-block-active inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
                 >
                   <Download className="w-3.5 h-3.5" />
                   导出设置
@@ -2537,7 +2640,7 @@ export const ThemeModal: React.FC = () => {
                       type="button"
                       disabled={applyingUpdate}
                       onClick={() => void handleApplyUpdate()}
-                      className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold disabled:opacity-50"
+                      className="cb-block-active inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
                       {applyingUpdate

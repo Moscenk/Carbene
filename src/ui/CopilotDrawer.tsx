@@ -40,7 +40,7 @@ import { fetchAiModels, streamAiChat, type AiToolCall } from '../kernel/kernelBr
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { solveHuckelMO } from '../kernel/quantumEngine';
-import { analyzeReactionEdge } from '../kernel/reactionKnowledgeBase';
+import { analyzeReactionEdge } from '../data/reactionKnowledgeBase';
 import { predictSpectroscopy } from '../kernel/spectroscopyEngine';
 import type { ChemGraph } from '../kernel/types';
 import type { OclChemAnalysisResult } from '../services/oclWorkerClient';

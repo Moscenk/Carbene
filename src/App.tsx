@@ -18,9 +18,9 @@ import {
   takeLaunchChemFile,
 } from './kernel/kernelBridge';
 import { computeSummary } from './kernel/localKernel';
-import { ensureExtendedReactionKbLoaded } from './kernel/reactionKnowledgeBase';
-import { ensureExtendedSubstancesLoaded } from './kernel/substanceEncyclopedia';
-import { ensureExtendedTemplatesLoaded } from './kernel/templateLibrary';
+import { ensureExtendedReactionKbLoaded } from './data/reactionKnowledgeBase';
+import { ensureExtendedSubstancesLoaded } from './data/substanceEncyclopedia';
+import { ensureExtendedTemplatesLoaded } from './data/templateLibrary';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { useEnglishDomMirror, useUiLocale } from './i18n/ui';
 import { hydrateUserOverridesFromBackend } from './kernel/userOverrides';

@@ -8,12 +8,12 @@ import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bim
 import { generateGenericGraphCandidates } from './graphReactionGenerator';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
-import { identifyCatalyst, partitionCatalystsContextual } from './catalystRegistry';
-import { MECHANISM_VISUAL_ATLAS } from './mechanismVisualAtlas';
+import { identifyCatalyst, partitionCatalystsContextual } from '../data/catalystRegistry';
+import { MECHANISM_VISUAL_ATLAS } from '../data/mechanismVisualAtlas';
 import {
   formatCanonicalStepLabel,
   resolveCanonicalReactionName,
-} from './reactionNameRegistry';
+} from '../data/reactionNameRegistry';
 
 /**
  * 严格从统一反应名称库映射标准反应名称（禁止自由文本、方程式或非标准命名）。
@@ -23,8 +23,12 @@ function formatShortReactionLabel(rawTitle: string, reactionClass?: string): str
 }
 import { evaluateSolventInterference } from './solventDescriptors';
 import type { RedoxEvidenceSummary } from './redoxEvidence';
-import { analyzeGraphLocal, computeSummary, cloneGraph, elementByNum } from './localKernel';
-import { analyzeReactionEdge } from './reactionKnowledgeBase';
+import {
+  evaluatePolymerReactionWasmSync,
+  parseSmilesWasmSync,
+} from './chemCoreWasm';
+import { analyzeGraphLocal, computeSummary, cloneGraph, elementByNum, isPolymerGraph } from './localKernel';
+import { analyzeReactionEdge } from '../data/reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
 import {
   evaluateSynergisticMixtureReaction,
@@ -1447,6 +1451,55 @@ export function deduceUniverseSandboxReaction(
     return synMix;
   }
   const selectedNodes = mixPrep.nodes;
+  // Pure-Rust polymer SRU reaction channel (polyolefin inertness, combustion/mineralization,
+  // polyester/polyamide hydrolysis, PVC dehydrohalogenation, side-chain reactions, monomer polymerization)
+  if (
+    selectedNodes.some((n) => isPolymerGraph(n.graph)) ||
+    (selectedNodes.length === 1 && effectiveCond.tempK >= 340)
+  ) {
+    const polyRep = evaluatePolymerReactionWasmSync(
+      selectedNodes.map((n) => n.graph),
+      effectiveCond.tempK,
+      effectiveCond.solvent
+    );
+    if (polyRep) {
+      const polyNodes = polyRep.products.map((p, idx) => {
+        const g =
+          parseSmilesWasmSync(p.smiles, `poly-p-${idx}`, true) ??
+          cloneGraph(selectedNodes[0].graph);
+        return {
+          tempKey: `poly_p_${idx}`,
+          title: p.nameZh,
+          graph: g,
+          spinLabel: p.isPolymer ? '高聚物' : p.stoichLabel !== '1' ? `计量 ${p.stoichLabel}` : undefined,
+          notes: `${p.nameEn} · ${p.formulaDisplay} · 化学计量 ${p.stoichLabel}`,
+        };
+      });
+      return {
+        matched: !polyRep.isInert,
+        stage2Resolved: true,
+        funnelStage: 'Stage 2A',
+        reactionClass: polyRep.isInert ? 'no_reaction' : 'polymer_reaction',
+        deltaGKjMol: polyRep.deltaGKjPerUnit ?? undefined,
+        deltaGDaggerKjMol: polyRep.activationKj ?? undefined,
+        title: polyRep.titleZh,
+        summary: polyRep.mechanismSummaryZh,
+        ...(polyRep.safetyWarning ? { safetyWarning: polyRep.safetyWarning } : {}),
+        conditionsUsed: effectiveCond,
+        newNodes: polyNodes,
+        newEdges: polyNodes.length > 0
+          ? [{
+              reactantRefs: selectedNodes.map((n) => `existing:${n.id}`),
+              productRefs: polyNodes.map((pn) => `new:${pn.tempKey}`),
+              reagentsText: polyRep.titleZh,
+              stepLabel: polyRep.channel,
+              yieldPercent: 90,
+              arrowKind: 'forward',
+            }]
+          : [],
+      };
+    }
+  }
   let gated = enforceGlobalConservationGate(
     selectedNodes,
     deduceUniverseSandboxReactionInner(selectedNodes, effectiveCond)
