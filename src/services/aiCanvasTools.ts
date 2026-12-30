@@ -11,15 +11,15 @@ import {
   recomputeCanvasDag,
   type AiToolCall,
   type AiToolDefinition,
-} from './kernelBridge';
-import { computeSummary } from './localKernel';
+} from '../kernel/kernelBridge';
+import { computeSummary } from '../kernel/localKernel';
 import type {
   CanvasDocument,
   CanvasNode,
   CanvasNodeKind,
   ChemGraph,
   ReactionArrowKind,
-} from './types';
+} from '../kernel/types';
 import { applyAutoLayoutToNodes } from '../canvas/canvasAutoLayout';
 import { MECHANISM_VISUAL_ATLAS } from '../data/mechanismVisualAtlas';
 import { lookupStructureByName } from '../services/lookupService';

@@ -26,7 +26,7 @@ import {
   generateElnMarkdown,
   generateElnPrintableHtml,
   generateElnStoichCsv,
-} from '../kernel/elnExport';
+} from '../services/elnExport';
 import { generateMultistepElnMarkdown } from '../kernel/dagAndExport';
 import { exportCanvasToCdxml } from '../kernel/cdxmlCodec';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';

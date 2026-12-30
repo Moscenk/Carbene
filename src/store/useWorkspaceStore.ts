@@ -73,7 +73,7 @@ import {
 import {
   buildElementCanvasNode,
   offsetNetworkWithoutOverlap,
-} from '../kernel/canvasToolBridge';
+} from '../services/canvasToolBridge';
 import {
   buildMechanismPlan,
   buildReactionIntermediates,

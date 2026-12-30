@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Atom, Gem, Layers, Orbit, Plus, Waves, X } from 'lucide-react';
-import { buildCftComplexNode } from '../kernel/canvasToolBridge';
+import { buildCftComplexNode } from '../services/canvasToolBridge';
 import { METAL_IONS, SPECTROCHEMICAL_LIGANDS, computeCftAnalysis, type ComplexGeometry } from '../kernel/inorganicCftEngine';
 import { computeHrmsIsotopePattern } from '../kernel/experimentalSpecEngine';
 import { predictSpectroscopy } from '../kernel/spectroscopyEngine';

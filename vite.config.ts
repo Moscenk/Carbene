@@ -25,14 +25,16 @@ export default defineConfig({
           if (id.includes('node_modules/react') || id.includes('node_modules/zustand')) return 'vendor-react';
           if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
           if (
-            id.includes('/src/kernel/substanceEncyclopedia') ||
-            id.includes('/src/kernel/mechanismVisualAtlas') ||
-            id.includes('/src/kernel/templateLibrary')
+            id.includes('/src/data/substanceEncyclopedia') ||
+            id.includes('/src/data/mechanismVisualAtlas') ||
+            id.includes('/src/data/templateLibrary') ||
+            id.includes('/src/data/speciesRegistry') ||
+            id.includes('/src/data/periodicTableData')
           ) {
             return 'chem-knowledge-data';
           }
           if (
-            id.includes('/src/kernel/reactionKnowledgeBase') ||
+            id.includes('/src/data/reactionKnowledgeBase') ||
             id.includes('/src/kernel/retrosynthesisEngine') ||
             id.includes('/src/kernel/universalReactionSandbox') ||
             id.includes('/src/kernel/reactionPipeline') ||

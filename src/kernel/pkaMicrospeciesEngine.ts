@@ -140,10 +140,12 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
       const d = dist.get(a.id);
       if (d === undefined || d === 0) continue;
 
-      // 卤素强吸电子诱导效应 (-I)：F / Cl / Br / I
+      // 卤素强吸电子诱导效应 (-I)：按电负性加权 Taft 诱导常数 σ*（F > Cl > Br > I）
       if (a.atomic_num === 9 || a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53) {
         const sym = a.atomic_num === 9 ? 'F' : a.atomic_num === 17 ? 'Cl' : a.atomic_num === 35 ? 'Br' : 'I';
-        const weight = d <= 3 ? -1.05 : d === 4 ? -0.65 : -0.35;
+        const alphaBase =
+          a.atomic_num === 9 ? -1.45 : a.atomic_num === 17 ? -1.25 : a.atomic_num === 35 ? -1.15 : -0.95;
+        const weight = d <= 3 ? alphaBase : d === 4 ? alphaBase * 0.52 : alphaBase * 0.28;
         delta += weight;
         notes.push(`${sym}(距${d}键 ${weight.toFixed(2)})`);
       }

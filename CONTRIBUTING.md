@@ -20,7 +20,7 @@ Carbene 社区版基于 **GNU Affero General Public License v3.0（AGPL-3.0）**
 
 ### 2. 开发环境与必跑门禁
 
-**环境要求**：Node.js 18+、`pnpm`、Rust 工具链（Windows 需 MSVC Build Tools）。
+**环境要求**：Node.js 20.19+ / 22.12+（Vite 8 要求）、`pnpm`、Rust 工具链（Windows 需 MSVC Build Tools）。
 
 ```powershell
 # 1. 安装前端依赖（自动同步 OpenChemLib 资源）
@@ -28,7 +28,8 @@ pnpm install
 
 # 2. 提交 PR 前请确保全部门禁通过
 pnpm exec tsc --noEmit
-pnpm test                 # 230 项化学内核/立体化学/2D 避碰/机理锚点测试 + 459 组主题对比度门禁 + 架构护栏
+pnpm test                 # 全套化学内核/立体化学/2D 避碰/机理锚点测试 + 主题对比度门禁 + IPC 契约与架构护栏
+pnpm run audit:licenses   # 双许可依赖协议合规扫描（严禁引入 GPL/AGPL/NC/SA 传染依赖）
 cargo test --workspace    # Rust chem-core 与 Tauri SQLite FTS5 单元测试
 
 # 3. 本地开发运行
@@ -57,7 +58,7 @@ Signed-off-by: Your Name <you@example.com>
 
 多数编辑器与 IDE 支持自动添加签名；也可用 `git config --global format.signoff true` 全局开启。
 
-**未签名的 PR 会被 CI 拦截**。历史提交不做追溯。
+**未完成 CLA 确认与 DCO 签名的 PR 会被 CI 拦截**。历史提交不做追溯。
 
 ---
 
@@ -72,6 +73,8 @@ Signed-off-by: Your Name <you@example.com>
 | 不兼容变更、里程碑 | **MAJOR** | 1.x → 2.0.0 | 破坏性改动或重大架构跃迁 |
 
 **不要为每次提交都发版**。只有构成「一次可描述的改进」时才升版本号；一天内连续发多个 MINOR 版本通常说明改动应合并为一次发布。
+
+> **注意：外部贡献者提交 PR 时请勿修改版本号，版本号统一由维护者在发版时通过脚本更新。**
 
 版本号统一用脚本修改，**禁止手改**（共 7 处需同步，手改必漏）：
 
@@ -97,7 +100,8 @@ node scripts/bump-version.mjs 1.6.0
 
 - **化学正确性优先**：分子式、精确质量、价态校验、手性 `(R)/(S)`、电子守恒或机理箭头出错属于实质性 Bug，而非小瑕疵。外消旋体禁止误标单一构型。
 - **拒绝静默降级**：无法完成的量子/构象计算或查库必须明确提示原因，严禁把未优化或错误的几何结构伪装成有效结果。
-- **可复现的数值断言**：对化学内核（`crates/chem-core/` 或 `src/kernel/`）、2D 渲染几何或机理图谱（`src/kernel/mechanismVisualAtlas.ts`）的改动，请补充实际数值/几何断言测试。
+- **可复现的数值断言**：对化学内核（`crates/chem-core/` 或 `src/kernel/`）、2D 渲染几何或机理图谱（`src/data/mechanismVisualAtlas.ts`）的改动，请补充实际数值/几何断言测试。
+- **AI 辅助贡献规范**：允许合理使用 AI 辅助编程，但贡献者须对提交内容的化学正确性、版权与协议合规以及真实测试结果负全责；严禁未经人工核验直接提交 AI 生成的化学机理或实验数据。
 - **严禁提交私有密钥或大体积外部二进制**：本地运行数据（`data/` 下的 `config.json`、`substances.sqlite`、`xtb.exe`、`orca` 等）均属于本机便携数据，切勿纳入 Git。
 - **诚实的文档**：凡涉及外部引擎（xTB / ORCA / OpenBabel）、本地 ONNX 模型权重或联网回退（PubChem / LLM API），文档中必须如实写明边界。
 
@@ -126,7 +130,7 @@ To keep future closed-source **OEM/SDK integration** and **enterprise compliance
 
 ### Development setup & required checks
 
-Prerequisites: Node.js 18+, `pnpm`, and the Rust toolchain (`rustup`).
+Prerequisites: Node.js 20.19+ / 22.12+ (required by Vite 8), `pnpm`, and the Rust toolchain (`rustup`).
 
 ```powershell
 # Install dependencies (automatically copies OpenChemLib assets)
@@ -134,7 +138,8 @@ pnpm install
 
 # Run the full test & quality gate before opening a PR
 pnpm exec tsc --noEmit
-pnpm test                 # Chemistry kernel, stereochemistry, 2D collision, mechanism anchor & 459-pair contrast tests
+pnpm test                 # Chemistry kernel, stereochemistry, 2D collision, mechanism anchor, contrast, IPC & arch guards
+pnpm run audit:licenses   # Dual-licensing dependency audit (no GPL/AGPL/NC/SA contamination)
 cargo test --workspace    # Rust chem-core + Tauri SQLite FTS5 tests
 
 # Run locally
@@ -163,7 +168,7 @@ Signed-off-by: Your Name <you@example.com>
 
 Most editors and IDEs add this automatically; you can also enable it globally with `git config --global format.signoff true`.
 
-**Pull requests without a sign-off are blocked by CI.** Existing history is not retroactively checked.
+**Pull requests without CLA confirmation and DCO sign-off are blocked by CI.** Existing history is not retroactively checked.
 
 ### Versioning rules (important)
 
@@ -176,6 +181,8 @@ This project uses semantic versioning `MAJOR.MINOR.PATCH`:
 | Breaking change or milestone | **MAJOR** | 1.x → 2.0.0 | Incompatible or major architectural shift |
 
 **Do not cut a release for every commit.** Bump only when you have one describable improvement. Several MINOR releases in a single day usually means those changes should have shipped together.
+
+> **Note: External contributors must NOT bump version numbers in PRs; versions are updated exclusively by maintainers at release time via the script.**
 
 Always change the version with the script, **never by hand** (seven files must stay in sync, so manual edits will drift):
 
@@ -201,7 +208,8 @@ The tag annotation becomes the release notes automatically, so write both
 - **Correctness over speed.** This project makes chemical claims; a wrong octet check, false `(R)/(S)` label on a racemate, broken curved-arrow electron conservation, or wrong molar mass is a real defect, not a cosmetic issue.
 - **No silent fallbacks.** If a computation cannot complete, it must say so. Returning a plausible-looking
   but wrong geometry (for example an unoptimized conformer presented as 3D) is treated as a bug.
-- **Reproducible assertions.** Changes to `crates/chem-core/`, `src/kernel/`, 2D layout, or `src/kernel/mechanismVisualAtlas.ts` (semantic anchors) should include tests asserting real values and invariants.
+- **Reproducible assertions.** Changes to `crates/chem-core/`, `src/kernel/`, 2D layout, or `src/data/mechanismVisualAtlas.ts` (semantic anchors) should include tests asserting real values and invariants.
+- **AI-assisted contributions.** Reasonable AI assistance is allowed, but contributors remain fully responsible for chemical accuracy, copyright/license compliance, and verified test results. Submitting unverified AI-generated mechanisms or experimental data is strictly prohibited.
 - **No secrets or local runtime binaries.** Keep `data/` (`config.json`, `substances.sqlite`, `xtb`, `orca`, etc.) strictly out of commits.
 - **Honest documentation.** If a feature needs an external engine, downloadable ONNX model weights, or an API key,
   the README must say so plainly.

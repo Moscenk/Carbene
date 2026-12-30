@@ -7,6 +7,7 @@ mod job_runner;
 mod kb_fp_index;
 pub mod kb_sqlite;
 mod onnx_runner;
+mod sidecar_core;
 mod sidecar_graphedit;
 mod sidecar_iupac;
 mod sidecar_obabel;

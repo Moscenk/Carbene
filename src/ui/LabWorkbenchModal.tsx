@@ -10,7 +10,7 @@ import {
   Scale,
   X,
 } from 'lucide-react';
-import { buildTitrationCanvasNetwork } from '../kernel/canvasToolBridge';
+import { buildTitrationCanvasNetwork } from '../services/canvasToolBridge';
 import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';
 import {
   ACID_PRESETS,

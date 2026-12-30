@@ -24,6 +24,7 @@ export const create_reaction_session_json: (a: number, b: number) => [number, nu
 export const detect_contractible_groups_json: (a: number, b: number) => [number, number, number, number];
 export const detect_contractible_groups_v2_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const detect_functional_groups_json: (a: number, b: number) => [number, number, number, number];
+export const enumerate_constitutional_isomers_batch_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const estimate_physchem_json: (a: number, b: number) => [number, number, number, number];
 export const estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];
 export const evaluate_18e_rule_json: (a: number, b: number, c: number) => [number, number, number, number];

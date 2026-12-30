@@ -22,6 +22,7 @@ pub mod fukui_enum;
 pub mod gem;
 pub mod graph;
 pub mod graph_rxn;
+pub mod isomers;
 pub mod iupac;
 pub mod kinetics_ode;
 pub mod layout_2d;
@@ -118,6 +119,7 @@ pub use graph_rxn::{
 };
 pub use speciation::{solve_speciation, CatalystActivationEvent, SpeciationReport, SpeciesState};
 pub use iupac::{generate_iupac_name, IupacNameResult};
+pub use isomers::{enumerate_constitutional_isomers_batch, IsomerBatchResponse, IsomerEntry};
 pub use layout_2d::generate_2d_coords;
 pub use mixture::{
     classify_mixture_pool, ClassifiedComponent, MixtureClassifyReport, MixtureClassifyRequest,

@@ -54,7 +54,7 @@ import {
   generateElnMarkdown,
   generateElnPrintableHtml,
   generateElnStoichCsv,
-} from '../kernel/elnExport';
+} from '../services/elnExport';
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';

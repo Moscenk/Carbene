@@ -1,11 +1,30 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-30 | 当前版本：**`v1.6.0`** | 回归测试：**`238 / 238 PASS`** | Rust `chem-core` 单测：**`115 / 115 PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `LICENSE_AUDIT: PASS`（0 GPL/AGPL/NC/SA） | `SECURITY.md` & 单一事实源架构护栏通过
+> 更新时间：2026-12-30 | 当前版本：**`v1.6.1`** | 回归测试：**`238 / 238 PASS` + `geometry2d (3/3)` + `v161_architecture (4/4)`** | Rust `chem-core` 单测：**`115+ PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`100.0% (129/129)`**（`dev=100%` / `frozen-ood=100%` / `FPR=0` / `pKaMAE=0.19`） | Rust 生产 `.unwrap()`：**`0`** | `IPC_CONTRACT: PASS` | `LICENSE_AUDIT: PASS`（0 GPL/AGPL/NC/SA） | `SECURITY.md` & 7 项架构护栏通过
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`，合规扫描见 `docs/LICENSE_COMPLIANCE_AUDIT.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.6.0）
+## 一、当前已完成进度（v1.1.0 → v1.6.1）
+
+### 0f. `v1.6.1` 全架构重构、`bench:v150` 满分闭环与双许可法务加固
+- **纯 Rust 反应基准满分突破（`bench:v150`: `95.3% → 100.0% (129/129)`，`pKaMAE`: `0.26 → 0.19`，`FPR = 0`）**：
+  - `crates/chem-core/src/kinetics_ode.rs`：`ConditionMapRequest` 新增 `#[serde(alias = "durationsS")]`，修复 5×5 选择性矩阵断言；
+  - `src/kernel/pkaMicrospeciesEngine.ts`：卤素 α-诱导效应改按电负性加权 Taft `σ*`（`F > Cl > Br > I`），TFA `pKa` 与实测对齐；
+  - `crates/chem-core/src/graph_rxn/ch_acid_lewis.rs`：放行 DCM/非极性非质子介质中的强酸-中性胺离子对成盐（`pKa_BH+ - pKa_HA >= 10`）；
+  - `crates/chem-core/src/graph_rxn/ch_organic_polar.rs`：新增通用 Fischer 酯化通道（`T >= 330 K` 或酸催化）并修正极性非质子溶剂中 Finkelstein 卤交换 `NaCl/NaBr` 晶格沉淀驱动力。
+- **TS→Rust 下沉、应用服务分层与 Worker/Sidecar 底座**：
+  - 新增纯 Rust [isomers.rs](../crates/chem-core/src/isomers.rs)（零 `.unwrap()`，支持 `50/100/200` 分批与芳环优先枚举）并经 WASM 暴露；瘦身 `src/kernel/constitutionalIsomers.ts`（`1,024 → 170` 行）并接入 WL 哈希拓扑去重；
+  - 将 4 个应用/AI/ELN 编排模块（`aiCanvasTools.ts`、`aiReadOnlyTools.ts`、`canvasToolBridge.ts`、`elnExport.ts`）迁出 `src/kernel/` 至 `src/services/`，`TS_KERNEL_LINE_CEILING` 由 `66,500` 收紧至 `62,200`（较 `v1.5.x` 的 `72,550` 累计净减 **10,000+ 行**）；
+  - 新增 `src/kernel/molHashCache.ts`（1-hop WL 哈希 + 有界 LRU）、`src/workers/chemCore.worker.ts` + `src/services/chemCoreWorkerClient.ts`（后台 WASM Worker）、`src-tauri/src/sidecar_core.rs`（统一进程隐窗、超时熔断、RAII 临时目录与磁盘缓存），以及 `scripts/audit-ipc-contracts.mjs`（67 WASM 导出 + 86/145 Tauri 命令契约核验）。
+- **前端巨石拆解、模块化测试套件、Web 构建与护栏升级**：
+  - 拆分纯 2D 几何布局模块 `src/editor2d/layout/{polymerBrackets,piNotationLayout}.ts`（零 DOM 依赖）、`src/canvas/CanvasManualModal.tsx`（`InfiniteCanvas.tsx` `8,738 → 8,287` 行）与 `src/ui/settings/SettingsWidgets.tsx`（`ThemeModal.tsx` `2,683 → 2,501` 行）；
+  - 升级 `scripts/run-tests.mjs` 支持 `--suite <name>`，新增 `tests/suites/geometry2d.test.ts` 与 `tests/suites/v161_architecture.test.ts`；在 `package.json` 补齐 `bench:pdf` 脚本；
+  - 修正 `vite.config.ts` `manualChunks` 过时 `/src/kernel/` 路径至 `/src/data/`，`scripts/build-wasm.mjs` 接入可选 `wasm-opt -Oz` 压缩；
+  - `scripts/audit-architecture-guards.mjs` 新增 **Guard #6（单文件膨胀上限，新文件 `<= 1,500` 行）** 与 **Guard #7（文档禁词自动扫描）**。
+- **双许可与开源治理文档加固（`CLA.md` / `CONTRIBUTING.md`）**：
+  - [CLA.md](../CLA.md) 补全专利接收方再许可与反制终止、继受方/受让方与公司过户条款、“AS IS” 免责与无采用/报酬义务、唯一标准 Bot 确认串、企业私密备案通道与英文优先解释条款，并将起草免责说明迁至 [LICENSE_COMPLIANCE_AUDIT.md](LICENSE_COMPLIANCE_AUDIT.md)；
+  - [CONTRIBUTING.md](../CONTRIBUTING.md) 更新为 `Node.js 20.19+ / 22.12+`（Vite 8），纳入 `pnpm run audit:licenses`，补齐外部 PR 禁改版本号提示、统一 CLA+DCO 拦截文案与 AI 辅助贡献规范，并修正 `src/data/mechanismVisualAtlas.ts` 路径。
 
 ### 0e. `v1.6.0` 双许可合规前置、Layer 0 形态预处理/范式分流与桌面/移动端效率升级
 - **开源 + 商业双许可合规三件套**：

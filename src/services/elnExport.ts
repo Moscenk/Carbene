@@ -1,9 +1,9 @@
-import { evaluateRouteGreenMetrics } from './greenChemMetrics';
-import { computeSummary } from './localKernel';
-import { exportPublicationSchemeSvg } from './publicationExport';
-import { checkReagentCompatibility } from './reagentSafety';
+import { evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
+import { computeSummary } from '../kernel/localKernel';
+import { exportPublicationSchemeSvg } from '../kernel/publicationExport';
+import { checkReagentCompatibility } from '../kernel/reagentSafety';
 import { getAllSubstances, type SubstanceEntry } from '../data/substanceEncyclopedia';
-import type { CanvasDocument, CanvasNode } from './types';
+import type { CanvasDocument, CanvasNode } from '../kernel/types';
 
 export interface ElnStoichRow {
   stepIndex: number;

@@ -228,6 +228,140 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                 }
             }
 
+            // --- Channel C2: Fischer Esterification (carboxylic acid -COOH + alcohol R-OH -> ester + H2O at T >= 330 K or acid-catalyzed) ---
+            if (temp_k >= 330.0 || !strong_acid_indices.is_empty())
+                && !has_non_spectator_metal(donor_g)
+                && !has_non_spectator_metal(acceptor_g)
+            {
+                let acid_cooh: Vec<(u32, u32)> = acceptor_g
+                    .atoms
+                    .iter()
+                    .filter(|a| a.atomic_num == 6 && a.formal_charge == 0)
+                    .filter_map(|c_atom| {
+                        let has_carbonyl = acceptor_g.bonds.iter().any(|b| {
+                            b.order == 2
+                                && (b.from == c_atom.id || b.to == c_atom.id)
+                                && {
+                                    let other = if b.from == c_atom.id { b.to } else { b.from };
+                                    acceptor_g.atoms.iter().any(|a| a.id == other && a.atomic_num == 8)
+                                }
+                        });
+                        if !has_carbonyl {
+                            return None;
+                        }
+                        let oh_id = acceptor_g.bonds.iter().find_map(|b| {
+                            if b.order != 1 || (b.from != c_atom.id && b.to != c_atom.id) {
+                                return None;
+                            }
+                            let other = if b.from == c_atom.id { b.to } else { b.from };
+                            let oa = acceptor_g.atoms.iter().find(|a| a.id == other)?;
+                            if oa.atomic_num == 8 && oa.formal_charge == 0 && oa.implicit_h >= 1 {
+                                Some(oa.id)
+                            } else {
+                                None
+                            }
+                        })?;
+                        Some((c_atom.id, oh_id))
+                    })
+                    .collect();
+                let alcohol_oh: Vec<u32> = donor_g
+                    .atoms
+                    .iter()
+                    .filter(|a| {
+                        a.atomic_num == 8
+                            && a.formal_charge == 0
+                            && a.implicit_h >= 1
+                            && donor_g.bonds.iter().any(|b| {
+                                b.order == 1
+                                    && (b.from == a.id || b.to == a.id)
+                                    && {
+                                        let c_id = if b.from == a.id { b.to } else { b.from };
+                                        let c_is_sp3 = donor_g.atoms.iter().any(|c| c.id == c_id && c.atomic_num == 6)
+                                            && !donor_g.bonds.iter().any(|cb| {
+                                                (cb.from == c_id || cb.to == c_id) && cb.order >= 2
+                                            });
+                                        c_is_sp3
+                                    }
+                            })
+                    })
+                    .map(|a| a.id)
+                    .collect();
+                if !acid_cooh.is_empty() && !alcohol_oh.is_empty() {
+                    for &(c_orig, oh_acid_orig) in &acid_cooh {
+                        for &o_alc_orig in &alcohol_oh {
+                            let (mut product, map0, map1) =
+                                merge_pair_with_maps(donor_g, acceptor_g);
+                            let (Some(&o_alc_id), Some(&c_id), Some(&oh_acid_id)) = (
+                                map0.get(&o_alc_orig),
+                                map1.get(&c_orig),
+                                map1.get(&oh_acid_orig),
+                            ) else {
+                                continue;
+                            };
+                            product.bonds.retain(|b| {
+                                !((b.from == c_id && b.to == oh_acid_id)
+                                    || (b.to == c_id && b.from == oh_acid_id))
+                            });
+                            let next_bid =
+                                product.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                            product.bonds.push(BondEdge {
+                                id: next_bid,
+                                from: c_id,
+                                to: o_alc_id,
+                                order: 1,
+                                stereo: BondStereo::None,
+                            });
+                            if let Some(oa) = product.atoms.iter_mut().find(|a| a.id == o_alc_id) {
+                                oa.implicit_h = oa.implicit_h.saturating_sub(1);
+                            }
+                            if let Some(wa) = product.atoms.iter_mut().find(|a| a.id == oh_acid_id) {
+                                wa.implicit_h = wa.implicit_h.saturating_add(1);
+                            }
+                            refresh_l1_overlays(&mut product);
+                            let mut components = split_connected_components(&product);
+                            for c in &mut components {
+                                refresh_l1_overlays(c);
+                            }
+                            if !check_element_and_charge_conservation(
+                                &[donor_g, acceptor_g],
+                                &components,
+                            ) {
+                                continue;
+                            }
+                            let mut smiles_list: Vec<String> =
+                                components.iter().map(to_canonical_smiles).collect();
+                            smiles_list.sort();
+                            let dedup_key = format!("fischer:{}", smiles_list.join("+"));
+                            if !seen_keys.insert(dedup_key) {
+                                continue;
+                            }
+                            let formulas: Vec<String> =
+                                components.iter().map(|c| compute_summary(c).formula).collect();
+                            let delta_g = -4.2;
+                            let kin = estimate_kinetic_barrier_bep("condensation", delta_g, temp_k);
+                            out.push(GraphRxnCandidate {
+                                kind: "fischer_esterification".to_string(),
+                                label: format!(
+                                    "Fischer 酯化缩合（{} + {} → 酯 + H₂O）",
+                                    compute_summary(acceptor_g).formula,
+                                    compute_summary(donor_g).formula
+                                ),
+                                reactant_indices: [i, j],
+                                catalyst_indices: strong_acid_indices.to_vec(),
+                                hazard_warning: None,
+                                product_graph: product,
+                                product_graphs: components,
+                                product_formulas: formulas,
+                                product_smiles: smiles_list,
+                                delta_g_kj_mol: Some(delta_g),
+                                delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol.min(78.0)),
+                                kinetic: Some("room_temp_feasible".to_string()),
+                            });
+                        }
+                    }
+                }
+            }
+
             // --- Channel D: SN2 Nucleophilic Substitution (sp3 C-X, non-tertiary; supports alkali salt nucleophiles NaCN/NaI/NaOH) ---
             if !has_non_spectator_metal(donor_g) && !has_non_spectator_metal(acceptor_g) {
                 let sn2_nuc_atoms: Vec<u32> = donor_g
@@ -346,14 +480,17 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             let steric_pen = if c_nbs == 2 { 18.0 } else { 0.0 };
                             let charge_sep_pen = if nu_q == 0 { 28.0 } else { 0.0 };
                             let solv_bonus = halide_solvation_bonus_kj(lg_z);
-                            // Finkelstein halogen exchange driving force in polar aprotic media (e.g. I- displacing Br-/Cl- in DMSO/acetone)
+                            // Finkelstein halogen exchange driving force in polar aprotic media (e.g. NaCl/NaBr lattice ppt in acetone/DMSO/DMF)
                             let finkelstein_bonus = if nu_z == 53
                                 && nu_q < 0
-                                && matches!(lg_z, 17 | 35)
                                 && !speciation.is_protic
                                 && speciation.dielectric_eps >= 15.0
                             {
-                                -24.0
+                                match lg_z {
+                                    17 => -82.0,
+                                    35 => -48.0,
+                                    _ => 0.0,
+                                }
                             } else {
                                 0.0
                             };

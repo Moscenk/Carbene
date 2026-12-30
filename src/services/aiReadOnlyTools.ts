@@ -6,11 +6,11 @@
  * 3. Carbene 本地确定性化学引擎（同锅试剂红牌检查、当前分子反应边 Eyring 分支比、精确质量与结构简式）
  */
 
-import { computeMolecularAnnotation, formatCardFormulaSubscript } from './condensedFormula';
-import { isTauriRuntime, type AiToolCall, type AiToolDefinition } from './kernelBridge';
-import { computeSummary } from './localKernel';
+import { computeMolecularAnnotation, formatCardFormulaSubscript } from '../kernel/condensedFormula';
+import { isTauriRuntime, type AiToolCall, type AiToolDefinition } from '../kernel/kernelBridge';
+import { computeSummary } from '../kernel/localKernel';
 import { searchMechanismVisualAtlas } from '../data/mechanismVisualAtlas';
-import { predictPkaAndMicrospecies, recommendReactionConditions } from './pkaMicrospeciesEngine';
+import { predictPkaAndMicrospecies, recommendReactionConditions } from '../kernel/pkaMicrospeciesEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
   analyzeReactionEdge,
@@ -18,8 +18,8 @@ import {
   searchReactionKb,
   type ReactionCategory,
 } from '../data/reactionKnowledgeBase';
-import { checkReagentCompatibility } from './reagentSafety';
-import { predictSpectroscopy } from './spectroscopyEngine';
+import { checkReagentCompatibility } from '../kernel/reagentSafety';
+import { predictSpectroscopy } from '../kernel/spectroscopyEngine';
 import {
   ensureExtendedSubstancesLoaded,
   formatSubstanceForAi,
@@ -28,9 +28,9 @@ import {
   searchSqliteSubstances,
   type SubstanceCategory,
 } from '../data/substanceEncyclopedia';
-import type { ChemGraph } from './types';
+import type { ChemGraph } from '../kernel/types';
 import { findSpeciesByQuery, searchSpeciesRegistry } from '../data/speciesRegistry';
-import { evaluateRedoxEvidence } from './redoxEvidence';
+import { evaluateRedoxEvidence } from '../kernel/redoxEvidence';
 
 export type ReadOnlyChemToolName =
   | 'get_canvas_state'

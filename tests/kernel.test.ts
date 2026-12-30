@@ -128,7 +128,7 @@ import {
   buildElementCanvasNode,
   buildTitrationCanvasNetwork,
   offsetNetworkWithoutOverlap,
-} from '../src/kernel/canvasToolBridge';
+} from '../src/services/canvasToolBridge';
 import { ALL_TOOLBOX_TOOLS, TOOLBOX_GROUPS } from '../src/ui/toolboxRegistry';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -345,7 +345,7 @@ import {
   generateElnMarkdown,
   generateElnPrintableHtml,
   generateElnStoichCsv,
-} from '../src/kernel/elnExport';
+} from '../src/services/elnExport';
 import type { CanvasDocument, ChemGraph } from '../src/kernel/types';
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -14135,7 +14135,10 @@ async function runAsyncArchitectureTests() {
     if (starSnippet.includes('cb-text-warn')) {
       throw new Error('TopToolbar <Star> icon must be monochrome (Scheme A)');
     }
-    const themeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8');
+    const themeSrc = [
+      fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8'),
+      fs.readFileSync(path.resolve(process.cwd(), 'src/ui/settings/SettingsWidgets.tsx'), 'utf8'),
+    ].join('\n');
     if (!themeSrc.includes('导出收藏夹') || !themeSrc.includes('清空全部收藏')) {
       throw new Error('ThemeModal missing dedicated Favorites export / clear controls');
     }
@@ -15492,7 +15495,10 @@ async function runAsyncArchitectureTests() {
 
   // ===== 回归测试 #223：v1.6.0 桌面/移动端 UI 升级（设置即时搜索 + 画布悬浮微工具条 + coarse 触控热区） =====
   try {
-    const themeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8');
+    const themeSrc = [
+      fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8'),
+      fs.readFileSync(path.resolve(process.cwd(), 'src/ui/settings/SettingsWidgets.tsx'), 'utf8'),
+    ].join('\n');
     const canvasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/canvas/InfiniteCanvas.tsx'), 'utf8');
     const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
     if (!themeSrc.includes('SETTINGS_SEARCH_INDEX') || !themeSrc.includes('matchedSettingsSearch')) {
@@ -16056,7 +16062,10 @@ async function runAsyncArchitectureTests() {
   try {
     const fs = await import('node:fs');
     const path = await import('node:path');
-    const themeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8');
+    const themeSrc = [
+      fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8'),
+      fs.readFileSync(path.resolve(process.cwd(), 'src/ui/settings/SettingsWidgets.tsx'), 'utf8'),
+    ].join('\n');
     if (!themeSrc.includes("cb-major-active font-semibold")) {
       throw new Error('ThemeModal left tabs must use cb-major-active (red)');
     }

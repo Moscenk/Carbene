@@ -21,6 +21,7 @@ use chem_core::{
     query_ksp_table, query_pka_anchors, query_standard_potentials, synthesize_inorganic_smiles,
     MixtureClassifyRequest,
     analyze_polymer_sru, evaluate_polymer_reaction, expand_polymer_to_oligomer,
+    enumerate_constitutional_isomers_batch,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -651,6 +652,17 @@ pub fn evaluate_polymer_reaction_json(
 ) -> Result<String, JsValue> {
     let reactants: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
     let rep = evaluate_polymer_reaction(&reactants, temp_k, solvent);
+    serde_json::to_string(&rep).map_err(to_js_err)
+}
+
+/// 纯 Rust 分批可续算构造异构体枚举器（支持 50/100/200 分批与 WL 同构去重）。
+#[wasm_bindgen]
+pub fn enumerate_constitutional_isomers_batch_json(
+    formula: &str,
+    skip_count: usize,
+    limit: usize,
+) -> Result<String, JsValue> {
+    let rep = enumerate_constitutional_isomers_batch(formula, skip_count, limit);
     serde_json::to_string(&rep).map_err(to_js_err)
 }
 

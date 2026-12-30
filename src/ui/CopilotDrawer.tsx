@@ -27,12 +27,12 @@ import {
   parseCanvasToolProposals,
   stripToolFencesForDisplay,
   type CanvasToolProposal,
-} from '../kernel/aiCanvasTools';
+} from '../services/aiCanvasTools';
 import {
   executeReadOnlyChemTool,
   isReadOnlyChemTool,
   READONLY_CHEM_AI_TOOLS,
-} from '../kernel/aiReadOnlyTools';
+} from '../services/aiReadOnlyTools';
 import { getAllChemSkills, type ChemSkillDefinition } from '../kernel/chemSkills';
 import { generateOfflineIupacName } from '../kernel/iupacEngine';
 import { splitThinkTags } from '../kernel/thinkTags';

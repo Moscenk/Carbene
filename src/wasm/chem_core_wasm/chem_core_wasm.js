@@ -899,6 +899,34 @@ export function evaluate_polymer_reaction_json(reactants_json, temp_k, solvent) 
 }
 
 /**
+ * 纯 Rust 分批可续算构造异构体枚举器（支持 50/100/200 分批与 WL 同构去重）。
+ * @param {string} formula
+ * @param {number} skip_count
+ * @param {number} limit
+ * @returns {string}
+ */
+export function enumerate_constitutional_isomers_batch_json(formula, skip_count, limit) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(formula, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.enumerate_constitutional_isomers_batch_json(ptr0, len0, skip_count, limit);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * 纯 Rust 标准电极电势表查询 (E°, 298.15 K vs SHE)。
  * @param {string} query
  * @returns {string}
@@ -921,37 +949,6 @@ export function query_standard_potentials_json(query) {
         return getStringFromWasm0(ptr2, len2);
     } finally {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * 纯 Rust 原电池/氧化还原电对电动势与 Nernst pH/T 修正计算。
- * @param {string} ox_query
- * @param {string} red_query
- * @param {number} ph
- * @param {number} temp_k
- * @returns {string}
- */
-export function predict_redox_cell_json(ox_query, red_query, ph, temp_k) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const ptr0 = passStringToWasm0(ox_query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(red_query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len1 = WASM_VECTOR_LEN;
-        const ret = wasm.predict_redox_cell_json(ptr0, len0, ptr1, len1, ph, temp_k);
-        var ptr3 = ret[0];
-        var len3 = ret[1];
-        if (ret[3]) {
-            ptr3 = 0; len3 = 0;
-            throw takeFromExternrefTable0(ret[2]);
-        }
-        deferred4_0 = ptr3;
-        deferred4_1 = len3;
-        return getStringFromWasm0(ptr3, len3);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -1213,6 +1210,37 @@ export function solve_reaction_kinetics_ode_json(req_json) {
         return getStringFromWasm0(ptr2, len2);
     } finally {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * 纯 Rust 原电池/氧化还原电对电动势与 Nernst pH/T 修正计算。
+ * @param {string} ox_query
+ * @param {string} red_query
+ * @param {number} ph
+ * @param {number} temp_k
+ * @returns {string}
+ */
+export function predict_redox_cell_json(ox_query, red_query, ph, temp_k) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(ox_query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(red_query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.predict_redox_cell_json(ptr0, len0, ptr1, len1, ph, temp_k);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
 }
 

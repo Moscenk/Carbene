@@ -10,7 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { buildCrystalUnitNode } from '../kernel/canvasToolBridge';
+import { buildCrystalUnitNode } from '../services/canvasToolBridge';
 import {
   CRYSTAL_PRESETS,
   XRD_SOURCES,

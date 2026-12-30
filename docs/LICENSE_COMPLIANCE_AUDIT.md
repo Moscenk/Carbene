@@ -1,4 +1,4 @@
-# Carbene 依赖协议扫描与数据/模型解耦清单（v1.6.0）
+# Carbene 依赖协议扫描与数据/模型解耦清单（v1.6.1）
 
 > 生成方式：`node scripts/audit-licenses.mjs`（可随时复现，已接入 `pnpm run audit:licenses`）。
 > 适用范围：社区开源版（`AGPL-3.0`）与商业双重许可（OEM / SDK / 企业合规）边界核查。
@@ -63,3 +63,4 @@
 1. 发版前运行 `pnpm run audit:licenses`，确保核心 npm / Cargo 依赖零强传染阻断项；
 2. 每次合入外部社区 PR 前确认贡献者已回复确认 [CLA.md](../CLA.md) 且提交包含 `Signed-off-by`（[DCO](../DCO)）；
 3. 后续在 CI 的 Linux / macOS / Android Runner 上增设全目标 `cargo-deny check licenses`，补全未在 Windows 本地缓存的 140 个跨平台系统 Crate 核验。
+4. **CLA 协议起草说明**：[CLA.md](../CLA.md) 参考 Apache Individual/Entity CLA 与 Harmony CLA 通用条款编写，并于 `v1.6.1` 补全专利接收方再许可与反制终止、继受方/受让方、“AS IS” 免责、无采用/报酬义务、唯一标准 Bot 确认串与英文优先解释条款；签署或用于正式企业商业合同时，建议结合专业知识产权律师意见进行复核。

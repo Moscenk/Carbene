@@ -16,7 +16,7 @@ import {
   generateElnMarkdown,
   generateElnPrintableHtml,
   generateElnStoichCsv,
-} from '../kernel/elnExport';
+} from '../services/elnExport';
 import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
 import { formatCatalystDisplayName } from '../data/catalystRegistry';
 import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';

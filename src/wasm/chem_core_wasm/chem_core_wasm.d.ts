@@ -91,13 +91,13 @@ export function expand_polymer_to_oligomer_json(graph_json: string, n_units: num
  */
 export function evaluate_polymer_reaction_json(reactants_json: string, temp_k: number, solvent: string): string;
 /**
+ * 纯 Rust 分批可续算构造异构体枚举器（支持 50/100/200 分批与 WL 同构去重）。
+ */
+export function enumerate_constitutional_isomers_batch_json(formula: string, skip_count: number, limit: number): string;
+/**
  * 纯 Rust 标准电极电势表查询 (E°, 298.15 K vs SHE)。
  */
 export function query_standard_potentials_json(query: string): string;
-/**
- * 纯 Rust 原电池/氧化还原电对电动势与 Nernst pH/T 修正计算。
- */
-export function predict_redox_cell_json(ox_query: string, red_query: string, ph: number, temp_k: number): string;
 export function chem_core_version(): string;
 /**
  * 纯 Rust v1.2.4 多保真度六边形反应引擎（L0 物种分布 + L2/L3 图算子 + L4 打分 + L5 微动力学选择性 + L6 非拦截安全评估）。
@@ -135,6 +135,10 @@ export function compute_eht_mo_cube_json(graph_json: string, orbital_index: numb
  * 纯 Rust 刚性反应动力学 ODE（可逆平行反应网络 A ⇌ P_i，质量严格守恒、无条件正定）。
  */
 export function solve_reaction_kinetics_ode_json(req_json: string): string;
+/**
+ * 纯 Rust 原电池/氧化还原电对电动势与 Nernst pH/T 修正计算。
+ */
+export function predict_redox_cell_json(ox_query: string, red_query: string, ph: number, temp_k: number): string;
 /**
  * 纯 Rust UN GHS 危险性档案总表。
  */
@@ -219,6 +223,7 @@ export interface InitOutput {
   readonly detect_contractible_groups_json: (a: number, b: number) => [number, number, number, number];
   readonly detect_contractible_groups_v2_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly detect_functional_groups_json: (a: number, b: number) => [number, number, number, number];
+  readonly enumerate_constitutional_isomers_batch_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly estimate_physchem_json: (a: number, b: number) => [number, number, number, number];
   readonly estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];
   readonly evaluate_18e_rule_json: (a: number, b: number, c: number) => [number, number, number, number];

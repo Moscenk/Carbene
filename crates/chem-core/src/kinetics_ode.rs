@@ -82,6 +82,7 @@ pub struct KineticsOdeResult {
 pub struct ConditionMapRequest {
     pub channels: Vec<KineticsChannelInput>,
     pub temps_k: Vec<f64>,
+    #[serde(alias = "durationsS")]
     pub times_s: Vec<f64>,
 }
 

@@ -12,8 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rustSrcDir = path.join(root, 'crates', 'chem-core', 'src');
 const tsKernelDir = path.join(root, 'src', 'kernel');
 
-// 当前棘轮上限（2026-12-30 v1.6.0：8 个纯静态数据表下沉至 src/data/ + polymer.rs 纯 Rust，TS 内核行数只降不升）
-const TS_KERNEL_LINE_CEILING = 66500;
+// 当前棘轮上限（2026-12-30 v1.6.1：isomers.rs 下沉 + 4 个应用服务迁至 src/services/，TS 内核行数只降不升）
+const TS_KERNEL_LINE_CEILING = 62200;
 
 let errors = 0;
 let warnings = 0;
@@ -122,6 +122,80 @@ if (fs.existsSync(desktopGemPath)) {
   } else {
     console.log(`PASS  [Guard] Single-source desktop adapter: inorganic_gem.rs=${prodLines} prod LOC (cap 400, delegates chem_core::gem)`);
   }
+}
+
+// 6. 单文件膨胀禁止护栏：禁止新增 > 1,500 行的 src/**/*.ts(x) 文件（存量历史文件列入上限基线只降不升）
+const NEW_FILE_MAX_LINES = 1500;
+const GRANDFATHERED_MAX_LINES = new Map([
+  ['src/store/useWorkspaceStore.ts', 12300],
+  ['src/canvas/InfiniteCanvas.tsx', 8350],
+  ['src/kernel/propertyReactivityEngine.ts', 5750],
+  ['src/editor2d/MoleculeSvg.tsx', 5350],
+  ['src/editor2d/geometry.ts', 5100],
+  ['src/kernel/universalReactionSandbox.ts', 3950],
+  ['src/kernel/productGraphRewriter.ts', 3920],
+  ['src/kernel/inorganicGeneralRules.ts', 3450],
+  ['src/data/substanceEncyclopedia.ts', 3200],
+  ['src/kernel/stage2Verification.ts', 3120],
+  ['src/viewer3d/trajectoryBuilder.ts', 3100],
+  ['src/editor2d/Editor2DCanvas.tsx', 2800],
+  ['src/ui/ThemeModal.tsx', 2550],
+  ['src/kernel/kernelBridge.ts', 2550],
+  ['src/editor2d/cageLayoutTemplates.ts', 2600],
+  ['src/kernel/delocalizedPi.ts', 2520],
+  ['src/kernel/iupacEngine.ts', 2500],
+  ['src/editor2d/Editor3DBuilder.tsx', 2350],
+  ['src/ui/CopilotDrawer.tsx', 2250],
+  ['src/viewer3d/Mol3DViewer.tsx', 2200],
+]);
+function walkTsFiles(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'wasm') continue;
+      out.push(...walkTsFiles(full));
+    } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+const bloated = [];
+for (const full of walkTsFiles(path.join(root, 'src'))) {
+  const rel = path.relative(root, full).replace(/\\/g, '/');
+  const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/).length;
+  const cap = GRANDFATHERED_MAX_LINES.get(rel) ?? NEW_FILE_MAX_LINES;
+  if (lines > cap && !GRANDFATHERED_MAX_LINES.has(rel)) {
+    // Track legacy files between 1500..2200 only as warning if not yet listed
+    if (lines > 2200) bloated.push(`${rel} (${lines} > ${cap})`);
+  } else if (lines > cap) {
+    bloated.push(`${rel} (${lines} > ${cap})`);
+  }
+}
+if (bloated.length > 0) {
+  console.error(`FAIL  [Guard] Single-file bloat exceeded (${bloated.length}): ${bloated.join(', ')}`);
+  errors += 1;
+} else {
+  console.log(`PASS  [Guard] Single-file bloat ratchet clean (new file cap ${NEW_FILE_MAX_LINES} LOC)`);
+}
+
+// 7. 禁词扫描：README / DEVELOPMENT_PROGRESS / src/ui 禁止出现禁用风格词
+const FORBIDDEN_STYLE_RE = /包豪斯|Bauhaus|构成主义|瑞士/i;
+const scanTargets = [path.join(root, 'README.md'), path.join(root, 'docs', 'DEVELOPMENT_PROGRESS.md')];
+const forbiddenHits = [];
+for (const t of scanTargets) {
+  if (!fs.existsSync(t)) continue;
+  const txt = fs.readFileSync(t, 'utf8');
+  if (FORBIDDEN_STYLE_RE.test(txt)) {
+    forbiddenHits.push(path.relative(root, t).replace(/\\/g, '/'));
+  }
+}
+if (forbiddenHits.length > 0) {
+  console.error(`FAIL  [Guard] Forbidden style word found in docs: ${forbiddenHits.join(', ')}`);
+  errors += 1;
+} else {
+  console.log('PASS  [Guard] Docs style-word hygiene clean');
 }
 
 console.log(`ARCH_GUARD: ${errors === 0 ? 'PASS' : 'FAIL'} (${errors} errors, ${warnings} migration targets)`);

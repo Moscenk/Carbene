@@ -495,7 +495,7 @@ async function main() {
           { id: 'b', label: 'B', deltaGDaggerKjMol: 88, deltaGKjMol: -60 },
         ],
       });
-      return Boolean(r && r.cells.length === 25);
+      return Boolean(r && r.dominantIndices.length === 5 && r.dominantIndices[0]?.length === 5);
     }},
     { part: 'dev', name: 'ADCR Acetone + NH3 builds reaction network', fn: () => {
       // synchronous via already-initialized WASM

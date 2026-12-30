@@ -43,6 +43,7 @@ import initWasm, {
   analyze_polymer_sru_json,
   expand_polymer_to_oligomer_json,
   evaluate_polymer_reaction_json,
+  enumerate_constitutional_isomers_batch_json,
   parse_smiles_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
@@ -943,6 +944,35 @@ export function evaluatePolymerReactionWasmSync(
   try {
     const raw = evaluate_polymer_reaction_json(JSON.stringify(reactants), tempK, solvent);
     return raw ? (JSON.parse(raw) as WasmPolymerReactionReport | null) : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface WasmIsomerBatchResponse {
+  formula: string;
+  entries: Array<{
+    smiles: string;
+    nameZh: string;
+    categoryZh: string;
+    noteZh?: string;
+  }>;
+  exhausted: boolean;
+  pausedByStepBudget: boolean;
+  noteZh: string;
+  totalSeen: number;
+}
+
+export function enumerateConstitutionalIsomersWasmSync(
+  formula: string,
+  skipCount: number,
+  limit: number
+): WasmIsomerBatchResponse | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      enumerate_constitutional_isomers_batch_json(formula, skipCount, limit)
+    ) as WasmIsomerBatchResponse;
   } catch {
     return null;
   }

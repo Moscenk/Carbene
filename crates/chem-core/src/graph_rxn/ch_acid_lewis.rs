@@ -38,12 +38,19 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
     let donor_arom = ctx.donor_arom;
     let orig_pair_sig = ctx.orig_pair_sig;
 
-            // --- Channel A: Brønsted proton transfer (supports alkali spectator salts like NaOH/KOH/NaCN/Na2CO3) ---
-            if !is_nonpolar && !has_non_spectator_metal(donor_g) && !has_non_spectator_metal(acceptor_g) {
-                let pka_allows = match (donor_prof.pka_acid, acc_prof.pka_conj_acid) {
-                    (Some(pka_ha), Some(pka_bh)) => (pka_bh - pka_ha) >= 1.5,
-                    _ => false,
-                };
+            // --- Channel A: Brønsted proton transfer (supports alkali spectator salts + strong acid/amine ion-pair salts in DCM/aprotic media) ---
+            let pka_gap_opt = match (donor_prof.pka_acid, acc_prof.pka_conj_acid) {
+                (Some(pka_ha), Some(pka_bh)) => Some(pka_bh - pka_ha),
+                _ => None,
+            };
+            let is_strong_acid_base_salt = pka_gap_opt.map(|gap| gap >= 10.0).unwrap_or(false)
+                && donor_g.atoms.iter().any(|a| matches!(a.atomic_num, 17 | 35 | 53) || a.atomic_num == 8)
+                && acceptor_g.atoms.iter().any(|a| a.atomic_num == 7);
+            if (!is_nonpolar || is_strong_acid_base_salt)
+                && !has_non_spectator_metal(donor_g)
+                && !has_non_spectator_metal(acceptor_g)
+            {
+                let pka_allows = pka_gap_opt.map(|gap| gap >= 1.5).unwrap_or(false);
                 if pka_allows {
                     let basic_sites: Vec<_> = acc_prof
                         .donor_sites
