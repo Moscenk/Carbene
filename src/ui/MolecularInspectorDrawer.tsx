@@ -1,4 +1,4 @@
-import { setUserOverrideName } from '../kernel/userOverrides';
+import { setUserOverrideName } from '../services/userOverrides';
 import { CbDotText } from './CbChip';
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {

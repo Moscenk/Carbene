@@ -22,6 +22,18 @@ use chem_core::{
     MixtureClassifyRequest,
     analyze_polymer_sru, evaluate_polymer_reaction, expand_polymer_to_oligomer,
     enumerate_constitutional_isomers_batch,
+    predict_pka_and_microspecies, recommend_reaction_conditions,
+    evaluate_route_green_metrics, build_reaction_sop_card,
+    build_route_weighing_plan, WeighingPlanOptions,
+    lookup_inorganic_formula_en, translate_iupac_en_to_zh,
+    ensure_ion_name_en, ensure_ion_title_zh, has_untranslated_english_residue,
+    reaction_pipeline::{
+        audit_reaction_conservation, recommend_optimal_solvent_core,
+        solve_positive_stoich_balance, validate_closed_shell_graph_valence, SolventRecRequest,
+    },
+    build_nucleic_from_sequence, build_peptide_from_sequence,
+    compute_cft_analysis, CftRequest,
+    build_condensed_formula_core, compute_exact_mass_core,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -715,4 +727,497 @@ pub fn query_pka_anchors_json(query: &str) -> Result<String, JsValue> {
 #[wasm_bindgen]
 pub fn synthesize_inorganic_smiles_str(formula: &str) -> String {
     synthesize_inorganic_smiles(formula).unwrap_or_default()
+}
+
+/// 纯 Rust Hammett/Taft pKa 与 Henderson–Hasselbalch 微物种分布预测。
+#[wasm_bindgen]
+pub fn predict_pka_microspecies_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&predict_pka_and_microspecies(&graph)).map_err(to_js_err)
+}
+
+/// 纯 Rust pKa 驱动的反应条件推荐。
+#[wasm_bindgen]
+pub fn recommend_reaction_conditions_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&recommend_reaction_conditions(&graph)).map_err(to_js_err)
+}
+
+/// 纯 Rust 绿色化学路线评估（AE / RME / PMI / E-因子 / EHS 扣分）。
+#[wasm_bindgen]
+pub fn evaluate_route_green_metrics_json(
+    doc_json: &str,
+    focus_edge_id: &str,
+) -> Result<String, JsValue> {
+    let doc: CanvasDocument = serde_json::from_str(doc_json).map_err(to_js_err)?;
+    let fid = if focus_edge_id.trim().is_empty() { None } else { Some(focus_edge_id.trim()) };
+    serde_json::to_string(&evaluate_route_green_metrics(&doc, fid)).map_err(to_js_err)
+}
+
+/// 纯 Rust 实验室工艺 SOP 卡片生成。
+#[wasm_bindgen]
+pub fn build_reaction_sop_card_json(
+    doc_json: &str,
+    focus_edge_id: &str,
+    temp_k: f64,
+    pressure_bar: f64,
+    solvent: &str,
+) -> Result<String, JsValue> {
+    let doc: CanvasDocument = serde_json::from_str(doc_json).map_err(to_js_err)?;
+    let fid = if focus_edge_id.trim().is_empty() { None } else { Some(focus_edge_id.trim()) };
+    serde_json::to_string(&build_reaction_sop_card(&doc, fid, temp_k, pressure_bar, solvent))
+        .map_err(to_js_err)
+}
+
+/// 纯 Rust 称量配料工作台计划计算。
+#[wasm_bindgen]
+pub fn build_route_weighing_plan_json(
+    doc_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let doc: CanvasDocument = serde_json::from_str(doc_json).map_err(to_js_err)?;
+    let options: WeighingPlanOptions = serde_json::from_str(options_json).map_err(to_js_err)?;
+    serde_json::to_string(&build_route_weighing_plan(&doc, &options)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn lookup_inorganic_formula_en_str(formula: &str) -> String {
+    lookup_inorganic_formula_en(formula).unwrap_or("").to_string()
+}
+
+#[wasm_bindgen]
+pub fn translate_iupac_en_to_zh_str(en_name: &str) -> String {
+    translate_iupac_en_to_zh(en_name)
+}
+
+#[wasm_bindgen]
+pub fn ensure_ion_name_en_str(name_en: &str, net_charge: i32) -> String {
+    ensure_ion_name_en(name_en, net_charge)
+}
+
+#[wasm_bindgen]
+pub fn ensure_ion_title_zh_str(title_zh: &str, net_charge: i32) -> String {
+    ensure_ion_title_zh(title_zh, net_charge)
+}
+
+#[wasm_bindgen]
+pub fn has_untranslated_english_residue_bool(zh: &str) -> bool {
+    has_untranslated_english_residue(zh)
+}
+
+#[wasm_bindgen]
+pub fn validate_closed_shell_valence_json(
+    graph_json: &str,
+    allow_radicals: bool,
+) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&validate_closed_shell_graph_valence(&graph, allow_radicals))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn audit_reaction_conservation_json(
+    reactants_json: &str,
+    r_coeffs_json: &str,
+    products_json: &str,
+    p_coeffs_json: &str,
+) -> Result<String, JsValue> {
+    let reactants: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let r_coeffs: Vec<f64> = serde_json::from_str(r_coeffs_json).map_err(to_js_err)?;
+    let products: Vec<ChemGraph> = serde_json::from_str(products_json).map_err(to_js_err)?;
+    let p_coeffs: Vec<f64> = serde_json::from_str(p_coeffs_json).map_err(to_js_err)?;
+    serde_json::to_string(&audit_reaction_conservation(&reactants, &r_coeffs, &products, &p_coeffs))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn solve_positive_stoich_balance_json(
+    reactants_json: &str,
+    products_json: &str,
+    max_coeff: u32,
+) -> Result<String, JsValue> {
+    let reactants: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let products: Vec<ChemGraph> = serde_json::from_str(products_json).map_err(to_js_err)?;
+    serde_json::to_string(&solve_positive_stoich_balance(&reactants, &products, max_coeff))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn recommend_optimal_solvent_json(req_json: &str) -> Result<String, JsValue> {
+    let req: SolventRecRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&recommend_optimal_solvent_core(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn evaluate_sulfur_kinetic_gate_json(
+    reactants_json: &str,
+    solvent: &str,
+    temp_k: f64,
+) -> Result<String, JsValue> {
+    let reactants: Vec<ChemGraph> = serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::speciation::evaluate_sulfur_kinetic_gate(
+        &reactants, solvent, temp_k,
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn compute_cft_analysis_json(req_json: &str) -> Result<String, JsValue> {
+    let req: CftRequest = serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&compute_cft_analysis(&req)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn build_peptide_from_sequence_json(seq: &str, n_cap: &str, c_cap: &str) -> Result<String, JsValue> {
+    let res = build_peptide_from_sequence(seq, n_cap, c_cap).map_err(to_js_err)?;
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn build_nucleic_from_sequence_json(seq: &str, kind: &str) -> Result<String, JsValue> {
+    let res = build_nucleic_from_sequence(seq, kind).map_err(to_js_err)?;
+    serde_json::to_string(&res).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn compute_semf_binding_energy_mev_num(z: i32, a: i32) -> f64 {
+    chem_core::nuclear::compute_semf_binding_energy_mev(z, a)
+}
+
+#[wasm_bindgen]
+pub fn get_nuclide_mass_u_semf_num(z: i32, a: i32) -> f64 {
+    chem_core::nuclear::get_nuclide_mass_u_semf(z, a)
+}
+
+#[wasm_bindgen]
+pub fn evaluate_nuclear_reaction_json(lhs_json: &str, rhs_json: &str) -> Result<String, JsValue> {
+    let lhs: Vec<chem_core::nuclear::NuclearTermInput> =
+        serde_json::from_str(lhs_json).map_err(to_js_err)?;
+    let rhs: Vec<chem_core::nuclear::NuclearTermInput> =
+        serde_json::from_str(rhs_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::nuclear::evaluate_nuclear_reaction_core(&lhs, &rhs))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn solve_bateman_chain_json(chain_json: &str, n_points: usize) -> Result<String, JsValue> {
+    let chain: Vec<chem_core::nuclear::BatemanNuclideInput> =
+        serde_json::from_str(chain_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::nuclear::solve_bateman_chain_core(&chain, n_points))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn solve_huckel_mo_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::huckel::solve_huckel_mo_core(&graph)).map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn jacobi_eigen_json(matrix_json: &str) -> Result<String, JsValue> {
+    let matrix: Vec<Vec<f64>> = serde_json::from_str(matrix_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::huckel::jacobi_eigen_solver(&matrix, 200, 1e-11))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn eval_hydrogen_psi_num(n: i32, l: i32, m: i32, x: f64, y: f64, z: f64, z_nuc: f64) -> f64 {
+    chem_core::huckel::eval_hydrogen_psi_core(n, l, m, x, y, z, z_nuc)
+}
+
+#[wasm_bindgen]
+pub fn eval_radial_r_num(n: i32, l: i32, r: f64, z_nuc: f64) -> f64 {
+    chem_core::huckel::eval_radial_r_core(n, l, r, z_nuc)
+}
+
+#[wasm_bindgen]
+pub fn solve_thermo_sweep_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::phase_diagram::SweepRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::phase_diagram::solve_thermo_sweep_core(&req))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn compute_pourbaix_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::phase_diagram::PourbaixRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::phase_diagram::compute_pourbaix_core(&req))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn parse_cif_text_json(cif_text: &str, fallback_name: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&chem_core::crystal::parse_cif_text_core(cif_text, fallback_name))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn build_crystal_supercell_json(crystal_json: &str, na: usize, nb: usize, nc: usize) -> Result<String, JsValue> {
+    let crystal: chem_core::crystal::ParsedCrystalCore =
+        serde_json::from_str(crystal_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::crystal::build_crystal_supercell_core(&crystal, na, nb, nc))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn simulate_powder_xrd_json(
+    crystal_json: &str,
+    wavelength_a: f64,
+    source_label: &str,
+    tt_min: f64,
+    tt_max: f64,
+    fwhm_deg: f64,
+) -> Result<String, JsValue> {
+    let crystal: chem_core::crystal::ParsedCrystalCore =
+        serde_json::from_str(crystal_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::crystal::simulate_powder_xrd_core(
+        &crystal, wavelength_a, source_label, tt_min, tt_max, fwhm_deg,
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn parse_exp_spectrum_json(content: &str, file_name: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&chem_core::exp_spec::parse_experimental_spectrum_core(content, file_name))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn compare_spectra_json(
+    pred_json: &str,
+    exp_points_json: &str,
+    mode: &str,
+) -> Result<String, JsValue> {
+    let pred: Vec<chem_core::exp_spec::PredPeakInput> =
+        serde_json::from_str(pred_json).map_err(to_js_err)?;
+    let exp_pts: Vec<chem_core::exp_spec::SpecPointCore> =
+        serde_json::from_str(exp_points_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::exp_spec::compare_spectra_core(&pred, &exp_pts, mode))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn compute_hrms_isotope_json(counts_json: &str, adduct_id: &str) -> Result<String, JsValue> {
+    let counts: std::collections::HashMap<String, i32> =
+        serde_json::from_str(counts_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::exp_spec::compute_hrms_isotope_pattern_core(&counts, adduct_id))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn find_formula_by_exact_mass_json(
+    target_mz: f64,
+    adduct_id: &str,
+    ppm_tol: f64,
+    max_n: i32,
+    max_o: i32,
+    max_s: i32,
+    max_f: i32,
+    max_cl: i32,
+    max_br: i32,
+) -> Result<String, JsValue> {
+    serde_json::to_string(&chem_core::exp_spec::find_formula_by_exact_mass_core(
+        target_mz, adduct_id, ppm_tol, max_n, max_o, max_s, max_f, max_cl, max_br,
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn build_condensed_formula_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    Ok(build_condensed_formula_core(&graph))
+}
+
+#[wasm_bindgen]
+pub fn compute_exact_mass_num(graph_json: &str) -> Result<f64, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    Ok(compute_exact_mass_core(&graph))
+}
+
+#[wasm_bindgen]
+pub fn estimate_organic_thermo_benson_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::thermo_group::estimate_organic_thermo_benson(&graph))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn estimate_reaction_delta_g_benson_json(
+    reactants_json: &str,
+    products_json: &str,
+) -> Result<String, JsValue> {
+    let reactants: Vec<chem_core::thermo_group::WeightedGraphInput> =
+        serde_json::from_str(reactants_json).map_err(to_js_err)?;
+    let products: Vec<chem_core::thermo_group::WeightedGraphInput> =
+        serde_json::from_str(products_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::thermo_group::estimate_reaction_delta_g_benson(
+        &reactants, &products,
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn lookup_bond_energy_kj_num(z1: u8, z2: u8, order: u8) -> f64 {
+    chem_core::thermo_group::lookup_bond_energy_kj(z1, z2, order)
+}
+
+#[wasm_bindgen]
+pub fn estimate_graph_stabilization_kj_json(
+    graph_json: &str,
+    temp_k: f64,
+) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::thermo_group::estimate_graph_stabilization_kj(
+        &graph, temp_k,
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn estimate_reaction_delta_g_local_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::thermo_group::ReactionDeltaGRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::thermo_group::estimate_reaction_delta_g_local(
+        &req.reactants,
+        &req.products,
+        req.temp_k.unwrap_or(298.0),
+        req.pressure_bar.unwrap_or(1.0),
+    ))
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn simulate_macro_process_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::macro_lab::MacroSimRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::macro_lab::simulate_macro_process_core(&req))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn format_macro_time_str(sec: f64) -> String {
+    chem_core::macro_lab::format_macro_time(sec)
+}
+
+#[wasm_bindgen]
+pub fn evaluate_nernst_acid_redox_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::inorganic_ops::NernstAcidRedoxRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::inorganic_ops::evaluate_nernst_acid_redox_core(&req))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn match_half_species_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::inorganic_ops::match_half_species_core(&graph))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn balance_redox_pair_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::inorganic_ops::RedoxBalanceRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::inorganic_ops::balance_redox_pair_core(&req))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn canonical_topology_hash_str(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    Ok(chem_core::isomer_lab::canonical_topology_hash_core(&graph))
+}
+
+#[wasm_bindgen]
+pub fn enumerate_stereoisomers_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::isomer_lab::enumerate_stereoisomers_core(&graph))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn enumerate_tautomers_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::isomer_lab::enumerate_tautomers_core(&graph))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn enumerate_resonance_structures_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::isomer_lab::enumerate_resonance_structures_core(&graph))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn plan_retrosynthesis_json(graph_json: &str) -> Result<String, JsValue> {
+    let graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::retrosynthesis::plan_retrosynthesis_core(&graph))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn search_multi_step_retrosynthesis_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::retrosynthesis::MultiStepRetroRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::retrosynthesis::search_multi_step_retrosynthesis_core(&req))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn classify_substance_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::taxonomy::TaxonomyInput =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::taxonomy::classify_substance_core(&req))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn extract_unique_elements_json(formula: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&chem_core::taxonomy::extract_unique_elements(formula))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn is_strict_elemental_bool(name_zh: &str, name_en: &str, formula: &str) -> bool {
+    chem_core::taxonomy::is_strict_elemental_core(name_zh, name_en, formula)
+}
+
+#[wasm_bindgen]
+pub fn normalize_ascii_formula_str(formula: &str) -> String {
+    chem_core::taxonomy::normalize_ascii_formula(formula)
+}
+
+#[wasm_bindgen]
+pub fn normalize_ion_lookup_key_str(raw: &str) -> String {
+    chem_core::aqueous_thermo::normalize_ion_lookup_key_core(raw)
+}
+
+#[wasm_bindgen]
+pub fn parse_formula_and_charge_json(raw: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&chem_core::aqueous_thermo::parse_formula_and_charge_core(raw))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn derive_half_reaction_e0_json(req_json: &str) -> Result<String, JsValue> {
+    let req: chem_core::aqueous_thermo::DeriveHalfRequest =
+        serde_json::from_str(req_json).map_err(to_js_err)?;
+    serde_json::to_string(&chem_core::aqueous_thermo::derive_half_reaction_e0_core(&req))
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen]
+pub fn derive_solubility_ksp_json(
+    solid_dg_kj: f64,
+    ions_dg_kj: f64,
+    temp_k: f64,
+) -> Result<String, JsValue> {
+    serde_json::to_string(&chem_core::aqueous_thermo::derive_solubility_ksp_core(
+        solid_dg_kj,
+        ions_dg_kj,
+        temp_k,
+    ))
+    .map_err(to_js_err)
 }

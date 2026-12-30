@@ -1,0 +1,195 @@
+/**
+ * 连续热力学平衡扫描 (T-x / P-x) 与电化学 Pourbaix (E-pH) 静态预设数据（由 phaseDiagramEngine.ts 迁出）
+ */
+import type { PourbaixElementSpec, ThermoSweepPreset } from '../kernel/phaseDiagramEngine';
+
+export const THERMO_SWEEP_PRESETS: ThermoSweepPreset[] = [
+  {
+    id: 'caco3_decomp',
+    titleZh: '碳酸钙高温煅烧分解',
+    equationZh: 'CaCO₃(s) ⇌ CaO(s) + CO₂(g)',
+    deltaHKj: 178.3,
+    deltaSJ: 160.4,
+    tMinK: 500,
+    tMaxK: 1500,
+    defaultTempK: 1150,
+    descriptionZh: '吸热增熵气固分解（ΔH° = +178.3 kJ/mol）：升温或抽真空减压显著促使 CaCO₃ 转化为 CaO + CO₂。',
+    species: [
+      { key: 'CaCO3', formula: 'CaCO₃', nameZh: '碳酸钙 (s)', phase: 'solid', stoichCoeff: -1, initialMoles: 1 },
+      { key: 'CaO', formula: 'CaO', nameZh: '氧化钙 (s)', phase: 'solid', stoichCoeff: 1, initialMoles: 0 },
+      { key: 'CO2', formula: 'CO₂', nameZh: '二氧化碳 (g)', phase: 'gas', stoichCoeff: 1, initialMoles: 0 },
+    ],
+  },
+  {
+    id: 'haber_bosch',
+    titleZh: 'Haber–Bosch 工业合成氨',
+    equationZh: 'N₂(g) + 3 H₂(g) ⇌ 2 NH₃(g)',
+    deltaHKj: -92.2,
+    deltaSJ: -198.8,
+    tMinK: 300,
+    tMaxK: 1000,
+    defaultTempK: 673,
+    descriptionZh: '放热减分子数反应（Δνg = -2）：低温高压热力学更有利，但低温动力学极慢，工业常在 673–773 K + 150–250 bar 折中。',
+    species: [
+      { key: 'N2', formula: 'N₂', nameZh: '氮气 (g)', phase: 'gas', stoichCoeff: -1, initialMoles: 1 },
+      { key: 'H2', formula: 'H₂', nameZh: '氢气 (g)', phase: 'gas', stoichCoeff: -3, initialMoles: 3 },
+      { key: 'NH3', formula: 'NH₃', nameZh: '氨气 (g)', phase: 'gas', stoichCoeff: 2, initialMoles: 0 },
+    ],
+  },
+  {
+    id: 'wgs',
+    titleZh: '水煤气变换制氢平衡',
+    equationZh: 'CO(g) + H₂O(g) ⇌ CO₂(g) + H₂(g)',
+    deltaHKj: -41.2,
+    deltaSJ: -42.1,
+    tMinK: 300,
+    tMaxK: 1300,
+    defaultTempK: 600,
+    descriptionZh: '等分子放热气相平衡（Δνg = 0）：压强对平衡转化率几乎无影响，降温有利于提高 H₂ 平衡产率。',
+    species: [
+      { key: 'CO', formula: 'CO', nameZh: '一氧化碳 (g)', phase: 'gas', stoichCoeff: -1, initialMoles: 1 },
+      { key: 'H2O', formula: 'H₂O', nameZh: '水蒸气 (g)', phase: 'gas', stoichCoeff: -1, initialMoles: 1 },
+      { key: 'CO2', formula: 'CO₂', nameZh: '二氧化碳 (g)', phase: 'gas', stoichCoeff: 1, initialMoles: 0 },
+      { key: 'H2', formula: 'H₂', nameZh: '氢气 (g)', phase: 'gas', stoichCoeff: 1, initialMoles: 0 },
+    ],
+  },
+  {
+    id: 'nh4cl_decomp',
+    titleZh: '氯化铵升华热离解',
+    equationZh: 'NH₄Cl(s) ⇌ NH₃(g) + HCl(g)',
+    deltaHKj: 176.2,
+    deltaSJ: 284.8,
+    tMinK: 300,
+    tMaxK: 850,
+    defaultTempK: 620,
+    descriptionZh: '吸热高增熵反应：约 618 K（345 °C）附近 1 bar 下达到分解压，冷却后可重新化合为白烟状 NH₄Cl。',
+    species: [
+      { key: 'NH4Cl', formula: 'NH₄Cl', nameZh: '氯化铵 (s)', phase: 'solid', stoichCoeff: -1, initialMoles: 1 },
+      { key: 'NH3', formula: 'NH₃', nameZh: '氨气 (g)', phase: 'gas', stoichCoeff: 1, initialMoles: 0 },
+      { key: 'HCl', formula: 'HCl', nameZh: '氯化氢 (g)', phase: 'gas', stoichCoeff: 1, initialMoles: 0 },
+    ],
+  },
+  {
+    id: 'cuo_h2',
+    titleZh: '氢气还原氧化铜金属冶炼',
+    equationZh: 'CuO(s) + H₂(g) ⇌ Cu(s) + H₂O(g)',
+    deltaHKj: -84.6,
+    deltaSJ: 44.3,
+    tMinK: 298,
+    tMaxK: 1100,
+    defaultTempK: 520,
+    descriptionZh: 'ΔH° < 0 且 ΔS° > 0（全温区热力学自发），实际常加热至 450–550 K 克服固相还原活化能垒。',
+    species: [
+      { key: 'CuO', formula: 'CuO', nameZh: '氧化铜 (s)', phase: 'solid', stoichCoeff: -1, initialMoles: 1 },
+      { key: 'H2', formula: 'H₂', nameZh: '氢气 (g)', phase: 'gas', stoichCoeff: -1, initialMoles: 1 },
+      { key: 'Cu', formula: 'Cu', nameZh: '铜单质 (s)', phase: 'solid', stoichCoeff: 1, initialMoles: 0 },
+      { key: 'H2O', formula: 'H₂O', nameZh: '水蒸气 (g)', phase: 'gas', stoichCoeff: 1, initialMoles: 0 },
+    ],
+  },
+  {
+    id: 'no2_dimer',
+    titleZh: 'NO₂ / N₂O₄ 气相二聚平衡',
+    equationZh: '2 NO₂(g) ⇌ N₂O₄(g)',
+    deltaHKj: -57.2,
+    deltaSJ: -175.8,
+    tMinK: 220,
+    tMaxK: 600,
+    defaultTempK: 298,
+    descriptionZh: '经典可视化勒夏特列实验：低温或加压转为无色 N₂O₄，升温或减压则解离为红棕色 NO₂。',
+    species: [
+      { key: 'NO2', formula: 'NO₂', nameZh: '二氧化氮 (红棕, g)', phase: 'gas', stoichCoeff: -2, initialMoles: 2 },
+      { key: 'N2O4', formula: 'N₂O₄', nameZh: '四氧化二氮 (无色, g)', phase: 'gas', stoichCoeff: 1, initialMoles: 0 },
+    ],
+  },
+];
+
+export const POURBAIX_ELEMENTS: PourbaixElementSpec[] = [
+  {
+    id: 'Fe', symbol: 'Fe', nameZh: '铁 (Fe–H₂O 体系)',
+    descriptionZh: '经典钢铁腐蚀与钝化 E–pH 相图：低电位阴极免疫，酸/中低电位腐蚀生成 Fe²⁺，碱性/氧化区形成 Fe₃O₄ / Fe₂O₃ 钝化膜。',
+    species: [
+      { id: 'Fe', formula: 'Fe(s)', nameZh: '金属铁（阴极保护免疫区）', domain: 'immunity', metalCount: 1, oxState: 0, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 0, isAqueous: false },
+      { id: 'Fe2+', formula: 'Fe²⁺(aq)', nameZh: '亚铁离子（活性溶解腐蚀）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: -84.93, isAqueous: true },
+      { id: 'Fe3+', formula: 'Fe³⁺(aq)', nameZh: '三价铁离子（强酸氧化腐蚀）', domain: 'corrosion', metalCount: 1, oxState: 3, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: -10.55, isAqueous: true },
+      { id: 'Fe3O4', formula: 'Fe₃O₄(s)', nameZh: '四氧化三铁（磁铁矿钝化膜）', domain: 'passivation', metalCount: 3, oxState: 8 / 3, oxygenCount: 4, hydrogenCount: 0, dgfKjMol: -1015.4, isAqueous: false },
+      { id: 'Fe2O3', formula: 'Fe₂O₃(s)', nameZh: '三氧化二铁（赤铁矿钝化膜）', domain: 'passivation', metalCount: 2, oxState: 3, oxygenCount: 3, hydrogenCount: 0, dgfKjMol: -742.2, isAqueous: false },
+      { id: 'HFeO2-', formula: 'HFeO₂⁻(aq)', nameZh: '亚铁酸氢根（强碱还原碱脆腐蚀）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 2, hydrogenCount: 1, dgfKjMol: -377.7, isAqueous: true },
+      { id: 'FeO4_2-', formula: 'FeO₄²⁻(aq)', nameZh: '高铁酸根（强碱极高电位氧化溶解）', domain: 'corrosion', metalCount: 1, oxState: 6, oxygenCount: 4, hydrogenCount: 0, dgfKjMol: -467.2, isAqueous: true },
+    ],
+  },
+  {
+    id: 'Cu', symbol: 'Cu', nameZh: '铜 (Cu–H₂O 体系)',
+    descriptionZh: 'Cu 在中性无氧水中极稳定（处于 H⁺/H₂ 析氢线上方，不与非氧化性酸反应），碱性下生成 Cu₂O / CuO 保护层。',
+    species: [
+      { id: 'Cu', formula: 'Cu(s)', nameZh: '金属铜（免疫区）', domain: 'immunity', metalCount: 1, oxState: 0, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 0, isAqueous: false },
+      { id: 'Cu2+', formula: 'Cu²⁺(aq)', nameZh: '铜离子（酸性氧化溶解）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 65.49, isAqueous: true },
+      { id: 'Cu2O', formula: 'Cu₂O(s)', nameZh: '氧化亚铜（红铜钝化膜）', domain: 'passivation', metalCount: 2, oxState: 1, oxygenCount: 1, hydrogenCount: 0, dgfKjMol: -146.0, isAqueous: false },
+      { id: 'CuO', formula: 'CuO(s)', nameZh: '氧化铜（黑铜矿钝化膜）', domain: 'passivation', metalCount: 1, oxState: 2, oxygenCount: 1, hydrogenCount: 0, dgfKjMol: -129.7, isAqueous: false },
+      { id: 'HCuO2-', formula: 'HCuO₂⁻(aq)', nameZh: '铜酸氢根（强碱腐蚀）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 2, hydrogenCount: 1, dgfKjMol: -257.0, isAqueous: true },
+    ],
+  },
+  {
+    id: 'Zn', symbol: 'Zn', nameZh: '锌 (Zn–H₂O 体系)',
+    descriptionZh: '典型两性金属（电镀牺牲阳极原理）：E° = -0.76 V 极低故作为牺牲阳极保护钢铁，仅 pH 8.5–11.5 区间存在 Zn(OH)₂/ZnO 钝化。',
+    species: [
+      { id: 'Zn', formula: 'Zn(s)', nameZh: '金属锌（免疫区）', domain: 'immunity', metalCount: 1, oxState: 0, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 0, isAqueous: false },
+      { id: 'Zn2+', formula: 'Zn²⁺(aq)', nameZh: '锌离子（酸性/中性腐蚀，阳极溶解）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: -147.06, isAqueous: true },
+      { id: 'ZnO', formula: 'ZnO(s)', nameZh: '氧化锌/氢氧化锌钝化膜', domain: 'passivation', metalCount: 1, oxState: 2, oxygenCount: 1, hydrogenCount: 0, dgfKjMol: -320.5, isAqueous: false },
+      { id: 'ZnO2_2-', formula: 'ZnO₂²⁻(aq)', nameZh: '锌酸根（强碱两性溶解）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 2, hydrogenCount: 0, dgfKjMol: -389.2, isAqueous: true },
+    ],
+  },
+  {
+    id: 'Mn', symbol: 'Mn', nameZh: '锰 (Mn–H₂O 体系)',
+    descriptionZh: '横跨 +2 / +3 / +4 / +7 多个价态的典型过渡金属相图，直观展示 MnO₄⁻、MnO₂ 与 Mn²⁺ 的稳定边界。',
+    species: [
+      { id: 'Mn', formula: 'Mn(s)', nameZh: '金属锰（免疫区）', domain: 'immunity', metalCount: 1, oxState: 0, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 0, isAqueous: false },
+      { id: 'Mn2+', formula: 'Mn²⁺(aq)', nameZh: '二价锰离子（酸至中性稳定）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: -228.1, isAqueous: true },
+      { id: 'MnOH2', formula: 'Mn(OH)₂(s)', nameZh: '氢氧化锰(II)沉淀', domain: 'passivation', metalCount: 1, oxState: 2, oxygenCount: 2, hydrogenCount: 2, dgfKjMol: -615.0, isAqueous: false },
+      { id: 'MnO2', formula: 'MnO₂(s)', nameZh: '二氧化锰（强氧化态固体钝化相）', domain: 'passivation', metalCount: 1, oxState: 4, oxygenCount: 2, hydrogenCount: 0, dgfKjMol: -465.1, isAqueous: false },
+      { id: 'MnO4-', formula: 'MnO₄⁻(aq)', nameZh: '高锰酸根（高电位强氧化溶出）', domain: 'corrosion', metalCount: 1, oxState: 7, oxygenCount: 4, hydrogenCount: 0, dgfKjMol: -447.2, isAqueous: true },
+    ],
+  },
+  {
+    id: 'Al', symbol: 'Al', nameZh: '铝 (Al–H₂O 体系)',
+    descriptionZh: '两性极强金属：虽然金属电极电势极负（-1.66 V），但在 pH 4–8.5 形成致密 Al₂O₃ 氧化膜而显著耐蚀。',
+    species: [
+      { id: 'Al', formula: 'Al(s)', nameZh: '金属铝（极低电位免疫区）', domain: 'immunity', metalCount: 1, oxState: 0, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 0, isAqueous: false },
+      { id: 'Al3+', formula: 'Al³⁺(aq)', nameZh: '铝离子（强酸溶解）', domain: 'corrosion', metalCount: 1, oxState: 3, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: -485.0, isAqueous: true },
+      { id: 'Al2O3', formula: 'Al₂O₃·3H₂O(s)', nameZh: '水合氧化铝（中性致密钝化膜）', domain: 'passivation', metalCount: 2, oxState: 3, oxygenCount: 3, hydrogenCount: 0, dgfKjMol: -1582.3, isAqueous: false },
+      { id: 'AlO2-', formula: 'AlO₂⁻(aq)', nameZh: '偏铝酸根（碱溶腐蚀）', domain: 'corrosion', metalCount: 1, oxState: 3, oxygenCount: 2, hydrogenCount: 0, dgfKjMol: -830.9, isAqueous: true },
+    ],
+  },
+  {
+    id: 'Cr', symbol: 'Cr', nameZh: '铬 (Cr–H₂O 体系)',
+    descriptionZh: '不锈钢耐蚀核心元素：极宽的 Cr₂O₃ 钝化区保护基体，仅在极高电位下过钝化溶解为 Cr₂O₇²⁻ / CrO₄²⁻。',
+    species: [
+      { id: 'Cr', formula: 'Cr(s)', nameZh: '金属铬（免疫区）', domain: 'immunity', metalCount: 1, oxState: 0, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 0, isAqueous: false },
+      { id: 'Cr2+', formula: 'Cr²⁺(aq)', nameZh: '二价铬离子（强酸还原）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: -176.1, isAqueous: true },
+      { id: 'Cr3+', formula: 'Cr³⁺(aq)', nameZh: '三价铬离子（强酸区）', domain: 'corrosion', metalCount: 1, oxState: 3, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: -215.5, isAqueous: true },
+      { id: 'Cr2O3', formula: 'Cr₂O₃(s)', nameZh: '三氧化二铬（不锈钢核心钝化膜）', domain: 'passivation', metalCount: 2, oxState: 3, oxygenCount: 3, hydrogenCount: 0, dgfKjMol: -1058.1, isAqueous: false },
+      { id: 'Cr2O7_2-', formula: 'Cr₂O₇²⁻(aq)', nameZh: '重铬酸根（酸性过钝化区）', domain: 'corrosion', metalCount: 2, oxState: 6, oxygenCount: 7, hydrogenCount: 0, dgfKjMol: -1301.1, isAqueous: true },
+      { id: 'CrO4_2-', formula: 'CrO₄²⁻(aq)', nameZh: '铬酸根（中碱性过钝化区）', domain: 'corrosion', metalCount: 1, oxState: 6, oxygenCount: 4, hydrogenCount: 0, dgfKjMol: -727.75, isAqueous: true },
+    ],
+  },
+  {
+    id: 'Ag', symbol: 'Ag', nameZh: '银 (Ag–H₂O 体系)',
+    descriptionZh: '贵金属广域免疫：几乎完全覆盖整个水稳定窗口，仅在极高氧化电位溶解为 Ag⁺ 或形成 Ag₂O / AgO。',
+    species: [
+      { id: 'Ag', formula: 'Ag(s)', nameZh: '金属银（广域热力学免疫区）', domain: 'immunity', metalCount: 1, oxState: 0, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 0, isAqueous: false },
+      { id: 'Ag+', formula: 'Ag⁺(aq)', nameZh: '银离子（强氧化性酸溶解）', domain: 'corrosion', metalCount: 1, oxState: 1, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 77.11, isAqueous: true },
+      { id: 'Ag2O', formula: 'Ag₂O(s)', nameZh: '氧化银（碱性钝化膜）', domain: 'passivation', metalCount: 2, oxState: 1, oxygenCount: 1, hydrogenCount: 0, dgfKjMol: -11.2, isAqueous: false },
+      { id: 'AgO', formula: 'AgO(s)', nameZh: '过氧化银（高电位碱性相）', domain: 'passivation', metalCount: 1, oxState: 2, oxygenCount: 1, hydrogenCount: 0, dgfKjMol: 10.9, isAqueous: false },
+    ],
+  },
+  {
+    id: 'Ni', symbol: 'Ni', nameZh: '镍 (Ni–H₂O 体系)',
+    descriptionZh: '优良耐碱金属：在中碱性区形成稳定 Ni(OH)₂/NiO 钝化膜，常用作电解水阳极与化工耐碱容器。',
+    species: [
+      { id: 'Ni', formula: 'Ni(s)', nameZh: '金属镍（免疫区）', domain: 'immunity', metalCount: 1, oxState: 0, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: 0, isAqueous: false },
+      { id: 'Ni2+', formula: 'Ni²⁺(aq)', nameZh: '镍离子（酸性活性溶解）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 0, hydrogenCount: 0, dgfKjMol: -45.6, isAqueous: true },
+      { id: 'NiO', formula: 'NiO(s)', nameZh: '氧化镍（中碱性钝化区）', domain: 'passivation', metalCount: 1, oxState: 2, oxygenCount: 1, hydrogenCount: 0, dgfKjMol: -211.7, isAqueous: false },
+      { id: 'Ni3O4', formula: 'Ni₃O₄(s)', nameZh: '四氧化三镍（高电位钝化相）', domain: 'passivation', metalCount: 3, oxState: 8 / 3, oxygenCount: 4, hydrogenCount: 0, dgfKjMol: -712.0, isAqueous: false },
+      { id: 'HNiO2-', formula: 'HNiO₂⁻(aq)', nameZh: '镍酸氢根（极强碱溶出）', domain: 'corrosion', metalCount: 1, oxState: 2, oxygenCount: 2, hydrogenCount: 1, dgfKjMol: -349.2, isAqueous: true },
+    ],
+  },
+];

@@ -1,8 +1,8 @@
-import { exportAcsSvgLocal } from './dagAndExport';
-import { evaluateRouteGreenMetrics } from './greenChemMetrics';
-import { computeSummary } from './localKernel';
-import { predictSpectroscopy } from './spectroscopyEngine';
-import type { CanvasDocument, CanvasNode } from './types';
+import { exportAcsSvgLocal } from '../kernel/dagAndExport';
+import { evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
+import { computeSummary } from '../kernel/localKernel';
+import { predictSpectroscopy } from '../kernel/spectroscopyEngine';
+import type { CanvasDocument, CanvasNode } from '../kernel/types';
 
 export type JournalStylePreset = 'acs' | 'rsc' | 'nature' | 'angewandte';
 

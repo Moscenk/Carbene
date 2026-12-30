@@ -1,6 +1,11 @@
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
 import { estimateKineticBarrierBep } from './propertyReactivityEngine';
 import { resolveMediumState } from './mediumState';
+import {
+  balanceRedoxPairWasmSync,
+  evaluateNernstAcidRedoxWasmSync,
+  matchHalfSpeciesWasmSync,
+} from './chemCoreWasm';
 import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
 import type { SandboxDeductionResult, SandboxReactionConditions } from './universalReactionSandbox';
 import rawRedoxHalfReactions from '../data/redox_half_reactions.json';
@@ -92,156 +97,17 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = (
   buildRedGraph: () => JSON.parse(JSON.stringify(redGraph)) as ChemGraph,
 }));
 
-function gcd(a: number, b: number): number {
-  let x = Math.abs(Math.round(a));
-  let y = Math.abs(Math.round(b));
-  while (y !== 0) {
-    const t = y;
-    y = x % y;
-    x = t;
-  }
-  return Math.max(1, x);
-}
-
-function lcm(a: number, b: number): number {
-  return Math.round((a * b) / gcd(a, b));
-}
-
-function countGraphSignature(graph: ChemGraph): {
-  counts: Map<number, number>;
-  netCharge: number;
-  signature: string;
-} {
-  const counts = new Map<number, number>();
-  let netCharge = 0;
-  for (const a of graph.atoms) {
-    counts.set(a.atomic_num, (counts.get(a.atomic_num) ?? 0) + 1);
-    if (a.implicit_h > 0) {
-      counts.set(1, (counts.get(1) ?? 0) + a.implicit_h);
-    }
-    netCharge += a.formal_charge;
-  }
-  const parts = Array.from(counts.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([z, n]) => `${z}:${n}`);
-  return { counts, netCharge, signature: `${parts.join('|')}@q=${netCharge}` };
-}
-
 export function matchHalfSpecies(node: CanvasNode): {
   spec: HalfReactionSpec;
   role: 'ox' | 'red';
 } | null {
   const g = node.graph;
   if (!g.atoms || g.atoms.length === 0) return null;
-
-  const { counts, netCharge, signature } = countGraphSignature(g);
-
-  // 严格拒绝含碳有机物（防止马来酸酐 C4H2O3 等含氢有机分子被误判为 H2 或无机离子）
-  if ((counts.get(6) ?? 0) > 0) {
-    return null;
-  }
-
-  const byId = (id: string) => STANDARD_HALF_REACTIONS.find((s) => s.id === id)!;
-
-  // 1. 精确单原子离子 / 单质金属
-  if (g.atoms.length === 1 && (counts.get(1) ?? 0) === 0) {
-    const a = g.atoms[0];
-    const zToHalfId: Record<number, string> = {
-      12: 'mg2_mg',
-      13: 'al3_al',
-      17: 'cl2_cl',
-      24: 'cr2o7_cr3',
-      25: 'mno4_mn2',
-      26: 'fe2_fe',
-      28: 'ni2_ni',
-      29: 'cu2_cu',
-      30: 'zn2_zn',
-      35: 'br2_br',
-      47: 'ag_plus_ag',
-      53: 'i2_i',
-      82: 'pb2_pb',
-    };
-    if (a.atomic_num === 26 && a.formal_charge === 3) {
-      return { spec: byId('fe3_fe2'), role: 'ox' };
-    }
-    if (a.atomic_num === 26 && a.formal_charge === 2) {
-      return { spec: byId('fe2_fe'), role: 'ox' };
-    }
-    if (a.atomic_num === 17 && a.formal_charge === -1) {
-      return { spec: byId('cl2_cl'), role: 'red' };
-    }
-    if (a.atomic_num === 35 && a.formal_charge === -1) {
-      return { spec: byId('br2_br'), role: 'red' };
-    }
-    if (a.atomic_num === 53 && a.formal_charge === -1) {
-      return { spec: byId('i2_i'), role: 'red' };
-    }
-    const hid = zToHalfId[a.atomic_num];
-    if (hid) {
-      const spec = byId(hid);
-      if (a.formal_charge > 0) return { spec, role: 'ox' };
-      if (a.formal_charge === 0) return { spec, role: 'red' };
-    }
-  }
-
-  // 2. 质子 H+ 与单原子 H
-  if (g.atoms.length === 1 && g.atoms[0].atomic_num === 1) {
-    const h = g.atoms[0];
-    if (h.formal_charge === 1 && h.implicit_h === 0) {
-      return { spec: byId('h_plus_h2'), role: 'ox' };
-    }
-    if (h.formal_charge === 0 && h.implicit_h === 1) {
-      return { spec: byId('h_plus_h2'), role: 'red' };
-    }
-  }
-
-  // 3. 精确元素计数 + 净电荷图签名匹配（零文本/分子式子串匹配）
-  const exactGraphSignatures: Array<[string, string, 'ox' | 'red']> = [
-    ['1:2@q=0', 'h_plus_h2', 'red'],       // H2
-    ['1:1|17:1@q=0', 'h_plus_h2', 'ox'],   // HCl
-    ['1:1|35:1@q=0', 'h_plus_h2', 'ox'],   // HBr
-    ['1:2|8:4|16:1@q=0', 'h_plus_h2', 'ox'], // H2SO4
-    ['17:2@q=0', 'cl2_cl', 'ox'],          // Cl2
-    ['35:2@q=0', 'br2_br', 'ox'],          // Br2
-    ['53:2@q=0', 'i2_i', 'ox'],            // I2
-    ['8:4|25:1@q=-1', 'mno4_mn2', 'ox'],   // MnO4-
-    ['8:4|19:1|25:1@q=0', 'mno4_mn2', 'ox'], // KMnO4
-    ['8:7|24:2@q=-2', 'cr2o7_cr3', 'ox'],  // Cr2O7^2-
-    ['8:7|19:2|24:2@q=0', 'cr2o7_cr3', 'ox'], // K2Cr2O7
-    ['8:7|11:2|24:2@q=0', 'cr2o7_cr3', 'ox'], // Na2Cr2O7
-    ['8:1|17:1@q=-1', 'clo_cl', 'ox'],     // ClO-
-    ['8:1|11:1|17:1@q=0', 'clo_cl', 'ox'], // NaClO
-    ['8:6|16:4@q=-2', 's4o6_s2o3', 'ox'],  // S4O6^2-
-    ['8:3|16:2@q=-2', 's4o6_s2o3', 'red'], // S2O3^2-
-    ['8:3|11:2|16:2@q=0', 's4o6_s2o3', 'red'], // Na2S2O3
-    ['17:3|26:1@q=0', 'fe3_fe2', 'ox'],    // FeCl3
-    ['8:4|16:1|26:1@q=0', 'fe2_fe', 'ox'], // FeSO4
-    ['17:2|26:1@q=0', 'fe2_fe', 'ox'],     // FeCl2
-    ['8:4|16:1|29:1@q=0', 'cu2_cu', 'ox'], // CuSO4
-    ['17:2|29:1@q=0', 'cu2_cu', 'ox'],     // CuCl2
-    ['7:1|8:3|47:1@q=0', 'ag_plus_ag', 'ox'], // AgNO3
-    ['8:4|16:1|30:1@q=0', 'zn2_zn', 'ox'], // ZnSO4
-    ['17:2|30:1@q=0', 'zn2_zn', 'ox'],     // ZnCl2
-    ['11:1|17:1@q=0', 'cl2_cl', 'red'],    // NaCl
-    ['17:1|19:1@q=0', 'cl2_cl', 'red'],    // KCl
-    ['11:1|35:1@q=0', 'br2_br', 'red'],    // NaBr
-    ['19:1|35:1@q=0', 'br2_br', 'red'],    // KBr
-    ['19:1|53:1@q=0', 'i2_i', 'red'],      // KI
-    ['11:1|53:1@q=0', 'i2_i', 'red'],      // NaI
-  ];
-
-  for (const [sig, hid, role] of exactGraphSignatures) {
-    if (signature === sig) {
-      return { spec: byId(hid), role };
-    }
-  }
-
-  void netCharge;
-  return null;
+  const hit = matchHalfSpeciesWasmSync(g);
+  if (!hit) return null;
+  const spec = STANDARD_HALF_REACTIONS.find((s) => s.id === hit.id);
+  return spec ? { spec, role: hit.role } : null;
 }
-
-const GAS_CONSTANT_R = 8.3144626;
-const FARADAY_F = 96485.332;
 
 export interface NernstAcidRedoxEvaluation {
   system: 'mno2_hcl' | 'hno3_metal' | 'h2so4_metal';
@@ -254,78 +120,24 @@ export interface NernstAcidRedoxEvaluation {
   detail: string;
 }
 
-/**
- * 基于 Nernst 方程 E = E° - (RT / nF) ln Q 与卡片 MediumState（浓度 molarity、水活度 waterActivity、温度 T）
- * 计算真实电极电势，取代硬编码标题正则来分流浓/稀酸氧化还原反应：
- * - mno2_hcl: MnO₂/Mn²⁺ (E°=+1.23 V, 4 H⁺, 2e⁻) vs Cl₂/Cl⁻ (E°=+1.36 V, 2 Cl⁻, 2e⁻)
- * - hno3_metal: NO₃⁻/NO₂ (E°=+0.80 V, 2 H⁺, 1e⁻) vs NO₃⁻/NO (E°=+0.96 V, 4 H⁺, 3e⁻)
- * - h2so4_metal: H₂SO₄/SO₂ (E°=+0.17 V, 2 H⁺, 2e⁻) vs Cu²⁺/Cu (E°=+0.34 V)
- */
 export function evaluateNernstAcidRedox(
   system: 'mno2_hcl' | 'hno3_metal' | 'h2so4_metal',
   acidNode: Pick<CanvasNode, 'title' | 'graph' | 'medium_state'> | null | undefined,
   tempK = 298.15,
   fallbackSolvent?: string | null
 ): NernstAcidRedoxEvaluation {
-  const T = Math.max(200, Number.isFinite(tempK) ? tempK : 298.15);
-  const rtOverF = (GAS_CONSTANT_R * T) / FARADAY_F;
   const ms = resolveMediumState(acidNode, fallbackSolvent);
-  const cAcid = Math.max(1e-3, ms.molarity ?? (ms.phase === 'neat' ? 18.0 : 1.0));
-  const aw = Math.max(0.01, Math.min(1.0, ms.waterActivity > 0 ? ms.waterActivity : 0.01));
-
-  if (system === 'mno2_hcl') {
-    // MnO2(s) + 4 H+ + 2 e- -> Mn2+ + 2 H2O (E° = 1.23 V); Cl2(g) + 2 e- -> 2 Cl- (E° = 1.36 V)
-    const mnOnset = 1e-3;
-    const pCl2Onset = 0.01;
-    const eMn = 1.23 - (rtOverF / 2) * Math.log((mnOnset * aw * aw) / Math.pow(cAcid, 4));
-    const eCl = 1.36 - (rtOverF / 2) * Math.log((cAcid * cAcid) / pCl2Onset);
-    const deltaE = Math.round((eMn - eCl) * 1000) / 1000;
-    const spontaneous = deltaE > 0.01;
-    return {
-      system,
-      eCathodeV: Math.round(eMn * 1000) / 1000,
-      eAnodeV: Math.round(eCl * 1000) / 1000,
-      deltaEV: deltaE,
-      spontaneous,
-      detail: `Nernst (T=${Math.round(T)} K, c≈${cAcid.toFixed(1)} M, a_w=${aw.toFixed(2)}): E(MnO₂/Mn²⁺)=+${eMn.toFixed(2)} V vs E(Cl₂/Cl⁻)=+${eCl.toFixed(2)} V → ΔE=${deltaE >= 0 ? '+' : ''}${deltaE.toFixed(2)} V`,
-    };
-  }
-
-  if (system === 'hno3_metal') {
-    // NO3- + 2 H+ + e- -> NO2(g) + H2O (E° = 0.80 V) vs NO3- + 4 H+ + 3 e- -> NO(g) + 2 H2O (E° = 0.96 V)
-    const pGas = 0.1;
-    const eNo2 = 0.80 - rtOverF * Math.log((pGas * aw) / Math.pow(cAcid, 3));
-    const eNo = 0.96 - (rtOverF / 3) * Math.log((pGas * aw * aw) / Math.pow(cAcid, 5));
-    // 当 c(HNO3) 升高时 NO3-/NO2 的 3·(RT/F)ln(c) 陡峭斜率反超 NO3-/NO（约 6–8 M 发生产物切换）
-    const preferredProduct: 'NO2' | 'NO' = eNo2 >= eNo - 0.02 || cAcid >= 8.0 ? 'NO2' : 'NO';
-    const eCat = preferredProduct === 'NO2' ? eNo2 : eNo;
-    const eCu = 0.34;
-    const deltaE = Math.round((eCat - eCu) * 1000) / 1000;
-    return {
-      system,
-      eCathodeV: Math.round(eCat * 1000) / 1000,
-      eAnodeV: eCu,
-      deltaEV: deltaE,
-      spontaneous: deltaE > 0.01,
-      preferredProduct,
-      detail: `Nernst (c≈${cAcid.toFixed(1)} M, a_w=${aw.toFixed(2)}): E(NO₃⁻/NO₂)=+${eNo2.toFixed(2)} V, E(NO₃⁻/NO)=+${eNo.toFixed(2)} V → 主导 ${preferredProduct}（ΔE=+${deltaE.toFixed(2)} V）`,
-    };
-  }
-
-  // h2so4_metal: H2SO4 + 2 H+ + 2 e- -> SO2(g) + 2 H2O (E° = 0.17 V) vs Cu2+/Cu (E° = 0.34 V)
-  const pSo2 = 0.01;
-  const eH2so4 = 0.17 - (rtOverF / 2) * Math.log((pSo2 * aw * aw) / Math.pow(cAcid, 3));
-  const eCu = 0.34;
-  const deltaE = Math.round((eH2so4 - eCu) * 1000) / 1000;
-  const spontaneous = deltaE > 0.01 && aw <= 0.25;
-  return {
+  const res = evaluateNernstAcidRedoxWasmSync({
     system,
-    eCathodeV: Math.round(eH2so4 * 1000) / 1000,
-    eAnodeV: eCu,
-    deltaEV: deltaE,
-    spontaneous,
-    detail: `Nernst (T=${Math.round(T)} K, c≈${cAcid.toFixed(1)} M, a_w=${aw.toFixed(2)}): E(H₂SO₄/SO₂)=+${eH2so4.toFixed(2)} V vs E°(Cu²⁺/Cu)=+0.34 V → ΔE=${deltaE >= 0 ? '+' : ''}${deltaE.toFixed(2)} V`,
-  };
+    tempK,
+    molarity: ms.molarity ?? null,
+    phase: ms.phase,
+    waterActivity: ms.waterActivity,
+  });
+  if (!res) {
+    throw new Error('WASM inorganic_ops Nernst evaluator not initialized');
+  }
+  return res;
 }
 
 export interface RedoxPairEvaluation {
@@ -392,32 +204,34 @@ export function evaluateRedoxPair(
   const cathode = oxSide.spec; // 得电子被还原
   const anode = redSide.spec; // 失电子被氧化
   const tempK = cond?.tempK ?? 298.15;
-  const rtOverF = (GAS_CONSTANT_R * tempK) / FARADAY_F;
   const oxMs = resolveMediumState(oxSide.node, cond?.solvent);
   const redMs = resolveMediumState(redSide.node, cond?.solvent);
-  const nernstShift = (spec: HalfReactionSpec, ms: ReturnType<typeof resolveMediumState>): number => {
-    const c = ms.molarity;
-    if (!c || Math.abs(c - 1.0) < 0.15) return 0;
-    const aw = Math.max(0.01, Math.min(1.0, ms.waterActivity > 0 ? ms.waterActivity : 1.0));
-    if (spec.id === 'h_plus_h2') return rtOverF * Math.log(c);
-    if (spec.id === 'cl2_cl') return -(rtOverF / 2) * Math.log(c * c);
-    if (spec.id === 'mno4_mn2') return (rtOverF / 5) * (8 * Math.log(c) - 4 * Math.log(aw));
-    if (spec.id === 'cr2o7_cr3') return (rtOverF / 6) * (14 * Math.log(c) - 7 * Math.log(aw));
-    return 0;
-  };
-  const eCatEff = cathode.e0Volt + nernstShift(cathode, oxMs);
-  const eAnEff = anode.e0Volt + nernstShift(anode, redMs);
-  const deltaE0Volt = Math.round((eCatEff - eAnEff) * 1000) / 1000;
-  const nTransferred = lcm(cathode.electrons, anode.electrons);
-  const cMult = Math.round(nTransferred / cathode.electrons);
-  const aMult = Math.round(nTransferred / anode.electrons);
-  const deltaG0KjMol = Math.round(-nTransferred * 96.485 * deltaE0Volt * 10) / 10;
-  const spontaneous = deltaE0Volt > 0.01;
-
-  const cReactCoeff = cMult * cathode.oxCoeffInHalf;
-  const aReactCoeff = aMult * anode.redCoeffInHalf;
-  const cProdCoeff = cMult * cathode.redCoeffInHalf;
-  const aProdCoeff = aMult * anode.oxCoeffInHalf;
+  const bal = balanceRedoxPairWasmSync({
+    cathodeId: cathode.id,
+    cathodeE0: cathode.e0Volt,
+    cathodeElectrons: cathode.electrons,
+    cathodeOxCoeff: cathode.oxCoeffInHalf,
+    cathodeRedCoeff: cathode.redCoeffInHalf,
+    cathodeMolarity: oxMs.molarity ?? null,
+    cathodeWaterActivity: oxMs.waterActivity,
+    anodeId: anode.id,
+    anodeE0: anode.e0Volt,
+    anodeElectrons: anode.electrons,
+    anodeOxCoeff: anode.oxCoeffInHalf,
+    anodeRedCoeff: anode.redCoeffInHalf,
+    anodeMolarity: redMs.molarity ?? null,
+    anodeWaterActivity: redMs.waterActivity,
+    tempK,
+  });
+  if (!bal) return null;
+  const deltaE0Volt = bal.deltaE0Volt;
+  const nTransferred = bal.electronsTransferred;
+  const deltaG0KjMol = bal.deltaG0KjMol;
+  const spontaneous = bal.spontaneous;
+  const cReactCoeff = bal.cathodeReactantCoeff;
+  const aReactCoeff = bal.anodeReactantCoeff;
+  const cProdCoeff = bal.cathodeProductCoeff;
+  const aProdCoeff = bal.anodeProductCoeff;
 
   const fmtC = (c: number) => (c > 1 ? `${c} ` : '');
   const balancedEquation = `${fmtC(aReactCoeff)}${anode.redFormula} + ${fmtC(cReactCoeff)}${cathode.oxFormula} ${

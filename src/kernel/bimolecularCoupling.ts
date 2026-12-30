@@ -14,7 +14,7 @@ function systematicNodeTitle(graph: ChemGraph, fallback: string): string {
   return fallback;
 }
 import { predictPkaAndMicrospecies } from './pkaMicrospeciesEngine';
-import { getSolventDescriptor } from './solventDescriptors';
+import { getSolventDescriptor } from '../data/solventDescriptors';
 import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
 import type { SandboxDeductionResult, SandboxReactionConditions } from './universalReactionSandbox';
 

@@ -144,7 +144,6 @@ pub async fn install_obabel_engine_impl(
     {
         use std::os::windows::process::CommandExt;
 
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const ERROR_ELEVATION_REQUIRED: i32 = 740;
 
         // 过滤仅适用于 HuggingFace 的镜像前缀，避免拼出无效 GitHub Release 地址
@@ -180,7 +179,7 @@ pub async fn install_obabel_engine_impl(
         let mut std_cmd = std::process::Command::new(&installer_path);
         std_cmd.arg("/S");
         std_cmd.raw_arg(format!("/D={}", install_dir.display()));
-        std_cmd.creation_flags(CREATE_NO_WINDOW);
+        std_cmd.creation_flags(crate::sidecar_core::CREATE_NO_WINDOW_FLAG);
 
         let direct_res = tokio::process::Command::from(std_cmd).status().await;
         let install_result: Result<(), String> = match direct_res {
@@ -205,7 +204,7 @@ pub async fn install_obabel_engine_impl(
                     "-Command",
                     &ps_script,
                 ]);
-                ps_cmd.creation_flags(CREATE_NO_WINDOW);
+                crate::sidecar_core::configure_tokio_hidden_command(&mut ps_cmd);
                 match ps_cmd.output().await {
                     Ok(out) if out.status.success() => Ok(()),
                     Ok(out) => {

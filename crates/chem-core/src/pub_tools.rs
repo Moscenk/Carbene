@@ -81,37 +81,85 @@ pub struct SuperatomContractReport {
     pub suppressed_collisions: Vec<String>,
 }
 
-/// 29 种高频有机合成缩写基团字典（含 24 种经典核心缩写 + 5 种高频酯/醚/乙酰氧基缩写）
+/// 70 种高频 + 进阶有机/金属有机/NHC 卡宾缩写基团字典（50 核心默认启用 + 20 进阶折叠检索，严格遵循 IUPAC GR-2.3.3 左右镜像）
 pub const SUPERATOM_LIBRARY: &[SuperatomDefinition] = &[
+    // --- Alkyl (6 core + 4 adv) ---
     SuperatomDefinition { abbr: "Me", display_label: "Me", left_label: "Me", smiles: "C", category: "alkyl", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "Et", display_label: "Et", left_label: "Et", smiles: "CC", category: "alkyl", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "nPr", display_label: "n-Pr", left_label: "n-Pr", smiles: "CCC", category: "alkyl", is_aromatic: false, element_collision: true },
     SuperatomDefinition { abbr: "iPr", display_label: "i-Pr", left_label: "i-Pr", smiles: "C(C)C", category: "alkyl", is_aromatic: false, element_collision: true },
+    SuperatomDefinition { abbr: "tBu", display_label: "t-Bu", left_label: "t-Bu", smiles: "C(C)(C)C", category: "alkyl", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "Cy", display_label: "Cy", left_label: "Cy", smiles: "C1CCCCC1", category: "alkyl", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "nBu", display_label: "n-Bu", left_label: "n-Bu", smiles: "CCCC", category: "alkyl", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "iBu", display_label: "i-Bu", left_label: "i-Bu", smiles: "CC(C)C", category: "alkyl", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "sBu", display_label: "s-Bu", left_label: "s-Bu", smiles: "C(C)CC", category: "alkyl", is_aromatic: false, element_collision: false },
-    SuperatomDefinition { abbr: "tBu", display_label: "t-Bu", left_label: "t-Bu", smiles: "C(C)(C)C", category: "alkyl", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "nHex", display_label: "n-Hex", left_label: "n-Hex", smiles: "CCCCCC", category: "alkyl", is_aromatic: false, element_collision: false },
+    // --- Aryl / Coupling / Organometallic (7 core + 5 adv) ---
     SuperatomDefinition { abbr: "Ph", display_label: "Ph", left_label: "Ph", smiles: "c1ccccc1", category: "aryl", is_aromatic: true, element_collision: false },
-    SuperatomDefinition { abbr: "Bn", display_label: "Bn", left_label: "Bn", smiles: "Cc1ccccc1", category: "protecting", is_aromatic: true, element_collision: false },
-    SuperatomDefinition { abbr: "Bz", display_label: "Bz", left_label: "Bz", smiles: "C(=O)c1ccccc1", category: "protecting", is_aromatic: true, element_collision: false },
-    SuperatomDefinition { abbr: "OPh", display_label: "OPh", left_label: "PhO", smiles: "Oc1ccccc1", category: "alkoxy", is_aromatic: true, element_collision: false },
-    SuperatomDefinition { abbr: "OBn", display_label: "OBn", left_label: "BnO", smiles: "OCc1ccccc1", category: "protecting", is_aromatic: true, element_collision: false },
-    SuperatomDefinition { abbr: "Ac", display_label: "Ac", left_label: "Ac", smiles: "C(=O)C", category: "acyl", is_aromatic: false, element_collision: true },
-    SuperatomDefinition { abbr: "OAc", display_label: "OAc", left_label: "AcO", smiles: "OC(=O)C", category: "protecting", is_aromatic: false, element_collision: true },
-    SuperatomDefinition { abbr: "Boc", display_label: "Boc", left_label: "Boc", smiles: "C(=O)OC(C)(C)C", category: "protecting", is_aromatic: false, element_collision: false },
-    SuperatomDefinition { abbr: "Cbz", display_label: "Cbz", left_label: "Cbz", smiles: "C(=O)OCc1ccccc1", category: "protecting", is_aromatic: true, element_collision: false },
-    SuperatomDefinition { abbr: "Ts", display_label: "Ts", left_label: "Ts", smiles: "S(=O)(=O)c1ccc(C)cc1", category: "leaving", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Bpin", display_label: "Bpin", left_label: "Bpin", smiles: "B1OC(C)(C)C(C)(C)O1", category: "aryl", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "BOH2", display_label: "B(OH)₂", left_label: "(HO)₂B", smiles: "B(O)O", category: "aryl", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "C6F5", display_label: "C₆F₅", left_label: "F₅C₆", smiles: "c1c(F)c(F)c(F)c(F)c1F", category: "aryl", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Cp", display_label: "Cp", left_label: "Cp", smiles: "C1C=CC=C1", category: "aryl", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "CpStar", display_label: "Cp*", left_label: "Cp*", smiles: "C1(C)C(C)=C(C)C(C)=C1C", category: "aryl", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Allyl", display_label: "Allyl", left_label: "Allyl", smiles: "CC=C", category: "aryl", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "Tol", display_label: "Tol", left_label: "Tol", smiles: "c1ccc(C)cc1", category: "aryl", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Xyl", display_label: "Xyl", left_label: "Xyl", smiles: "c1c(C)cccc1C", category: "aryl", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Nap", display_label: "Nap", left_label: "Nap", smiles: "c1ccc2ccccc2c1", category: "aryl", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Py", display_label: "Py", left_label: "Py", smiles: "c1ccncc1", category: "aryl", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Vinyl", display_label: "Vinyl", left_label: "Vinyl", smiles: "C=C", category: "aryl", is_aromatic: false, element_collision: false },
+    // --- Carbene / NHC Signature Bulky Groups (3 core) ---
+    SuperatomDefinition { abbr: "Mes", display_label: "Mes", left_label: "Mes", smiles: "c1c(C)cc(C)cc1C", category: "carbene_nhc", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Dipp", display_label: "Dipp", left_label: "Dipp", smiles: "c1c(C(C)C)cccc1C(C)C", category: "carbene_nhc", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Ad", display_label: "Ad", left_label: "Ad", smiles: "C12CC3CC(C1)CC(C3)C2", category: "carbene_nhc", is_aromatic: false, element_collision: false },
+    // --- Leaving Groups (6 core) ---
+    SuperatomDefinition { abbr: "Ts", display_label: "Ts", left_label: "Ts", smiles: "S(=O)(=O)c1ccc(C)cc1", category: "leaving", is_aromatic: true, element_collision: true },
+    SuperatomDefinition { abbr: "OTs", display_label: "OTs", left_label: "TsO", smiles: "OS(=O)(=O)c1ccc(C)cc1", category: "leaving", is_aromatic: true, element_collision: true },
     SuperatomDefinition { abbr: "Ms", display_label: "Ms", left_label: "Ms", smiles: "S(=O)(=O)C", category: "leaving", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "OMs", display_label: "OMs", left_label: "MsO", smiles: "OS(=O)(=O)C", category: "leaving", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "Tf", display_label: "Tf", left_label: "Tf", smiles: "S(=O)(=O)C(F)(F)F", category: "leaving", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "OTf", display_label: "OTf", left_label: "TfO", smiles: "OS(=O)(=O)C(F)(F)F", category: "leaving", is_aromatic: false, element_collision: false },
+    // --- Alkoxy & Acyl (8 core + 1 adv) ---
     SuperatomDefinition { abbr: "OMe", display_label: "OMe", left_label: "MeO", smiles: "OC", category: "alkoxy", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "OEt", display_label: "OEt", left_label: "EtO", smiles: "OCC", category: "alkoxy", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "OPh", display_label: "OPh", left_label: "PhO", smiles: "Oc1ccccc1", category: "alkoxy", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "OCF3", display_label: "OCF₃", left_label: "F₃CO", smiles: "OC(F)(F)F", category: "alkoxy", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "Ac", display_label: "Ac", left_label: "Ac", smiles: "C(=O)C", category: "acyl", is_aromatic: false, element_collision: true },
+    SuperatomDefinition { abbr: "OAc", display_label: "OAc", left_label: "AcO", smiles: "OC(=O)C", category: "acyl", is_aromatic: false, element_collision: true },
     SuperatomDefinition { abbr: "CO2Me", display_label: "CO₂Me", left_label: "MeO₂C", smiles: "C(=O)OC", category: "acyl", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "CO2tBu", display_label: "CO₂t-Bu", left_label: "t-BuO₂C", smiles: "C(=O)OC(C)(C)C", category: "acyl", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "CO2Et", display_label: "CO₂Et", left_label: "EtO₂C", smiles: "C(=O)OCC", category: "acyl", is_aromatic: false, element_collision: false },
+    // --- Protecting Groups (12 core + 7 adv) ---
+    SuperatomDefinition { abbr: "Bn", display_label: "Bn", left_label: "Bn", smiles: "Cc1ccccc1", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "OBn", display_label: "OBn", left_label: "BnO", smiles: "OCc1ccccc1", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Bz", display_label: "Bz", left_label: "Bz", smiles: "C(=O)c1ccccc1", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Boc", display_label: "Boc", left_label: "Boc", smiles: "C(=O)OC(C)(C)C", category: "protecting", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "Cbz", display_label: "Cbz", left_label: "Cbz", smiles: "C(=O)OCc1ccccc1", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Fmoc", display_label: "Fmoc", left_label: "Fmoc", smiles: "C(=O)OCC1c2ccccc2c3ccccc13", category: "protecting", is_aromatic: true, element_collision: false },
     SuperatomDefinition { abbr: "TMS", display_label: "TMS", left_label: "TMS", smiles: "[Si](C)(C)C", category: "protecting", is_aromatic: false, element_collision: false },
-    SuperatomDefinition { abbr: "CF3", display_label: "CF₃", left_label: "F₃C", smiles: "C(F)(F)F", category: "haloalkyl", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "TBS", display_label: "TBS", left_label: "TBS", smiles: "[Si](C)(C)C(C)(C)C", category: "protecting", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "TIPS", display_label: "TIPS", left_label: "TIPS", smiles: "[Si](C(C)C)(C(C)C)C(C)C", category: "protecting", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "TBDPS", display_label: "TBDPS", left_label: "TBDPS", smiles: "[Si](C(C)(C)C)(c1ccccc1)c2ccccc2", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "PMB", display_label: "PMB", left_label: "PMB", smiles: "Cc1ccc(OC)cc1", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "MOM", display_label: "MOM", left_label: "MOM", smiles: "COC", category: "protecting", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "OPMB", display_label: "OPMB", left_label: "PMBO", smiles: "OCc1ccc(OC)cc1", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "THP", display_label: "THP", left_label: "THP", smiles: "C1CCCCO1", category: "protecting", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "Piv", display_label: "Piv", left_label: "Piv", smiles: "C(=O)C(C)(C)C", category: "protecting", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "Tr", display_label: "Tr", left_label: "Tr", smiles: "C(c1ccccc1)(c2ccccc2)c3ccccc3", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "DMTr", display_label: "DMTr", left_label: "DMTr", smiles: "C(c1ccccc1)(c2ccc(OC)cc2)c3ccc(OC)cc3", category: "protecting", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "SEM", display_label: "SEM", left_label: "SEM", smiles: "COCC[Si](C)(C)C", category: "protecting", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "Alloc", display_label: "Alloc", left_label: "Alloc", smiles: "C(=O)OCC=C", category: "protecting", is_aromatic: false, element_collision: false },
+    // --- Common Functional Groups (8 core + 3 adv) ---
+    SuperatomDefinition { abbr: "CO2H", display_label: "CO₂H", left_label: "HO₂C", smiles: "C(=O)O", category: "functional", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "CHO", display_label: "CHO", left_label: "OHC", smiles: "C=O", category: "functional", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "CF3", display_label: "CF₃", left_label: "F₃C", smiles: "C(F)(F)F", category: "functional", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "CN", display_label: "CN", left_label: "NC", smiles: "C#N", category: "functional", is_aromatic: false, element_collision: false },
     SuperatomDefinition { abbr: "NO2", display_label: "NO₂", left_label: "O₂N", smiles: "[N+](=O)[O-]", category: "functional", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "NMe2", display_label: "NMe₂", left_label: "Me₂N", smiles: "N(C)C", category: "functional", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "N3", display_label: "N₃", left_label: "N₃", smiles: "N=[N+]=[N-]", category: "functional", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "SO3H", display_label: "SO₃H", left_label: "HO₃S", smiles: "S(=O)(=O)O", category: "functional", is_aromatic: false, element_collision: false },
+    SuperatomDefinition { abbr: "Phth", display_label: "Phth", left_label: "Phth", smiles: "N1C(=O)c2ccccc2C1=O", category: "functional", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "Ns", display_label: "Ns", left_label: "Ns", smiles: "S(=O)(=O)c1ccc([N+](=O)[O-])cc1", category: "functional", is_aromatic: true, element_collision: false },
+    SuperatomDefinition { abbr: "TFA", display_label: "TFA", left_label: "TFA", smiles: "C(=O)C(F)(F)F", category: "functional", is_aromatic: false, element_collision: false },
 ];
 
 fn find_def(abbr: &str) -> Option<&'static SuperatomDefinition> {
@@ -529,6 +577,144 @@ fn classify_pendant_group_strict(
     if (1..=4).contains(&len) {
         if let Some(abbr) = is_strict_chain_alk(graph, topo, root, &sub_set, len) {
             return find_def(abbr);
+        }
+    }
+    // 3. Generalized rooted signature matcher for all 70 extended core & advanced groups
+    // (OTs, OMs, Fmoc, TBS, TIPS, TBDPS, PMB, OPMB, MOM, THP, Piv, CO2H, CHO, CO2tBu, NMe2, OCF3, N3, SO3H,
+    //  Allyl, Bpin, BOH2, Cy, C6F5, Cp, CpStar, Mes, Dipp, Ad, Tr, DMTr, SEM, Alloc, Phth, Ns, TFA, Tol, Xyl, Nap, Py, nHex, Vinyl)
+    if (2..=26).contains(&len) {
+        let mut counts = std::collections::BTreeMap::<u8, usize>::new();
+        for &i in sub {
+            *counts.entry(graph.atoms[i].atomic_num).or_insert(0) += 1;
+        }
+        let mut internal_bonds = 0usize;
+        for &u in sub {
+            for e in topo.neighbors(u) {
+                if u < e.to && sub_set.contains(&e.to) {
+                    internal_bonds += 1;
+                }
+            }
+        }
+        let root_deg = sub_heavy_nbrs(graph, topo, root, &sub_set).len();
+        let c_cnt = |z: u8| counts.get(&z).copied().unwrap_or(0);
+        if rz == 8 && len == 11 && c_cnt(16) == 1 && c_cnt(8) == 3 && c_cnt(6) == 7 {
+            return find_def("OTs");
+        }
+        if rz == 8 && len == 5 && c_cnt(16) == 1 && c_cnt(8) == 3 && c_cnt(6) == 1 {
+            return find_def("OMs");
+        }
+        if rz == 7 && len == 3 && c_cnt(7) == 3 && root_deg == 1 {
+            return find_def("N3");
+        }
+        if rz == 7 && len == 3 && c_cnt(7) == 1 && c_cnt(6) == 2 && root_deg == 2 {
+            return find_def("NMe2");
+        }
+        if rz == 8 && len == 5 && c_cnt(8) == 1 && c_cnt(6) == 1 && c_cnt(9) == 3 {
+            return find_def("OCF3");
+        }
+        if rz == 16 && len == 4 && c_cnt(16) == 1 && c_cnt(8) == 3 && root_deg == 3 {
+            return find_def("SO3H");
+        }
+        if rz == 6 && len == 3 && c_cnt(6) == 1 && c_cnt(8) == 2 && root_deg == 2 {
+            return find_def("CO2H");
+        }
+        if rz == 6 && len == 2 && c_cnt(6) == 1 && c_cnt(8) == 1 && topo.max_bond_order[root] == 2 {
+            return find_def("CHO");
+        }
+        if rz == 6 && len == 7 && c_cnt(6) == 5 && c_cnt(8) == 2 && root_deg == 2 {
+            return find_def("CO2tBu");
+        }
+        if rz == 6 && len == 6 && c_cnt(6) == 5 && c_cnt(8) == 1 && root_deg == 2 {
+            return find_def("Piv");
+        }
+        if rz == 6 && len == 6 && c_cnt(6) == 6 && internal_bonds == 6 {
+            return find_def("Cy");
+        }
+        if rz == 6 && len == 10 && c_cnt(6) == 10 && internal_bonds == 12 {
+            return find_def("Ad");
+        }
+        if rz == 6 && len == 9 && c_cnt(6) == 9 && internal_bonds == 9 {
+            return find_def("Mes");
+        }
+        if rz == 6 && len == 12 && c_cnt(6) == 12 && internal_bonds == 12 {
+            return find_def("Dipp");
+        }
+        if rz == 6 && len == 11 && c_cnt(6) == 6 && c_cnt(9) == 5 && internal_bonds == 11 {
+            return find_def("C6F5");
+        }
+        if rz == 5 && len == 9 && c_cnt(5) == 1 && c_cnt(8) == 2 && c_cnt(6) == 6 && internal_bonds == 9 {
+            return find_def("Bpin");
+        }
+        if rz == 5 && len == 3 && c_cnt(5) == 1 && c_cnt(8) == 2 && root_deg == 2 {
+            return find_def("BOH2");
+        }
+        if rz == 14 && len == 7 && c_cnt(14) == 1 && c_cnt(6) == 6 && root_deg == 3 {
+            return find_def("TBS");
+        }
+        if rz == 14 && len == 10 && c_cnt(14) == 1 && c_cnt(6) == 9 && root_deg == 3 {
+            return find_def("TIPS");
+        }
+        if rz == 14 && len == 17 && c_cnt(14) == 1 && c_cnt(6) == 16 && root_deg == 3 {
+            return find_def("TBDPS");
+        }
+        if rz == 6 && len == 3 && c_cnt(6) == 2 && c_cnt(8) == 1 && root_deg == 1 {
+            return find_def("MOM");
+        }
+        if rz == 6 && len == 9 && c_cnt(6) == 8 && c_cnt(8) == 1 && internal_bonds == 9 {
+            return find_def("PMB");
+        }
+        if rz == 8 && len == 10 && c_cnt(6) == 8 && c_cnt(8) == 2 && internal_bonds == 10 {
+            return find_def("OPMB");
+        }
+        if rz == 6 && len == 6 && c_cnt(6) == 5 && c_cnt(8) == 1 && internal_bonds == 6 {
+            return find_def("THP");
+        }
+        if rz == 6 && len == 17 && c_cnt(6) == 15 && c_cnt(8) == 2 && internal_bonds == 19 {
+            return find_def("Fmoc");
+        }
+        if rz == 6 && len == 3 && c_cnt(6) == 3 && internal_bonds == 2 && root_deg == 1 {
+            return find_def("Allyl");
+        }
+        if rz == 6 && len == 2 && c_cnt(6) == 2 && topo.max_bond_order[root] == 2 {
+            return find_def("Vinyl");
+        }
+        if rz == 6 && len == 6 && c_cnt(6) == 6 && internal_bonds == 5 {
+            if let Some(d) = find_def("nHex") {
+                return Some(d);
+            }
+        }
+        if rz == 6 && len == 19 && c_cnt(6) == 19 && internal_bonds == 21 {
+            return find_def("Tr");
+        }
+        if rz == 6 && len == 5 && c_cnt(6) == 2 && c_cnt(8) == 1 && c_cnt(9) == 3 {
+            return find_def("TFA");
+        }
+        if rz == 6 && len == 7 && c_cnt(6) == 7 && internal_bonds == 7 {
+            return find_def("Tol");
+        }
+        if rz == 6 && len == 8 && c_cnt(6) == 8 && internal_bonds == 8 {
+            return find_def("Xyl");
+        }
+        if rz == 6 && len == 10 && c_cnt(6) == 10 && internal_bonds == 11 {
+            return find_def("Nap");
+        }
+        if rz == 6 && len == 6 && c_cnt(6) == 5 && c_cnt(7) == 1 && internal_bonds == 6 {
+            return find_def("Py");
+        }
+        if rz == 6 && len == 10 && c_cnt(6) == 10 && internal_bonds == 10 && root_deg == 2 {
+            return find_def("CpStar");
+        }
+        if rz == 6 && len == 5 && c_cnt(6) == 5 && internal_bonds == 5 {
+            return find_def("Cp");
+        }
+        if rz == 7 && len == 11 && c_cnt(7) == 1 && c_cnt(8) == 2 && c_cnt(6) == 8 && internal_bonds == 12 {
+            return find_def("Phth");
+        }
+        if rz == 16 && len == 12 && c_cnt(16) == 1 && c_cnt(8) == 4 && c_cnt(7) == 1 && c_cnt(6) == 6 {
+            return find_def("Ns");
+        }
+        if rz == 6 && len == 6 && c_cnt(6) == 4 && c_cnt(8) == 2 && internal_bonds == 5 {
+            return find_def("Alloc");
         }
     }
     None

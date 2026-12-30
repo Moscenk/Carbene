@@ -1,0 +1,10 @@
+# GitHub Linguist classification hygiene
+# Keep language statistics focused on hand-written application and kernel source code.
+src/wasm/** linguist-generated=true
+public/** linguist-vendored=true
+docs/** linguist-documentation=true
+benchmarks/** linguist-documentation=true
+src/data/*.json linguist-generated=true
+*.woff2 binary
+*.onnx binary
+*.wasm binary

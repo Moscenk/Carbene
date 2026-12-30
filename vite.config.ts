@@ -22,8 +22,10 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules/3dmol')) return 'vendor-3dmol';
           if (id.includes('node_modules/openchemlib')) return 'vendor-openchemlib';
+          if (id.includes('node_modules/onnxruntime-web')) return 'vendor-onnx';
           if (id.includes('node_modules/react') || id.includes('node_modules/zustand')) return 'vendor-react';
           if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
+          if (id.includes('/src/wasm/chem_core_wasm/')) return 'chem-core-wasm';
           if (
             id.includes('/src/data/substanceEncyclopedia') ||
             id.includes('/src/data/mechanismVisualAtlas') ||
@@ -42,6 +44,7 @@ export default defineConfig({
           ) {
             return 'chem-engines';
           }
+          if (id.includes('/src/ui/settings/')) return 'ui-settings';
           return undefined;
         },
       },

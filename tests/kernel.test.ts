@@ -43,7 +43,7 @@ import {
   inspectSolventReagentConflicts,
 } from '../src/kernel/propertyReactivityEngine';
 import { simulateMacroProcess, formatMacroTime } from '../src/kernel/macroLabEngine';
-import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
+import { getSubstanceCardProfiles } from '../src/services/substanceCards';
 import { createConstitutionalIsomerSession, queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
 import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webXtbApprox';
 import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/data/catalystRegistry';
@@ -75,7 +75,7 @@ import { runValenceDiagnostics } from '../src/kernel/localKernel';
 import { translateIupacEnToZh, verifyChineseTitleAgainstGraph } from '../src/kernel/iupacEngine';
 import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/data/periodicTableData';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
-import { computeRuntimeEdition } from '../src/kernel/runtimeEdition';
+import { computeRuntimeEdition } from '../src/services/runtimeEdition';
 import {
   computePourbaixDiagram,
   evaluateContinuousEquilibrium,
@@ -208,7 +208,7 @@ import {
   patchSdfWithCoords3D,
   sdfToAllAtomXyz,
 } from '../src/viewer3d/trajectoryBuilder';
-import { splitThinkTags } from '../src/kernel/thinkTags';
+import { splitThinkTags } from '../src/services/thinkTags';
 import {
   analyzeGraph,
   evaluate18eRule,
@@ -252,19 +252,19 @@ import {
 } from '../src/kernel/physicalStateEngine';
 import { computeMoleculeVisualBounds } from '../src/editor2d/MoleculeSvg';
 import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
-import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
-import { setUserOverrideName, _resetUserOverridesForTest } from '../src/kernel/userOverrides';
+import { getSubstanceCardProfiles } from '../src/services/substanceCards';
+import { setUserOverrideName, _resetUserOverridesForTest } from '../src/services/userOverrides';
 import { resolveStructureNameSync } from '../src/services/structureNamingService';
 import { translateIupacEnToZh, generateSystematicNameOffline, generateOfflineIupacName, hasUntranslatedEnglishResidue } from '../src/kernel/iupacEngine';
 import { useWorkspaceStore } from '../src/store/useWorkspaceStore';
 import { buildMechanismPlan } from '../src/kernel/mechanismStageBuilder';
 import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
 import { evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
-import { exportPublicationSchemeSvg, generateExperimentalProcedure } from '../src/kernel/publicationExport';
+import { exportPublicationSchemeSvg, generateExperimentalProcedure } from '../src/services/publicationExport';
 import { checkCandidateExcessAtoms, checkReactionAtomBalance, estimateReactionDeltaGLocal, mapSandboxSolventToAlpb, runStage2ReactionVerification } from '../src/kernel/stage2Verification';
 import { parseHelmNotation } from '../src/kernel/biopolymerEngine';
 import { expandSuperatomOnGraph, setAtomFoldedSuperatom } from '../src/editor2d/superatoms';
-import { exportCanvasToCdxml, importCdxmlToCanvasNodes } from '../src/kernel/cdxmlCodec';
+import { exportCanvasToCdxml, importCdxmlToCanvasNodes } from '../src/services/cdxmlCodec';
 import { COMMERCIAL_BUILDING_BLOCKS, searchMultiStepRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
 import { addPolymerSGroup, assignEnhancedStereoGroup, computeAtomAtomMapping, setAtomRGroupLabel } from '../src/kernel/advancedChemFeatures';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from '../src/kernel/pkaMicrospeciesEngine';
@@ -297,7 +297,7 @@ import {
   splitSvgPathByOverSegments,
 } from '../src/editor2d/geometry';
 import { contractGraphForSuperatomsDisplay } from '../src/editor2d/superatomDisplay';
-import { MECHANISM_PRESETS } from '../src/kernel/mechanismPresets';
+import { MECHANISM_PRESETS } from '../src/data/mechanismPresets';
 import { solveHuckelMO } from '../src/kernel/quantumEngine';
 import {
   computeCftAnalysis,
@@ -465,10 +465,6 @@ check('2D 教材规范：碳链内仲胺 CH3-NH-CH3 峰顶 N 的 H 垂直堆叠�
   if (!layout.visible || layout.symbol !== 'N' || layout.hPlacement !== 'top') {
     throw new Error(`Expected N with hPlacement=top, got ${JSON.stringify(layout)}`);
   }
-  const svg = exportAcsSvgLocal(dma);
-  if (svg.includes('>NH</text>') || !svg.includes('>N</text>') || !svg.includes('>H</text>')) {
-    throw new Error('ACS SVG must stack H separately instead of horizontal NH');
-  }
   return `symbol=${layout.symbol}, hPlacement=${layout.hPlacement} (peak -> top)`;
 });
 
@@ -604,42 +600,7 @@ check('波谱边界：苯乙炔端炔 3300 cm⁻¹ + 显式氢丙二酸 COOH 检
   return 'Alkyne 3300 cm⁻¹ & explicit-H COOH verified';
 });
 
-// ===== 6. Inorganic CFT (Gaussian RGB, +mP pairing energy, spin-forbidden, orbital levels) =====
-check('CFT [Cu(H2O)6]2+ 高斯红尾吸收呈天蓝色 + 强 Jahn-Teller 畸变', () => {
-  const cu2 = METAL_IONS.find((m) => m.id === 'cu2')!;
-  const h2o = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === 'h2o')!;
-  const r = computeCftAnalysis(cu2, h2o, 'octahedral');
-  if (r.jahnTeller !== '强畸变' || !r.observedColorName.includes('蓝')) {
-    throw new Error(`Expected sky-blue + strong JT for [Cu(H2O)6]2+, got ${r.observedColorName} (${r.observedColorHex})`);
-  }
-  return `${r.observedColorName} (${r.observedColorHex}) | JT=${r.jahnTeller}`;
-});
-
-check('CFT [Mn(H2O)6]2+ 识别 d5 高自旋禁阻极浅色', () => {
-  const mn2 = METAL_IONS.find((m) => m.id === 'mn2')!;
-  const h2o = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === 'h2o')!;
-  const r = computeCftAnalysis(mn2, h2o, 'octahedral');
-  if (!r.spinForbidden || r.unpairedElectrons !== 5) {
-    throw new Error(`Expected spin-forbidden d5 HS, got ${JSON.stringify(r)}`);
-  }
-  return `spinForbidden=true | ${r.observedColorName}`;
-});
-
-check('CFT [Fe(CN)6]4- 低自旋含 +2P 成对能公式 & 平面四方 Ni2+(d8) 无 1.3x 双重放大', () => {
-  const fe2 = METAL_IONS.find((m) => m.id === 'fe2')!;
-  const ni2 = METAL_IONS.find((m) => m.id === 'ni2')!;
-  const cn = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === 'cn')!;
-  const rFe = computeCftAnalysis(fe2, cn, 'octahedral');
-  if (rFe.pairingPenaltyCount !== 2 || !rFe.cfseFormulaText.includes('+ 2P') || rFe.levels.length !== 2) {
-    throw new Error(`Unexpected [Fe(CN)6]4-: ${rFe.cfseFormulaText}`);
-  }
-  const rNi = computeCftAnalysis(ni2, cn, 'square_planar');
-  const expectedKj = -2.456 * (ni2.baseDeltaOCm1 * cn.fieldFactor) * 0.0119627;
-  if (Math.abs(rNi.cfseKjMol - expectedKj) > 1.0 || rNi.levels.length !== 4) {
-    throw new Error(`Unexpected Ni(CN)4 2-: ${rNi.cfseKjMol} vs ${expectedKj.toFixed(1)}`);
-  }
-  return `[Fe(CN)6]4-: ${rFe.cfseFormulaText} | Ni(D4h): ${rNi.cfseKjMol} kJ/mol`;
-});
+// ===== 6. Inorganic CFT checks moved into runAsyncArchitectureTests (after WASM init) =====
 
 // ===== 7. Sandbox challenges & Export/DAG roundtrips =====
 check('反应沙盒 3 大闯关（E2 温控 / 光化学 [2+2] / 互斥试剂拦截）全可通关', () => {
@@ -658,42 +619,7 @@ check('反应沙盒 3 大闯关（E2 温控 / 光化学 [2+2] / 互斥试剂拦�
   return `C1 E2=${e2.branchingPercent}% | C2 photo_2_2 | C3 error intercepted`;
 });
 
-check('Smart-SVG / Smart-PNG / chemfig / DAG 收率级联往返正常', () => {
-  const g = MECHANISM_PRESETS[0].graph;
-  const svg = exportAcsSvgLocal(g);
-  const backSvg = extractSmartSvgMetadata(svg);
-  if (!backSvg || backSvg.atoms.length !== g.atoms.length) throw new Error('Smart-SVG roundtrip failed');
-  const tex = exportLatexChemfigLocal(g);
-  if (!tex.includes('\\chemfig{')) throw new Error(`chemfig export failed: ${tex.slice(0, 60)}`);
-
-  const fakePng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
-  const smartPng = embedSmartPngLocal(fakePng, JSON.stringify(g));
-  const backPng = extractSmartPngLocal(smartPng);
-  if (!backPng || backPng.atoms.length !== g.atoms.length) throw new Error('Smart-PNG roundtrip failed');
-
-  const doc: CanvasDocument = {
-    id: 'dag-test',
-    title: 'Test',
-    nodes: [
-      { id: 'n1', title: 'R', pos: [0, 0], graph: g },
-      { id: 'n2', title: 'P', pos: [300, 0], graph: g },
-    ],
-    edges: [
-      {
-        id: 'e1',
-        reagents_text: 'heat',
-        yield_percent: 50,
-        mechanism_arrows: [],
-        reactants: [{ node_id: 'n1', coeff: 1, equiv: 1, mass_g: 10.406, moles_mmol: 100, is_limiting: true }],
-        products: [{ node_id: 'n2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }],
-      },
-    ],
-  };
-  const recomputed = recomputeStoichDagLocal(doc);
-  const prodMmol = recomputed.edges[0].products[0].moles_mmol;
-  if (Math.abs(prodMmol - 50) > 0.2) throw new Error(`DAG yield mismatch: ${prodMmol}`);
-  return `SVG + PNG + chemfig + DAG (${prodMmol} mmol) OK`;
-});
+// Smart-SVG / Smart-PNG / chemfig / DAG check moved into runAsyncArchitectureTests (after WASM init)
 
 // ===== 8. Reaction Knowledge Base & Real Skeleton Graph Transforms =====
 check('反应机理知识库 (24 条) + 底物真实拓扑图变换 (SN2 瓦尔登翻转 / E2 Zaitsev & Hofmann / NaBH4)', () => {
@@ -733,18 +659,7 @@ check('48 结构模板库 + 多肽/DNA/RNA 构建器 + 离线 IUPAC 双向解析
   if (STRUCTURE_TEMPLATES.length < 48) {
     throw new Error(`Expected >=48 templates, got ${STRUCTURE_TEMPLATES.length}`);
   }
-  const pep1 = buildPeptideFromSequence('AGFV');
-  const pep2 = buildPeptideFromSequence('Ala-Gly-Phe-Val', { nTermCap: 'Ac', cTermCap: 'NH2' });
-  if (pep1.length !== 4 || pep1.smiles !== buildPeptideFromSequence('Ala-Gly-Phe-Val').smiles) {
-    throw new Error('Peptide 1-letter vs 3-letter mismatch');
-  }
-  if (pep2.nTermCap !== 'Ac' || pep2.cTermCap !== 'NH2') throw new Error('Peptide caps failed');
-
-  const dna = buildNucleicFromSequence('ATGC', 'DNA');
-  const rna = buildNucleicFromSequence('AUGC', 'RNA');
-  if (dna.gcPercent !== 50 || rna.gcPercent !== 50 || dna.length !== 4) {
-    throw new Error(`Nucleic stats mismatch: DNA GC=${dna.gcPercent}, RNA GC=${rna.gcPercent}`);
-  }
+  // Peptide & nucleic WASM checks moved into runAsyncArchitectureTests (after WASM init)
 
   const p1 = parseSimpleIupacOffline('2-bromopropane');
   const p2 = parseSimpleIupacOffline('2-溴丙烷');
@@ -754,7 +669,7 @@ check('48 结构模板库 + 多肽/DNA/RNA 构建器 + 离线 IUPAC 双向解析
   const bz = mkGraph('bz', [[1,6],[2,6],[3,6],[4,6],[5,6],[6,6]], [[1,2,2],[2,3,1],[3,4,2],[4,5,1],[5,6,2],[6,1,1]]);
   if (generateOfflineIupacName(bz) !== 'benzene') throw new Error('Offline IUPAC benzene naming failed');
 
-  return `${STRUCTURE_TEMPLATES.length} templates | AGFV pI=${pep1.isoelectricPoint} | ATGC Tm=${dna.tmCelsius}°C | IUPAC OK`;
+  return `${STRUCTURE_TEMPLATES.length} templates | IUPAC OK`;
 });
 
 check('3D 体积波函数 .cube 生成 + ORCA/Gaussian 导出 + HOSE/溶剂波谱升级', () => {
@@ -1282,6 +1197,98 @@ async function runAsyncArchitectureTests() {
   try {
     const wasmOk = await ensureChemCoreWasm();
     if (!wasmOk) throw new Error('chem-core WASM failed to initialize');
+    // Pure-Rust Export / DAG checks (require WASM initialized)
+    check('2D 教材规范：ACS SVG 导出仲胺峰顶 N 的 H 垂直堆叠', () => {
+      const dma = mkGraph('dma-peak-svg', [[1, 6, 100, 140], [2, 7, 155, 108], [3, 6, 210, 140]], [[1, 2, 1], [2, 3, 1]]);
+      const svg = exportAcsSvgLocal(dma);
+      if (svg.includes('>NH</text>') || !svg.includes('>N</text>') || !svg.includes('>H</text>')) {
+        throw new Error('ACS SVG must stack H separately instead of horizontal NH');
+      }
+      return 'ACS SVG stacked H OK';
+    });
+    check('Smart-SVG / Smart-PNG / chemfig / DAG 收率级联往返正常', () => {
+      const g = MECHANISM_PRESETS[0].graph;
+      const svg = exportAcsSvgLocal(g);
+      const backSvg = extractSmartSvgMetadata(svg);
+      if (!backSvg || backSvg.atoms.length !== g.atoms.length) throw new Error('Smart-SVG roundtrip failed');
+      const tex = exportLatexChemfigLocal(g);
+      if (!tex.includes('\\chemfig{')) throw new Error(`chemfig export failed: ${tex.slice(0, 60)}`);
+      const fakePng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
+      const smartPng = embedSmartPngLocal(fakePng, JSON.stringify(g));
+      const backPng = extractSmartPngLocal(smartPng);
+      if (!backPng || backPng.atoms.length !== g.atoms.length) throw new Error('Smart-PNG roundtrip failed');
+      const doc: CanvasDocument = {
+        id: 'dag-test',
+        title: 'Test',
+        nodes: [
+          { id: 'n1', title: 'R', pos: [0, 0], graph: g },
+          { id: 'n2', title: 'P', pos: [300, 0], graph: g },
+        ],
+        edges: [
+          {
+            id: 'e1',
+            reagents_text: 'heat',
+            yield_percent: 50,
+            mechanism_arrows: [],
+            reactants: [{ node_id: 'n1', coeff: 1, equiv: 1, mass_g: 10.406, moles_mmol: 100, is_limiting: true }],
+            products: [{ node_id: 'n2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }],
+          },
+        ],
+      };
+      const recomputed = recomputeStoichDagLocal(doc);
+      const prodMmol = recomputed.edges[0].products[0].moles_mmol;
+      if (Math.abs(prodMmol - 50) > 0.2) throw new Error(`DAG yield mismatch: ${prodMmol}`);
+      return `SVG + PNG + chemfig + DAG (${prodMmol} mmol) OK`;
+    });
+    // Pure-Rust Biopolymer checks (require WASM initialized)
+    check('纯 Rust WASM 肽链/核酸序列编译（AGFV / Ala-Gly-Phe-Val / ATGC / AUGC）', () => {
+      const pep1 = buildPeptideFromSequence('AGFV');
+      const pep2 = buildPeptideFromSequence('Ala-Gly-Phe-Val', { nTermCap: 'Ac', cTermCap: 'NH2' });
+      if (pep1.length !== 4 || pep1.smiles !== buildPeptideFromSequence('Ala-Gly-Phe-Val').smiles) {
+        throw new Error('Peptide 1-letter vs 3-letter mismatch');
+      }
+      if (pep2.nTermCap !== 'Ac' || pep2.cTermCap !== 'NH2') throw new Error('Peptide caps failed');
+      const dna = buildNucleicFromSequence('ATGC', 'DNA');
+      const rna = buildNucleicFromSequence('AUGC', 'RNA');
+      if (dna.gcPercent !== 50 || rna.gcPercent !== 50 || dna.length !== 4) {
+        throw new Error(`Nucleic stats mismatch: DNA GC=${dna.gcPercent}, RNA GC=${rna.gcPercent}`);
+      }
+      return `pep=${pep1.sequence3} | DNA GC=${dna.gcPercent}%`;
+    });
+    // Pure-Rust CFT checks (require WASM initialized)
+    check('CFT [Cu(H2O)6]2+ 高斯红尾吸收呈天蓝色 + 强 Jahn-Teller 畸变', () => {
+      const cu2 = METAL_IONS.find((m) => m.id === 'cu2')!;
+      const h2o = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === 'h2o')!;
+      const r = computeCftAnalysis(cu2, h2o, 'octahedral');
+      if (r.jahnTeller !== '强畸变' || !r.observedColorName.includes('蓝')) {
+        throw new Error(`Expected sky-blue + strong JT for [Cu(H2O)6]2+, got ${r.observedColorName} (${r.observedColorHex})`);
+      }
+      return `${r.observedColorName} (${r.observedColorHex}) | JT=${r.jahnTeller}`;
+    });
+    check('CFT [Mn(H2O)6]2+ 识别 d5 高自旋禁阻极浅色', () => {
+      const mn2 = METAL_IONS.find((m) => m.id === 'mn2')!;
+      const h2o = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === 'h2o')!;
+      const r = computeCftAnalysis(mn2, h2o, 'octahedral');
+      if (!r.spinForbidden || r.unpairedElectrons !== 5) {
+        throw new Error(`Expected spin-forbidden d5 HS, got ${JSON.stringify(r)}`);
+      }
+      return `spinForbidden=true | ${r.observedColorName}`;
+    });
+    check('CFT [Fe(CN)6]4- 低自旋含 +2P 成对能公式 & 平面四方 Ni2+(d8) 无 1.3x 双重放大', () => {
+      const fe2 = METAL_IONS.find((m) => m.id === 'fe2')!;
+      const ni2 = METAL_IONS.find((m) => m.id === 'ni2')!;
+      const cn = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === 'cn')!;
+      const rFe = computeCftAnalysis(fe2, cn, 'octahedral');
+      if (rFe.pairingPenaltyCount !== 2 || !rFe.cfseFormulaText.includes('+ 2P') || rFe.levels.length !== 2) {
+        throw new Error(`Unexpected [Fe(CN)6]4-: ${rFe.cfseFormulaText}`);
+      }
+      const rNi = computeCftAnalysis(ni2, cn, 'square_planar');
+      const expectedKj = -2.456 * (ni2.baseDeltaOCm1 * cn.fieldFactor) * 0.0119627;
+      if (Math.abs(rNi.cfseKjMol - expectedKj) > 1.0 || rNi.levels.length !== 4) {
+        throw new Error(`Unexpected Ni(CN)4 2-: ${rNi.cfseKjMol} vs ${expectedKj.toFixed(1)}`);
+      }
+      return `[Fe(CN)6]4-: ${rFe.cfseFormulaText} | Ni(D4h): ${rNi.cfseKjMol} kJ/mol`;
+    });
     const rt = await getRuntimeInfo();
     if (rt.kernel !== 'chem-core-rust-wasm' || rt.arch !== 'wasm32') {
       throw new Error(`Expected wasm32 runtime, got ${rt.kernel} (${rt.arch})`);
@@ -14137,7 +14144,9 @@ async function runAsyncArchitectureTests() {
     }
     const themeSrc = [
       fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8'),
-      fs.readFileSync(path.resolve(process.cwd(), 'src/ui/settings/SettingsWidgets.tsx'), 'utf8'),
+      ...fs.readdirSync(path.resolve(process.cwd(), 'src/ui/settings'))
+        .filter((f) => f.endsWith('.tsx'))
+        .map((f) => fs.readFileSync(path.resolve(process.cwd(), 'src/ui/settings', f), 'utf8')),
     ].join('\n');
     if (!themeSrc.includes('导出收藏夹') || !themeSrc.includes('清空全部收藏')) {
       throw new Error('ThemeModal missing dedicated Favorites export / clear controls');
@@ -14591,7 +14600,12 @@ async function runAsyncArchitectureTests() {
   try {
     const icSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'canvas', 'InfiniteCanvas.tsx'), 'utf8');
     const ebSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'editor2d', 'EditorHydrogenBar.tsx'), 'utf8');
-    const tmSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'ui', 'ThemeModal.tsx'), 'utf8');
+    const tmSrc = [
+      fs.readFileSync(path.resolve(process.cwd(), 'src', 'ui', 'ThemeModal.tsx'), 'utf8'),
+      ...fs.readdirSync(path.resolve(process.cwd(), 'src', 'ui', 'settings'))
+        .filter((f) => f.endsWith('.tsx'))
+        .map((f) => fs.readFileSync(path.resolve(process.cwd(), 'src', 'ui', 'settings', f), 'utf8')),
+    ].join('\n');
     if (icSrc.includes("label: '等角排布'") || ebSrc.includes("label: '等角排布'")) {
       throw new Error('Deprecated 等角排布 checkbox should be removed from custom options');
     }
@@ -16064,7 +16078,9 @@ async function runAsyncArchitectureTests() {
     const path = await import('node:path');
     const themeSrc = [
       fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ThemeModal.tsx'), 'utf8'),
-      fs.readFileSync(path.resolve(process.cwd(), 'src/ui/settings/SettingsWidgets.tsx'), 'utf8'),
+      ...fs.readdirSync(path.resolve(process.cwd(), 'src/ui/settings'))
+        .filter((f) => f.endsWith('.tsx'))
+        .map((f) => fs.readFileSync(path.resolve(process.cwd(), 'src/ui/settings', f), 'utf8')),
     ].join('\n');
     if (!themeSrc.includes("cb-major-active font-semibold")) {
       throw new Error('ThemeModal left tabs must use cb-major-active (red)');

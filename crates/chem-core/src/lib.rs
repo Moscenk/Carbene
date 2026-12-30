@@ -6,15 +6,21 @@
 //! LaTeX chemnum, organic superatoms, clipboard SVG roundtrip, NMR/IR, CDXML, and Workstation.
 
 pub mod adcr;
+pub mod aqueous_thermo;
 pub mod be_matrix;
+pub mod biopolymer;
 pub mod cdxml;
+pub mod cft;
 pub mod cip;
+pub mod condensed_formula;
 pub mod conformer_3d;
 pub mod coordination;
+pub mod crystal;
 pub mod delocalized_pi;
 pub mod descriptors;
 pub mod elements;
 pub mod engine;
+pub mod exp_spec;
 pub mod export;
 pub mod fingerprint;
 pub mod formats;
@@ -22,17 +28,27 @@ pub mod fukui_enum;
 pub mod gem;
 pub mod graph;
 pub mod graph_rxn;
+pub mod green_chem;
+pub mod huckel;
+pub mod isomer_lab;
 pub mod isomers;
 pub mod iupac;
+pub mod iupac_zh;
+pub mod inorganic_ops;
 pub mod kinetics_ode;
 pub mod layout_2d;
+pub mod macro_lab;
 pub mod macromol;
 pub mod mixture;
+pub mod nuclear;
 pub mod orbitals;
+pub mod phase_diagram;
 pub mod physchem;
+pub mod pka;
 pub mod polymer;
 pub mod projections;
 pub mod pub_tools;
+pub mod retrosynthesis;
 pub mod rings;
 pub mod smarts;
 pub mod smirks;
@@ -40,8 +56,11 @@ pub mod smiles;
 pub mod speciation;
 pub mod spectroscopy;
 pub mod stereo;
+pub mod stoich;
 pub mod stoich_dag;
 pub mod tautomer;
+pub mod taxonomy;
+pub mod thermo_group;
 pub mod topology;
 pub mod reactivity;
 pub mod reference_db;
@@ -119,6 +138,11 @@ pub use graph_rxn::{
 };
 pub use speciation::{solve_speciation, CatalystActivationEvent, SpeciationReport, SpeciesState};
 pub use iupac::{generate_iupac_name, IupacNameResult};
+pub use iupac_zh::{
+    ensure_ion_name_en, ensure_ion_title_zh, has_untranslated_english_residue,
+    lookup_exact_en_to_zh, lookup_inorganic_formula_en, translate_iupac_en_to_zh,
+};
+pub mod reaction_pipeline;
 pub use isomers::{enumerate_constitutional_isomers_batch, IsomerBatchResponse, IsomerEntry};
 pub use layout_2d::generate_2d_coords;
 pub use mixture::{
@@ -176,5 +200,78 @@ pub use reference_db::{
     evaluate_ghs_hazards, predict_redox_cell, query_ksp_table, query_pka_anchors,
     query_standard_potentials, GhsHazardHit, GhsProfileEntry, KspEntry, PkaAnchorEntry,
     RedoxCellPrediction, StandardPotentialEntry,
+};
+pub use green_chem::{
+    build_reaction_sop_card, evaluate_route_green_metrics, ReactionSopCard, RouteGreenMetrics,
+    StepGreenMetrics,
+};
+pub use pka::{
+    predict_pka_and_microspecies, recommend_reaction_conditions, ConditionRecommendation,
+    DominantMicrospecies, IonizableSite, MicrospeciesPoint, PkaMicrospeciesReport,
+};
+pub use stoich::{
+    build_route_weighing_plan, guess_density_g_ml, RouteWeighingPlan, WeighingOverride,
+    WeighingPlanOptions, WeighingRow, WeighingStepPlan,
+};
+pub use biopolymer::{
+    build_nucleic_from_sequence, build_peptide_from_sequence, AminoAcidSpec, NucleicBuildResult,
+    PeptideBuildResult, AMINO_ACIDS,
+};
+pub use cft::{compute_cft_analysis, CftOrbitalLevel, CftRequest, CftResult};
+pub use condensed_formula::{build_condensed_formula_core, compute_exact_mass_core};
+pub use nuclear::{
+    compute_semf_binding_energy_mev, evaluate_nuclear_reaction_core, get_nuclide_mass_u_semf,
+    solve_bateman_chain_core, BatemanNuclideInput, BatemanSolutionCore, NuclearReactionEvalCore,
+    NuclearTermInput,
+};
+pub use huckel::{
+    eval_hydrogen_psi_core, eval_radial_r_core, eval_real_spherical_y_core, jacobi_eigen_solver,
+    solve_huckel_mo_core, EigenResultCore, HuckelAtomMetricsCore, HuckelBondOrderCore,
+    HuckelOrbitalCore, HuckelResultCore,
+};
+pub use phase_diagram::{
+    compute_pourbaix_core, solve_thermo_sweep_core, PourbaixCellCore, PourbaixRegionCore,
+    PourbaixRequest, PourbaixResultCore, PourbaixSpeciesInput, SweepPointCore, SweepRequest,
+    SweepResultCore, SweepSpeciesInput,
+};
+pub use crystal::{
+    build_crystal_supercell_core, parse_cif_text_core, simulate_powder_xrd_core,
+    CrystalSupercellCore, ParsedCrystalCore, PowderXrdCore,
+};
+pub use exp_spec::{
+    compare_spectra_core, compute_hrms_isotope_pattern_core, find_formula_by_exact_mass_core,
+    parse_experimental_spectrum_core,
+};
+pub use thermo_group::{
+    estimate_graph_stabilization_kj, estimate_organic_thermo_benson,
+    estimate_reaction_delta_g_benson, estimate_reaction_delta_g_local, lookup_bond_energy_kj,
+    BensonThermoEstimate, GraphStabilizationEstimate, ReactionDeltaGEstimate,
+    ReactionDeltaGRequest, WeightedGraphInput,
+};
+pub use macro_lab::{format_macro_time, simulate_macro_process_core, MacroProcessSnapshot, MacroSimRequest};
+pub use inorganic_ops::{
+    balance_redox_pair_core, evaluate_nernst_acid_redox_core, match_half_species_core,
+    HalfSpeciesMatchCore, NernstAcidRedoxRequest, NernstAcidRedoxResult,
+    RedoxBalanceRequest, RedoxBalanceResult,
+};
+pub use isomer_lab::{
+    canonical_topology_hash_core, enumerate_resonance_structures_core,
+    enumerate_stereoisomers_core, enumerate_tautomers_core, ResonanceVariantCore,
+    StereoisomerVariantCore, TautomerVariantCore,
+};
+pub use retrosynthesis::{
+    check_commercial_availability_core, plan_retrosynthesis_core,
+    search_multi_step_retrosynthesis_core, BuildingBlockCheck, BuildingBlockInput,
+    MultiStepRetroNode, MultiStepRetroRequest, MultiStepRetroRoute, RetroPrecursorBlueprint,
+    RetrosynthesisDisconnection,
+};
+pub use aqueous_thermo::{
+    derive_half_reaction_e0_core, derive_solubility_ksp_core, normalize_ion_lookup_key_core,
+    parse_formula_and_charge_core, DeriveHalfRequest, DerivedHalfReactionE0Core, DerivedKspCore,
+    ParsedFormulaCharge,
+};
+pub use taxonomy::{
+    classify_substance_core, extract_unique_elements, is_strict_elemental_core,
+    normalize_ascii_formula, TaxonomyInput, TaxonomyOutput,
 };
 pub use workstation::{analyze_molecule_workstation, WorkstationAnalysis};

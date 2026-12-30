@@ -7,7 +7,7 @@ import {
   isTauriRuntime,
   type OnnxSuiteStatus,
 } from '../kernel/kernelBridge';
-import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
+import { computeRuntimeEdition, isMobileRuntime } from '../services/runtimeEdition';
 import { getOnnxModelProvenanceMeta } from '../kernel/webOnnxSuite';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { CbDotText } from './CbChip';

@@ -21,7 +21,7 @@ import {
 function formatShortReactionLabel(rawTitle: string, reactionClass?: string): string {
   return resolveCanonicalReactionName(rawTitle, reactionClass);
 }
-import { evaluateSolventInterference } from './solventDescriptors';
+import { evaluateSolventInterference } from '../data/solventDescriptors';
 import type { RedoxEvidenceSummary } from './redoxEvidence';
 import {
   evaluatePolymerReactionWasmSync,

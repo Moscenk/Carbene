@@ -1,4 +1,4 @@
-import rawMechanismKnowledgeBase from '../data/mechanisms_kb.json';
+import rawMechanismKnowledgeBase from './mechanisms_kb.json';
 
 /**
  * 化学界经典已知机理知识库（本科有机/无机/物化核心体系，纯离线）

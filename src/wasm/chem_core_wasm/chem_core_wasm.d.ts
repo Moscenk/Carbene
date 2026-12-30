@@ -147,6 +147,14 @@ export function all_ghs_profiles_json(): string;
  * 纯 Rust UN GHS 反应混合物不相容与危险性评估。
  */
 export function evaluate_ghs_hazards_json(reactants_json: string, solvent: string): string;
+export function translate_iupac_en_to_zh_str(en_name: string): string;
+export function ensure_ion_name_en_str(name_en: string, net_charge: number): string;
+export function ensure_ion_title_zh_str(title_zh: string, net_charge: number): string;
+export function has_untranslated_english_residue_bool(zh: string): boolean;
+export function validate_closed_shell_valence_json(graph_json: string, allow_radicals: boolean): string;
+export function audit_reaction_conservation_json(reactants_json: string, r_coeffs_json: string, products_json: string, p_coeffs_json: string): string;
+export function solve_positive_stoich_balance_json(reactants_json: string, products_json: string, max_coeff: number): string;
+export function recommend_optimal_solvent_json(req_json: string): string;
 /**
  * 纯 Rust 难溶盐溶度积常数 (Ksp, 298.15 K) 表查询。
  */
@@ -159,7 +167,75 @@ export function query_pka_anchors_json(query: string): string;
  * 纯 Rust 通用无机物价态与 Lewis 拓扑 SMILES 合成器（绝不输出裸自由基原子堆）。
  */
 export function synthesize_inorganic_smiles_str(formula: string): string;
+/**
+ * 纯 Rust Hammett/Taft pKa 与 Henderson–Hasselbalch 微物种分布预测。
+ */
+export function predict_pka_microspecies_json(graph_json: string): string;
+/**
+ * 纯 Rust pKa 驱动的反应条件推荐。
+ */
+export function recommend_reaction_conditions_json(graph_json: string): string;
+/**
+ * 纯 Rust 绿色化学路线评估（AE / RME / PMI / E-因子 / EHS 扣分）。
+ */
+export function evaluate_route_green_metrics_json(doc_json: string, focus_edge_id: string): string;
+/**
+ * 纯 Rust 实验室工艺 SOP 卡片生成。
+ */
+export function build_reaction_sop_card_json(doc_json: string, focus_edge_id: string, temp_k: number, pressure_bar: number, solvent: string): string;
+/**
+ * 纯 Rust 称量配料工作台计划计算。
+ */
+export function build_route_weighing_plan_json(doc_json: string, options_json: string): string;
+export function lookup_inorganic_formula_en_str(formula: string): string;
+export function evaluate_sulfur_kinetic_gate_json(reactants_json: string, solvent: string, temp_k: number): string;
+export function compute_cft_analysis_json(req_json: string): string;
+export function build_peptide_from_sequence_json(seq: string, n_cap: string, c_cap: string): string;
+export function build_nucleic_from_sequence_json(seq: string, kind: string): string;
+export function solve_thermo_sweep_json(req_json: string): string;
+export function compute_pourbaix_json(req_json: string): string;
+export function parse_cif_text_json(cif_text: string, fallback_name: string): string;
+export function build_crystal_supercell_json(crystal_json: string, na: number, nb: number, nc: number): string;
+export function simulate_powder_xrd_json(crystal_json: string, wavelength_a: number, source_label: string, tt_min: number, tt_max: number, fwhm_deg: number): string;
+export function parse_exp_spectrum_json(content: string, file_name: string): string;
+export function compare_spectra_json(pred_json: string, exp_points_json: string, mode: string): string;
+export function compute_hrms_isotope_json(counts_json: string, adduct_id: string): string;
+export function find_formula_by_exact_mass_json(target_mz: number, adduct_id: string, ppm_tol: number, max_n: number, max_o: number, max_s: number, max_f: number, max_cl: number, max_br: number): string;
+export function compute_semf_binding_energy_mev_num(z: number, a: number): number;
+export function get_nuclide_mass_u_semf_num(z: number, a: number): number;
+export function evaluate_nuclear_reaction_json(lhs_json: string, rhs_json: string): string;
+export function solve_bateman_chain_json(chain_json: string, n_points: number): string;
+export function solve_huckel_mo_json(graph_json: string): string;
+export function jacobi_eigen_json(matrix_json: string): string;
+export function eval_hydrogen_psi_num(n: number, l: number, m: number, x: number, y: number, z: number, z_nuc: number): number;
+export function eval_radial_r_num(n: number, l: number, r: number, z_nuc: number): number;
+export function build_condensed_formula_json(graph_json: string): string;
+export function compute_exact_mass_num(graph_json: string): number;
+export function estimate_organic_thermo_benson_json(graph_json: string): string;
+export function canonical_topology_hash_str(graph_json: string): string;
+export function enumerate_stereoisomers_json(graph_json: string): string;
+export function enumerate_tautomers_json(graph_json: string): string;
+export function enumerate_resonance_structures_json(graph_json: string): string;
+export function plan_retrosynthesis_json(graph_json: string): string;
+export function search_multi_step_retrosynthesis_json(req_json: string): string;
+export function classify_substance_json(req_json: string): string;
+export function extract_unique_elements_json(formula: string): string;
+export function is_strict_elemental_bool(name_zh: string, name_en: string, formula: string): boolean;
 export function analyze_graph_json(graph_json: string, perceive_h: boolean): string;
+export function estimate_reaction_delta_g_benson_json(reactants_json: string, products_json: string): string;
+export function lookup_bond_energy_kj_num(z1: number, z2: number, order: number): number;
+export function estimate_graph_stabilization_kj_json(graph_json: string, temp_k: number): string;
+export function estimate_reaction_delta_g_local_json(req_json: string): string;
+export function simulate_macro_process_json(req_json: string): string;
+export function format_macro_time_str(sec: number): string;
+export function evaluate_nernst_acid_redox_json(req_json: string): string;
+export function match_half_species_json(graph_json: string): string;
+export function balance_redox_pair_json(req_json: string): string;
+export function normalize_ascii_formula_str(formula: string): string;
+export function normalize_ion_lookup_key_str(raw: string): string;
+export function parse_formula_and_charge_json(raw: string): string;
+export function derive_half_reaction_e0_json(req_json: string): string;
+export function derive_solubility_ksp_json(solid_dg_kj: number, ions_dg_kj: number, temp_k: number): string;
 export function run_curved_arrows_json(reactant_json: string, arrows_json: string): string;
 export function assign_cip_json(graph_json: string): string;
 export function compute_ecfp4_tanimoto_json(smiles_a: string, smiles_b: string): number;
@@ -209,27 +285,60 @@ export interface InitOutput {
   readonly analyze_workstation_json: (a: number, b: number) => [number, number, number, number];
   readonly apply_smirks_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly assign_cip_json: (a: number, b: number) => [number, number, number, number];
+  readonly audit_reaction_conservation_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
+  readonly balance_redox_pair_json: (a: number, b: number) => [number, number, number, number];
   readonly batch_smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly build_condensed_formula_json: (a: number, b: number) => [number, number, number, number];
+  readonly build_crystal_supercell_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+  readonly build_nucleic_from_sequence_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly build_peptide_from_sequence_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+  readonly build_reaction_sop_card_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
+  readonly build_route_weighing_plan_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly canonical_topology_hash_str: (a: number, b: number) => [number, number, number, number];
   readonly canonicalize_tautomer_json: (a: number, b: number) => [number, number, number, number];
   readonly chem_core_version: () => [number, number];
   readonly classify_mixture_json: (a: number, b: number) => [number, number, number, number];
+  readonly classify_substance_json: (a: number, b: number) => [number, number, number, number];
+  readonly compare_spectra_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+  readonly compute_cft_analysis_json: (a: number, b: number) => [number, number, number, number];
   readonly compute_condition_selectivity_map_json: (a: number, b: number) => [number, number, number, number];
   readonly compute_ecfp4_tanimoto_json: (a: number, b: number, c: number, d: number) => [number, number, number];
   readonly compute_eht_mo_cube_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly compute_eht_mo_grid_f32: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly compute_exact_mass_num: (a: number, b: number) => [number, number, number];
   readonly compute_extended_descriptors_json: (a: number, b: number) => [number, number, number, number];
+  readonly compute_hrms_isotope_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly compute_pourbaix_json: (a: number, b: number) => [number, number, number, number];
+  readonly compute_semf_binding_energy_mev_num: (a: number, b: number) => number;
   readonly convert_projection_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
   readonly create_reaction_session_json: (a: number, b: number) => [number, number, number, number];
+  readonly derive_half_reaction_e0_json: (a: number, b: number) => [number, number, number, number];
+  readonly derive_solubility_ksp_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly detect_contractible_groups_json: (a: number, b: number) => [number, number, number, number];
   readonly detect_contractible_groups_v2_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly detect_functional_groups_json: (a: number, b: number) => [number, number, number, number];
+  readonly ensure_ion_name_en_str: (a: number, b: number, c: number) => [number, number];
+  readonly ensure_ion_title_zh_str: (a: number, b: number, c: number) => [number, number];
   readonly enumerate_constitutional_isomers_batch_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly enumerate_resonance_structures_json: (a: number, b: number) => [number, number, number, number];
+  readonly enumerate_stereoisomers_json: (a: number, b: number) => [number, number, number, number];
+  readonly enumerate_tautomers_json: (a: number, b: number) => [number, number, number, number];
+  readonly estimate_graph_stabilization_kj_json: (a: number, b: number, c: number) => [number, number, number, number];
+  readonly estimate_organic_thermo_benson_json: (a: number, b: number) => [number, number, number, number];
   readonly estimate_physchem_json: (a: number, b: number) => [number, number, number, number];
+  readonly estimate_reaction_delta_g_benson_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly estimate_reaction_delta_g_local_json: (a: number, b: number) => [number, number, number, number];
   readonly estimate_vbt_salt_thermo_json: (a: number, b: number) => [number, number, number, number];
+  readonly eval_hydrogen_psi_num: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+  readonly eval_radial_r_num: (a: number, b: number, c: number, d: number) => number;
   readonly evaluate_18e_rule_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly evaluate_ghs_hazards_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly evaluate_mixture_reactivity_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+  readonly evaluate_nernst_acid_redox_json: (a: number, b: number) => [number, number, number, number];
+  readonly evaluate_nuclear_reaction_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly evaluate_polymer_reaction_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+  readonly evaluate_route_green_metrics_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly evaluate_sulfur_kinetic_gate_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly expand_polymer_to_oligomer_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly expand_superatom_json: (a: number, b: number) => [number, number, number, number];
   readonly export_acs_svg_json: (a: number, b: number) => [number, number, number, number];
@@ -237,17 +346,34 @@ export interface InitOutput {
   readonly export_clipboard_svg_json: (a: number, b: number) => [number, number, number, number];
   readonly export_latex_chemfig_json: (a: number, b: number) => [number, number, number, number];
   readonly export_latex_chemnum_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
+  readonly extract_unique_elements_json: (a: number, b: number) => [number, number, number, number];
+  readonly find_formula_by_exact_mass_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
+  readonly format_macro_time_str: (a: number) => [number, number];
   readonly generate_3d_conformer_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly generate_3d_conformers_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly generate_graph_reactions_json: (a: number, b: number) => [number, number, number, number];
   readonly generate_iupac_name_json: (a: number, b: number) => [number, number, number, number];
+  readonly get_nuclide_mass_u_semf_num: (a: number, b: number) => number;
+  readonly has_untranslated_english_residue_bool: (a: number, b: number) => number;
+  readonly is_strict_elemental_bool: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+  readonly jacobi_eigen_json: (a: number, b: number) => [number, number, number, number];
+  readonly lookup_bond_energy_kj_num: (a: number, b: number, c: number) => number;
+  readonly lookup_inorganic_formula_en_str: (a: number, b: number) => [number, number];
+  readonly match_half_species_json: (a: number, b: number) => [number, number, number, number];
+  readonly normalize_ascii_formula_str: (a: number, b: number) => [number, number];
+  readonly normalize_ion_lookup_key_str: (a: number, b: number) => [number, number];
   readonly open_cyclic_hemiacetal_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_cdxml_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly parse_cif_text_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly parse_clipboard_svg_json: (a: number, b: number) => [number, number, number, number];
+  readonly parse_exp_spectrum_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+  readonly parse_formula_and_charge_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_molfile_v2000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly parse_molfile_v3000_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly parse_sdf_batch_json: (a: number, b: number) => [number, number, number, number];
   readonly parse_smiles_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+  readonly plan_retrosynthesis_json: (a: number, b: number) => [number, number, number, number];
+  readonly predict_pka_microspecies_json: (a: number, b: number) => [number, number, number, number];
   readonly predict_redox_cell_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
   readonly predict_spectroscopy_json: (a: number, b: number) => [number, number, number, number];
   readonly project_3d_to_2d_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
@@ -255,19 +381,30 @@ export interface InitOutput {
   readonly query_ksp_table_json: (a: number, b: number) => [number, number, number, number];
   readonly query_pka_anchors_json: (a: number, b: number) => [number, number, number, number];
   readonly query_standard_potentials_json: (a: number, b: number) => [number, number, number, number];
+  readonly recommend_optimal_solvent_json: (a: number, b: number) => [number, number, number, number];
+  readonly recommend_reaction_conditions_json: (a: number, b: number) => [number, number, number, number];
   readonly recompute_stoich_dag_json: (a: number, b: number) => [number, number, number, number];
   readonly run_adcr_explore_json: (a: number, b: number) => [number, number, number, number];
   readonly run_curved_arrows_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly run_reaction_engine_v2_json: (a: number, b: number) => [number, number, number, number];
+  readonly search_multi_step_retrosynthesis_json: (a: number, b: number) => [number, number, number, number];
+  readonly simulate_macro_process_json: (a: number, b: number) => [number, number, number, number];
+  readonly simulate_powder_xrd_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
   readonly smarts_match_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+  readonly solve_bateman_chain_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly solve_eht_orbitals_json: (a: number, b: number) => [number, number, number, number];
+  readonly solve_huckel_mo_json: (a: number, b: number) => [number, number, number, number];
   readonly solve_inorganic_equilibrium_v2_json: (a: number, b: number) => [number, number, number, number];
   readonly solve_inorganic_gem_json: (a: number, b: number) => [number, number, number, number];
+  readonly solve_positive_stoich_balance_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
   readonly solve_reaction_kinetics_ode_json: (a: number, b: number) => [number, number, number, number];
+  readonly solve_thermo_sweep_json: (a: number, b: number) => [number, number, number, number];
   readonly step_reaction_session_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly sweep_inorganic_equilibrium_v2_json: (a: number, b: number) => [number, number, number, number];
   readonly synthesize_inorganic_smiles_str: (a: number, b: number) => [number, number];
   readonly to_canonical_smiles_json: (a: number, b: number) => [number, number, number, number];
+  readonly translate_iupac_en_to_zh_str: (a: number, b: number) => [number, number];
+  readonly validate_closed_shell_valence_json: (a: number, b: number, c: number) => [number, number, number, number];
   readonly wasmmolcontext_apply_smirks_json: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly wasmmolcontext_atom_count: (a: number) => number;
   readonly wasmmolcontext_canonical_smiles: (a: number) => [number, number];

@@ -64,7 +64,8 @@
   --cb-sem-thermo: #15803d;
   --cb-sem-kinetics: #0891b2;
   --cb-sem-mech: #18459b;
-  --cb-sem-macro: #ca8a04;
+  --cb-sem-macro: #facc15;
+  --cb-sem-macro-fg: color-mix(in srgb, var(--cb-sem-macro) 46%, var(--cb-ink));
   --cb-sem-quantum: #0f766e;
   --cb-sem-danger: #c22820;
   /* 独立于主题语义色的档位阶梯色（light：默认） */
@@ -92,6 +93,7 @@
   --cb-sem-kinetics: #22d3ee;
   --cb-sem-mech: #56a8ff;
   --cb-sem-macro: #fde047;
+  --cb-sem-macro-fg: var(--cb-sem-macro);
   --cb-sem-quantum: #2dd4bf;
   --cb-sem-danger: #ff6b70;
   /* 独立档位阶梯色（dark）：只调整亮度适配深色底，不跟随主题语义色相 */
@@ -112,6 +114,7 @@
   --cb-sem-kinetics: #111111;
   --cb-sem-mech: #111111;
   --cb-sem-macro: #111111;
+  --cb-sem-macro-fg: #111111;
   --cb-sem-quantum: #111111;
   --cb-sem-danger: #111111;
 }
@@ -352,7 +355,7 @@ pre {
 :root[data-theme-mode='light'] .text-amber-300,
 :root[data-theme-mode='light'] .text-amber-400,
 :root[data-theme-mode='light'] .text-yellow-300 {
-  color: var(--cb-sem-macro) !important;
+  color: var(--cb-sem-macro-fg) !important;
 }
 
 :root[data-theme-mode='light'] .text-rose-200,
@@ -379,7 +382,7 @@ pre {
 
 :root[data-theme-mode='light'] .text-orange-200,
 :root[data-theme-mode='light'] .text-orange-300 {
-  color: var(--cb-sem-macro) !important;
+  color: var(--cb-sem-macro-fg) !important;
 }
 
 /* 实心强调按钮保持高对比白字或深字 */
@@ -440,9 +443,9 @@ pre {
   --cb-pill-ai-fg: var(--cb-sem-kinetics);
   --cb-pill-ai-border: color-mix(in srgb, var(--cb-sem-kinetics) 42%, var(--cb-border));
 
-  --cb-pill-warn-bg: color-mix(in srgb, var(--cb-sem-macro) 13%, var(--cb-surface));
-  --cb-pill-warn-fg: var(--cb-sem-macro);
-  --cb-pill-warn-border: color-mix(in srgb, var(--cb-sem-macro) 42%, var(--cb-border));
+  --cb-pill-warn-bg: color-mix(in srgb, var(--cb-sem-macro) 18%, var(--cb-surface));
+  --cb-pill-warn-fg: var(--cb-sem-macro-fg);
+  --cb-pill-warn-border: color-mix(in srgb, var(--cb-sem-macro) 65%, var(--cb-border));
 
   --cb-pill-danger-bg: color-mix(in srgb, var(--cb-sem-danger) 13%, var(--cb-surface));
   --cb-pill-danger-fg: var(--cb-sem-danger);
@@ -1282,6 +1285,9 @@ body.cb-marquee-selecting * {
 input[type='range'] {
   -webkit-appearance: none;
   appearance: none;
+  display: block;
+  margin: 0;
+  padding: 0;
   height: 18px;
   background: transparent;
   cursor: pointer;
@@ -1663,7 +1669,7 @@ html {
  * ============================================================================ */
 .cb-text-accent   { color: var(--cb-accent); }
 .cb-text-success  { color: var(--cb-sem-thermo); }
-.cb-text-warn     { color: var(--cb-sem-macro); }
+.cb-text-warn     { color: var(--cb-sem-macro-fg); }
 .cb-text-danger   { color: var(--cb-sem-danger); }
 .cb-text-kinetics { color: var(--cb-sem-kinetics); }
 /* 界面分隔符方框：替代界面文案中的 `·`（化学式/单位中的标准中点不使用） */
@@ -1754,7 +1760,7 @@ html {
 
 .hover\:cb-text-accent:hover   { color: var(--cb-accent); }
 .hover\:cb-text-success:hover  { color: var(--cb-sem-thermo); }
-.hover\:cb-text-warn:hover     { color: var(--cb-sem-macro); }
+.hover\:cb-text-warn:hover     { color: var(--cb-sem-macro-fg); }
 .hover\:cb-text-danger:hover   { color: var(--cb-sem-danger); }
 .hover\:cb-text-kinetics:hover { color: var(--cb-sem-kinetics); }
 
@@ -1789,7 +1795,7 @@ html {
 
 .cb-bg-accent-solid   { background-color: var(--cb-accent); color: var(--cb-accent-fg); }
 .cb-bg-success-solid  { background-color: var(--cb-sem-thermo); color: var(--cb-surface); }
-.cb-bg-warn-solid     { background-color: var(--cb-sem-macro); color: var(--cb-surface); }
+.cb-bg-warn-solid     { background-color: var(--cb-sem-macro); color: var(--cb-ink); }
 .cb-bg-danger-solid   { background-color: var(--cb-sem-danger); color: var(--cb-surface); }
 .cb-bg-kinetics-solid { background-color: var(--cb-sem-kinetics); color: var(--cb-surface); }
 
@@ -1813,9 +1819,9 @@ html {
   color: var(--cb-sem-thermo);
 }
 .cb-tone-warn {
-  background-color: color-mix(in srgb, var(--cb-sem-macro) 13%, var(--cb-surface));
-  border-color: color-mix(in srgb, var(--cb-sem-macro) 44%, var(--cb-border));
-  color: var(--cb-sem-macro);
+  background-color: color-mix(in srgb, var(--cb-sem-macro) 18%, var(--cb-surface));
+  border-color: color-mix(in srgb, var(--cb-sem-macro) 65%, var(--cb-border));
+  color: var(--cb-sem-macro-fg);
 }
 .cb-tone-danger {
   background-color: color-mix(in srgb, var(--cb-sem-danger) 13%, var(--cb-surface));
@@ -1879,19 +1885,19 @@ html {
   border-color: color-mix(in srgb, var(--cb-sem-thermo) 68%, var(--cb-border));
 }
 .cb-btn-warn-soft {
-  background-color: color-mix(in srgb, var(--cb-sem-macro) 13%, var(--cb-surface));
+  background-color: color-mix(in srgb, var(--cb-sem-macro) 18%, var(--cb-surface));
   background-image: linear-gradient(
     var(--cb-grad-angle),
-    color-mix(in srgb, var(--cb-sem-macro) 9%, var(--cb-surface)) 0%,
-    color-mix(in srgb, var(--cb-sem-macro) 16%, var(--cb-surface)) 100%
+    color-mix(in srgb, var(--cb-sem-macro) 14%, var(--cb-surface)) 0%,
+    color-mix(in srgb, var(--cb-sem-macro) 24%, var(--cb-surface)) 100%
   );
-  border-color: color-mix(in srgb, var(--cb-sem-macro) 44%, var(--cb-border));
+  border-color: color-mix(in srgb, var(--cb-sem-macro) 62%, var(--cb-border));
   border-image: linear-gradient(
     var(--cb-grad-angle),
-    color-mix(in srgb, var(--cb-sem-macro) 32%, var(--cb-border)) 0%,
-    color-mix(in srgb, var(--cb-sem-macro) 56%, var(--cb-border)) 100%
+    color-mix(in srgb, var(--cb-sem-macro) 48%, var(--cb-border)) 0%,
+    color-mix(in srgb, var(--cb-sem-macro) 72%, var(--cb-border)) 100%
   ) 1;
-  color: var(--cb-sem-macro);
+  color: var(--cb-sem-macro-fg);
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 .cb-btn-warn-soft:hover:not(:disabled) {

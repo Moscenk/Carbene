@@ -525,6 +525,19 @@ impl ReactionEnginePipeline {
             }
         }
 
+        // Filter out severely endergonic & high-barrier dead-end nucleophilic additions
+        // (e.g., neutral acids/sulfates covalently attacking pyridine rings or ketones).
+        raw_candidates.retain(|c| {
+            if c.kind == "nucleophilic_addition" {
+                let dg = c.delta_g_kj_mol.unwrap_or(0.0);
+                let dgd = c.delta_g_dagger_kj_mol.unwrap_or(0.0);
+                if dg > 25.0 && dgd > 85.0 {
+                    return false;
+                }
+            }
+            true
+        });
+
         // Precompute unified two-term Klopman–Salem descriptor breakdown
         let ks_base = fmo_analysis.as_ref().map(|fmo| {
             let eps = speciation.dielectric_eps.max(1.0);
@@ -686,7 +699,19 @@ impl ReactionEnginePipeline {
         let mut needs_quantum_refinement = false;
         let mut low_confidence_abstain = false;
         let mut refinement_reason: Option<String> = None;
-        let mut confidence_score = if ranked.is_empty() { 0.85 } else { 0.92 };
+        let mut confidence_score = if ranked.is_empty() {
+            0.85
+        } else {
+            let top_dg = ranked[0].candidate.delta_g_kj_mol.unwrap_or(0.0);
+            let top_dgd = ranked[0].candidate.delta_g_dagger_kj_mol.unwrap_or(50.0);
+            if top_dg > 10.0 || top_dgd > 100.0 {
+                0.55
+            } else if top_dg > 0.0 || top_dgd > 85.0 {
+                0.72
+            } else {
+                0.92
+            }
+        };
 
         if ranked.len() >= 2 {
             let b0 = ranked[0].candidate.delta_g_dagger_kj_mol.unwrap_or(75.0);

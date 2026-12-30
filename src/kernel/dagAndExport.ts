@@ -1,18 +1,16 @@
 import {
-  clipBondEndpoints,
-  computeAtomLabelLayout,
-  computeDoubleBondLayout,
-  type AtomLabelLayout,
-} from '../editor2d/geometry';
-import {
-  analyzeGraphLocal,
   computeSummary,
   elementByNum,
-  elementBySymbol,
 } from './localKernel';
+import {
+  exportAcsSvgWasmSync,
+  exportLatexChemfigWasmSync,
+  parseMolfileV2000WasmSync,
+  parseSdfBatchWasmSync,
+  recomputeStoichDagWasmSync,
+} from './chemCoreWasm';
 import { canonicalTopologyHash } from './isomerAndMechanismLab';
 import type {
-  BondStereo,
   CanvasDocument,
   ChemGraph,
   ReactionEdge,
@@ -21,10 +19,6 @@ import type {
 
 const SMART_PNG_KEYWORD = 'CarbeneGraph';
 const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-
-function round4(v: number): number {
-  return Math.round(v * 10000) / 10000;
-}
 
 function computeEdgeTopoOrder(edges: ReactionEdge[]): number[] {
   const producerEdge = new Map<string, number>();
@@ -121,166 +115,47 @@ export function propagateDirtyEdgesDownstream(
 }
 
 /**
- * 与 crates/chem-core/src/stoich_dag.rs 100% 同构的拓扑级联当量计算引擎
+ * Single-source Rust WASM delegation (`crates/chem-core/src/stoich_dag.rs`).
  */
 export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
-  const doc: CanvasDocument = JSON.parse(JSON.stringify(input)) as CanvasDocument;
-  const mwMap = new Map<string, number>();
-  for (const node of doc.nodes) {
-    const s = computeSummary(node.graph);
-    mwMap.set(node.id, Math.max(1.0, s.mol_weight));
-  }
-
-  const order = computeEdgeTopoOrder(doc.edges);
-
-  // 统计复合反应中每个节点作为反应物被多少条出边共享（用于竞争分流 / 优先级余量分配）
-  const nodeStoichMode = new Map<string, string>();
-  for (const node of doc.nodes) {
-    if (node.stoich_mode) nodeStoichMode.set(node.id, node.stoich_mode);
-  }
-  const splitGroups = new Map<string, Array<{ eIdx: number; weight: number }>>();
-  for (const eIdx of order) {
-    const edge = doc.edges[eIdx];
-    const allocMode = edge.allocation_mode ?? 'split_ratio';
-    if (allocMode !== 'split_ratio') continue;
-    const w = typeof edge.branch_share === 'number' && Number.isFinite(edge.branch_share) && edge.branch_share > 0
-      ? edge.branch_share
-      : 1.0;
-    for (const r of edge.reactants) {
-      if (nodeStoichMode.get(r.node_id) === 'excess') continue;
-      const list = splitGroups.get(r.node_id) ?? [];
-      list.push({ eIdx, weight: w });
-      splitGroups.set(r.node_id, list);
-    }
-  }
-  const splitShareMap = new Map<string, number>();
-  for (const [nid, entries] of splitGroups.entries()) {
-    if (entries.length >= 2) {
-      const totalW = entries.reduce((acc, item) => acc + item.weight, 0);
-      const denom = totalW > 1e-9 ? totalW : entries.length;
-      for (const item of entries) {
-        splitShareMap.set(`${nid}::${item.eIdx}`, item.weight / denom);
-      }
-    }
-  }
-
-  const upstreamMmol = new Map<string, number>();
-  const remainingPoolMmol = new Map<string, number>();
-
-  for (const eIdx of order) {
-    const edge = doc.edges[eIdx];
-    if (edge.reactants.length === 0) continue;
-    const allocMode = edge.allocation_mode ?? 'split_ratio';
-
-    const availForEdge = (nid: string): number | undefined => {
-      const base =
-        allocMode === 'priority_cascade'
-          ? remainingPoolMmol.get(nid) ?? upstreamMmol.get(nid)
-          : upstreamMmol.get(nid);
-      if (base === undefined) return undefined;
-      if (allocMode === 'split_ratio') {
-        const frac = splitShareMap.get(`${nid}::${eIdx}`);
-        if (frac !== undefined) return Math.max(0, base * frac);
-      }
-      return Math.max(0, base);
-    };
-
-    // 汇聚型多步 DAG：在所有已存在上游产出的反应物中比较 (availMmol / coeff) 取最小值作为实际限量试剂，
-    // 避免盲选首个上游反应物而覆写另一条支路的真实摩尔数
-    const upstreamIndices = edge.reactants
-      .map((r, idx) => ({ idx, r, avail: availForEdge(r.node_id) }))
-      .filter((x): x is { idx: number; r: typeof edge.reactants[number]; avail: number } => x.avail !== undefined);
-    let limIdx = -1;
-    if (upstreamIndices.length > 0) {
-      let bestExtent = Infinity;
-      for (const { idx, r, avail } of upstreamIndices) {
-        const ext = avail / Math.max(1e-6, r.coeff || 1);
-        if (ext < bestExtent) {
-          bestExtent = ext;
-          limIdx = idx;
-        }
-      }
-    }
-    if (limIdx < 0) limIdx = edge.reactants.findIndex((r) => r.is_limiting);
-    if (limIdx < 0) limIdx = 0;
-
+  const cloned = JSON.parse(JSON.stringify(input)) as CanvasDocument;
+  const rustPayload = {
+    ...cloned,
+    nodes: cloned.nodes.map((n) => ({
+      id: n.id,
+      title: n.title,
+      x: n.x ?? 0,
+      y: n.y ?? 0,
+      graph: n.graph,
+      notes: n.notes ?? '',
+      kind: n.kind,
+      stoich_ratio: n.stoich_ratio,
+      stoich_mode: n.stoich_mode,
+    })),
+  };
+  const out = recomputeStoichDagWasmSync(rustPayload as unknown as CanvasDocument);
+  if (!out) return cloned;
+  // Copy computed stoichiometry back onto cloned TS doc so zero TS-only optional fields are dropped.
+  const outEdgeById = new Map(out.edges.map((e) => [e.id, e]));
+  for (const edge of cloned.edges) {
+    const oe = outEdgeById.get(edge.id);
+    if (!oe) continue;
     edge.reactants.forEach((r, idx) => {
-      r.is_limiting = idx === limIdx;
+      const or = oe.reactants[idx];
+      if (!or) return;
+      r.moles_mmol = or.moles_mmol;
+      r.mass_g = or.mass_g;
+      r.equiv = or.equiv;
+      r.is_limiting = or.is_limiting;
     });
-
-    const lim = edge.reactants[limIdx];
-    const limMw = mwMap.get(lim.node_id) ?? 100;
-    const limCoeff = Math.max(1e-6, lim.coeff || 1);
-
-    let limMmol: number;
-    const inheritedLim = availForEdge(lim.node_id);
-    if (inheritedLim !== undefined) {
-      limMmol = inheritedLim;
-      lim.moles_mmol = round4(limMmol);
-      lim.mass_g = round4((limMmol / 1000) * limMw);
-    } else {
-      const rawMmol =
-        lim.mass_g !== null && Number.isFinite(lim.mass_g)
-          ? (lim.mass_g / limMw) * 1000
-          : Math.max(1, lim.moles_mmol || 10);
-      if (allocMode === 'split_ratio') {
-        const frac = splitShareMap.get(`${lim.node_id}::${eIdx}`);
-        limMmol = frac !== undefined ? rawMmol * frac : rawMmol;
-      } else if (allocMode === 'priority_cascade') {
-        if (!remainingPoolMmol.has(lim.node_id)) remainingPoolMmol.set(lim.node_id, rawMmol);
-        limMmol = remainingPoolMmol.get(lim.node_id)!;
-      } else {
-        limMmol = rawMmol;
-      }
-      lim.moles_mmol = round4(limMmol);
-      lim.mass_g = round4((limMmol / 1000) * limMw);
-    }
-
-    const extent = limMmol / limCoeff;
-
-    edge.reactants.forEach((r, idx) => {
-      if (idx === limIdx) {
-        r.equiv = 1.0;
-        return;
-      }
-      const mw = mwMap.get(r.node_id) ?? 100;
-      const uMmol = availForEdge(r.node_id);
-      if (uMmol !== undefined) {
-        r.moles_mmol = round4(uMmol);
-        r.mass_g = round4((uMmol / 1000) * mw);
-        r.equiv = limMmol > 1e-9 ? round4(uMmol / limMmol) : 1.0;
-        return;
-      }
-      const stoichRatio = Math.max(1e-6, r.coeff || 1) / limCoeff;
-      const isDefaultUnitEquiv = Math.abs(r.equiv - 1.0) < 1e-6 && Math.abs(stoichRatio - 1.0) > 1e-6;
-      const eq =
-        !(Number.isFinite(r.equiv) && r.equiv > 0) || isDefaultUnitEquiv
-          ? ((r.equiv = round4(stoichRatio)), stoichRatio)
-          : Math.max(0.001, r.equiv);
-      const mmol = limMmol * eq;
-      r.moles_mmol = round4(mmol);
-      r.mass_g = round4((mmol / 1000) * mw);
+    edge.products.forEach((p, idx) => {
+      const op = oe.products[idx];
+      if (!op) return;
+      p.moles_mmol = op.moles_mmol;
+      p.mass_g = op.mass_g;
     });
-
-    if (allocMode === 'priority_cascade') {
-      for (const r of edge.reactants) {
-        const consumed = extent * Math.max(1e-6, r.coeff || 1);
-        const cur = remainingPoolMmol.get(r.node_id) ?? upstreamMmol.get(r.node_id) ?? r.moles_mmol;
-        remainingPoolMmol.set(r.node_id, Math.max(0, cur - consumed));
-      }
-    }
-
-    const yf = Math.max(0, Math.min(100, edge.yield_percent)) / 100;
-    for (const p of edge.products) {
-      const mw = mwMap.get(p.node_id) ?? 100;
-      const pMmol = extent * Math.max(1e-6, p.coeff) * yf;
-      p.moles_mmol = round4(pMmol);
-      p.mass_g = round4((pMmol / 1000) * mw);
-      upstreamMmol.set(p.node_id, (upstreamMmol.get(p.node_id) ?? 0) + pMmol);
-    }
   }
-
-  return doc;
+  return cloned;
 }
 
 
@@ -700,218 +575,36 @@ export function inferSequentialReactionSplit(
 }
 
 export function exportAcsSvgLocal(graph: ChemGraph): string {
-  if (graph.atoms.length === 0) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"></svg>';
-  }
-  let minX = Infinity,
-    maxX = -Infinity,
-    minY = Infinity,
-    maxY = -Infinity;
+  const base =
+    exportAcsSvgWasmSync(graph) ??
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"></svg>';
+  const specialBonds = graph.bonds.filter((b) => b.bond_style === 'Dative' || b.bond_style === 'Dashed' || b.query_type);
+  if (specialBonds.length === 0 || graph.atoms.length === 0) return base;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const a of graph.atoms) {
-    minX = Math.min(minX, a.pos_2d[0]);
-    maxX = Math.max(maxX, a.pos_2d[0]);
-    minY = Math.min(minY, a.pos_2d[1]);
-    maxY = Math.max(maxY, a.pos_2d[1]);
+    minX = Math.min(minX, a.pos_2d[0]); maxX = Math.max(maxX, a.pos_2d[0]);
+    minY = Math.min(minY, a.pos_2d[1]); maxY = Math.max(maxY, a.pos_2d[1]);
   }
-  const pad = 42;
-  const spanX = maxX - minX;
-  const spanY = maxY - minY;
-  const MIN_W = 60;
-  const MIN_H = 60;
-  const w = Math.max(MIN_W, spanX + pad * 2);
-  const h = Math.max(MIN_H, spanY + pad * 2);
-  // 居中：当内容某个方向不足最小尺寸时，把剩余空间平分到两侧，
-  // 而不是从 minX/minY 起算让内容偏到左上角。
-  const ox = minX - (w - spanX) / 2;
-  const oy = minY - (h - spanY) / 2;
-  const map = new Map(graph.atoms.map((a) => [a.id, a]));
-  const nbrMap = new Map<number, { coords: Array<[number, number]>; orders: number[] }>();
-  for (const a of graph.atoms) nbrMap.set(a.id, { coords: [], orders: [] });
-  for (const b of graph.bonds) {
-    const u = map.get(b.from);
-    const v = map.get(b.to);
-    if (!u || !v) continue;
-    nbrMap.get(b.from)?.coords.push(v.pos_2d);
-    nbrMap.get(b.from)?.orders.push(b.order);
-    nbrMap.get(b.to)?.coords.push(u.pos_2d);
-    nbrMap.get(b.to)?.orders.push(b.order);
-  }
-  const layouts = new Map<number, AtomLabelLayout>();
-  for (const a of graph.atoms) {
-    const nb = nbrMap.get(a.id)!;
-    layouts.set(a.id, computeAtomLabelLayout(a, nb.coords, nb.orders));
-  }
-
-  let body = '';
-  for (const b of graph.bonds) {
-    const a = map.get(b.from);
-    const c = map.get(b.to);
-    if (!a || !c) continue;
-    const rawX1 = a.pos_2d[0] - ox;
-    const rawY1 = a.pos_2d[1] - oy;
-    const rawX2 = c.pos_2d[0] - ox;
-    const rawY2 = c.pos_2d[1] - oy;
-    const rawDx = rawX2 - rawX1;
-    const rawDy = rawY2 - rawY1;
-    const rawLen = Math.max(1, Math.hypot(rawDx, rawDy));
-    const nx = -rawDy / rawLen;
-    const ny = rawDx / rawLen;
-
-    const layoutA = layouts.get(b.from) ?? null;
-    const layoutB = layouts.get(b.to) ?? null;
-    const clipped = clipBondEndpoints(rawX1, rawY1, rawX2, rawY2, layoutA, layoutB);
-    const { x1, y1, x2, y2, dx, dy } = clipped;
-
+  const spanX = maxX - minX, spanY = maxY - minY, pad = 42;
+  const w = Math.max(60, spanX + pad * 2), h = Math.max(60, spanY + pad * 2);
+  const ox = minX - (w - spanX) / 2, oy = minY - (h - spanY) / 2;
+  const amap = new Map(graph.atoms.map((a) => [a.id, a]));
+  let extra = '';
+  for (const b of specialBonds) {
+    const a1 = amap.get(b.from), a2 = amap.get(b.to);
+    if (!a1 || !a2) continue;
+    const x1 = a1.pos_2d[0] - ox, y1 = a1.pos_2d[1] - oy;
+    const x2 = a2.pos_2d[0] - ox, y2 = a2.pos_2d[1] - oy;
+    const len = Math.max(1, Math.hypot(x2 - x1, y2 - y1));
+    const ux = (x2 - x1) / len, uy = (y2 - y1) / len, nx = -uy, ny = ux;
     if (b.bond_style === 'Dative') {
-      const ux = dx / (Math.hypot(dx, dy) || 1);
-      const uy = dy / (Math.hypot(dx, dy) || 1);
-      const ah = 8.0;
-      const aw = 3.8;
-      const tipX = x2;
-      const tipY = y2;
-      const baseX = tipX - ux * ah;
-      const baseY = tipY - uy * ah;
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${baseX.toFixed(1)}" y2="${baseY.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-      body += `<polygon points="${tipX.toFixed(1)},${tipY.toFixed(1)} ${(baseX + nx * aw).toFixed(1)},${(baseY + ny * aw).toFixed(1)} ${(baseX - nx * aw).toFixed(1)},${(baseY - ny * aw).toFixed(1)}" fill="#111827"/>`;
-    } else if (b.bond_style === 'Dashed') {
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-dasharray="4.2 3.2" stroke-linecap="round"/>`;
-    } else if (b.query_type === 'SingleAromatic' || b.query_type === 'SingleDouble') {
-      const off = 2.6;
-      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-dasharray="3.5 2.8" stroke-linecap="round"/>`;
-    } else if (b.query_type === 'DoubleAromatic') {
-      const off = 3.2;
-      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-dasharray="3.5 2.8" stroke-linecap="round"/>`;
-    } else if (b.query_type === 'Any') {
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-dasharray="2.5 3.0" stroke-linecap="round"/>`;
-    } else if (b.query_type === 'Break') {
-      const mx = (x1 + x2) / 2;
-      const my = (y1 + y2) / 2;
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-      body += `<line x1="${(mx - nx * 5 - (dx / rawLen) * 3).toFixed(1)}" y1="${(my - ny * 5 - (dy / rawLen) * 3).toFixed(1)}" x2="${(mx + nx * 5 + (dx / rawLen) * 3).toFixed(1)}" y2="${(my + ny * 5 + (dy / rawLen) * 3).toFixed(1)}" stroke="#dc2626" stroke-width="1.6" stroke-linecap="round"/>`;
-    } else if (b.order === 1 && b.stereo === 'Wedge') {
-      const wx = nx * 4.6;
-      const wy = ny * 4.6;
-      body += `<polygon points="${x1.toFixed(1)},${y1.toFixed(1)} ${(x2 + wx).toFixed(1)},${(y2 + wy).toFixed(1)} ${(x2 - wx).toFixed(1)},${(y2 - wy).toFixed(1)}" fill="#111827"/>`;
-    } else if (b.order === 1 && b.stereo === 'HollowWedge') {
-      const wx = nx * 4.6;
-      const wy = ny * 4.6;
-      body += `<polygon points="${x1.toFixed(1)},${y1.toFixed(1)} ${(x2 + wx).toFixed(1)},${(y2 + wy).toFixed(1)} ${(x2 - wx).toFixed(1)},${(y2 - wy).toFixed(1)}" fill="#ffffff" stroke="#111827" stroke-width="1.4" stroke-linejoin="round"/>`;
-    } else if (b.order === 1 && b.stereo === 'Bold') {
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="6.4" stroke-linecap="butt"/>`;
-    } else if (b.order === 1 && b.stereo === 'Down') {
-      const steps = 6;
-      const hw = 3.4;
-      for (let i = 0; i < steps; i++) {
-        const t = (i + 1) / (steps + 1);
-        const px = x1 + dx * t;
-        const py = y1 + dy * t;
-        body += `<line x1="${(px + nx * hw).toFixed(1)}" y1="${(py + ny * hw).toFixed(1)}" x2="${(px - nx * hw).toFixed(1)}" y2="${(py - ny * hw).toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
-      }
-    } else if (b.order === 1 && (b.stereo === 'Wavy' || b.stereo === 'Either')) {
-      const waves = 6;
-      const amp = 3.0;
-      let d = `M ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-      for (let i = 0; i < waves; i++) {
-        const tMid = (i + 0.5) / waves;
-        const tEnd = (i + 1) / waves;
-        const sign = i % 2 === 0 ? 1 : -1;
-        const cx = x1 + dx * tMid + nx * amp * sign;
-        const cy = y1 + dy * tMid + ny * amp * sign;
-        const ex = x1 + dx * tEnd;
-        const ey = y1 + dy * tEnd;
-        d += ` Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
-      }
-      body += `<path d="${d}" fill="none" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-    } else if (b.order === 1 && b.stereo === 'Dash') {
-      const steps = 6;
-      for (let i = 0; i < steps; i++) {
-        const t = (i + 1) / (steps + 1);
-        const px = x1 + dx * t;
-        const py = y1 + dy * t;
-        const hw = 1.4 + t * 3.4;
-        body += `<line x1="${(px + nx * hw).toFixed(1)}" y1="${(py + ny * hw).toFixed(1)}" x2="${(px - nx * hw).toFixed(1)}" y2="${(py - ny * hw).toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
-      }
-    } else if (b.order === 2 && b.stereo === 'DoubleEither') {
-      const off = 0.10 * rawLen;
-      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-    } else if (b.order === 2) {
-      const multiBondGap = 0.20 * rawLen;
-      const layout = computeDoubleBondLayout(graph, b, nx, ny, multiBondGap);
-      if (layout.mode === 'inner') {
-        const gap = multiBondGap * layout.side;
-        const ix1 = layoutA?.visible ? x1 + nx * gap : rawX1 + (rawX2 - rawX1) * layout.trimStart + nx * gap;
-        const iy1 = layoutA?.visible ? y1 + ny * gap : rawY1 + (rawY2 - rawY1) * layout.trimStart + ny * gap;
-        const ix2 = layoutB?.visible ? x2 + nx * gap : rawX2 - (rawX2 - rawX1) * layout.trimEnd + nx * gap;
-        const iy2 = layoutB?.visible ? y2 + ny * gap : rawY2 - (rawY2 - rawY1) * layout.trimEnd + ny * gap;
-        body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-        body += `<line x1="${ix1.toFixed(1)}" y1="${iy1.toFixed(1)}" x2="${ix2.toFixed(1)}" y2="${iy2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-      } else {
-        const off = multiBondGap * 0.5;
-        body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-        body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-      }
-    } else if (b.order === 3) {
-      const off = 0.20 * rawLen;
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
-      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+      const ah = 8, aw = 3.8, bx = x2 - ux * ah, by = y2 - uy * ah;
+      extra += `<polygon points="${x2.toFixed(1)},${y2.toFixed(1)} ${(bx + nx * aw).toFixed(1)},${(by + ny * aw).toFixed(1)} ${(bx - nx * aw).toFixed(1)},${(by - ny * aw).toFixed(1)}" fill="#111827"/>`;
     } else {
-      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+      extra += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-dasharray="3.5 2.8" stroke-linecap="round"/>`;
     }
   }
-
-  for (const a of graph.atoms) {
-    const layout = layouts.get(a.id)!;
-    if (!layout.visible) continue;
-    const x = a.pos_2d[0] - ox;
-    const y = a.pos_2d[1] - oy;
-    const sym = layout.symbol;
-    const symHalfW = Math.max(5.0, sym.length * 4.3);
-    const hMarkup =
-      layout.implicitH === 0
-        ? ''
-        : layout.implicitH === 1
-          ? 'H'
-          : `H<tspan dy="3" font-size="9">${layout.implicitH}</tspan><tspan dy="-3"></tspan>`;
-    const chargeStr =
-      a.formal_charge === 0
-        ? ''
-        : a.formal_charge === 1
-          ? '+'
-          : a.formal_charge === -1
-            ? '−'
-            : a.formal_charge > 1
-              ? `${a.formal_charge}+`
-              : `${Math.abs(a.formal_charge)}−`;
-    const radStr = a.radical_electrons > 0 ? '•'.repeat(a.radical_electrons) : '';
-    const supPart =
-      chargeStr || radStr
-        ? `<tspan dy="-5" font-size="9">${chargeStr}${radStr}</tspan>`
-        : '';
-
-    body += `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${sym}${layout.hPlacement === 'none' || layout.hPlacement === 'left' || layout.hPlacement === 'bottom' ? supPart : ''}</text>`;
-    if (layout.implicitH > 0) {
-      if (layout.hPlacement === 'right') {
-        body += `<text x="${(x + symHalfW + 0.5).toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${hMarkup}${supPart}</text>`;
-      } else if (layout.hPlacement === 'left') {
-        body += `<text x="${(x - symHalfW - 0.5).toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${hMarkup}</text>`;
-      } else if (layout.hPlacement === 'top') {
-        body += `<text x="${x.toFixed(1)}" y="${(y - 9.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#111827">${hMarkup}${supPart}</text>`;
-      } else if (layout.hPlacement === 'bottom') {
-        body += `<text x="${x.toFixed(1)}" y="${(y + 18.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#111827">${hMarkup}</text>`;
-      }
-    }
-  }
-
-  const meta = JSON.stringify(graph)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w)}" height="${Math.round(h)}" viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}"><metadata id="carbene-graph">${meta}</metadata><rect width="100%" height="100%" fill="#ffffff"/>${body}</svg>`;
+  return base.replace('</svg>', `${extra}</svg>`);
 }
 
 export function extractSmartSvgMetadata(svgText: string): ChemGraph | null {
@@ -929,82 +622,7 @@ export function extractSmartSvgMetadata(svgText: string): ChemGraph | null {
 }
 
 export function exportLatexChemfigLocal(graph: ChemGraph): string {
-  if (graph.atoms.length === 0) return '% 空结构';
-  const n = graph.atoms.length;
-  const idToIdx = new Map(graph.atoms.map((a, i) => [a.id, i]));
-  const adj: Array<Array<{ to: number; order: number }>> = Array.from({ length: n }, () => []);
-  for (const b of graph.bonds) {
-    const u = idToIdx.get(b.from);
-    const v = idToIdx.get(b.to);
-    if (u !== undefined && v !== undefined) {
-      adj[u].push({ to: v, order: b.order });
-      adj[v].push({ to: u, order: b.order });
-    }
-  }
-
-  const visited = new Set<number>();
-  const backEdges = new Set<string>();
-  const hooks = new Map<number, string[]>();
-  const findBack = (u: number, p: number) => {
-    visited.add(u);
-    for (const e of adj[u]) {
-      if (e.to === p) continue;
-      if (visited.has(e.to)) {
-        backEdges.add(u < e.to ? `${u}-${e.to}` : `${e.to}-${u}`);
-      } else {
-        findBack(e.to, u);
-      }
-    }
-  };
-  for (let start = 0; start < n; start++) {
-    if (!visited.has(start)) {
-      findBack(start, -1);
-    }
-  }
-
-  let rIdx = 0;
-  for (const key of backEdges) {
-    const [u, v] = key.split('-').map(Number);
-    rIdx++;
-    const h = `?[r${rIdx}]`;
-    if (!hooks.has(u)) hooks.set(u, []);
-    if (!hooks.has(v)) hooks.set(v, []);
-    hooks.get(u)!.push(h);
-    hooks.get(v)!.push(h);
-  }
-
-  visited.clear();
-  const build = (u: number, p: number): string => {
-    visited.add(u);
-    const atom = graph.atoms[u];
-    const sym = elementByNum(atom.atomic_num).symbol;
-    const label = atom.atomic_num === 6 && adj[u].length > 0 ? '' : sym;
-    const hk = (hooks.get(u) || []).join('');
-    const children = adj[u].filter((e) => {
-      if (e.to === p || visited.has(e.to)) return false;
-      const key = u < e.to ? `${u}-${e.to}` : `${e.to}-${u}`;
-      return !backEdges.has(key);
-    });
-    let out = `${label}${hk}`;
-    children.forEach((ch, idx) => {
-      const t = graph.atoms[ch.to];
-      const dx = t.pos_2d[0] - atom.pos_2d[0];
-      const dy = -(t.pos_2d[1] - atom.pos_2d[1]);
-      const angle = ((Math.round((Math.atan2(dy, dx) * 180) / Math.PI) % 360) + 360) % 360;
-      const symB = ch.order === 2 ? '=' : ch.order === 3 ? '~' : '-';
-      const sub = build(ch.to, u);
-      out += idx < children.length - 1 ? `(${symB}[:${angle}]${sub})` : `${symB}[:${angle}]${sub}`;
-    });
-    return out;
-  };
-
-  const components: string[] = [];
-  for (let start = 0; start < n; start++) {
-    if (!visited.has(start)) {
-      components.push(`\\chemfig{${build(start, -1)}}`);
-    }
-  }
-  return `% 需在 LaTeX 导言区引入 \\usepackage{chemfig}\n${components.join(' + ')}`;
+  return exportLatexChemfigWasmSync(graph) ?? '% 空结构';
 }
 
 function crc32(data: Uint8Array): number {
@@ -1220,243 +838,50 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
 }
 
 export function parseV2000MolfileLocal(content: string, id: string): [string, ChemGraph] {
+  const res = parseMolfileV2000WasmSync(content, id);
+  if (!res) throw new Error('WASM Molfile parser not initialized');
+  const [title, graph] = res;
+  // Preserve TS-only V2000 bond semantics (rawOrder 4..9: aromatic, query types, dative bonds).
   const lines = content.split(/\r?\n/);
   const countsIdx = lines.findIndex((l, i) => i >= 3 && l.includes('V2000'));
-  if (countsIdx < 0) throw new Error('未检测到标准 V2000 计数行');
-
-  const title = lines[0]?.trim() || 'Imported_Molecule';
-  const countsLine = lines[countsIdx];
-  const nAtoms = parseInt(countsLine.slice(0, 3).trim(), 10) || 0;
-  const nBonds = parseInt(countsLine.slice(3, 6).trim(), 10) || 0;
-
-  const raw: ChemGraph = {
-    id,
-    revision: 1,
-    atoms: [],
-    bonds: [],
-    overlays: {
-      partial_charges: [],
-      charge_source: 'GasteigerL1',
-      fukui_nucleophilic: null,
-      fukui_electrophilic: null,
-      hbd_atoms: [],
-      hba_atoms: [],
-      diagnostics: [],
-    },
-  };
-
-  for (let i = 0; i < nAtoms; i++) {
-    const line = lines[countsIdx + 1 + i] || '';
-    const x = parseFloat(line.slice(0, 10).trim()) || 0;
-    const y = parseFloat(line.slice(10, 20).trim()) || 0;
-    const z = parseFloat(line.slice(20, 30).trim()) || 0;
-    const sym = line.slice(31, 34).trim() || 'C';
-    const valenceCode = parseInt(line.slice(48, 51).trim(), 10) || 0;
-    const isWildcard = sym === '*' || sym === 'A' || sym === 'R#';
-    const meta = isWildcard ? null : elementBySymbol(sym);
-    raw.atoms.push({
-      id: i + 1,
-      atomic_num: isWildcard ? 0 : meta ? meta.atomic_num : 6,
-      formal_charge: 0,
-      lone_pairs: 0,
-      radical_electrons: 0,
-      implicit_h: 0,
-      pos_2d: [Math.round((300 + x * 46) * 10) / 10, Math.round((240 - y * 46) * 10) / 10],
-      pos_3d: Math.abs(z) > 1e-4 ? [x, y, z] : null,
-      ...(isWildcard ? { r_group_label: '*', explicit_zero_h: true } : {}),
-      ...(valenceCode === 15 ? { explicit_zero_h: true } : {}),
-    });
-  }
-
-  const aromaticBondIndices: number[] = [];
-  const dativeBonds: Array<{ id: number; donor_atom_id: number; acceptor_atom_id: number; donated_electrons: number }> = [];
-  for (let j = 0; j < nBonds; j++) {
-    const line = lines[countsIdx + 1 + nAtoms + j] || '';
-    const from = parseInt(line.slice(0, 3).trim(), 10) || 0;
-    const to = parseInt(line.slice(3, 6).trim(), 10) || 0;
-    const rawOrder = parseInt(line.slice(6, 9).trim(), 10) || 1;
-    const stereoCode = parseInt(line.slice(9, 12).trim(), 10) || 0;
-    const stereo: BondStereo =
-      stereoCode === 1
-        ? 'Wedge'
-        : stereoCode === 6
-          ? 'Dash'
-          : stereoCode === 4
-            ? 'Wavy'
-            : stereoCode === 3
-              ? 'DoubleEither'
-              : 'None';
-
-    let order = 1;
-    let is_aromatic: boolean | undefined;
-    let bond_style: 'Dative' | undefined;
-    let query_type: 'SingleDouble' | 'SingleAromatic' | 'DoubleAromatic' | 'Any' | undefined;
-
-    if (rawOrder === 4) {
-      order = 1;
-      is_aromatic = true;
-    } else if (rawOrder === 5) {
-      order = 1;
-      query_type = 'SingleDouble';
-    } else if (rawOrder === 6) {
-      order = 1;
-      query_type = 'SingleAromatic';
-    } else if (rawOrder === 7) {
-      order = 2;
-      query_type = 'DoubleAromatic';
-    } else if (rawOrder === 8) {
-      order = 1;
-      query_type = 'Any';
-    } else if (rawOrder === 9) {
-      order = 1;
-      bond_style = 'Dative';
-    } else {
-      order = Math.max(1, Math.min(3, rawOrder));
-    }
-
-    if (from > 0 && to > 0) {
+  if (countsIdx >= 0) {
+    const nAtoms = parseInt(lines[countsIdx].slice(0, 3).trim(), 10) || 0;
+    const nBonds = parseInt(lines[countsIdx].slice(3, 6).trim(), 10) || 0;
+    const dativeBonds: Array<{ id: number; donor_atom_id: number; acceptor_atom_id: number; donated_electrons: number }> = [];
+    for (let j = 0; j < nBonds; j++) {
+      const line = lines[countsIdx + 1 + nAtoms + j] || '';
+      const rawOrder = parseInt(line.slice(6, 9).trim(), 10) || 1;
+      const bond = graph.bonds[j];
+      if (!bond) continue;
       if (rawOrder === 4) {
-        aromaticBondIndices.push(raw.bonds.length);
-        const aFrom = raw.atoms.find((a) => a.id === from);
-        const aTo = raw.atoms.find((a) => a.id === to);
-        if (aFrom) aFrom.is_aromatic = true;
-        if (aTo) aTo.is_aromatic = true;
-      }
-      if (bond_style === 'Dative') {
+        bond.is_aromatic = true;
+      } else if (rawOrder === 5) {
+        bond.query_type = 'SingleDouble';
+      } else if (rawOrder === 6) {
+        bond.query_type = 'SingleAromatic';
+      } else if (rawOrder === 7) {
+        bond.query_type = 'DoubleAromatic';
+      } else if (rawOrder === 8) {
+        bond.query_type = 'Any';
+      } else if (rawOrder === 9) {
+        bond.bond_style = 'Dative';
         dativeBonds.push({
           id: dativeBonds.length + 1,
-          donor_atom_id: from,
-          acceptor_atom_id: to,
+          donor_atom_id: bond.from,
+          acceptor_atom_id: bond.to,
           donated_electrons: 2,
         });
       }
-      raw.bonds.push({
-        id: j + 1,
-        from,
-        to,
-        order,
-        stereo,
-        ...(is_aromatic ? { is_aromatic } : {}),
-        ...(bond_style ? { bond_style } : {}),
-        ...(query_type ? { query_type } : {}),
-      });
+    }
+    if (dativeBonds.length > 0) {
+      graph.coordination = { dative_bonds: dativeBonds, multicenter_groups: [] };
     }
   }
-  if (dativeBonds.length > 0) {
-    raw.coordination = {
-      dative_bonds: dativeBonds,
-      multicenter_groups: [],
-    };
-  }
-  // Kekulé 化处理：对 V2000 芳香键（rawOrder === 4）按贪心交替匹配分配双键，避免苯环 6 条键全为双键导致五价碳崩溃
-  if (aromaticBondIndices.length > 0) {
-    const usedInDouble = new Set<number>();
-    for (const bi of aromaticBondIndices) {
-      const b = raw.bonds[bi];
-      if (!usedInDouble.has(b.from) && !usedInDouble.has(b.to)) {
-        b.order = 2;
-        usedInDouble.add(b.from);
-        usedInDouble.add(b.to);
-      }
-    }
-  }
-
-  for (const line of lines.slice(countsIdx + 1 + nAtoms + nBonds)) {
-    if (line.startsWith('M  CHG')) {
-      const toks = line.slice(6).trim().split(/\s+/);
-      const cnt = parseInt(toks[0] || '0', 10) || 0;
-      for (let k = 0; k < cnt; k++) {
-        const aid = parseInt(toks[1 + k * 2] || '0', 10);
-        const chg = parseInt(toks[2 + k * 2] || '0', 10);
-        const atom = raw.atoms.find((a) => a.id === aid);
-        if (atom && !Number.isNaN(chg)) atom.formal_charge = chg;
-      }
-    } else if (line.startsWith('M  ISO')) {
-      const toks = line.slice(6).trim().split(/\s+/);
-      const cnt = parseInt(toks[0] || '0', 10) || 0;
-      for (let k = 0; k < cnt; k++) {
-        const aid = parseInt(toks[1 + k * 2] || '0', 10), mass = parseInt(toks[2 + k * 2] || '0', 10);
-        const atom = raw.atoms.find((a) => a.id === aid);
-        if (atom && mass > 0) atom.isotope = mass;
-      }
-    } else if (line.startsWith('M  RAD')) {
-      const toks = line.slice(6).trim().split(/\s+/);
-      const cnt = parseInt(toks[0] || '0', 10) || 0;
-      for (let k = 0; k < cnt; k++) {
-        const aid = parseInt(toks[1 + k * 2] || '0', 10);
-        const radCode = parseInt(toks[2 + k * 2] || '0', 10);
-        const atom = raw.atoms.find((a) => a.id === aid);
-        if (atom && !Number.isNaN(radCode)) {
-          atom.radical_electrons = radCode === 2 ? 1 : radCode === 1 || radCode === 3 ? 2 : 0;
-        }
-      }
-    }
-  }
-
-  // 将 2D 共价键中位键长统一归一化至标准 BOND_LEN = 64，消除上游 MolfileCreator 因浮点边界（如 OCL d < 1）
-  // 导致同类分子输出 1.0 vs 1.5（×46 后为 46 vs 69）的 1.5 倍坐标尺度漂移。
-  const TARGET_BOND_LEN = 64;
-  if (raw.bonds.length > 0 && raw.atoms.length >= 2) {
-    const posById = new Map(raw.atoms.map((a) => [a.id, a.pos_2d]));
-    const lens: number[] = [];
-    for (const b of raw.bonds) {
-      const p1 = posById.get(b.from);
-      const p2 = posById.get(b.to);
-      if (!p1 || !p2) continue;
-      const d = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
-      if (d > 1e-3) lens.push(d);
-    }
-    if (lens.length > 0) {
-      lens.sort((a, b) => a - b);
-      const median = lens[Math.floor(lens.length / 2)];
-      if (median > 1e-3 && Math.abs(median - TARGET_BOND_LEN) > 0.5) {
-        const scale = TARGET_BOND_LEN / median;
-        const cx = raw.atoms.reduce((s, a) => s + a.pos_2d[0], 0) / raw.atoms.length;
-        const cy = raw.atoms.reduce((s, a) => s + a.pos_2d[1], 0) / raw.atoms.length;
-        for (const a of raw.atoms) {
-          a.pos_2d = [
-            Math.round((cx + (a.pos_2d[0] - cx) * scale) * 10) / 10,
-            Math.round((cy + (a.pos_2d[1] - cy) * scale) * 10) / 10,
-          ];
-        }
-      }
-    }
-  }
-
-  const analyzed = analyzeGraphLocal(raw, true);
-  return [title, analyzed.graph];
+  return [title, graph];
 }
 
 export function parseMultiSdfLocal(content: string): SdfBatchRow[] {
-  const rows: SdfBatchRow[] = [];
-  const chunks = content.split('$$$$');
-  for (let i = 0; i < chunks.length; i++) {
-    const trimmed = chunks[i].trim();
-    if (!trimmed || !trimmed.includes('V2000')) continue;
-    try {
-      const [name, graph] = parseV2000MolfileLocal(trimmed, `sdf-${i + 1}`);
-      const summary = computeSummary(graph);
-      let violations = 0;
-      if (summary.mol_weight > 500) violations++;
-      if (summary.hbd_count > 5) violations++;
-      if (summary.hba_count > 10) violations++;
-      rows.push({
-        index: rows.length + 1,
-        name,
-        formula: summary.formula,
-        mol_weight: summary.mol_weight,
-        exact_mass: summary.exact_mass,
-        hbd_count: summary.hbd_count,
-        hba_count: summary.hba_count,
-        heavy_atoms: summary.heavy_atoms,
-        lipinski_violations: violations,
-        graph,
-      });
-    } catch {
-      // 跳过损坏记录
-    }
-  }
-  return rows;
+  return parseSdfBatchWasmSync(content) ?? [];
 }
 
 export interface MultistepCascadeStep {

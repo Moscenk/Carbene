@@ -13,7 +13,7 @@ import {
   MECHANISM_KNOWLEDGE_BASE,
   type EnergyStationaryPoint,
   type KnownMechanismEntry,
-} from './mechanismKnowledgeBase';
+} from '../data/mechanismKnowledgeBase';
 import { checkReagentCompatibility, parseReagentsInput, type ReagentConflict } from './reagentSafety';
 import type { ChemGraph } from './types';
 

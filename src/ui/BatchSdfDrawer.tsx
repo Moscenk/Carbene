@@ -3,7 +3,7 @@ import { Download, FileSpreadsheet, Plus, Sparkles, X } from 'lucide-react';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
 import { batchSubstructureFilterWorker } from '../services/oclWorkerClient';
 import { saveTextFile } from '../kernel/kernelBridge';
-import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
+import { MECHANISM_PRESETS } from '../data/mechanismPresets';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { DockablePanelShell } from './DockablePanelShell';
 

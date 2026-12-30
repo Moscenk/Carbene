@@ -90,7 +90,151 @@ pub struct SpeciationReport {
     /// Layer 1 physical paradigm routing label
     #[serde(default)]
     pub paradigm: String,
+    /// Layer 0 kinetic inertness flag for elemental sulfur (S/S8) below 160 °C without activator
+    #[serde(default)]
+    pub inert_sulfur_blocked: bool,
+    /// Optional sulfur + alkyne temperature/medium regime classification
+    #[serde(default)]
+    pub sulfur_regime: Option<String>,
     pub notes: Vec<String>,
+}
+
+/// Layer 0 kinetic gate result for elemental sulfur (`S` / `S₈`) in organic/inorganic mixtures.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SulfurKineticGate {
+    pub has_elemental_sulfur: bool,
+    pub inert_blocked: bool,
+    pub has_activator: bool,
+    pub has_alkyne: bool,
+    /// `"inert_s8_ambient"` | `"superbase_trofimov"` | `"thermal_thiophene"` | `"thermal_pyrolysis"` | `"activated"` | `"none"`
+    pub regime: String,
+    pub reason: Option<String>,
+}
+
+/// True when a graph represents neutral elemental sulfur (`S` or cyclic `S₈`, `Sₙ` with `1 <= n <= 8`).
+pub fn is_elemental_sulfur_graph(g: &ChemGraph) -> bool {
+    !g.atoms.is_empty()
+        && g.atoms.len() <= 8
+        && g.atoms
+            .iter()
+            .all(|a| a.atomic_num == 16 && a.formal_charge == 0 && a.implicit_h == 0)
+}
+
+fn has_acetylene_like_alkyne(g: &ChemGraph) -> bool {
+    g.bonds.iter().any(|b| {
+        if b.order != 3 {
+            return false;
+        }
+        let f = g.atoms.iter().find(|a| a.id == b.from);
+        let t = g.atoms.iter().find(|a| a.id == b.to);
+        matches!((f, t), (Some(a), Some(c)) if a.atomic_num == 6 && c.atomic_num == 6)
+    })
+}
+
+/// Evaluate Layer 0 kinetic inertness and regime for elemental sulfur (`S`/`S₈`).
+/// At ambient temperature (`T < 433 K` / 160 °C) without strong base+polar aprotic medium,
+/// alkali metal, strong hydride, or strong oxidizer, cyclic S₈ is kinetically inert and must
+/// NOT be fed to organic ReactionT5v2 / GraphEdit models (which hallucinate `[Sn]` tin products).
+pub fn evaluate_sulfur_kinetic_gate(
+    reactants: &[ChemGraph],
+    solvent: &str,
+    temp_k: f64,
+) -> SulfurKineticGate {
+    let has_elemental_sulfur = reactants.iter().any(is_elemental_sulfur_graph);
+    if !has_elemental_sulfur {
+        return SulfurKineticGate {
+            has_elemental_sulfur: false,
+            inert_blocked: false,
+            has_activator: false,
+            has_alkyne: false,
+            regime: "none".to_string(),
+            reason: None,
+        };
+    }
+    let solv = solvent.trim().to_ascii_lowercase();
+    let is_dmso_like = solv.contains("dmso")
+        || solv.contains("hmpt")
+        || solv.contains("hmpa")
+        || solv.contains("dmf");
+    let has_strong_base = reactants.iter().any(|g| {
+        g.atoms.iter().any(|a| a.atomic_num == 8 && a.formal_charge < 0)
+            || (g.atoms.iter().any(|a| matches!(a.atomic_num, 3 | 11 | 19))
+                && g.atoms.iter().any(|a| a.atomic_num == 8 && a.implicit_h >= 1))
+    });
+    let has_alkali_metal = reactants.iter().any(|g| {
+        g.atoms.len() == 1 && matches!(g.atoms[0].atomic_num, 3 | 11 | 19 | 37 | 55)
+            && g.atoms[0].formal_charge == 0
+    });
+    let has_strong_oxidizer = reactants.iter().any(|g| {
+        let prof = profile_species(g);
+        prof.is_dioxygen || prof.oxidant_e0_v.unwrap_or(0.0) >= 0.85
+            || g.atoms.iter().any(|a| matches!(a.atomic_num, 9 | 17 | 35) && g.atoms.len() <= 2)
+    });
+    let has_strong_hydride = reactants.iter().any(|g| profile_species(g).is_strong_hydride);
+    let has_activator = has_alkali_metal
+        || has_strong_oxidizer
+        || has_strong_hydride
+        || (has_strong_base && is_dmso_like);
+    let has_alkyne = reactants.iter().any(has_acetylene_like_alkyne);
+    let has_superbase_system = has_strong_base && is_dmso_like;
+
+    if has_alkyne && has_superbase_system && temp_k >= 343.15 && temp_k <= 423.15 {
+        return SulfurKineticGate {
+            has_elemental_sulfur: true,
+            inert_blocked: false,
+            has_activator: true,
+            has_alkyne: true,
+            regime: "superbase_trofimov".to_string(),
+            reason: Some(
+                "超碱介质（KOH/DMSO/H₂O，70–150 °C）活化环状 S₈ 开环生成硫化物阴离子，与乙炔经 Trofimov 途径生成二乙烯基硫醚 (C=CSC=C)".to_string(),
+            ),
+        };
+    }
+    if has_alkyne && temp_k >= 973.15 {
+        return SulfurKineticGate {
+            has_elemental_sulfur: true,
+            inert_blocked: false,
+            has_activator: true,
+            has_alkyne: true,
+            regime: "thermal_pyrolysis".to_string(),
+            reason: Some(
+                "超高温（>700 °C）下硫与乙炔发生热裂解，趋向生成 CS₂ + H₂S + C(s)".to_string(),
+            ),
+        };
+    }
+    if has_alkyne && temp_k >= 673.15 && temp_k <= 823.15 {
+        return SulfurKineticGate {
+            has_elemental_sulfur: true,
+            inert_blocked: false,
+            has_activator: true,
+            has_alkyne: true,
+            regime: "thermal_thiophene".to_string(),
+            reason: Some(
+                "高温（400–550 °C）下 S₈ 裂解为活性硫自由基/S₂，与乙炔按 1:2 计量环化生成噻吩 (C₄H₄S)".to_string(),
+            ),
+        };
+    }
+    if !has_activator && temp_k < 433.15 {
+        return SulfurKineticGate {
+            has_elemental_sulfur: true,
+            inert_blocked: true,
+            has_activator: false,
+            has_alkyne,
+            regime: "inert_s8_ambient".to_string(),
+            reason: Some(
+                "室温下固态单质硫以惰性八元环 S₈ 存在（开环活化能约 130 kJ/mol），当前温度/介质下动力学受阻；需升温至 >160–400 °C 或加入超碱介质 (KOH/DMSO) / 催化剂活化，已跳过有机 ReactionT5v2/GraphEdit 以防 OOD 错配幻觉。".to_string(),
+            ),
+        };
+    }
+    SulfurKineticGate {
+        has_elemental_sulfur: true,
+        inert_blocked: false,
+        has_activator,
+        has_alkyne,
+        regime: "activated".to_string(),
+        reason: None,
+    }
 }
 
 /// Pure-topology Layer 0 cyclic hemiacetal ring-chain tautomer opener (D-glucose/galactose/mannose/ribose/maltose -> open-chain -CHO).
@@ -658,6 +802,20 @@ pub fn solve_speciation(
         notes.push(hint.detail.clone());
     }
 
+    let sulfur_gate = evaluate_sulfur_kinetic_gate(reactants, &solv, temp_k);
+    if sulfur_gate.inert_blocked {
+        if let Some(ref r) = sulfur_gate.reason {
+            notes.push(r.clone());
+        }
+    } else if matches!(
+        sulfur_gate.regime.as_str(),
+        "superbase_trofimov" | "thermal_thiophene" | "thermal_pyrolysis"
+    ) {
+        if let Some(ref r) = sulfur_gate.reason {
+            notes.push(r.clone());
+        }
+    }
+
     SpeciationReport {
         solvent: solv,
         temp_k,
@@ -673,6 +831,12 @@ pub fn solve_speciation(
         water_stability_window,
         aqueous_hints,
         paradigm,
+        inert_sulfur_blocked: sulfur_gate.inert_blocked,
+        sulfur_regime: if sulfur_gate.regime == "none" {
+            None
+        } else {
+            Some(sulfur_gate.regime)
+        },
         notes,
     }
 }

@@ -24,7 +24,7 @@ import { MechanismVisualViewer } from '../canvas/MechanismVisualViewer';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
 import { parseV2000MolfileLocal } from '../kernel/dagAndExport';
 import { stripFormulaSuffixFromTitle } from '../kernel/physicalStateEngine';
-import { getSubstanceCardProfiles } from '../kernel/substanceCards';
+import { getSubstanceCardProfiles } from '../services/substanceCards';
 import type { ChemGraph } from '../kernel/types';
 import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';

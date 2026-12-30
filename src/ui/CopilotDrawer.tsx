@@ -33,9 +33,9 @@ import {
   isReadOnlyChemTool,
   READONLY_CHEM_AI_TOOLS,
 } from '../services/aiReadOnlyTools';
-import { getAllChemSkills, type ChemSkillDefinition } from '../kernel/chemSkills';
+import { getAllChemSkills, type ChemSkillDefinition } from '../services/chemSkills';
 import { generateOfflineIupacName } from '../kernel/iupacEngine';
-import { splitThinkTags } from '../kernel/thinkTags';
+import { splitThinkTags } from '../services/thinkTags';
 import { fetchAiModels, streamAiChat, type AiToolCall } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';

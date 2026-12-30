@@ -1,6 +1,7 @@
 import type { AtomNode, BondEdge, ChemGraph, CustomPiSystem } from './types';
 import { classifyHuckelRings } from './bimolecularCoupling';
 import { isCovalentStructuralBond } from './localKernel';
+import { BoundedLruCache, computeMolWlHash } from './molHashCache';
 
 export interface AromaticRingVisual {
   atomIds: number[];
@@ -232,32 +233,27 @@ function evaluateRingPlanarity3D(
  *      同一中心原子同时以双键和单键连接多个同元素、同氢数的端基共轭原子（单键端带负电荷、自由基或与双键端等价的孤对供体）；
  *    - 烯丙基型共轭碳离子 / 自由基（CH₂=CH–CH₂⁺ / ⁻ / ·）。
  */
-interface PiCacheEntry {
-  key: string;
-  result: DelocalizedPiAnalysis;
-}
-const DELOC_PI_CACHE = new WeakMap<ChemGraph, PiCacheEntry>();
+const DELOC_PI_CACHE = new BoundedLruCache<DelocalizedPiAnalysis>(256);
 
 function delocPiCacheKey(graph: ChemGraph): string {
   const atoms = graph.atoms;
   const n = atoms.length;
-  const m = graph.bonds.length;
   const a0 = atoms[0];
   const aN = atoms[n - 1];
   const posSig = a0 && aN
     ? `${a0.pos_2d[0].toFixed(1)},${a0.pos_2d[1].toFixed(1)}|${aN.pos_2d[0].toFixed(1)},${aN.pos_2d[1].toFixed(1)}`
     : '';
-  return `${graph.revision ?? 0}|${n}|${m}|${graph.custom_pi_systems?.length ?? 0}|${posSig}`;
+  return `${computeMolWlHash(graph)}|${graph.custom_pi_systems?.length ?? 0}|${posSig}`;
 }
 
 export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnalysis {
   const cacheKey = delocPiCacheKey(graph);
-  const cached = DELOC_PI_CACHE.get(graph);
-  if (cached && cached.key === cacheKey) {
-    return cached.result;
+  const cached = DELOC_PI_CACHE.get(cacheKey);
+  if (cached) {
+    return cached;
   }
   const result = analyzeDelocalizedPiSystemsUncached(graph);
-  DELOC_PI_CACHE.set(graph, { key: cacheKey, result });
+  DELOC_PI_CACHE.set(cacheKey, result);
   return result;
 }
 

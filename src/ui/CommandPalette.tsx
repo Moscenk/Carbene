@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
-import { Command, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { isTauriRuntime } from '../kernel/kernelBridge';
-import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
+import { MECHANISM_PRESETS } from '../data/mechanismPresets';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { useImeSearchQuery } from './useImeSearchQuery';
 
@@ -491,11 +491,7 @@ export const CommandPalette: React.FC = () => {
           )}
         </div>
 
-        <div className="px-3.5 py-2 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
-          <span className="inline-flex items-center gap-1">
-            <Command className="w-3 h-3" />
-            统一工作区 · 无模式隔离 · 所有功能全局直达
-          </span>
+        <div className="px-3.5 py-2 border-t border-slate-800 bg-slate-950/60 flex items-center justify-end text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
           <span>Esc 关闭</span>
         </div>
       </div>

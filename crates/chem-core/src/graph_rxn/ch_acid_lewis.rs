@@ -252,6 +252,9 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             let hydrolysable_hal_bond = if d_has_protic_h
                                 && temp_k >= 220.0
                                 && matches!(acceptor_a_z, 5 | 13 | 14 | 15 | 16 | 22)
+                                // AlCl3 forms stable Lewis adducts with NH3/amines/phenols at mild T;
+                                // restrict Al halide solvolysis to water or high-T oxygen donors.
+                                && (acceptor_a_z != 13 || (d_site.atomic_num == 8 && (is_water_graph(donor_g) || temp_k >= 500.0)))
                             {
                                 acceptor_g.bonds.iter().find_map(|b| {
                                     if b.order != 1 {
@@ -324,12 +327,21 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                                 comps.iter().map(|c| compute_summary(c).formula).collect();
                                             let hx_sym = element_by_num(hal_z).symbol;
                                             let e_sym = element_by_num(acceptor_a_z).symbol;
+                                            let rxn_verb = if acceptor_a_z == 13 {
+                                                "铝卤化物水解/醇解脱卤化氢"
+                                            } else if acceptor_a_z == 6 {
+                                                "酰卤酯化/酰胺化"
+                                            } else {
+                                                "质子醇解/氨解并脱卤化氢"
+                                            };
                                             out.push(GraphRxnCandidate {
                                                 kind: "solvolysis_halide_elimination".to_string(),
                                                 label: format!(
-                                                    "质子醇解/氨解并脱卤化氢（{} + {} → 酯/酰胺化 + H{}↑）",
+                                                    "{}（{} + {} → {} + H{}↑）",
+                                                    rxn_verb,
                                                     compute_summary(donor_g).formula,
                                                     compute_summary(acceptor_g).formula,
+                                                    if acceptor_a_z == 6 { "酯/酰胺" } else { "E–X 取代产物" },
                                                     hx_sym
                                                 ),
                                                 reactant_indices: [i, j],

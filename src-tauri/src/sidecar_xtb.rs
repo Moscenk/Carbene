@@ -1,9 +1,11 @@
+use crate::sidecar_core::{
+    configure_tokio_hidden_command, fast_cache_key_hex, fnv1a64_bytes, read_disk_cache,
+    write_disk_cache_bounded, ScopedTempDir,
+};
 use crate::storage::resolve_data_root;
 use chem_core::{element_by_num, export_xyz, to_canonical_smiles, ChemGraph, ComputeSource};
 use serde::{Deserialize, Serialize};
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -78,42 +80,25 @@ pub fn resolve_xtb_threads(atom_count: usize, opts: Option<&XtbRunOptions>) -> u
     }
 }
 
-fn xtb_opt_disk_cache_file(app: &AppHandle, key: &str) -> Option<PathBuf> {
+fn xtb_opt_disk_cache_dir(app: &AppHandle) -> Option<PathBuf> {
     let (root, _) = resolve_data_root(app).ok()?;
-    let dir = root.join("cache").join("xtb_opt");
-    Some(dir.join(format!("{:016x}.json", hash_str_u64(key))))
+    Some(root.join("cache").join("xtb_opt"))
 }
 
 fn read_xtb_opt_disk_cache(app: &AppHandle, key: &str) -> Option<XtbResult> {
-    let p = xtb_opt_disk_cache_file(app, key)?;
-    let raw = std::fs::read_to_string(p).ok()?;
+    let dir = xtb_opt_disk_cache_dir(app)?;
+    let hash_key = fast_cache_key_hex(&[key]);
+    let raw = read_disk_cache(&dir, &hash_key)?;
     serde_json::from_str::<XtbResult>(&raw).ok()
 }
 
 fn write_xtb_opt_disk_cache(app: &AppHandle, key: &str, result: &XtbResult) {
-    let Some(path) = xtb_opt_disk_cache_file(app, key) else {
+    let Some(dir) = xtb_opt_disk_cache_dir(app) else {
         return;
     };
-    let Some(dir) = path.parent() else {
-        return;
-    };
-    if std::fs::create_dir_all(dir).is_err() {
-        return;
-    }
-    if let Ok(mut entries) = std::fs::read_dir(dir).map(|rd| rd.flatten().collect::<Vec<_>>()) {
-        if entries.len() >= 256 {
-            entries.sort_by_key(|e| {
-                e.metadata()
-                    .and_then(|m| m.modified())
-                    .unwrap_or(SystemTime::UNIX_EPOCH)
-            });
-            for old in entries.iter().take(entries.len() - 255) {
-                let _ = std::fs::remove_file(old.path());
-            }
-        }
-    }
     if let Ok(json) = serde_json::to_string(result) {
-        let _ = std::fs::write(path, json);
+        let hash_key = fast_cache_key_hex(&[key]);
+        write_disk_cache_bounded(&dir, &hash_key, &json, 256);
     }
 }
 
@@ -207,18 +192,11 @@ fn build_xtb_cache_key(
 }
 
 fn hash_str_u64(s: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    s.hash(&mut h);
-    h.finish()
+    fnv1a64_bytes(s.as_bytes())
 }
 
 fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    h
+    fnv1a64_bytes(bytes)
 }
 
 /// 将任意 XYZ 种子规范化为稳定几何摘要：按原子顺序 + 元素 + 0.02 Å 量化坐标。
@@ -328,9 +306,6 @@ fn put_xtb_cache(app: &AppHandle, key: &str, result: &XtbResult) {
     }
 }
 
-#[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct XtbEngineStatus {
     pub available: bool,
@@ -350,12 +325,9 @@ pub struct XtbResult {
     pub optimized_xyz: Option<String>,
 }
 
-/// 临时目录 RAII 守卫：无论计算成功、超时或崩溃，退出作用域必定清理临时目录
-struct TempDirGuard(PathBuf);
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// 临时目录 RAII 守卫：统一复用 `sidecar_core::ScopedTempDir`
+fn temp_dir_guard(path: PathBuf) -> ScopedTempDir {
+    ScopedTempDir::wrap(path)
 }
 
 /// 优先使用绿色数据目录下的 `data/tmp` 作为量化计算工作目录，规避 Windows `%TEMP%` 路径引发的 gfortran `OPEN(NEWUNIT=...)` 异常
@@ -570,8 +542,7 @@ fn configure_xtb_env(cmd: &mut Command, bin: &Path) {
 }
 
 fn configure_xtb_env_with_threads(cmd: &mut Command, bin: &Path, threads: Option<usize>) {
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    configure_tokio_hidden_command(cmd);
 
     let t = threads.unwrap_or_else(|| resolve_xtb_threads(24, None));
     let t_str = t.to_string();
@@ -779,7 +750,7 @@ pub async fn run_xtb_calculation(
         .ok_or_else(|| "未检测到 xtb 可执行文件（可将 xtb.exe 放至 data/binaries/xtb/ 或在设置中指定路径）".to_string())?;
 
     let work_dir = resolve_quantum_work_dir(app, "carbene_xtb")?;
-    let _guard = TempDirGuard(work_dir.clone());
+    let _guard = temp_dir_guard(work_dir.clone());
 
     let xyz_text = xyz_override
         .map(|s| s.trim())
@@ -1287,7 +1258,7 @@ pub async fn run_xtb_freq_and_cube(
         .ok_or_else(|| "未检测到 xtb 可执行文件（可将 xtb.exe 放至 data/binaries/xtb/ 或在设置中指定路径）".to_string())?;
 
     let work_dir = resolve_quantum_work_dir(app, "carbene_xtb_freq")?;
-    let _guard = TempDirGuard(work_dir.clone());
+    let _guard = temp_dir_guard(work_dir.clone());
 
     let xyz_text = xyz_override
         .map(|s| s.trim())
@@ -1405,7 +1376,7 @@ pub async fn run_orca_calculation(
         .ok_or_else(|| "本机尚未安装 ORCA（学术免费软件，需至 orcaforum.kofo.mpg.de 下载并加入 PATH 或放入 data/binaries/orca/；可先点击「ORCA .inp」导出输入文件）".to_string())?;
 
     let work_dir = resolve_quantum_work_dir(app, "carbene_orca")?;
-    let _guard = TempDirGuard(work_dir.clone());
+    let _guard = temp_dir_guard(work_dir.clone());
 
     let net_charge: i32 = graph.atoms.iter().map(|a| a.formal_charge as i32).sum();
     let unpaired: u32 = graph.atoms.iter().map(|a| a.radical_electrons as u32).sum();
@@ -1429,8 +1400,7 @@ pub async fn run_orca_calculation(
     std::fs::write(&inp_path, inp_content).map_err(|e| format!("写入 ORCA 输入文件失败: {e}"))?;
 
     let mut cmd = Command::new(&bin);
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    configure_tokio_hidden_command(&mut cmd);
     cmd.current_dir(&work_dir)
         .arg("job.inp")
         .stdout(std::process::Stdio::piped())
@@ -1588,7 +1558,7 @@ pub async fn download_xtb_binary(
         #[cfg(target_os = "windows")]
         {
             let mut cmd = Command::new("powershell");
-            cmd.creation_flags(CREATE_NO_WINDOW);
+            configure_tokio_hidden_command(&mut cmd);
             cmd.args([
                 "-NoProfile",
                 "-Command",
@@ -1741,44 +1711,27 @@ fn emit_xtb_path_progress(
     );
 }
 
-fn xtb_path_disk_cache_file(app: &AppHandle, path_cache_key: &str) -> Option<PathBuf> {
+fn xtb_path_disk_cache_dir(app: &AppHandle) -> Option<PathBuf> {
     let (root, _) = resolve_data_root(app).ok()?;
-    let dir = root.join("cache").join("xtb_path");
-    Some(dir.join(format!("{:016x}.json", hash_str_u64(path_cache_key))))
+    Some(root.join("cache").join("xtb_path"))
 }
 
 fn read_xtb_path_disk_cache(app: &AppHandle, path_cache_key: &str) -> Option<XtbPathResult> {
-    let p = xtb_path_disk_cache_file(app, path_cache_key)?;
-    let raw = std::fs::read_to_string(p).ok()?;
+    let dir = xtb_path_disk_cache_dir(app)?;
+    let hash_key = fast_cache_key_hex(&[path_cache_key]);
+    let raw = read_disk_cache(&dir, &hash_key)?;
     let mut parsed: XtbPathResult = serde_json::from_str(&raw).ok()?;
     parsed.from_cache = true;
     Some(parsed)
 }
 
 fn write_xtb_path_disk_cache(app: &AppHandle, path_cache_key: &str, result: &XtbPathResult) {
-    let Some(path) = xtb_path_disk_cache_file(app, path_cache_key) else {
+    let Some(dir) = xtb_path_disk_cache_dir(app) else {
         return;
     };
-    let Some(dir) = path.parent() else {
-        return;
-    };
-    if std::fs::create_dir_all(dir).is_err() {
-        return;
-    }
-    if let Ok(mut entries) = std::fs::read_dir(dir).map(|rd| rd.flatten().collect::<Vec<_>>()) {
-        if entries.len() >= 64 {
-            entries.sort_by_key(|e| {
-                e.metadata()
-                    .and_then(|m| m.modified())
-                    .unwrap_or(SystemTime::UNIX_EPOCH)
-            });
-            for old in entries.iter().take(entries.len() - 63) {
-                let _ = std::fs::remove_file(old.path());
-            }
-        }
-    }
     if let Ok(json) = serde_json::to_string(result) {
-        let _ = std::fs::write(path, json);
+        let hash_key = fast_cache_key_hex(&[path_cache_key]);
+        write_disk_cache_bounded(&dir, &hash_key, &json, 64);
     }
 }
 
@@ -1821,7 +1774,7 @@ pub async fn run_xtb_path(
     let bin = resolve_xtb_binary(app, custom_path)
         .ok_or_else(|| "未检测到 xtb 可执行文件，无法执行 --path 能垒搜索".to_string())?;
     let work_dir = resolve_quantum_work_dir(app, "carbene_xtb_path")?;
-    let _guard = TempDirGuard(work_dir.clone());
+    let _guard = temp_dir_guard(work_dir.clone());
 
     let r_path = work_dir.join("reactant.xyz");
     let p_path = work_dir.join("product.xyz");

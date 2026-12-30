@@ -97,7 +97,7 @@ export function resolveSemanticArrowsAndStates(theme: ThemePalette): {
     arrowActive: theme.arrowActive || (theme.isDark ? '#FBBF24' : '#F59E0B'),
     arrowNuclear: theme.arrowNuclear || (theme.isDark ? '#F87171' : '#DC2626'),
     semSuccess: theme.semSuccess || (theme.isDark ? '#34D399' : '#15803D'),
-    semWarning: theme.semWarning || (theme.isDark ? '#FDE047' : '#CA8A04'),
+    semWarning: theme.semWarning || (theme.isDark ? '#FDE047' : '#FACC15'),
     semDanger: theme.semDanger || (theme.isDark ? '#FF6B70' : '#DC2626'),
     semKinetics: theme.semKinetics || (theme.isDark ? '#22D3EE' : '#0891B2'),
   };
@@ -382,6 +382,11 @@ export function loadPersistedTheme(): PersistedThemeState {
     const parsed = JSON.parse(raw) as Partial<PersistedThemeState>;
     const resolvedThemeId = parsed.themeId || DEFAULT_THEME_ID;
     const matchedPreset = THEME_PRESETS.find((t) => t.id === resolvedThemeId);
+    const rawSemWarn = parsed.customColors?.semWarning;
+    const migratedSemWarn =
+      rawSemWarn && (rawSemWarn.toUpperCase() === '#CA8A04' || rawSemWarn.toUpperCase() === '#C25E00')
+        ? '#FACC15'
+        : rawSemWarn;
     return {
       themeId: resolvedThemeId,
       styleTone:
@@ -391,6 +396,7 @@ export function loadPersistedTheme(): PersistedThemeState {
       customColors: {
         ...fallback.customColors,
         ...(parsed.customColors || {}),
+        ...(migratedSemWarn ? { semWarning: migratedSemWarn } : {}),
       },
       uiScale: clamp(Number(parsed.uiScale ?? 1), UI_SCALE_MIN, UI_SCALE_MAX),
       textScale: clamp(Number(parsed.textScale ?? 1), TEXT_SCALE_MIN, TEXT_SCALE_MAX),
@@ -456,6 +462,12 @@ export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: St
   root.style.setProperty('--cb-node-border-nuclear', arrowStates.arrowNuclear);
   root.style.setProperty('--cb-sem-thermo', arrowStates.semSuccess);
   root.style.setProperty('--cb-sem-macro', arrowStates.semWarning);
+  root.style.setProperty(
+    '--cb-sem-macro-fg',
+    theme.isDark
+      ? arrowStates.semWarning
+      : `color-mix(in srgb, ${arrowStates.semWarning} 46%, ${theme.ink})`,
+  );
   root.style.setProperty('--cb-sem-danger', arrowStates.semDanger);
   root.style.setProperty('--cb-sem-kinetics', arrowStates.semKinetics);
   root.style.setProperty('--cb-sem-mech', theme.accent);

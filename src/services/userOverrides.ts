@@ -5,7 +5,7 @@
  * - 同步内存缓存保证 `resolveStructureNameSync` 零延迟命中。
  */
 
-import { isTauriRuntime } from './kernelBridge';
+import { isTauriRuntime } from '../kernel/kernelBridge';
 
 async function tauriInvoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core');

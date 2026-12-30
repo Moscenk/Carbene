@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import type { AromaticityDisplayStyle } from '../editor2d/aromaticityStyle';
 import {
   AlignCenterHorizontal,
   ArrowRight,
@@ -50,19 +49,20 @@ import {
 } from 'lucide-react';
 import {
   MoleculeSvg,
-  computeMoleculeVisualBounds,
   computeViewBoxRenderScale,
 } from '../editor2d/MoleculeSvg';
+import {
+  CARD_H,
+  CARD_W,
+  computeGraphViewBox,
+  formatSolventLabelZh,
+  isCombustionOrRadicalTitle,
+} from './canvasViewportHelpers';
 import { ReactionDetailFrame } from '../ui/ReactionDetailFrame';
 import { ReactionKineticsPanel } from '../ui/ReactionKineticsPanel';
 import { ReactionFmoDiagram } from '../ui/ReactionFmoDiagram';
 import { CbChip, CbDotText } from '../ui/CbChip';
 import { subscribeWidgetPortalHost } from '../ui/widgetPortalHost';
-import {
-  expandGraphHydrogensForDisplay,
-  type CustomAtomDisplayOptions,
-  type HydrogenDisplayMode,
-} from '../editor2d/geometry';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
 import { isNodeAlreadyOptimized } from '../kernel/computeEngineScheduler';
 import {
@@ -114,7 +114,7 @@ import {
   ensureExtendedReactionKbLoaded,
   subscribeReactionKbLoaded,
 } from '../data/reactionKnowledgeBase';
-import type { CanvasNode, ChemGraph } from '../kernel/types';
+import type { CanvasNode } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { QuickAddSubstanceModal } from '../ui/QuickAddSubstanceModal';
 import {
@@ -124,182 +124,6 @@ import {
 } from '../ui/layerFocus';
 import { MechanismVisualViewer } from './MechanismVisualViewer';
 import { CanvasManualModal } from './CanvasManualModal';
-
-const CARD_W = 300; // 12U (U = 25px)
-const CARD_H = 250; // 10U (U = 25px)
-
-/**
- * 计算分子卡片的 viewBox。
- *
- * SVG 默认 preserveAspectRatio="xMidYMid meet" 会按容器较紧的一边等比缩放，
- * 因此 viewBox 的宽高比必须与卡片可视区一致，否则分子会被缩成一小块、四周留大片空白。
- * 这里把 viewBox 撑到卡片宽高比，再让分子在其中居中。
- */
-const GRAPH_VIEWBOX_CACHE = new WeakMap<ChemGraph, Map<string, string>>();
-
-function computeGraphViewBox(
-  node: CanvasNode,
-  hMode: HydrogenDisplayMode = 'smart',
-  customAtomDisplay?: CustomAtomDisplayOptions,
-  spacingScale = 1,
-  piOpts?: {
-    showDelocalizedPi?: boolean;
-    aromaticityDisplayStyle?: AromaticityDisplayStyle;
-    showLonePairs?: boolean;
-    showFormalCharges?: boolean;
-    showHbdHbaBadges?: boolean;
-  }
-): string {
-  const g = node.graph;
-  const a0 = g.atoms[0];
-  const aN = g.atoms[g.atoms.length - 1];
-  const key = [
-    g.revision ?? 0,
-    g.atoms.length,
-    g.bonds.length,
-    a0 ? `${a0.pos_2d[0].toFixed(1)},${a0.pos_2d[1].toFixed(1)}` : '',
-    aN ? `${aN.pos_2d[0].toFixed(1)},${aN.pos_2d[1].toFixed(1)}` : '',
-    node.kind ?? '',
-    node.structure_kind ?? '',
-    hMode,
-    customAtomDisplay ? JSON.stringify(customAtomDisplay) : '',
-    spacingScale.toFixed(2),
-    piOpts?.showDelocalizedPi ? 1 : 0,
-    piOpts?.aromaticityDisplayStyle ?? 'original',
-    piOpts?.showLonePairs === false ? 0 : 1,
-    piOpts?.showFormalCharges === false ? 0 : 1,
-    piOpts?.showHbdHbaBadges === false ? 0 : 1,
-  ].join('|');
-  let bucket = GRAPH_VIEWBOX_CACHE.get(g);
-  const hit = bucket?.get(key);
-  if (hit) return hit;
-
-  const result = computeGraphViewBoxUncached(node, hMode, customAtomDisplay, spacingScale, piOpts);
-  if (!bucket) {
-    bucket = new Map();
-    GRAPH_VIEWBOX_CACHE.set(g, bucket);
-  } else if (bucket.size >= 16) {
-    bucket.clear();
-  }
-  bucket.set(key, result);
-  return result;
-}
-
-function computeGraphViewBoxUncached(
-  node: CanvasNode,
-  hMode: HydrogenDisplayMode = 'smart',
-  customAtomDisplay?: CustomAtomDisplayOptions,
-  spacingScale = 1,
-  piOpts?: {
-    showDelocalizedPi?: boolean;
-    aromaticityDisplayStyle?: AromaticityDisplayStyle;
-    showLonePairs?: boolean;
-    showFormalCharges?: boolean;
-    showHbdHbaBadges?: boolean;
-  }
-): string {
-  const displayGraph = expandGraphHydrogensForDisplay(node.graph, hMode, customAtomDisplay);
-  if (displayGraph.atoms.length === 0) return '0 0 300 200';
-  let minX = Infinity,
-    maxX = -Infinity,
-    minY = Infinity,
-    maxY = -Infinity;
-  for (const a of displayGraph.atoms) {
-    minX = Math.min(minX, a.pos_2d[0]);
-    maxX = Math.max(maxX, a.pos_2d[0]);
-    minY = Math.min(minY, a.pos_2d[1]);
-    maxY = Math.max(maxY, a.pos_2d[1]);
-  }
-  const hasSubatomic = displayGraph.atoms.some((a) => a.atomic_num <= 0);
-  const netCharge = displayGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
-  const totalAtoms =
-    displayGraph.atoms.length +
-    displayGraph.atoms.reduce((s, a) => s + Math.max(0, a.implicit_h || 0), 0);
-  const hasBrackets =
-    !hasSubatomic &&
-    (node.kind === 'intermediate' ||
-      node.kind === 'transition_state' ||
-      node.structure_kind === 'polymer' ||
-      (netCharge !== 0 && totalAtoms >= 2));
-
-  // Union exact visual bounds (including external 'below-system' Πₘⁿ, badges, lone pairs, and brackets)
-  const visBracketMode =
-    node.kind === 'transition_state'
-      ? 'transition_state'
-      : node.kind === 'intermediate'
-        ? 'intermediate'
-        : node.structure_kind === 'polymer'
-          ? 'polymer'
-          : 'auto';
-  const vBounds = computeMoleculeVisualBounds(node.graph, {
-    hydrogenDisplayMode: hMode,
-    customAtomDisplay,
-    bracketMode: visBracketMode,
-    showDelocalizedPi: Boolean(piOpts?.showDelocalizedPi),
-    aromaticityDisplayStyle: piOpts?.aromaticityDisplayStyle ?? 'original',
-    showLonePairs: piOpts?.showLonePairs ?? true,
-    showFormalCharges: piOpts?.showFormalCharges ?? true,
-    showHbdHbaBadges: piOpts?.showHbdHbaBadges ?? true,
-    typographyScale: spacingScale,
-  });
-  minX = Math.min(minX, vBounds.minX);
-  maxX = Math.max(maxX, vBounds.maxX);
-  minY = Math.min(minY, vBounds.minY);
-  maxY = Math.max(maxY, vBounds.maxY);
-
-  const pad = hasBrackets ? 40 : 34;
-  const rightExtra =
-    hasBrackets && (netCharge !== 0 || node.kind === 'transition_state' || node.structure_kind === 'polymer')
-      ? 14
-      : 0;
-  const bottomPad = displayGraph.atoms.length >= 40 ? 22 : piOpts?.showDelocalizedPi ? 12 : 0;
-  const contentW = Math.max(120, maxX - minX + pad * 2 + rightExtra);
-  const contentH = Math.max(90, maxY - minY + pad * 2 + bottomPad);
-
-  // 卡片预览区宽高比（须与实际渲染容器一致，否则 meet 缩放会留大片空白）
-  const RATIO = 1.52;
-  let w = contentW;
-  let h = contentH;
-  if (w / h < RATIO) {
-    w = h * RATIO;
-  } else {
-    h = w / RATIO;
-  }
-
-  const cx = (minX + maxX) / 2 + rightExtra / 2;
-  const cy = (minY + maxY) / 2 + bottomPad / 2;
-  return `${(cx - w / 2).toFixed(0)} ${(cy - h / 2).toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`;
-}
-
-/**
- * 可计算无限合成画布（性能隔离设计）：
- * - 未进入编辑态的所有分子节点均以零监听静态 SVG 卡片渲染，几十个节点依然 60fps 丝滑平移缩放
- * - 双击任意分子卡片立即进入单一共享 2D 编辑器与弯箭头推演态
- */
-const SOLVENT_LABEL_ZH: Record<string, string> = {
-  neat: '无溶剂',
-  water: '水 H₂O',
-  ccl4: '四氯化碳 CCl₄',
-  dcm: '二氯甲烷 DCM',
-  anhydrous_thf: '无水 THF',
-  toluene: '甲苯 Toluene',
-  acetonitrile: '乙腈 MeCN',
-  dmso: 'DMSO',
-  dmf: 'DMF',
-  protic_alcohol: '醇相 ROH',
-  liquid_nh3: '液氨 NH₃(l)',
-};
-
-function formatSolventLabelZh(solvent: string, reactionTitle?: string): string {
-  if (solvent === 'neat' && reactionTitle && /燃烧/.test(reactionTitle)) {
-    return '气相 / O₂ 气氛';
-  }
-  return SOLVENT_LABEL_ZH[solvent] ?? solvent;
-}
-
-function isCombustionOrRadicalTitle(title?: string): boolean {
-  return Boolean(title && /燃烧|自由基取代|自由基卤代/.test(title));
-}
 
 export const InfiniteCanvas: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
@@ -1186,12 +1010,12 @@ export const InfiniteCanvas: React.FC = () => {
         }
         if (e.key === '+' || e.key === '=') {
           e.preventDefault();
-          setZoom((z) => Math.min(2.2, Number((z + 0.12).toFixed(2))));
+          setZoom((z) => Math.min(10.0, Number((z * 1.2).toFixed(2))));
           return;
         }
         if (e.key === '-') {
           e.preventDefault();
-          setZoom((z) => Math.max(0.35, Number((z - 0.12).toFixed(2))));
+          setZoom((z) => Math.max(0.2, Number((z / 1.2).toFixed(2))));
           return;
         }
       }
@@ -1952,7 +1776,7 @@ export const InfiniteCanvas: React.FC = () => {
       e.preventDefault();
       const rect = host.getBoundingClientRect();
       const factor = e.deltaY < 0 ? 1.09 : 0.915;
-      const nextZoom = Math.max(0.32, Math.min(2.4, Number((curZoom * factor).toFixed(3))));
+      const nextZoom = Math.max(0.2, Math.min(10.0, Number((curZoom * factor).toFixed(3))));
       const cx = e.clientX - rect.left;
       const cy = e.clientY - rect.top;
       const wx = (cx - curPan.x) / curZoom;
@@ -2169,7 +1993,7 @@ export const InfiniteCanvas: React.FC = () => {
         const curMidX = (pts[0].x + pts[1].x) / 2 - (rect?.left ?? 0);
         const curMidY = (pts[0].y + pts[1].y) / 2 - (rect?.top ?? 0);
         const ps = pinchStateRef.current;
-        const nextZoom = Math.max(0.2, Math.min(2.6, ps.initZoom * (curDist / ps.initDist)));
+        const nextZoom = Math.max(0.2, Math.min(10.0, ps.initZoom * (curDist / ps.initDist)));
         const worldMidX = (ps.initMidX - ps.initPanX) / ps.initZoom;
         const worldMidY = (ps.initMidY - ps.initPanY) / ps.initZoom;
         setZoom(nextZoom);
@@ -8146,7 +7970,7 @@ export const InfiniteCanvas: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.12).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.max(0.2, Number((z / 1.2).toFixed(2))))}
           className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
           title="缩小（快捷键 -）"
         >
@@ -8154,7 +7978,7 @@ export const InfiniteCanvas: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.12).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.min(10.0, Number((z * 1.2).toFixed(2))))}
           className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
           title="放大（快捷键 +）"
         >
@@ -8177,7 +8001,7 @@ export const InfiniteCanvas: React.FC = () => {
               } else {
                 const parsed = Number(cleaned);
                 if (Number.isFinite(parsed) && parsed > 0) {
-                  setZoom(Math.min(2.2, Math.max(0.35, Number((parsed / 100).toFixed(2)))));
+                  setZoom(Math.min(10.0, Math.max(0.2, Number((parsed / 100).toFixed(2)))));
                 }
               }
               setEditingZoom(false);
@@ -8190,7 +8014,7 @@ export const InfiniteCanvas: React.FC = () => {
                 } else {
                   const parsed = Number(cleaned);
                   if (Number.isFinite(parsed) && parsed > 0) {
-                    setZoom(Math.min(2.2, Math.max(0.35, Number((parsed / 100).toFixed(2)))));
+                    setZoom(Math.min(10.0, Math.max(0.2, Number((parsed / 100).toFixed(2)))));
                   }
                 }
                 setEditingZoom(false);
@@ -8199,7 +8023,7 @@ export const InfiniteCanvas: React.FC = () => {
               }
             }}
             aria-label="输入缩放百分比"
-            title="输入缩放比例（35–220%），回车生效，留空回车重置为 100%"
+            title="输入缩放比例（20–1000%），回车生效，留空回车重置为 100%"
             className="w-12 h-6 px-1 text-center font-mono font-medium text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 border cb-border-accent-soft cb-text-accent focus:outline-none"
           />
         ) : (

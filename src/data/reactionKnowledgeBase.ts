@@ -23,7 +23,7 @@ import {
   subscribeReactionKbLoaded,
   type SerializedReactionKbEntry,
   type SerializedReactionKbPack,
-} from '../kernel/reactionKbLoader';
+} from './reactionKbLoader';
 
 export {
   ensureExtendedReactionKbLoaded,

@@ -1,6 +1,11 @@
 import * as OCL from 'openchemlib';
 import { identifyCatalyst } from '../data/catalystRegistry';
-import { synthesizeInorganicSmilesWasmSync } from './chemCoreWasm';
+import {
+  evaluateSulfurKineticGateWasmSync,
+  solvePositiveStoichBalanceWasmSync,
+  synthesizeInorganicSmilesWasmSync,
+  validateClosedShellValenceWasmSync,
+} from './chemCoreWasm';
 import { resolveCanonicalReactionName } from '../data/reactionNameRegistry';
 import { formatDisplayFormulaSubscript, resolveFormulaPhaseCode } from './physicalStateEngine';
 import { estimateReactionDeltaGBenson } from './thermoGroupEstimator';
@@ -415,52 +420,8 @@ export function validateClosedShellGraphValence(
   g: ChemGraph,
   allowRadicals = false
 ): { ok: boolean; reason?: string } {
-  if (allowRadicals) return { ok: true };
-  const isTransitionMetalZ = (z: number) =>
-    (z >= 21 && z <= 30) || (z >= 39 && z <= 48) || (z >= 72 && z <= 80);
-  const atomById = new Map(g.atoms.map((a) => [a.id, a]));
-  const bondSum = new Map<number, number>();
-  const tmDativeCount = new Map<number, number>();
-  for (const b of g.bonds) {
-    const ord = b.order === 4 ? 1.5 : b.order;
-    bondSum.set(b.from, (bondSum.get(b.from) ?? 0) + ord);
-    bondSum.set(b.to, (bondSum.get(b.to) ?? 0) + ord);
-    const aFrom = atomById.get(b.from);
-    const aTo = atomById.get(b.to);
-    if (aFrom && aTo) {
-      if (isTransitionMetalZ(aFrom.atomic_num) && !isTransitionMetalZ(aTo.atomic_num)) {
-        tmDativeCount.set(b.to, (tmDativeCount.get(b.to) ?? 0) + ord);
-      } else if (isTransitionMetalZ(aTo.atomic_num) && !isTransitionMetalZ(aFrom.atomic_num)) {
-        tmDativeCount.set(b.from, (tmDativeCount.get(b.from) ?? 0) + ord);
-      }
-    }
-  }
-  for (const a of g.atoms) {
-    if (a.radical_electrons > 0) continue;
-    const dative = tmDativeCount.get(a.id) ?? 0;
-    const totalVal = Math.round((bondSum.get(a.id) ?? 0) + (a.implicit_h || 0));
-    const effVal = Math.round((bondSum.get(a.id) ?? 0) - dative + (a.implicit_h || 0));
-    const q = a.formal_charge || 0;
-    if (a.atomic_num === 8 && q === 0 && totalVal !== 2 && !(dative > 0 && effVal === 2)) {
-      return { ok: false, reason: `存在 ${totalVal} 价电中性氧原子（非法闭壳层价态）` };
-    }
-    if (a.atomic_num === 16 && q === 0 && totalVal !== 2 && totalVal !== 4 && totalVal !== 6 && !(dative > 0 && effVal === 2)) {
-      return { ok: false, reason: `存在 ${totalVal} 价电中性硫原子（奇数电子自由基价态）` };
-    }
-    if (a.atomic_num === 16 && q === 0 && (bondSum.get(a.id) ?? 0) >= 3.5 && (a.implicit_h || 0) > 0) {
-      return { ok: false, reason: '存在高价硫氢键（S(IV)/S(VI)–H 伪价态补氢幻觉）' };
-    }
-    if (a.atomic_num === 7 && q === 0 && totalVal !== 3 && !(dative > 0 && effVal === 3)) {
-      return { ok: false, reason: `存在 ${totalVal} 价电中性氮原子（违背八隅体）` };
-    }
-    if (a.atomic_num === 6 && q < 0 && totalVal > 3) {
-      return { ok: false, reason: `存在 ${totalVal} 键碳负离子 [C-]（9 电子超价碳）` };
-    }
-    if (a.atomic_num === 15 && q === 0 && totalVal !== 3 && totalVal !== 5 && !(dative > 0 && effVal === 3)) {
-      return { ok: false, reason: `存在 ${totalVal} 价电中性磷原子（奇数电子自由基价态）` };
-    }
-  }
-  return { ok: true };
+  const res = validateClosedShellValenceWasmSync(g, allowRadicals);
+  return res ?? { ok: true };
 }
 
 async function parseSmilesToGraphSafe(smiles: string, id: string): Promise<ChemGraph | null> {
@@ -837,6 +798,23 @@ export async function runStage2ReactionVerification(
   );
   const hasStrongHydrideInMix = rProfiles.some((p) => p.isStrongHydride);
   const isViolentInorgRedoxOod = hasTMOxidant && hasStrongHydrideInMix;
+  const sulfurGate = evaluateSulfurKineticGateWasmSync(
+    reactantNodes.map((n) => n.graph),
+    conditions.solvent || '',
+    conditions.tempK || 298.15
+  );
+  const isInertSulfurBlocked = Boolean(sulfurGate?.inertBlocked);
+  if (isInertSulfurBlocked && sulfurGate?.reason) {
+    details.push(sulfurGate.reason);
+  } else if (
+    sulfurGate &&
+    (sulfurGate.regime === 'superbase_trofimov' ||
+      sulfurGate.regime === 'thermal_thiophene' ||
+      sulfurGate.regime === 'thermal_pyrolysis') &&
+    sulfurGate.reason
+  ) {
+    details.push(sulfurGate.reason);
+  }
   if (isPureInorganicMixture) {
     details.push('当前为纯无机 / 无机单碳盐体系（如氰化物/碳酸盐/无机酸碱），已跳过仅适用于有机合成的 ReactionT5v2。');
   }
@@ -1098,7 +1076,7 @@ export async function runStage2ReactionVerification(
             : '确定性一阶段反应规则';
     details.push(`${ruleLabel}已完结，跳过有机 ReactionT5v2。`);
   }
-  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && (!isPureInorganicMixture || canUseWebLiteT5) && !isViolentInorgRedoxOod && opts.enableReactionT5 && (canUseT5 || canUseWebLiteT5)) {
+  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && (!isPureInorganicMixture || canUseWebLiteT5) && !isViolentInorgRedoxOod && !isInertSulfurBlocked && opts.enableReactionT5 && (canUseT5 || canUseWebLiteT5)) {
     if (!canUseWebLiteT5) {
       participatingTrackSet.add('reaction_t5');
     }
@@ -1626,7 +1604,16 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
                     rCarbonCount > 0 &&
                     rCarbonCount === pCarbonCount;
 
-                  if (organicSkeletonConserved) {
+                  const posStoich = solvePositiveStoichBalanceWasmSync(reactantGraphs, [candGraph], 8);
+                  if (posStoich?.balanced) {
+                    candAtomMismatch = undefined;
+                    candByproductAudit = {
+                      verdict: 'confirmed_stable',
+                      label: `正整数计量配平通过 (${posStoich.rCoeffs.join(':')}→${posStoich.pCoeffs.join(':')})`,
+                      rationale: posStoich.summary,
+                    };
+                    details.push(`ReactionT5 候选 #${idx + 1} (${cand.smiles}) ${posStoich.summary}，已放行`);
+                  } else if (organicSkeletonConserved) {
                     candAtomMismatch = undefined;
                     candByproductAudit = {
                       verdict: 'confirmed_stable',
@@ -2058,6 +2045,7 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
     !(opts.stage2Resolved && mode === 'fallback_predict') &&
     !isPureInorganicMixture &&
     !isViolentInorgRedoxOod &&
+    !isInertSulfurBlocked &&
     opts.enableGraphEdit !== false &&
     (tauri || Boolean(opts.graphEditPredictFn) || (!opts.predictFn && !opts.enumerateFukuiFn))
   ) {
@@ -2830,7 +2818,7 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
             : unchangedNoReactionCount > 0
               ? `${t5Ran ? 'ReactionT5v2' : '图编辑轨道'} 仅检出部分反应物参与的竞争或单组分路径，已保留候选供下方审阅`
               : t5RejectedHallucinations > 0
-              ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒并已拦截，请检查同锅试剂相容性或改用分步条件'
+              ? 'ReactionT5v2 已运行，但候选产物未通过守恒校验（当前温度/介质下动力学受阻，或需升温、加酸/碱或催化剂活化）'
               : t5Ran && t5EchoFilteredCount > 0
                 ? 'ReactionT5v2 已运行，判定底物未发生反应'
                 : t5Ran

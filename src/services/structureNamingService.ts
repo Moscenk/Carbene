@@ -1,4 +1,4 @@
-import { getUserOverrideNameSync } from '../kernel/userOverrides';
+import { getUserOverrideNameSync } from './userOverrides';
 import type { Molecule as OclMolecule } from 'openchemlib';
 import {
   generateSystematicNameOffline,

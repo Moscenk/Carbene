@@ -57,7 +57,7 @@ import {
 } from '../services/elnExport';
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
-import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
+import { computeRuntimeEdition, isMobileRuntime } from '../services/runtimeEdition';
 import {
   ensureExtendedSubstancesLoaded,
   lookupPubChem,

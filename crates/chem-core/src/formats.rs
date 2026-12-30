@@ -22,7 +22,8 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
     let lines: Vec<&str> = content.lines().collect();
     let counts_idx = lines
         .iter()
-        .position(|l| l.contains("V2000"))
+        .enumerate()
+        .position(|(i, l)| i >= 3 && l.contains("V2000"))
         .ok_or_else(|| "未检测到标准 V2000 计数行".to_string())?;
 
     let title = lines

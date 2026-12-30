@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -20,6 +20,24 @@ pub fn configure_hidden_command(cmd: &mut Command) {
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
+}
+
+/// Apply hidden-console flag to a `tokio::process::Command`.
+pub fn configure_tokio_hidden_command(cmd: &mut tokio::process::Command) {
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW_FLAG);
+    }
+}
+
+/// Deterministic FNV-1a 64-bit digest over a single byte slice.
+pub fn fnv1a64_bytes(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
 }
 
 /// Deterministic FNV-1a 64-bit hex fingerprint for lightweight cache keys.
@@ -42,14 +60,8 @@ pub struct ScopedTempDir {
 }
 
 impl ScopedTempDir {
-    pub fn create(prefix: &str) -> Result<Self, String> {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("{prefix}_{}_{stamp}", std::process::id()));
-        std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建临时目录: {e}"))?;
-        Ok(Self { path: dir })
+    pub fn wrap(path: PathBuf) -> Self {
+        Self { path }
     }
 }
 
@@ -103,10 +115,26 @@ pub fn read_disk_cache(cache_dir: &Path, key: &str) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
-/// Persist a UTF-8 string entry into the sidecar disk cache directory.
-pub fn write_disk_cache(cache_dir: &Path, key: &str, body: &str) {
-    if std::fs::create_dir_all(cache_dir).is_ok() {
-        let p = cache_dir.join(format!("{key}.json"));
-        let _ = std::fs::write(p, body);
+/// Persist a UTF-8 string entry into the sidecar disk cache directory with LRU-style cap.
+pub fn write_disk_cache_bounded(cache_dir: &Path, key: &str, body: &str, max_entries: usize) {
+    if std::fs::create_dir_all(cache_dir).is_err() {
+        return;
     }
+    if max_entries > 0 {
+        if let Ok(mut entries) = std::fs::read_dir(cache_dir).map(|rd| rd.flatten().collect::<Vec<_>>()) {
+            if entries.len() >= max_entries {
+                entries.sort_by_key(|e| {
+                    e.metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(SystemTime::UNIX_EPOCH)
+                });
+                let keep = max_entries.saturating_sub(1);
+                for old in entries.iter().take(entries.len().saturating_sub(keep)) {
+                    let _ = std::fs::remove_file(old.path());
+                }
+            }
+        }
+    }
+    let p = cache_dir.join(format!("{key}.json"));
+    let _ = std::fs::write(p, body);
 }

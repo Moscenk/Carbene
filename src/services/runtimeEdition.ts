@@ -4,8 +4,8 @@ import {
   type KbSqliteStats,
   type OnnxSuiteStatus,
   type ReactionModelStatus,
-} from './kernelBridge';
-import type { EngineCapabilities } from './types';
+} from '../kernel/kernelBridge';
+import type { EngineCapabilities } from '../kernel/types';
 
 export type RuntimeEditionId =
   | 'web-demo'

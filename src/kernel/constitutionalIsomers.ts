@@ -1,5 +1,6 @@
 import rawConstitutionalIsomers from '../data/constitutional_isomers.json';
 import { enumerateConstitutionalIsomersWasmSync, parseSmilesWasmSync } from './chemCoreWasm';
+import { enumerateIsomersBatchAsync } from '../services/chemCoreWorkerClient';
 import { computeMolWlHash } from './molHashCache';
 
 function isomerCanonicalKey(smiles: string): string {
@@ -43,6 +44,7 @@ export interface ConstitutionalIsomerBatchResult {
 export interface ConstitutionalIsomerSession {
   formula: string;
   nextBatch: (batchSize: number) => ConstitutionalIsomerBatchResult;
+  nextBatchAsync: (batchSize: number) => Promise<ConstitutionalIsomerBatchResult>;
   getTotalYielded: () => number;
   isExhausted: () => boolean;
 }
@@ -142,6 +144,88 @@ export function createConstitutionalIsomerSession(formula: string): Constitution
               ? 'general-enumerator'
               : 'unsupported';
 
+      return {
+        entries,
+        totalYielded,
+        exhausted,
+        pausedByStepBudget: paused && !exhausted,
+        source,
+        noteZh:
+          noteZh ||
+          (exhausted
+            ? `分子式 ${clean} 枚举已完成（共 ${totalYielded} 种去重结构）。`
+            : `分子式 ${clean} 本批输出 ${entries.length} 种（累计 ${totalYielded} 种），可继续枚举。`),
+      };
+    },
+    async nextBatchAsync(batchSize: number): Promise<ConstitutionalIsomerBatchResult> {
+      const target = Math.max(1, Math.min(200, Math.round(batchSize || 50)));
+      if (exhausted) {
+        return {
+          entries: [],
+          totalYielded,
+          exhausted: true,
+          pausedByStepBudget: false,
+          source: usedCurated && usedGeneral ? 'mixed' : usedCurated ? 'curated-table' : usedGeneral ? 'general-enumerator' : 'unsupported',
+          noteZh: `分子式 ${clean} 枚举已完成（累计 ${totalYielded} 种去重结构）。`,
+        };
+      }
+      const entries: ConstitutionalIsomerEntry[] = [];
+      let paused = false;
+      let noteZh = '';
+      while (curatedIdx < curated.length && entries.length < target) {
+        const item = curated[curatedIdx++];
+        const ck = isomerCanonicalKey(item.smiles);
+        if (!seenSmiles.has(ck)) {
+          seenSmiles.add(ck);
+          entries.push(item);
+          usedCurated = true;
+          totalYielded++;
+        }
+      }
+      if (entries.length < target) {
+        const need = target - entries.length;
+        const fetchLimit = Math.min(200, need + Math.min(curated.length, 20));
+        const res = await enumerateIsomersBatchAsync(clean, rustSkip, fetchLimit);
+        if (!res) {
+          exhausted = true;
+          noteZh =
+            curated.length > 0
+              ? `已返回 ${totalYielded} 种精编常见异构体（WASM 枚举器尚未就绪）。`
+              : `暂未加载 Rust/WASM 构造异构体枚举器，请稍候重试。`;
+        } else {
+          usedGeneral = usedGeneral || res.entries.length > 0;
+          noteZh = res.noteZh;
+          paused = res.pausedByStepBudget;
+          let consumed = 0;
+          for (const e of res.entries) {
+            consumed++;
+            if (entries.length >= target) break;
+            const ek = isomerCanonicalKey(e.smiles);
+            if (!seenSmiles.has(ek)) {
+              seenSmiles.add(ek);
+              entries.push({
+                smiles: e.smiles,
+                nameZh: e.nameZh,
+                categoryZh: e.categoryZh,
+                ...(e.noteZh ? { noteZh: e.noteZh } : {}),
+              });
+              totalYielded++;
+            }
+          }
+          rustSkip += consumed;
+          if (res.exhausted && consumed >= res.entries.length) {
+            exhausted = true;
+          }
+        }
+      }
+      const source: ConstitutionalIsomerBatchResult['source'] =
+        usedCurated && usedGeneral
+          ? 'mixed'
+          : usedCurated
+            ? 'curated-table'
+            : usedGeneral
+              ? 'general-enumerator'
+              : 'unsupported';
       return {
         entries,
         totalYielded,

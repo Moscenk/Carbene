@@ -1172,35 +1172,32 @@ fn detect_system_proxy() -> Option<String> {
     }
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        if let Ok(out) = std::process::Command::new("reg")
-            .args([
-                "query",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        {
-            if out.status.success() {
-                let txt = String::from_utf8_lossy(&out.stdout);
-                let mut enabled = false;
-                let mut server: Option<String> = None;
-                for line in txt.lines() {
-                    let t = line.trim();
-                    if t.starts_with("ProxyEnable") && (t.ends_with("0x1") || t.ends_with(" 1")) {
-                        enabled = true;
-                    } else if t.starts_with("ProxyServer") {
-                        let parts: Vec<&str> = t.split_whitespace().collect();
-                        if parts.len() >= 3 {
-                            server = Some(parts[2..].join(" "));
-                        }
+        let mut reg_cmd = std::process::Command::new("reg");
+        reg_cmd.args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        ]);
+        if let Ok((0, txt, _)) = crate::sidecar_core::run_command_with_timeout(
+            reg_cmd,
+            std::time::Duration::from_secs(5),
+            "reg proxy query",
+        ) {
+            let mut enabled = false;
+            let mut server: Option<String> = None;
+            for line in txt.lines() {
+                let t = line.trim();
+                if t.starts_with("ProxyEnable") && (t.ends_with("0x1") || t.ends_with(" 1")) {
+                    enabled = true;
+                } else if t.starts_with("ProxyServer") {
+                    let parts: Vec<&str> = t.split_whitespace().collect();
+                    if parts.len() >= 3 {
+                        server = Some(parts[2..].join(" "));
                     }
                 }
-                if enabled {
-                    if let Some(s) = server {
-                        return normalize_proxy_url(&s);
-                    }
+            }
+            if enabled {
+                if let Some(s) = server {
+                    return normalize_proxy_url(&s);
                 }
             }
         }
@@ -1699,9 +1696,6 @@ pub async fn download_and_apply_update_impl(
 
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
         let current_exe =
             std::env::current_exe().map_err(|e| format!("无法定位当前程序路径: {e}"))?;
         let exe_dir = current_exe
@@ -1834,10 +1828,10 @@ pub async fn download_and_apply_update_impl(
         std::fs::write(&script_path, script)
             .map_err(|e| format!("生成更新脚本失败: {e}"))?;
 
-        std::process::Command::new("cmd")
-            .args(["/C", &script_path.to_string_lossy()])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", &script_path.to_string_lossy()]);
+        crate::sidecar_core::configure_hidden_command(&mut cmd);
+        cmd.spawn()
             .map_err(|e| format!("启动更新器失败: {e}"))?;
 
         Ok("新版程序已下载并校验通过，即将无损替换并自动重启（保留所有配置、模型与数据文件）".to_string())

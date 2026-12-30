@@ -61,6 +61,7 @@ export function getAtomTypographyMetrics(scale = 1) {
 
 export interface StandardDrawingMetrics {
   delocGap: number;
+  dashUnit: number;
   lpClearance: number;
   metalStarOutOffset: number;
   metalStarBaseShift: number;
@@ -86,6 +87,7 @@ export function getStandardDrawingMetrics(
 ): StandardDrawingMetrics {
   return {
     delocGap: 0.1 * avgBondLen * targetStrokePx,
+    dashUnit: Math.max(1.5 * targetStrokePx, 0.1 * avgBondLen),
     lpClearance: 0.5 * tm.pad,
     metalStarOutOffset: 0.2 * tm.pad,
     metalStarBaseShift: 0.1 * tm.H_cap,

@@ -58,5 +58,42 @@ if (missingTauri.length > 0) {
   console.log(`PASS  [IPC] Tauri commands verified: ${invoked.size} invoked / ${registered.size} registered`);
 }
 
+// 4. Verify critical camelCase DTO contracts match Rust serde(rename_all = "camelCase")
+const dtoChecks = [
+  {
+    file: 'crates/chem-core/src/thermo_group.rs',
+    fields: ['hf298_kj_mol', 's298_j_mol_k', 'gf298_kj_mol', 'delta_g_kj_mol', 'is_isomeric_unresolved', 'reliable_delta_g_kj_mol'],
+  },
+  {
+    file: 'crates/chem-core/src/macro_lab.rs',
+    fields: ['reaction_title', 'equation_text', 'is_solid_state', 'below_threshold_warning', 'eq_conversion_pct', 'eln_markdown'],
+  },
+  {
+    file: 'crates/chem-core/src/retrosynthesis.rs',
+    fields: ['disconnection_bond_ids', 'estimated_yield', 'atom_economy_pct', 'strategic_score', 'all_leaves_purchasable', 'route_score'],
+  },
+  {
+    file: 'crates/chem-core/src/inorganic_ops.rs',
+    fields: ['delta_e_v', 'preferred_product', 'delta_e0_volt', 'delta_g0_kj_mol', 'electrons_transferred'],
+  },
+];
+let dtoOk = 0;
+for (const chk of dtoChecks) {
+  const src = fs.readFileSync(path.join(root, chk.file), 'utf8');
+  if (!src.includes('rename_all = "camelCase"')) {
+    console.error(`FAIL  [IPC] Missing serde camelCase in ${chk.file}`);
+    errors += 1;
+    continue;
+  }
+  const missingFields = chk.fields.filter((f) => !src.includes(`pub ${f}:`));
+  if (missingFields.length > 0) {
+    console.error(`FAIL  [IPC] DTO fields missing in ${chk.file}: ${missingFields.join(', ')}`);
+    errors += 1;
+  } else {
+    dtoOk += 1;
+  }
+}
+console.log(`PASS  [IPC] DTO camelCase contracts verified: ${dtoOk}/${dtoChecks.length} Rust modules`);
+
 console.log(`IPC_CONTRACT: ${errors === 0 ? 'PASS' : 'FAIL'} (${errors} errors)`);
 if (errors > 0) process.exit(1);

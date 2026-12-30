@@ -1,6 +1,6 @@
 import { evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
 import { computeSummary } from '../kernel/localKernel';
-import { exportPublicationSchemeSvg } from '../kernel/publicationExport';
+import { exportPublicationSchemeSvg } from './publicationExport';
 import { checkReagentCompatibility } from '../kernel/reagentSafety';
 import { getAllSubstances, type SubstanceEntry } from '../data/substanceEncyclopedia';
 import type { CanvasDocument, CanvasNode } from '../kernel/types';

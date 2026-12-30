@@ -45,6 +45,67 @@ import initWasm, {
   evaluate_polymer_reaction_json,
   enumerate_constitutional_isomers_batch_json,
   parse_smiles_json,
+  predict_pka_microspecies_json,
+  recommend_reaction_conditions_json,
+  evaluate_route_green_metrics_json,
+  build_reaction_sop_card_json,
+  build_route_weighing_plan_json,
+  lookup_inorganic_formula_en_str,
+  translate_iupac_en_to_zh_str,
+  ensure_ion_name_en_str,
+  ensure_ion_title_zh_str,
+  has_untranslated_english_residue_bool,
+  validate_closed_shell_valence_json,
+  audit_reaction_conservation_json,
+  solve_positive_stoich_balance_json,
+  recommend_optimal_solvent_json,
+  evaluate_sulfur_kinetic_gate_json,
+  compute_cft_analysis_json,
+  build_peptide_from_sequence_json,
+  build_nucleic_from_sequence_json,
+  build_condensed_formula_json,
+  compute_exact_mass_num,
+  estimate_organic_thermo_benson_json,
+  estimate_reaction_delta_g_benson_json,
+  lookup_bond_energy_kj_num,
+  estimate_graph_stabilization_kj_json,
+  estimate_reaction_delta_g_local_json,
+  simulate_macro_process_json,
+  format_macro_time_str,
+  evaluate_nernst_acid_redox_json,
+  match_half_species_json,
+  balance_redox_pair_json,
+  canonical_topology_hash_str,
+  enumerate_stereoisomers_json,
+  enumerate_tautomers_json,
+  enumerate_resonance_structures_json,
+  plan_retrosynthesis_json,
+  search_multi_step_retrosynthesis_json,
+  compute_semf_binding_energy_mev_num,
+  get_nuclide_mass_u_semf_num,
+  evaluate_nuclear_reaction_json,
+  solve_bateman_chain_json,
+  solve_huckel_mo_json,
+  jacobi_eigen_json,
+  eval_hydrogen_psi_num,
+  eval_radial_r_num,
+  solve_thermo_sweep_json,
+  compute_pourbaix_json,
+  parse_cif_text_json,
+  build_crystal_supercell_json,
+  simulate_powder_xrd_json,
+  parse_exp_spectrum_json,
+  compare_spectra_json,
+  compute_hrms_isotope_json,
+  find_formula_by_exact_mass_json,
+  classify_substance_json,
+  extract_unique_elements_json,
+  is_strict_elemental_bool,
+  normalize_ascii_formula_str,
+  normalize_ion_lookup_key_str,
+  parse_formula_and_charge_json,
+  derive_half_reaction_e0_json,
+  derive_solubility_ksp_json,
 } from '../wasm/chem_core_wasm/chem_core_wasm.js';
 import type {
   AnalyzeGraphResponse,
@@ -1145,4 +1206,553 @@ export function synthesizeInorganicSmilesWasmSync(formula: string): string | nul
 export function openCyclicHemiacetalWasmSync(graph: ChemGraph): ChemGraph | null {
   if (!wasmReady) return null;
   try { const out = open_cyclic_hemiacetal_json(JSON.stringify(graph)); return out ? (JSON.parse(out) as ChemGraph) : null; } catch { return null; }
+}
+export function predictPkaMicrospeciesWasmSync(graph: ChemGraph): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(predict_pka_microspecies_json(JSON.stringify(graph))); } catch { return null; }
+}
+export function recommendReactionConditionsWasmSync(graph: ChemGraph): unknown[] | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(recommend_reaction_conditions_json(JSON.stringify(graph))) as unknown[]; } catch { return null; }
+}
+export function evaluateRouteGreenMetricsWasmSync(doc: CanvasDocument, focusEdgeId?: string | null): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(evaluate_route_green_metrics_json(JSON.stringify(doc), focusEdgeId ?? '')); } catch { return null; }
+}
+export function buildReactionSopCardWasmSync(
+  doc: CanvasDocument,
+  focusEdgeId?: string | null,
+  tempK = 298.15,
+  pressureBar = 1.0,
+  solvent = 'neat'
+): unknown | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(build_reaction_sop_card_json(JSON.stringify(doc), focusEdgeId ?? '', tempK, pressureBar, solvent));
+  } catch {
+    return null;
+  }
+}
+export function buildRouteWeighingPlanWasmSync(doc: CanvasDocument, options: unknown): unknown | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(build_route_weighing_plan_json(JSON.stringify(doc), JSON.stringify(options)));
+  } catch {
+    return null;
+  }
+}
+export function lookupInorganicFormulaEnWasmSync(formula: string): string | null {
+  if (!wasmReady) return null;
+  try { const s = lookup_inorganic_formula_en_str(formula); return s ? s : null; } catch { return null; }
+}
+export function translateIupacEnToZhWasmSync(enName: string): string | null {
+  if (!wasmReady) return null;
+  try { return translate_iupac_en_to_zh_str(enName); } catch { return null; }
+}
+export function ensureIonNameEnWasmSync(nameEn: string, netCharge: number): string | null {
+  if (!wasmReady) return null;
+  try { return ensure_ion_name_en_str(nameEn, Math.round(netCharge)); } catch { return null; }
+}
+export function ensureIonTitleZhWasmSync(titleZh: string, netCharge: number): string | null {
+  if (!wasmReady) return null;
+  try { return ensure_ion_title_zh_str(titleZh, Math.round(netCharge)); } catch { return null; }
+}
+export function hasUntranslatedEnglishResidueWasmSync(zh: string): boolean | null {
+  if (!wasmReady) return null;
+  try { return has_untranslated_english_residue_bool(zh); } catch { return null; }
+}
+export function validateClosedShellValenceWasmSync(
+  graph: ChemGraph,
+  allowRadicals = false
+): { ok: boolean; reason?: string } | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(validate_closed_shell_valence_json(JSON.stringify(graph), allowRadicals)) as {
+      ok: boolean;
+      reason?: string;
+    };
+  } catch {
+    return null;
+  }
+}
+export function auditReactionConservationWasmSync(
+  reactants: ChemGraph[],
+  rCoeffs: number[],
+  products: ChemGraph[],
+  pCoeffs: number[]
+): {
+  conserved: boolean;
+  chargeDelta: number;
+  elementDeltas: Record<string, number>;
+  hallucinatedElements: string[];
+  missingElements: string[];
+  summary: string;
+} | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      audit_reaction_conservation_json(
+        JSON.stringify(reactants),
+        JSON.stringify(rCoeffs),
+        JSON.stringify(products),
+        JSON.stringify(pCoeffs)
+      )
+    );
+  } catch {
+    return null;
+  }
+}
+export function solvePositiveStoichBalanceWasmSync(
+  reactants: ChemGraph[],
+  products: ChemGraph[],
+  maxCoeff = 8
+): { balanced: boolean; rCoeffs: number[]; pCoeffs: number[]; summary: string } | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      solve_positive_stoich_balance_json(JSON.stringify(reactants), JSON.stringify(products), maxCoeff)
+    );
+  } catch {
+    return null;
+  }
+}
+export function recommendOptimalSolventWasmSync(
+  titles: string[],
+  graphs: ChemGraph[],
+  tempK = 298.15
+): { solvent: string; label: string; reason: string; avoidSolvents: string[]; safetyWarnings: string[] } | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(recommend_optimal_solvent_json(JSON.stringify({ titles, graphs, tempK })));
+  } catch {
+    return null;
+  }
+}
+export interface WasmSulfurKineticGate {
+  hasElementalSulfur: boolean;
+  inertBlocked: boolean;
+  hasActivator: boolean;
+  hasAlkyne: boolean;
+  regime: string;
+  reason: string | null;
+}
+export function evaluateSulfurKineticGateWasmSync(
+  reactants: ChemGraph[],
+  solvent: string,
+  tempK: number
+): WasmSulfurKineticGate | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      evaluate_sulfur_kinetic_gate_json(JSON.stringify(reactants), solvent, tempK)
+    ) as WasmSulfurKineticGate;
+  } catch {
+    return null;
+  }
+}
+export function computeCftAnalysisWasmSync(req: {
+  dElectrons: number;
+  baseDeltaOCm1: number;
+  pairingEnergyCm1: number;
+  fieldFactor: number;
+  geometry: string;
+}): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(compute_cft_analysis_json(JSON.stringify(req))); } catch { return null; }
+}
+export function buildPeptideFromSequenceWasmSync(seq: string, nCap = 'H', cCap = 'OH'): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(build_peptide_from_sequence_json(seq, nCap, cCap)); } catch { return null; }
+}
+export function buildNucleicFromSequenceWasmSync(seq: string, kind = 'DNA'): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(build_nucleic_from_sequence_json(seq, kind)); } catch { return null; }
+}
+export function buildCondensedFormulaWasmSync(graph: ChemGraph): string | null {
+  if (!wasmReady) return null;
+  try { return build_condensed_formula_json(JSON.stringify(graph)); } catch { return null; }
+}
+export function computeExactMassWasmSync(graph: ChemGraph): number | null {
+  if (!wasmReady) return null;
+  try { return compute_exact_mass_num(JSON.stringify(graph)); } catch { return null; }
+}
+export function computeSemfBindingEnergyMevWasmSync(z: number, a: number): number | null {
+  if (!wasmReady) return null;
+  try { return compute_semf_binding_energy_mev_num(z, a); } catch { return null; }
+}
+export function getNuclideMassUSemfWasmSync(z: number, a: number): number | null {
+  if (!wasmReady) return null;
+  try { return get_nuclide_mass_u_semf_num(z, a); } catch { return null; }
+}
+export function solveBatemanChainWasmSync(
+  chain: Array<{ halfLifeSec: number | null; isStable: boolean }>,
+  nPoints = 64
+): { timesSec: number[]; fractions: number[][]; activitiesRel: number[][]; tMaxSec: number } | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(solve_bateman_chain_json(JSON.stringify(chain), nPoints));
+  } catch {
+    return null;
+  }
+}
+export function evaluateNuclearReactionWasmSync(
+  lhs: Array<{ z: number; a: number; coeff: number; massUOverride?: number }>,
+  rhs: Array<{ z: number; a: number; coeff: number; massUOverride?: number }>
+): { lhsZ: number; rhsZ: number; lhsA: number; rhsA: number; chargeConserved: boolean; nucleonConserved: boolean; deltaMU: number; qValueMev: number; exoergic: boolean } | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(evaluate_nuclear_reaction_json(JSON.stringify(lhs), JSON.stringify(rhs)));
+  } catch {
+    return null;
+  }
+}
+export function solveHuckelMoWasmSync(graph: ChemGraph): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(solve_huckel_mo_json(JSON.stringify(graph))); } catch { return null; }
+}
+export function jacobiEigenWasmSync(matrix: number[][]): { eigenvalues: number[]; eigenvectors: number[][] } | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(jacobi_eigen_json(JSON.stringify(matrix))); } catch { return null; }
+}
+export function evalHydrogenPsiWasmSync(n: number, l: number, m: number, x: number, y: number, z: number, zNuc = 1): number | null {
+  if (!wasmReady) return null;
+  try { return eval_hydrogen_psi_num(n, l, m, x, y, z, zNuc); } catch { return null; }
+}
+export function evalRadialRWasmSync(n: number, l: number, r: number, zNuc = 1): number | null {
+  if (!wasmReady) return null;
+  try { return eval_radial_r_num(n, l, r, zNuc); } catch { return null; }
+}
+export function solveThermoSweepWasmSync(req: unknown): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(solve_thermo_sweep_json(JSON.stringify(req))); } catch { return null; }
+}
+export function computePourbaixWasmSync(req: unknown): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(compute_pourbaix_json(JSON.stringify(req))); } catch { return null; }
+}
+export function parseCifTextWasmSync(cifText: string, fallbackName = 'Custom CIF'): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(parse_cif_text_json(cifText, fallbackName)); } catch { return null; }
+}
+export function buildCrystalSupercellWasmSync(crystal: unknown, na = 1, nb = 1, nc = 1): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(build_crystal_supercell_json(JSON.stringify(crystal), na, nb, nc)); } catch { return null; }
+}
+export function simulatePowderXrdWasmSync(
+  crystal: unknown,
+  wavelengthA = 1.5406,
+  sourceLabel = 'Cu Kα (1.5406 Å)',
+  ttMin = 10,
+  ttMax = 90,
+  fwhmDeg = 0.35
+): unknown | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(simulate_powder_xrd_json(JSON.stringify(crystal), wavelengthA, sourceLabel, ttMin, ttMax, fwhmDeg));
+  } catch {
+    return null;
+  }
+}
+export function recomputeStoichDagWasmSync(doc: CanvasDocument): CanvasDocument | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(recompute_stoich_dag_json(JSON.stringify(doc))) as CanvasDocument; } catch { return null; }
+}
+export function exportAcsSvgWasmSync(graph: ChemGraph): string | null {
+  if (!wasmReady) return null;
+  try { return export_acs_svg_json(JSON.stringify(graph)); } catch { return null; }
+}
+export function exportLatexChemfigWasmSync(graph: ChemGraph): string | null {
+  if (!wasmReady) return null;
+  try { return export_latex_chemfig_json(JSON.stringify(graph)); } catch { return null; }
+}
+export function parseMolfileV2000WasmSync(content: string, id: string): [string, ChemGraph] | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(parse_molfile_v2000_json(content, id)) as [string, ChemGraph]; } catch { return null; }
+}
+export function parseSdfBatchWasmSync(content: string): SdfBatchRow[] | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(parse_sdf_batch_json(content)) as SdfBatchRow[]; } catch { return null; }
+}
+export function parseExpSpectrumWasmSync(content: string, fileName = 'experimental.jdx'): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(parse_exp_spectrum_json(content, fileName)); } catch { return null; }
+}
+export function compareSpectraWasmSync(pred: unknown, expPts: unknown, mode: string): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(compare_spectra_json(JSON.stringify(pred), JSON.stringify(expPts), mode)); } catch { return null; }
+}
+export function computeHrmsIsotopeWasmSync(counts: Record<string, number>, adductId = 'M+H'): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(compute_hrms_isotope_json(JSON.stringify(counts), adductId)); } catch { return null; }
+}
+export function findFormulaByExactMassWasmSync(
+  targetMz: number, adductId = 'M+H', ppmTol = 10,
+  maxN = 6, maxO = 8, maxS = 2, maxF = 3, maxCl = 2, maxBr = 1
+): unknown | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(find_formula_by_exact_mass_json(targetMz, adductId, ppmTol, maxN, maxO, maxS, maxF, maxCl, maxBr));
+  } catch {
+    return null;
+  }
+}
+
+export function estimateOrganicThermoBensonWasmSync(graph: ChemGraph): {
+  hf298KjMol: number; s298JMolK: number; gf298KjMol: number; coverage: number; method: 'Benson-GA';
+} | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(estimate_organic_thermo_benson_json(JSON.stringify(graph)));
+  } catch {
+    return null;
+  }
+}
+
+export function estimateReactionDeltaGBensonWasmSync(
+  reactants: Array<{ graph: ChemGraph; coeff?: number }>,
+  products: Array<{ graph: ChemGraph; coeff?: number }>
+): number | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(estimate_reaction_delta_g_benson_json(JSON.stringify(reactants), JSON.stringify(products)));
+  } catch {
+    return null;
+  }
+}
+
+export function lookupBondEnergyKjWasmSync(z1: number, z2: number, order: number): number | null {
+  if (!wasmReady) return null;
+  try {
+    return lookup_bond_energy_kj_num(z1, z2, Math.max(1, Math.round(order)));
+  } catch {
+    return null;
+  }
+}
+
+export function estimateGraphStabilizationKjWasmSync(
+  graph: ChemGraph,
+  tempK = 298
+): { bondSumKj: number; isGas: boolean } | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(estimate_graph_stabilization_kj_json(JSON.stringify(graph), tempK));
+  } catch {
+    return null;
+  }
+}
+
+export function estimateReactionDeltaGLocalWasmSync(
+  reactants: Array<{ graph: ChemGraph; coeff?: number }>,
+  products: Array<{ graph: ChemGraph; coeff?: number }>,
+  tempK = 298,
+  pressureBar = 1.0
+): {
+  deltaHKjMol: number;
+  minusTDeltaSKjMol: number;
+  deltaGKjMol: number;
+  gasEvolvedMoles: number;
+  isIsomericUnresolved: boolean;
+  reliableDeltaGKjMol: number | null;
+} | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(
+      estimate_reaction_delta_g_local_json(
+        JSON.stringify({ reactants, products, tempK, pressureBar })
+      )
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function simulateMacroProcessWasmSync(req: unknown): unknown | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(simulate_macro_process_json(JSON.stringify(req))); } catch { return null; }
+}
+export function formatMacroTimeWasmSync(sec: number): string | null {
+  if (!wasmReady) return null;
+  try { return format_macro_time_str(sec); } catch { return null; }
+}
+export function evaluateNernstAcidRedoxWasmSync(req: {
+  system: string; tempK: number; molarity: number | null; phase: string; waterActivity: number;
+}): {
+  system: 'mno2_hcl' | 'hno3_metal' | 'h2so4_metal';
+  eCathodeV: number; eAnodeV: number; deltaEV: number; spontaneous: boolean;
+  preferredProduct?: 'NO2' | 'NO'; detail: string;
+} | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(evaluate_nernst_acid_redox_json(JSON.stringify(req))); } catch { return null; }
+}
+export function matchHalfSpeciesWasmSync(graph: ChemGraph): { id: string; role: 'ox' | 'red' } | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(match_half_species_json(JSON.stringify(graph))); } catch { return null; }
+}
+export function balanceRedoxPairWasmSync(req: {
+  cathodeId: string; cathodeE0: number; cathodeElectrons: number; cathodeOxCoeff: number; cathodeRedCoeff: number;
+  cathodeMolarity: number | null; cathodeWaterActivity: number;
+  anodeId: string; anodeE0: number; anodeElectrons: number; anodeOxCoeff: number; anodeRedCoeff: number;
+  anodeMolarity: number | null; anodeWaterActivity: number; tempK: number;
+}): {
+  eCatEff: number; eAnEff: number; deltaE0Volt: number; deltaG0KjMol: number;
+  electronsTransferred: number; cathodeReactantCoeff: number; anodeReactantCoeff: number;
+  cathodeProductCoeff: number; anodeProductCoeff: number; spontaneous: boolean;
+} | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(balance_redox_pair_json(JSON.stringify(req))); } catch { return null; }
+}
+export function canonicalTopologyHashWasmSync(graph: ChemGraph): string | null {
+  if (!wasmReady) return null;
+  try { return canonical_topology_hash_str(JSON.stringify(graph)); } catch { return null; }
+}
+export function enumerateStereoisomersWasmSync(graph: ChemGraph): unknown[] | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(enumerate_stereoisomers_json(JSON.stringify(graph))); } catch { return null; }
+}
+export function enumerateTautomersWasmSync(graph: ChemGraph): unknown[] | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(enumerate_tautomers_json(JSON.stringify(graph))); } catch { return null; }
+}
+export function enumerateResonanceStructuresWasmSync(graph: ChemGraph): unknown[] | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(enumerate_resonance_structures_json(JSON.stringify(graph))); } catch { return null; }
+}
+export function planRetrosynthesisWasmSync(graph: ChemGraph): unknown[] | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(plan_retrosynthesis_json(JSON.stringify(graph))); } catch { return null; }
+}
+export function searchMultiStepRetrosynthesisWasmSync(req: unknown): unknown[] | null {
+  if (!wasmReady) return null;
+  try { return JSON.parse(search_multi_step_retrosynthesis_json(JSON.stringify(req))); } catch { return null; }
+}
+
+// === v1.6.2 Pure-Rust Substance Taxonomy & Aqueous Thermodynamics ===
+
+export function classifySubstanceWasmSync(req: {
+  nameZh: string;
+  nameEn: string;
+  formula: string;
+  category: string;
+  smiles?: string;
+  aliases?: string[];
+  typicalUses?: string;
+  mpC?: string;
+  bpC?: string;
+  mw?: number;
+}): {
+  domain: '单质' | '无机物' | '有机物' | '混合物';
+  domainSub: string;
+  roles: string[];
+  roleSubs: Record<string, string[]>;
+  state298K: 'g' | 'l' | 's' | 'aq';
+} | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(classify_substance_json(JSON.stringify(req)));
+  } catch {
+    return null;
+  }
+}
+
+export function extractUniqueElementsWasmSync(formula: string): string[] | null {
+  if (!wasmReady) return null;
+  try {
+    return JSON.parse(extract_unique_elements_json(formula));
+  } catch {
+    return null;
+  }
+}
+
+export function isStrictElementalWasmSync(nameZh: string, nameEn: string, formula: string): boolean | null {
+  if (!wasmReady) return null;
+  try {
+    return is_strict_elemental_bool(nameZh, nameEn, formula);
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeAsciiFormulaWasmSync(formula: string): string | null {
+  if (!wasmReady) return null;
+  try {
+    return normalize_ascii_formula_str(formula);
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeIonLookupKeyWasmSync(raw: string): string | null {
+  if (!wasmReady) return null;
+  try {
+    return normalize_ion_lookup_key_str(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function parseFormulaAndChargeWasmSync(raw: string): {
+  elems: Record<string, number>;
+  charge: number;
+} | null {
+  if (!wasmReady) return null;
+  try {
+    const out = JSON.parse(parse_formula_and_charge_json(raw));
+    return out ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function deriveHalfReactionE0WasmSync(req: {
+  oxCanonical: string;
+  oxDg298Kj: number;
+  oxCharge: number;
+  oxElems: Record<string, number>;
+  redCanonical: string;
+  redDg298Kj: number;
+  redCharge: number;
+  redElems: Record<string, number>;
+  h2oDg298Kj: number;
+  ph: number;
+  tempK: number;
+}): {
+  oxFormula: string;
+  redFormula: string;
+  electrons: number;
+  hPlusCoeff: number;
+  h2oCoeff: number;
+  deltaG298Kj: number;
+  e0Volt: number;
+  eAtPhVolt: number;
+  pH: number;
+  tempK: number;
+  equationText: string;
+  source: 'OBIGT-Dynamic';
+} | null {
+  if (!wasmReady) return null;
+  try {
+    const out = JSON.parse(derive_half_reaction_e0_json(JSON.stringify(req)));
+    return out ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function deriveSolubilityKspWasmSync(
+  solidDgKj: number,
+  ionsDgKj: number,
+  tempK = 298.15
+): {
+  deltaDissGKj: number;
+  pKsp: number;
+  ksp: number;
+  solubilityClass: 'insoluble' | 'sparingly_soluble' | 'soluble';
+} | null {
+  if (!wasmReady) return null;
+  try {
+    const out = JSON.parse(derive_solubility_ksp_json(solidDgKj, ionsDgKj, tempK));
+    return out ?? null;
+  } catch {
+    return null;
+  }
 }

@@ -334,11 +334,37 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                 && nbr_id != c2_orig
                                 && donor_g.atoms.iter().any(|a| a.id == nbr_id && a.atomic_num == 6 && a.implicit_h > 0)
                         });
-                        if seen_keys.insert(format!("ag_epox:{}", epox_smi)) {
+                        let has_ewg_carbonyl_conj = donor_g.bonds.iter().any(|b| {
+                            if b.order != 1 {
+                                return false;
+                            }
+                            let nbr_id = if b.from == c1_orig || b.from == c2_orig {
+                                b.to
+                            } else if b.to == c1_orig || b.to == c2_orig {
+                                b.from
+                            } else {
+                                return false;
+                            };
+                            nbr_id != c1_orig
+                                && nbr_id != c2_orig
+                                && donor_g.atoms.iter().any(|a| a.id == nbr_id && a.atomic_num == 6)
+                                && donor_g.bonds.iter().any(|cb| {
+                                    cb.order == 2
+                                        && (cb.from == nbr_id || cb.to == nbr_id)
+                                        && {
+                                            let o_id = if cb.from == nbr_id { cb.to } else { cb.from };
+                                            donor_g.atoms.iter().any(|oa| oa.id == o_id && matches!(oa.atomic_num, 7 | 8))
+                                        }
+                                })
+                        });
+                        if !has_ewg_carbonyl_conj && seen_keys.insert(format!("ag_epox:{}", epox_smi)) {
                             let hazard = if has_allylic_h {
                                 Some("选择性提示：底物含烯丙位 C–H，银催化 O₂ 氧化存在烯丙位过度氧化/燃烧竞争，实际产率低于乙烯环氧化。".to_string())
                             } else {
-                                Some("燃爆安全提示：乙烯/O₂ 混合气在 Ag 催化 220–280 °C 下具有爆炸极限风险，工业需严格控制氧浓度与移热。".to_string())
+                                Some(format!(
+                                    "燃爆安全提示：{}/O₂ 混合气在 Ag 催化 220–280 °C 下具有爆炸极限风险，工业需严格控制氧浓度与移热。",
+                                    donor_f
+                                ))
                             };
                             out.push(GraphRxnCandidate {
                                 kind: "catalytic_epoxidation".to_string(),
@@ -766,11 +792,19 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                 .any(|c| c.reactant_indices == [i, j] || c.reactant_indices == [j, i]);
             let acc_is_strong_acid_s = speciation.species.get(j).map(|s| s.is_strong_acid).unwrap_or(false);
             let don_is_strong_acid_s = speciation.species.get(i).map(|s| s.is_strong_acid).unwrap_or(false);
+            let donor_has_halide_ion = donor_g.atoms.iter().any(|a| {
+                matches!(a.atomic_num, 9 | 17 | 35 | 53) && a.formal_charge < 0
+            });
+            let donor_is_dihalogen = donor_g.atoms.len() == 2
+                && donor_g.atoms[0].atomic_num == donor_g.atoms[1].atomic_num
+                && matches!(donor_g.atoms[0].atomic_num, 9 | 17 | 35 | 53);
             if !pair_has_candidate
                 && !acc_is_strong_acid_s
                 && !don_is_strong_acid_s
                 && !has_metal_atom(donor_g)
                 && !has_metal_atom(acceptor_g)
+                && !donor_has_halide_ion
+                && !donor_is_dihalogen
                 && donor_g.atoms.len() <= 36
                 && acceptor_g.atoms.len() <= 36
             {
@@ -791,6 +825,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             a.id == s.atom_id
                                 && (a.lone_pairs >= 1 || a.formal_charge < 0)
                                 && !donor_arom.contains(&a.id)
+                                && !matches!(a.atomic_num, 9 | 17 | 35 | 53)
                                 && a.atomic_num > 1
                         })
                     });
@@ -812,8 +847,8 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             if is_lewis_def {
                                 return true;
                             }
-                            // Neutral donors must not form charge-separated zwitterions on carboxylic/amide/ester C=O
-                            // or small inorganic oxides (SO₂/CO₂) where real reactions are redox/acid-base.
+                            // Neutral donors must not form charge-separated zwitterions on carboxylic/amide/ester C=O,
+                            // unactivated alkenes/dienes, CO, or small inorganic oxides (SO₂/CO₂).
                             if donor_is_neutral {
                                 if a.atomic_num == 16 || a.atomic_num == 7 {
                                     return false;
@@ -825,6 +860,16 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                         acceptor_g.atoms.iter().any(|oa| oa.id == other && matches!(oa.atomic_num, 7 | 8))
                                     }).count();
                                     if bonded_hetero >= 2 {
+                                        return false;
+                                    }
+                                    // Unactivated alkene/diene carbon (no adjacent EWG C=O/NO2/CN) must not capture neutral O/N to form [O+/N+][C-] zwitterions
+                                    let has_polar_co = acceptor_g.bonds.iter().any(|b| {
+                                        b.order >= 2 && (b.from == a.id || b.to == a.id) && {
+                                            let other = if b.from == a.id { b.to } else { b.from };
+                                            acceptor_g.atoms.iter().any(|oa| oa.id == other && pauling_en(oa.atomic_num) > pauling_en(a.atomic_num) + 0.35)
+                                        }
+                                    });
+                                    if !has_polar_co {
                                         return false;
                                     }
                                 }

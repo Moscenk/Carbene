@@ -9,47 +9,132 @@ import {
 } from '../kernel/chemCoreWasm';
 import type { AtomNode, BondEdge, ChemGraph } from '../kernel/types';
 
+export type SuperatomCategoryKey =
+  | 'alkyl'
+  | 'aryl'
+  | 'carbene_nhc'
+  | 'leaving'
+  | 'alkoxy_acyl'
+  | 'protecting'
+  | 'functional';
+
+export const SUPERATOM_CATEGORY_META: Record<SuperatomCategoryKey, { zh: string; en: string }> = {
+  alkyl: { zh: '烷基', en: 'Alkyl' },
+  aryl: { zh: '芳基 / 偶联 / 金属有机', en: 'Aryl / Coupling / Organometallic' },
+  carbene_nhc: { zh: '卡宾 NHC 大位阻', en: 'Carbene / NHC Bulky' },
+  leaving: { zh: '离去基', en: 'Leaving Groups' },
+  alkoxy_acyl: { zh: '烷氧基 / 酯 / 酰基', en: 'Alkoxy / Acyl / Ester' },
+  protecting: { zh: '保护基', en: 'Protecting Groups' },
+  functional: { zh: '高频官能团', en: 'Functional Groups' },
+};
+
+export const SUPERATOM_CATEGORY_ORDER: ReadonlyArray<SuperatomCategoryKey> = [
+  'alkyl',
+  'aryl',
+  'carbene_nhc',
+  'leaving',
+  'alkoxy_acyl',
+  'protecting',
+  'functional',
+];
+
 export interface SuperatomCatalogItem {
   abbr: string;
   label: string;
   leftLabel: string;
-  category: 'alkyl' | 'aryl' | 'protecting' | 'leaving' | 'alkoxy' | 'acyl' | 'haloalkyl' | 'functional';
+  category: SuperatomCategoryKey;
+  tier: 'core' | 'advanced';
+  nameZh: string;
+  nameEn: string;
   elementCollision?: boolean;
 }
 
 export const SUPERATOM_CATALOG: ReadonlyArray<SuperatomCatalogItem> = [
-  { abbr: 'Me', label: 'Me', leftLabel: 'Me', category: 'alkyl' },
-  { abbr: 'Et', label: 'Et', leftLabel: 'Et', category: 'alkyl' },
-  { abbr: 'nPr', label: 'n-Pr', leftLabel: 'n-Pr', category: 'alkyl', elementCollision: true },
-  { abbr: 'iPr', label: 'i-Pr', leftLabel: 'i-Pr', category: 'alkyl', elementCollision: true },
-  { abbr: 'nBu', label: 'n-Bu', leftLabel: 'n-Bu', category: 'alkyl' },
-  { abbr: 'iBu', label: 'i-Bu', leftLabel: 'i-Bu', category: 'alkyl' },
-  { abbr: 'sBu', label: 's-Bu', leftLabel: 's-Bu', category: 'alkyl' },
-  { abbr: 'tBu', label: 't-Bu', leftLabel: 't-Bu', category: 'alkyl' },
-  { abbr: 'Ph', label: 'Ph', leftLabel: 'Ph', category: 'aryl' },
-  { abbr: 'Bn', label: 'Bn', leftLabel: 'Bn', category: 'protecting' },
-  { abbr: 'Bz', label: 'Bz', leftLabel: 'Bz', category: 'protecting' },
-  { abbr: 'OPh', label: 'OPh', leftLabel: 'PhO', category: 'alkoxy' },
-  { abbr: 'OBn', label: 'OBn', leftLabel: 'BnO', category: 'protecting' },
-  { abbr: 'Ac', label: 'Ac', leftLabel: 'Ac', category: 'acyl', elementCollision: true },
-  { abbr: 'OAc', label: 'OAc', leftLabel: 'AcO', category: 'protecting', elementCollision: true },
-  { abbr: 'Boc', label: 'Boc', leftLabel: 'Boc', category: 'protecting' },
-  { abbr: 'Cbz', label: 'Cbz', leftLabel: 'Cbz', category: 'protecting' },
-  { abbr: 'Ts', label: 'Ts', leftLabel: 'Ts', category: 'leaving' },
-  { abbr: 'Ms', label: 'Ms', leftLabel: 'Ms', category: 'leaving' },
-  { abbr: 'Tf', label: 'Tf', leftLabel: 'Tf', category: 'leaving' },
-  { abbr: 'OTf', label: 'OTf', leftLabel: 'TfO', category: 'leaving' },
-  { abbr: 'OMe', label: 'OMe', leftLabel: 'MeO', category: 'alkoxy' },
-  { abbr: 'OEt', label: 'OEt', leftLabel: 'EtO', category: 'alkoxy' },
-  { abbr: 'CO2Me', label: 'CO₂Me', leftLabel: 'MeO₂C', category: 'acyl' },
-  { abbr: 'CO2Et', label: 'CO₂Et', leftLabel: 'EtO₂C', category: 'acyl' },
-  { abbr: 'TMS', label: 'TMS', leftLabel: 'TMS', category: 'protecting' },
-  { abbr: 'CF3', label: 'CF₃', leftLabel: 'F₃C', category: 'haloalkyl' },
-  { abbr: 'CN', label: 'CN', leftLabel: 'NC', category: 'functional' },
-  { abbr: 'NO2', label: 'NO₂', leftLabel: 'O₂N', category: 'functional' },
+  // === 50 Core (Default shown & enabled) ===
+  // Alkyl (6)
+  { abbr: 'Me', label: 'Me', leftLabel: 'Me', category: 'alkyl', tier: 'core', nameZh: '甲基', nameEn: 'methyl' },
+  { abbr: 'Et', label: 'Et', leftLabel: 'Et', category: 'alkyl', tier: 'core', nameZh: '乙基', nameEn: 'ethyl' },
+  { abbr: 'nPr', label: 'n-Pr', leftLabel: 'n-Pr', category: 'alkyl', tier: 'core', nameZh: '正丙基', nameEn: 'n-propyl', elementCollision: true },
+  { abbr: 'iPr', label: 'i-Pr', leftLabel: 'i-Pr', category: 'alkyl', tier: 'core', nameZh: '异丙基', nameEn: 'isopropyl', elementCollision: true },
+  { abbr: 'tBu', label: 't-Bu', leftLabel: 't-Bu', category: 'alkyl', tier: 'core', nameZh: '叔丁基', nameEn: 'tert-butyl' },
+  { abbr: 'Cy', label: 'Cy', leftLabel: 'Cy', category: 'alkyl', tier: 'core', nameZh: '环己基', nameEn: 'cyclohexyl' },
+  // Aryl / Coupling / Organometallic (7)
+  { abbr: 'Ph', label: 'Ph', leftLabel: 'Ph', category: 'aryl', tier: 'core', nameZh: '苯基', nameEn: 'phenyl' },
+  { abbr: 'Bpin', label: 'Bpin', leftLabel: 'Bpin', category: 'aryl', tier: 'core', nameZh: '频哪醇硼酸酯基', nameEn: 'pinacolato boryl' },
+  { abbr: 'BOH2', label: 'B(OH)₂', leftLabel: '(HO)₂B', category: 'aryl', tier: 'core', nameZh: '硼酸基', nameEn: 'boronic acid' },
+  { abbr: 'C6F5', label: 'C₆F₅', leftLabel: 'F₅C₆', category: 'aryl', tier: 'core', nameZh: '五氟苯基', nameEn: 'pentafluorophenyl' },
+  { abbr: 'Cp', label: 'Cp', leftLabel: 'Cp', category: 'aryl', tier: 'core', nameZh: '环戊二烯基', nameEn: 'cyclopentadienyl' },
+  { abbr: 'CpStar', label: 'Cp*', leftLabel: 'Cp*', category: 'aryl', tier: 'core', nameZh: '五甲基环戊二烯基', nameEn: 'pentamethylcyclopentadienyl' },
+  { abbr: 'Allyl', label: 'Allyl', leftLabel: 'Allyl', category: 'aryl', tier: 'core', nameZh: '烯丙基', nameEn: 'allyl' },
+  // Carbene / NHC Bulky (3)
+  { abbr: 'Mes', label: 'Mes', leftLabel: 'Mes', category: 'carbene_nhc', tier: 'core', nameZh: '均三甲苯基 (IMes)', nameEn: 'mesityl' },
+  { abbr: 'Dipp', label: 'Dipp', leftLabel: 'Dipp', category: 'carbene_nhc', tier: 'core', nameZh: '2,6-二异丙基苯基 (IPr)', nameEn: '2,6-diisopropylphenyl' },
+  { abbr: 'Ad', label: 'Ad', leftLabel: 'Ad', category: 'carbene_nhc', tier: 'core', nameZh: '金刚烷基', nameEn: 'adamantyl' },
+  // Leaving Groups (6)
+  { abbr: 'Ts', label: 'Ts', leftLabel: 'Ts', category: 'leaving', tier: 'core', nameZh: '对甲苯磺酰基', nameEn: 'tosyl', elementCollision: true },
+  { abbr: 'OTs', label: 'OTs', leftLabel: 'TsO', category: 'leaving', tier: 'core', nameZh: '对甲苯磺酰氧基', nameEn: 'tosylate', elementCollision: true },
+  { abbr: 'Ms', label: 'Ms', leftLabel: 'Ms', category: 'leaving', tier: 'core', nameZh: '甲磺酰基', nameEn: 'mesyl' },
+  { abbr: 'OMs', label: 'OMs', leftLabel: 'MsO', category: 'leaving', tier: 'core', nameZh: '甲磺酰氧基', nameEn: 'mesylate' },
+  { abbr: 'Tf', label: 'Tf', leftLabel: 'Tf', category: 'leaving', tier: 'core', nameZh: '三氟甲磺酰基', nameEn: 'triflyl' },
+  { abbr: 'OTf', label: 'OTf', leftLabel: 'TfO', category: 'leaving', tier: 'core', nameZh: '三氟甲磺酰氧基', nameEn: 'triflate' },
+  // Alkoxy / Acyl / Ester (8)
+  { abbr: 'OMe', label: 'OMe', leftLabel: 'MeO', category: 'alkoxy_acyl', tier: 'core', nameZh: '甲氧基', nameEn: 'methoxy' },
+  { abbr: 'OEt', label: 'OEt', leftLabel: 'EtO', category: 'alkoxy_acyl', tier: 'core', nameZh: '乙氧基', nameEn: 'ethoxy' },
+  { abbr: 'OPh', label: 'OPh', leftLabel: 'PhO', category: 'alkoxy_acyl', tier: 'core', nameZh: '苯氧基', nameEn: 'phenoxy' },
+  { abbr: 'OCF3', label: 'OCF₃', leftLabel: 'F₃CO', category: 'alkoxy_acyl', tier: 'core', nameZh: '三氟甲氧基', nameEn: 'trifluoromethoxy' },
+  { abbr: 'Ac', label: 'Ac', leftLabel: 'Ac', category: 'alkoxy_acyl', tier: 'core', nameZh: '乙酰基', nameEn: 'acetyl', elementCollision: true },
+  { abbr: 'OAc', label: 'OAc', leftLabel: 'AcO', category: 'alkoxy_acyl', tier: 'core', nameZh: '乙酰氧基', nameEn: 'acetoxy', elementCollision: true },
+  { abbr: 'CO2Me', label: 'CO₂Me', leftLabel: 'MeO₂C', category: 'alkoxy_acyl', tier: 'core', nameZh: '甲氧羰基', nameEn: 'methoxycarbonyl' },
+  { abbr: 'CO2tBu', label: 'CO₂t-Bu', leftLabel: 't-BuO₂C', category: 'alkoxy_acyl', tier: 'core', nameZh: '叔丁氧羰基酯', nameEn: 'tert-butoxycarbonyl' },
+  // Protecting Groups (12)
+  { abbr: 'Bn', label: 'Bn', leftLabel: 'Bn', category: 'protecting', tier: 'core', nameZh: '苄基', nameEn: 'benzyl' },
+  { abbr: 'OBn', label: 'OBn', leftLabel: 'BnO', category: 'protecting', tier: 'core', nameZh: '苄氧基', nameEn: 'benzyloxy' },
+  { abbr: 'Bz', label: 'Bz', leftLabel: 'Bz', category: 'protecting', tier: 'core', nameZh: '苯甲酰基', nameEn: 'benzoyl' },
+  { abbr: 'Boc', label: 'Boc', leftLabel: 'Boc', category: 'protecting', tier: 'core', nameZh: '叔丁氧羰基', nameEn: 'tert-butyloxycarbonyl' },
+  { abbr: 'Cbz', label: 'Cbz', leftLabel: 'Cbz', category: 'protecting', tier: 'core', nameZh: '苄氧羰基', nameEn: 'carboxybenzyl' },
+  { abbr: 'Fmoc', label: 'Fmoc', leftLabel: 'Fmoc', category: 'protecting', tier: 'core', nameZh: '芴甲氧羰基', nameEn: 'fluorenylmethoxycarbonyl' },
+  { abbr: 'TMS', label: 'TMS', leftLabel: 'TMS', category: 'protecting', tier: 'core', nameZh: '三甲基硅基', nameEn: 'trimethylsilyl' },
+  { abbr: 'TBS', label: 'TBS', leftLabel: 'TBS', category: 'protecting', tier: 'core', nameZh: '叔丁基二甲基硅基', nameEn: 'tert-butyldimethylsilyl' },
+  { abbr: 'TIPS', label: 'TIPS', leftLabel: 'TIPS', category: 'protecting', tier: 'core', nameZh: '三异丙基硅基', nameEn: 'triisopropylsilyl' },
+  { abbr: 'TBDPS', label: 'TBDPS', leftLabel: 'TBDPS', category: 'protecting', tier: 'core', nameZh: '叔丁基二苯基硅基', nameEn: 'tert-butyldiphenylsilyl' },
+  { abbr: 'PMB', label: 'PMB', leftLabel: 'PMB', category: 'protecting', tier: 'core', nameZh: '对甲氧基苄基', nameEn: 'p-methoxybenzyl' },
+  { abbr: 'MOM', label: 'MOM', leftLabel: 'MOM', category: 'protecting', tier: 'core', nameZh: '甲氧基甲基', nameEn: 'methoxymethyl' },
+  // Functional Groups (8)
+  { abbr: 'CO2H', label: 'CO₂H', leftLabel: 'HO₂C', category: 'functional', tier: 'core', nameZh: '羧基', nameEn: 'carboxyl' },
+  { abbr: 'CHO', label: 'CHO', leftLabel: 'OHC', category: 'functional', tier: 'core', nameZh: '醛基', nameEn: 'formyl' },
+  { abbr: 'CF3', label: 'CF₃', leftLabel: 'F₃C', category: 'functional', tier: 'core', nameZh: '三氟甲基', nameEn: 'trifluoromethyl' },
+  { abbr: 'CN', label: 'CN', leftLabel: 'NC', category: 'functional', tier: 'core', nameZh: '氰基', nameEn: 'cyano' },
+  { abbr: 'NO2', label: 'NO₂', leftLabel: 'O₂N', category: 'functional', tier: 'core', nameZh: '硝基', nameEn: 'nitro' },
+  { abbr: 'NMe2', label: 'NMe₂', leftLabel: 'Me₂N', category: 'functional', tier: 'core', nameZh: '二甲氨基', nameEn: 'dimethylamino' },
+  { abbr: 'N3', label: 'N₃', leftLabel: 'N₃', category: 'functional', tier: 'core', nameZh: '叠氮基', nameEn: 'azido' },
+  { abbr: 'SO3H', label: 'SO₃H', leftLabel: 'HO₃S', category: 'functional', tier: 'core', nameZh: '磺酸基', nameEn: 'sulfo' },
+
+  // === 20 Advanced (Behind "More" toggle + keyword search) ===
+  { abbr: 'nBu', label: 'n-Bu', leftLabel: 'n-Bu', category: 'alkyl', tier: 'advanced', nameZh: '正丁基', nameEn: 'n-butyl' },
+  { abbr: 'iBu', label: 'i-Bu', leftLabel: 'i-Bu', category: 'alkyl', tier: 'advanced', nameZh: '异丁基', nameEn: 'isobutyl' },
+  { abbr: 'sBu', label: 's-Bu', leftLabel: 's-Bu', category: 'alkyl', tier: 'advanced', nameZh: '仲丁基', nameEn: 'sec-butyl' },
+  { abbr: 'nHex', label: 'n-Hex', leftLabel: 'n-Hex', category: 'alkyl', tier: 'advanced', nameZh: '正己基', nameEn: 'n-hexyl' },
+  { abbr: 'Tol', label: 'Tol', leftLabel: 'Tol', category: 'aryl', tier: 'advanced', nameZh: '对甲苯基', nameEn: 'p-tolyl' },
+  { abbr: 'Xyl', label: 'Xyl', leftLabel: 'Xyl', category: 'aryl', tier: 'advanced', nameZh: '二甲苯基', nameEn: 'xylyl' },
+  { abbr: 'Nap', label: 'Nap', leftLabel: 'Nap', category: 'aryl', tier: 'advanced', nameZh: '萘基（避让 Np）', nameEn: 'naphthyl' },
+  { abbr: 'Py', label: 'Py', leftLabel: 'Py', category: 'aryl', tier: 'advanced', nameZh: '吡啶基', nameEn: 'pyridyl' },
+  { abbr: 'Vinyl', label: 'Vinyl', leftLabel: 'Vinyl', category: 'aryl', tier: 'advanced', nameZh: '乙烯基', nameEn: 'vinyl' },
+  { abbr: 'CO2Et', label: 'CO₂Et', leftLabel: 'EtO₂C', category: 'alkoxy_acyl', tier: 'advanced', nameZh: '乙氧羰基', nameEn: 'ethoxycarbonyl' },
+  { abbr: 'OPMB', label: 'OPMB', leftLabel: 'PMBO', category: 'protecting', tier: 'advanced', nameZh: '对甲氧基苄氧基', nameEn: 'p-methoxybenzyloxy' },
+  { abbr: 'THP', label: 'THP', leftLabel: 'THP', category: 'protecting', tier: 'advanced', nameZh: '四氢吡喃基', nameEn: 'tetrahydropyranyl' },
+  { abbr: 'Piv', label: 'Piv', leftLabel: 'Piv', category: 'protecting', tier: 'advanced', nameZh: '特戊酰基', nameEn: 'pivaloyl' },
+  { abbr: 'Tr', label: 'Tr', leftLabel: 'Tr', category: 'protecting', tier: 'advanced', nameZh: '三苯甲基', nameEn: 'trityl' },
+  { abbr: 'DMTr', label: 'DMTr', leftLabel: 'DMTr', category: 'protecting', tier: 'advanced', nameZh: '4,4-二甲氧基三苯甲基', nameEn: 'dimethoxytrityl' },
+  { abbr: 'SEM', label: 'SEM', leftLabel: 'SEM', category: 'protecting', tier: 'advanced', nameZh: '2-三甲基硅乙氧甲基', nameEn: '2-(trimethylsilyl)ethoxymethyl' },
+  { abbr: 'Alloc', label: 'Alloc', leftLabel: 'Alloc', category: 'protecting', tier: 'advanced', nameZh: '烯丙氧羰基', nameEn: 'allyloxycarbonyl' },
+  { abbr: 'Phth', label: 'Phth', leftLabel: 'Phth', category: 'functional', tier: 'advanced', nameZh: '邻苯二甲酰亚胺基', nameEn: 'phthalimidoyl' },
+  { abbr: 'Ns', label: 'Ns', leftLabel: 'Ns', category: 'functional', tier: 'advanced', nameZh: '硝基苯磺酰基', nameEn: 'nosyl' },
+  { abbr: 'TFA', label: 'TFA', leftLabel: 'TFA', category: 'functional', tier: 'advanced', nameZh: '三氟乙酰基', nameEn: 'trifluoroacetyl' },
 ];
 
-export const DEFAULT_ENABLED_SUPERATOMS: string[] = SUPERATOM_CATALOG.map((x) => x.abbr);
+export const DEFAULT_ENABLED_SUPERATOMS: string[] = SUPERATOM_CATALOG.filter(
+  (x) => x.tier === 'core'
+).map((x) => x.abbr);
 
 export interface SuperatomDisplayOptions {
   enabled: boolean;

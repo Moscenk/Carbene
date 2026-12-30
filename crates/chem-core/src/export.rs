@@ -220,6 +220,33 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
                 x2 - wx,
                 y2 - wy
             ));
+        } else if b.order == 1 && (b.stereo == BondStereo::Wavy || b.stereo == BondStereo::Either) {
+            let waves = 6usize;
+            let amp = 3.0;
+            let mut d = format!("M {x1:.1} {y1:.1}");
+            for i in 0..waves {
+                let t_mid = (i as f64 + 0.5) / waves as f64;
+                let t_end = (i + 1) as f64 / waves as f64;
+                let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+                let cx = x1 + dx * t_mid + nx * amp * sign;
+                let cy = y1 + dy * t_mid + ny * amp * sign;
+                let ex = x1 + dx * t_end;
+                let ey = y1 + dy * t_end;
+                d.push_str(&format!(" Q {cx:.1} {cy:.1} {ex:.1} {ey:.1}"));
+            }
+            body.push_str(&format!(
+                "<path d=\"{d}\" fill=\"none\" stroke=\"#111827\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>"
+            ));
+        } else if b.order == 2 && b.stereo == BondStereo::DoubleEither {
+            let off = 0.10 * raw_len;
+            body.push_str(&format!(
+                "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>",
+                x1 + nx * off, y1 + ny * off, x2 - nx * off, y2 - ny * off
+            ));
+            body.push_str(&format!(
+                "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>",
+                x1 - nx * off, y1 - ny * off, x2 + nx * off, y2 + ny * off
+            ));
         } else if b.order == 1 && b.stereo == BondStereo::Dash {
             let steps = 6usize;
             for i in 0..steps {

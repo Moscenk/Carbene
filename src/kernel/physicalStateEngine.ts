@@ -7,6 +7,7 @@
 
 import { analyzePolymerSruWasmSync, estimatePhyschemWasmSync } from './chemCoreWasm';
 import { computeSummary, isCovalentStructuralBond, isPolymerGraph } from './localKernel';
+import { BoundedLruCache, computeMolWlHash } from './molHashCache';
 import { PERIODIC_ELEMENTS, type PeriodicElementRecord } from '../data/periodicTableData';
 import { getAllSubstances, type SubstanceEntry } from '../data/substanceEncyclopedia';
 import { resolveSubatomicParticleInfo } from './nuclearChemEngine';
@@ -924,7 +925,7 @@ function decideStateFromPoints(
   return 'l';
 }
 
-const PHYS_STATE_CACHE = new WeakMap<ChemGraph, Map<string, PhysicalStateResult>>();
+const PHYS_STATE_CACHE = new BoundedLruCache<PhysicalStateResult>(256);
 
 /**
  * 依据当前温度（K）与反应介质溶剂实时判断化学物质的物理形态 (s/l/g/aq) 及数据来源（实测值 / 估算值）。
@@ -936,19 +937,12 @@ export function resolvePhysicalState(
   titleHint?: string
 ): PhysicalStateResult {
   const tempKey = Number.isFinite(tempK) ? Math.round(tempK * 10) : 2980;
-  const subKey = `${graph.revision ?? 0}|${graph.atoms.length}|${graph.bonds.length}|${tempKey}|${solvent}|${titleHint ?? ''}|${physchemGnnVersion}`;
-  let bucket = PHYS_STATE_CACHE.get(graph);
-  const hit = bucket?.get(subKey);
+  const key = `${computeMolWlHash(graph)}|${tempKey}|${solvent}|${titleHint ?? ''}|${physchemGnnVersion}`;
+  const hit = PHYS_STATE_CACHE.get(key);
   if (hit) return hit;
 
   const result = resolvePhysicalStateUncached(graph, tempK, solvent, titleHint);
-  if (!bucket) {
-    bucket = new Map();
-    PHYS_STATE_CACHE.set(graph, bucket);
-  } else if (bucket.size >= 12) {
-    bucket.clear();
-  }
-  bucket.set(subKey, result);
+  PHYS_STATE_CACHE.set(key, result);
   return result;
 }
 

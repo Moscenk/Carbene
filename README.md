@@ -38,11 +38,20 @@
 
 ---
 
-## v1.6.1 更新摘要
+## v1.6.2 更新摘要
+
+- **内核倒挂正式反转（`TS / Rust = 0.97:1 < 1.0`）**：`thermo_group` / `macro_lab` / `inorganic_ops` / `isomer_lab` / `retrosynthesis` / `taxonomy` / `aqueous_thermo` 等纯 Rust 模块全部经 WASM 接入（**128 项绑定全校验、0 处生产 `.unwrap()`**）；拆分 `ThemeModal.tsx`（`2,550 → 654` 行）为 6 个独立分页组件并抽取 3 个核心辅助模块；架构护栏新增硬性 `TS < Rust` 失败门禁与 `TS_KERNEL_LINE_CEILING = 51,000`。
+- **界面规范、设置整洁化与 70 种超原子缩写**：警示语义色调整为柠檬黄 `#FACC15`；画布缩放放宽至 **`1000%`**；统一虚线为纯 **`0.10 L̄`** 并联动箭头与孤对电子粗细；修复设置滑块刻度对齐、移除冗余芳香性滑块、拆分超时/线程同行拥挤布局、归位「系统/计算」页签与去重开关、精简控制台冗余文案；扩展至 **70 种超原子缩写**（50 核心 + 20 进阶可搜索、GR-2.3.3 左侧镜像反写与 `Ts*` 元素防撞车，全双语 EN 界面）。
+- **硫动力学门控、正整数计量求解与随机多反应物 100 例审计**：新增单质硫 Layer 0 惰性门控与正整数线性计量求解器（`2 C₂H₂ + S → C₄H₄S`、`3 C₂H₂ → C₆H₆`）；新增 `pnpm run audit:random100`（`k = 2..10`）并修复 5 类纯 Rust 通用根因（假 FMO 两性离子、`AlCl₃` 加合物误标、`AgBr` 价态、`M+HNO₃`/`H₂S+O₂` 产物完整性、`NaBH₄` 化学选择性、银催化提示去硬编码、强吸能死端过滤与置信度校准）。盲测 `seed=20261231`：**`0` 崩溃 / `0` 安全拦截 / `41/45` 单对守恒**；`bench:pdf` **`121/121`**、`bench:v140` **`92/92`**、`bench:v150` **`129/129`**（`ECE=0.11`）。
+
+<details>
+<summary><strong>v1.6.1 更新摘要</strong></summary>
 
 - **基准满分与纯 Rust 架构下沉**：`bench:v150` 由 `95.3%` 提升至 **`100.0% (129/129)`**（`FPR=0`、`pKaMAE=0.19`），新增 Fischer 酯化、Finkelstein 晶格沉淀驱动力、DCM 强酸/胺离子对成盐与 Taft `σ*` 卤代诱导修正；新增纯 Rust `isomers.rs` 并迁出 4 个非内核服务至 `src/services/`，TS 内核棘轮由 `72,550` 累计收紧至 **`62,200`**。
 - **双端契约、Worker、前端拆解与测试底座**：新增 `molHashCache.ts`、`chemCore.worker.ts`、`sidecar_core.rs` 与 `audit-ipc-contracts.mjs`（67 WASM 导出 + 86/145 Tauri 命令全校验）；拆出 `polymerBrackets.ts`、`piNotationLayout.ts`、`CanvasManualModal.tsx` 与 `SettingsWidgets.tsx`；新增 `tests/suites/geometry2d.test.ts` 与 `v161_architecture.test.ts`（支持 `--suite`）；修正 `vite.config.ts` `manualChunks` 路径并升级架构护栏 Guard #6–#7。
 - **双许可法务与贡献规范加固**：升级 [CLA.md](CLA.md)（专利接收方/反制终止、继受方/受让方、“AS IS” 免责、无报酬义务、唯一标准 Bot 签署串、英文优先条款）与 [CONTRIBUTING.md](CONTRIBUTING.md)（`Node.js 20.19+ / 22.12+`、`audit:licenses` 门禁、外部 PR 禁改版本、AI 辅助贡献规范）。
+
+</details>
 
 <details>
 <summary><strong>v1.6.0 更新摘要</strong></summary>

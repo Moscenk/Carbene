@@ -1,5 +1,5 @@
-import { analyzeGraphLocal } from './localKernel';
-import type { ChemGraph, CurvedArrowOp } from './types';
+import { analyzeGraphLocal } from '../kernel/localKernel';
+import type { ChemGraph, CurvedArrowOp } from '../kernel/types';
 
 export interface MechanismPreset {
   id: string;

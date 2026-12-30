@@ -28,7 +28,9 @@ pub enum ReactionArrowKind {
 pub struct CanvasNode {
     pub id: String,
     pub title: String,
+    #[serde(default)]
     pub x: f64,
+    #[serde(default)]
     pub y: f64,
     pub graph: ChemGraph,
     #[serde(default)]
@@ -96,9 +98,13 @@ pub struct ReactionEdge {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CanvasDocument {
+    #[serde(default)]
     pub id: String,
+    #[serde(default)]
     pub title: String,
+    #[serde(default)]
     pub nodes: Vec<CanvasNode>,
+    #[serde(default)]
     pub edges: Vec<ReactionEdge>,
 }
 

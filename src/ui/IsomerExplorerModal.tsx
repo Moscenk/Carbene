@@ -125,7 +125,7 @@ export const IsomerExplorerModal: React.FC = () => {
       const session = sessionRef.current;
       if (!session) return;
 
-      const batch = session.nextBatch(isomerBatchSize);
+      const batch = await session.nextBatchAsync(isomerBatchSize);
       if (runId !== activeRunIdRef.current) return;
 
       setConstSource(batch.source);

@@ -1,11 +1,27 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-30 | 当前版本：**`v1.6.1`** | 回归测试：**`238 / 238 PASS` + `geometry2d (3/3)` + `v161_architecture (4/4)`** | Rust `chem-core` 单测：**`115+ PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`100.0% (129/129)`**（`dev=100%` / `frozen-ood=100%` / `FPR=0` / `pKaMAE=0.19`） | Rust 生产 `.unwrap()`：**`0`** | `IPC_CONTRACT: PASS` | `LICENSE_AUDIT: PASS`（0 GPL/AGPL/NC/SA） | `SECURITY.md` & 7 项架构护栏通过
+> 更新时间：2026-12-30 | 当前版本：**`v1.6.2`** | 回归测试：**`240 / 240 PASS` + `geometry2d (3/3)` + `v161_architecture (4/4)` + `v162_architecture (7/7)` + `v162_random_audit_regressions (7/7)`** | Rust `chem-core` 单测：**`115 / 115 PASS`** | 内核倒挂彻底反转：**`TS=50,387 | Rust=51,924 | ratio=0.97:1 (< 1.0)`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`100.0% (129/129)`**（`dev=100%` / `frozen-ood=100%` / `FPR=0` / `ECE=0.11` / `pKaMAE=0.19`） | Rust 生产 `.unwrap()`：**`0`**（74 文件） | `IPC_CONTRACT: PASS`（128 项 WASM 导出） | `ARCH_GUARD: PASS` | 随机多反应物 100 例盲测：**`0` 崩溃 / `0` 安全拦截 / `41/45` 单对守恒**
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`，合规扫描见 `docs/LICENSE_COMPLIANCE_AUDIT.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.6.1）
+## 一、当前已完成进度（v1.1.0 → v1.6.2）
+
+### 0g. `v1.6.2` 内核倒挂正式反转（`0.97:1 < 1.0`）、设置与控制台整洁重构、70 种超原子缩写与随机多反应物 100 例审计
+- **纯 Rust 内核反超 TS（`TS=50,387 | Rust=51,924 | ratio=0.97:1`，零 `.unwrap()`）**：
+  - 完整下沉并经 WASM 接入纯 Rust 模块：`thermo_group.rs`、`macro_lab.rs`、`inorganic_ops.rs`、`isomer_lab.rs`、`retrosynthesis.rs`、`taxonomy.rs`、`aqueous_thermo.rs`、`nuclear.rs`、`huckel.rs`、`phase_diagram.rs`、`crystal.rs`、`exp_spec.rs`，并瘦身 `dagAndExport.ts` / `substanceTaxonomy.ts` / `aqueousThermoEngine.ts`；
+  - 拆分巨石文件：`ThemeModal.tsx`（`2,550 → 654` 行，按 6 大分页拆入 `src/ui/settings/{Appearance,Canvas,Export,Compute,Network,System}Tab.tsx`），提取 `src/editor2d/piSvgHelpers.ts`（`MoleculeSvg.tsx → 5,047` 行）、`src/canvas/canvasViewportHelpers.ts`（`InfiniteCanvas.tsx → 8,050` 行）与 `src/store/helpers/configSerialization.ts`（`useWorkspaceStore.ts → 11,870` 行）；
+  - 收紧 `scripts/audit-architecture-guards.mjs`：`TS_KERNEL_LINE_CEILING = 51,000`，新增硬性 `tsTotalLines >= rustTotalLines` 失败门禁，并下调单文件棘轮上限（`ThemeModal.tsx → 700`）；
+  - `chemCoreWorkerClient.ts` 接入 `IsomerExplorerModal.tsx`（`nextBatchAsync`）；`delocalizedPi.ts` 与 `physicalStateEngine.ts` 接入 `molHashCache.ts` 有界 LRU；`audit-ipc-contracts.mjs` 扩充至 **128 项 WASM 导出**与 4 个 DTO `camelCase` 校验；`vite.config.ts` 新增 `vendor-onnx` / `chem-core-wasm` / `ui-settings` 分包；新增 [RESEARCH_v1.7.0_ENGINES.md](RESEARCH_v1.7.0_ENGINES.md)。
+- **界面规范、超原子缩写与硫/化学计量升级**：
+  - 警示/宏观提醒语义色改为柠檬黄 `#FACC15`；画布缩放上限放宽至 **`1000%`（`10.0`）**；统一虚线为纯 **`0.10 L̄`**（移除多余的 `baseStroke * 1.5` 下限），Clar 箭头与孤对电子随粗细倍率等比缩放；
+  - **设置页与控制台全面整洁化**：修复滑块拇指与刻度严格中心对齐（`display: block; margin: 0; padding: 0` + 精确中心偏移）；移除「芳香性显示风格」冗余滑块；拆分超时与线程数至独立整行；将 `RuntimeCapabilityCard` 与关闭/自动保存设置移至「系统」，将半衰期阈值、`autoComputeDeltaG` 与去重后的 `autoOptimizeOnCanvasUpdate` / `autoOptimizeMaxAtoms` 移至「计算」；移除控制台底部冗余说明文案；
+  - **70 种 IUPAC GR-2.3 超原子缩写**（50 核心分类显示 + 20 进阶可展开/搜索 + 双语 EN 界面），补齐 `OTs*` / `OMs` / `Fmoc` / `TBS` / `Bpin` / `Mes` / `Dipp` / `Ad` 等，严格 GR-2.3.3 左侧镜像反写（`MeO—` / `O₂N—`），底注修正为 `117号鿬(Ts)` / `Tennessine (Ts)` 并移除 `/铟`；
+  - 新增 `.gitattributes` 改善 GitHub Linguist 统计口径；新增单质硫 Layer 0 惰性门控（`T < 433 K` 无活化剂保持惰性，高温分流噻吩/裂解）与正整数线性计量求解器（`2 C₂H₂ + S → C₄H₄S`、`3 C₂H₂ → C₆H₆`）。
+- **分层随机多反应物（`k = 2..10`）100 例审计与纯 Rust 根因修复**：
+  - 新增 `scripts/audit-random-100-table.ts`（`pnpm run audit:random100`，`45 × k=2`、`35 × k=3..5`、`20 × k=6..10`，输出 12 列 Markdown + CSV）；
+  - 针对首轮 `seed=20261230` 审计暴露的 5 类通用根因（零硬编码、零安全拦截）完成纯 Rust 修复：排除卤离子盐/卤素单质/未活化烯烃的虚假 FMO 两性离子加成（`ch_catalysis_general.rs`）；`AlCl₃ + NH₃/PhOH` 归位 Lewis 加合物并修正非酰卤文案（`ch_acid_lewis.rs`）；排除双羰基共轭缺电子烯烃的银催化环氧化并动态化底物燃爆提示（`ch_catalysis_general.rs`）；修正 `M + X₂` 价态（`AgBr` 而非 `AgBr₂`）、补齐 `M + HNO₃` 硝酸盐与 `H₂S + O₂` 水副产物、新增 `NaBH₄` 排除尿素/酰胺/羧酸根选择性门控（`ch_redox_inorganic.rs`）；过滤强吸能死端 `nucleophilic_addition`（`ΔG > 25 && ΔG‡ > 85`）并按 `ΔG`/`ΔG‡` 校准置信度（`engine.rs`）；
+  - 新增回归套件 [v162_random_audit_regressions.test.ts](../tests/suites/v162_random_audit_regressions.test.ts)（**`7/7 PASS`**）。`seed=20261230`：`Before`（`rust_cand=56`，含 12+ 虚假/吸能命中）→ `After`（`rust_cand=43`，`conserved=35/43`，`0` 崩溃、`0` 安全拦截）；盲测 `seed=20261231`：`rust_cand=45`，**`conserved=41/45 (91.1%)`**，**`0` 崩溃 / `0` 安全拦截**，平均延迟 `218.7 ms`。
 
 ### 0f. `v1.6.1` 全架构重构、`bench:v150` 满分闭环与双许可法务加固
 - **纯 Rust 反应基准满分突破（`bench:v150`: `95.3% → 100.0% (129/129)`，`pKaMAE`: `0.26 → 0.19`，`FPR = 0`）**：

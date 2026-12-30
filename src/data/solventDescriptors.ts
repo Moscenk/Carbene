@@ -1,5 +1,5 @@
-import { computeSummary } from './localKernel';
-import type { CanvasNode } from './types';
+import { computeSummary } from '../kernel/localKernel';
+import type { CanvasNode } from '../kernel/types';
 
 export interface SolventDescriptor {
   id: string;

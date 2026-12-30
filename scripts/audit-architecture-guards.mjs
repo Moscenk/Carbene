@@ -12,8 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rustSrcDir = path.join(root, 'crates', 'chem-core', 'src');
 const tsKernelDir = path.join(root, 'src', 'kernel');
 
-// 当前棘轮上限（2026-12-30 v1.6.1：isomers.rs 下沉 + 4 个应用服务迁至 src/services/，TS 内核行数只降不升）
-const TS_KERNEL_LINE_CEILING = 62200;
+// 当前棘轮上限（2026-12-30 v1.6.2：纯 Rust 单一事实来源正式反超 TS 内核）
+const TS_KERNEL_LINE_CEILING = 51000;
 
 let errors = 0;
 let warnings = 0;
@@ -55,12 +55,21 @@ if (unwrapHits.length > 0) {
   console.log(`PASS  [Guard] Rust chem-core production code: 0 .unwrap() across ${rustFiles.length} files`);
 }
 
-// 2. TS src/kernel/*.ts 行数棘轮
-const tsFiles = fs.readdirSync(tsKernelDir).filter((f) => f.endsWith('.ts'));
+// 2. TS src/kernel/**/*.ts 行数棘轮（递归扫描，杜绝子目录藏匿代码）
+function walkKernelTs(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkKernelTs(full));
+    else if (entry.name.endsWith('.ts')) out.push(full);
+  }
+  return out;
+}
+const tsFiles = walkKernelTs(tsKernelDir);
 let tsTotalLines = 0;
 let rustTotalLines = 0;
-for (const f of tsFiles) {
-  tsTotalLines += fs.readFileSync(path.join(tsKernelDir, f), 'utf8').split(/\r?\n/).length;
+for (const full of tsFiles) {
+  tsTotalLines += fs.readFileSync(full, 'utf8').split(/\r?\n/).length;
 }
 for (const full of rustFiles) {
   rustTotalLines += fs.readFileSync(full, 'utf8').split(/\r?\n/).length;
@@ -71,15 +80,23 @@ if (tsTotalLines > TS_KERNEL_LINE_CEILING) {
     `FAIL  [Guard] TS src/kernel/ grew beyond ratchet ceiling: ${tsTotalLines} > ${TS_KERNEL_LINE_CEILING} lines`
   );
   errors += 1;
+} else if (tsTotalLines >= rustTotalLines) {
+  console.error(
+    `FAIL  [Guard] Kernel inversion violated: TS (${tsTotalLines}) >= Rust (${rustTotalLines}) (ratio=${ratio}:1, must be < 1.0)`
+  );
+  errors += 1;
 } else {
   console.log(
-    `PASS  [Guard] Kernel LOC ratchet: TS=${tsTotalLines} (cap ${TS_KERNEL_LINE_CEILING}) | Rust=${rustTotalLines} | ratio=${ratio}:1`
+    `PASS  [Guard] Kernel LOC ratchet: TS=${tsTotalLines} (cap ${TS_KERNEL_LINE_CEILING}) | Rust=${rustTotalLines} | ratio=${ratio}:1 (< 1.0)`
   );
 }
 
 // 3. 大文件提醒（> 3,000 行 TS 内核文件列入 Rust 下沉清单）
 const oversized = tsFiles
-  .map((f) => ({ f, n: fs.readFileSync(path.join(tsKernelDir, f), 'utf8').split(/\r?\n/).length }))
+  .map((full) => ({
+    f: path.relative(tsKernelDir, full).replace(/\\/g, '/'),
+    n: fs.readFileSync(full, 'utf8').split(/\r?\n/).length,
+  }))
   .filter((x) => x.n > 3000)
   .sort((a, b) => b.n - a.n);
 if (oversized.length > 0) {
@@ -127,10 +144,10 @@ if (fs.existsSync(desktopGemPath)) {
 // 6. 单文件膨胀禁止护栏：禁止新增 > 1,500 行的 src/**/*.ts(x) 文件（存量历史文件列入上限基线只降不升）
 const NEW_FILE_MAX_LINES = 1500;
 const GRANDFATHERED_MAX_LINES = new Map([
-  ['src/store/useWorkspaceStore.ts', 12300],
-  ['src/canvas/InfiniteCanvas.tsx', 8350],
+  ['src/store/useWorkspaceStore.ts', 12000],
+  ['src/canvas/InfiniteCanvas.tsx', 8150],
   ['src/kernel/propertyReactivityEngine.ts', 5750],
-  ['src/editor2d/MoleculeSvg.tsx', 5350],
+  ['src/editor2d/MoleculeSvg.tsx', 5150],
   ['src/editor2d/geometry.ts', 5100],
   ['src/kernel/universalReactionSandbox.ts', 3950],
   ['src/kernel/productGraphRewriter.ts', 3920],
@@ -139,7 +156,7 @@ const GRANDFATHERED_MAX_LINES = new Map([
   ['src/kernel/stage2Verification.ts', 3120],
   ['src/viewer3d/trajectoryBuilder.ts', 3100],
   ['src/editor2d/Editor2DCanvas.tsx', 2800],
-  ['src/ui/ThemeModal.tsx', 2550],
+  ['src/ui/ThemeModal.tsx', 700],
   ['src/kernel/kernelBridge.ts', 2550],
   ['src/editor2d/cageLayoutTemplates.ts', 2600],
   ['src/kernel/delocalizedPi.ts', 2520],

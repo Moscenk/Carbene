@@ -23,7 +23,7 @@ import { ensureExtendedSubstancesLoaded } from './data/substanceEncyclopedia';
 import { ensureExtendedTemplatesLoaded } from './data/templateLibrary';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { useEnglishDomMirror, useUiLocale } from './i18n/ui';
-import { hydrateUserOverridesFromBackend } from './kernel/userOverrides';
+import { hydrateUserOverridesFromBackend } from './services/userOverrides';
 import { CommandPalette } from './ui/CommandPalette';
 import { ScratchpadModal } from './ui/ScratchpadModal';
 import { TopToolbar } from './ui/TopToolbar';

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { MacroCardProfile } from '../kernel/substanceCards';
+import type { MacroCardProfile } from '../services/substanceCards';
 
 interface Props {
   macro: MacroCardProfile;

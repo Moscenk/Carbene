@@ -1,21 +1,18 @@
 /**
- * M1: 水相热力学动态推导引擎（零硬编码死查表）
+ * M1: 水相热力学动态推导引擎（薄 TS 适配器）
  *
- * - 数据底座：CHNOSZ OBIGT 686 种水相离子 (`public/data/kb/thermo_aq.json`)
- *   + 71 元素 / 1,556 种中性固液气物种 (`public/data/kb/thermo_gem.json`)
- * - 动态推导：
- *   1) 任意氧化态/还原态物种对自动按 H2O / H+ / e- 配平半反应，由 ΔfG°(298 K) 实时计算：
- *      E° = -ΔrG° / (n F)  及 Nernst pH/温度修正电势 E(pH, T)
- *   2) 任意难溶盐由固相 ΔfG° 与水相离子 ΔfG° 实时计算：
- *      pKsp = ΔdissG° / (2.302585 · R · T)  与 Ksp = 10^(-pKsp)
- *   3) 粗略/同系物参数化计量兜底（Homologous Family / Parametric Fallback）：
- *      当精确聚合度 n 或多取代计量数 (x, y) 无法唯一确定时，输出具有化学参考价值的参数化结果
- *      （如 Sₙ(AsF₆)₂ 家族分布、多取代混合物分布），绝不简单输出“算不出来”。
+ * 离子检索键规范化、分子式/电荷解析、H₂O/H⁺/e⁻ 半反应配平与 E°/Nernst、
+ * 以及 Ksp/pKsp 核心数值计算已全部下沉至纯 Rust `crates/chem-core/src/aqueous_thermo.rs`。
+ * 本模块仅保留异步 JSON 知识库加载与同系物参数化兜底展示。
  */
 
-const FARADAY_KJ_V_MOL = 96.485332;
-const R_KJ_MOL_K = 8.314462618e-3;
-const LN10 = Math.LN10;
+import {
+  deriveHalfReactionE0WasmSync,
+  deriveSolubilityKspWasmSync,
+  ensureChemCoreWasm,
+  normalizeIonLookupKeyWasmSync,
+  parseFormulaAndChargeWasmSync,
+} from './chemCoreWasm';
 
 export interface AqueousIonThermo {
   formula: string;
@@ -102,7 +99,7 @@ async function readKbJsonText(filename: string): Promise<string | null> {
   return null;
 }
 
-/** 298.15 K 单质标准参考态绝对熵 S°(per mol atom, J·mol⁻¹·K⁻¹)，用于将绝对熵尺度精确转换为生成自由能 ΔfG° */
+/** 298.15 K 单质标准参考态绝对熵 S°(J·mol⁻¹·K⁻¹)，用于将绝对熵尺度转换为标准生成自由能 ΔfG° */
 const ELEMENT_STD_ENTROPY_J: Record<string, number> = {
   H: 65.34, He: 126.15, Li: 29.12, Be: 9.50, B: 5.90, C: 5.74, N: 95.81, O: 102.57, F: 101.39, Ne: 146.33,
   Na: 51.30, Mg: 32.67, Al: 28.30, Si: 18.81, P: 41.09, S: 32.05, Cl: 111.54, Ar: 154.84,
@@ -114,39 +111,16 @@ const ELEMENT_STD_ENTROPY_J: Record<string, number> = {
   Tl: 64.18, Pb: 64.80, Bi: 56.74, Th: 51.80, U: 50.20,
 };
 
-/** 规范化离子/物种检索键（支持上标/下标/电荷位置差异，如 Fe3+ / Fe+3 / Fe³⁺ -> Fe+3，同时保持 MnO4- 不被误拆为 MnO-4） */
+/** 规范化离子/物种检索键（委托纯 Rust `chem-core::aqueous_thermo`） */
 export function normalizeIonLookupKey(raw: string): string {
-  const s = (raw || '').trim().replace(/\s+/g, '');
-  // 1) 若存在 Unicode 上标数字紧接上标正负号（如 SO₄²⁻、Fe³⁺），明确转换为 OBIGT 的 "+3" / "-2"
-  const withSup = s
-    .replace(/[₀-₉]/g, (c) => String(c.charCodeAt(0) - 0x2080))
-    .replace(/([⁰¹²³⁴⁵⁶⁷⁸⁹]+)([⁺⁻−])/g, (_, digits: string, sign: string) => {
-      const d = digits.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => '0123456789'['⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)]);
-      const sg = sign === '⁺' ? '+' : '-';
-      return d === '1' ? sg : `${sg}${d}`;
-    })
-    .replace(/⁺/g, '+')
-    .replace(/[⁻−]/g, '-');
-
-  // 2) 显式 ^ 电荷写法（如 SO4^2- -> SO4-2）
-  const caret = withSup.replace(/\^(\d*)([+-])$/, (_, d: string, sg: string) =>
-    !d || d === '1' ? sg : `${sg}${d}`
-  );
-
-  // 3) 仅对单原子离子（如 Fe3+ / Cu2+ / S2- / Al3+）将尾部数字+正负号翻转为 +3 / -2；
-  //    多原子酸根（如 MnO4- / NO3- / ClO4- / NH4+）尾部数字是原子数，绝不能翻转成电荷！
-  const mono = caret.match(/^([A-Z][a-z]?)(\d+)([+-])$/);
-  if (mono) {
-    const mag = mono[2] === '1' ? '' : mono[2];
-    return `${mono[1]}${mono[3]}${mag}`;
-  }
-  return caret.replace(/([+-])1$/, '$1');
+  return normalizeIonLookupKeyWasmSync(raw || '') ?? (raw || '').trim().replace(/\s+/g, '');
 }
 
 export async function ensureAqueousIonDbLoaded(): Promise<Map<string, AqueousIonThermo>> {
   if (aqMapCache) return aqMapCache;
   if (aqLoadPromise) return aqLoadPromise;
   aqLoadPromise = (async () => {
+    await ensureChemCoreWasm();
     const map = new Map<string, AqueousIonThermo>();
     const raw = await readKbJsonText('thermo_aq.json');
     if (raw) {
@@ -165,10 +139,8 @@ export async function ensureAqueousIonDbLoaded(): Promise<Map<string, AqueousIon
         map.set(normalizeIonLookupKey(row[0]), entry);
       }
     }
-    // 补齐 NBS-82 高频水相硫离子 S²⁻（OBIGT 默认仅列 HS⁻）
     if (!map.has('S-2')) {
-      const s2: AqueousIonThermo = { formula: 'S-2', charge: -2, dg298Kj: 85.8, dh298Kj: 33.1, s298J: -14.6 };
-      map.set('S-2', s2);
+      map.set('S-2', { formula: 'S-2', charge: -2, dg298Kj: 85.8, dh298Kj: 33.1, s298J: -14.6 });
     }
     aqMapCache = map;
     return map;
@@ -193,78 +165,15 @@ async function ensureNeutralThermoDbLoaded(): Promise<Map<string, NeutralSpecies
         const s298 = row[3];
         const cp = row[4];
         const dg = Math.round((hf - 298.15 * (s298 / 1000)) * 100) / 100;
-        const entry: NeutralSpeciesThermo = {
-          formulaAscii,
-          phase,
-          hf298Kj: hf,
-          s298J: s298,
-          cp298J: cp,
-          dg298Kj: dg,
-        };
+        const entry: NeutralSpeciesThermo = { formulaAscii, phase, hf298Kj: hf, s298J: s298, cp298J: cp, dg298Kj: dg };
         const prev = map.get(formulaAscii);
-        if (!prev || dg < prev.dg298Kj) {
-          map.set(formulaAscii, entry);
-        }
+        if (!prev || dg < prev.dg298Kj) map.set(formulaAscii, entry);
       }
     }
     neutralMapCache = map;
     return map;
   })();
   return neutralLoadPromise;
-}
-
-/** 解析分子式（含电荷与括号）为元素计数与净电荷 */
-function parseFormulaAndCharge(raw: string): { elems: Record<string, number>; charge: number } | null {
-  const norm = normalizeIonLookupKey(raw);
-  if (!norm) return null;
-  let charge = 0;
-  let body = norm;
-  const mChg = norm.match(/^(.+?)([+-])(\d*)$/);
-  if (mChg) {
-    body = mChg[1];
-    const sign = mChg[2] === '+' ? 1 : -1;
-    const mag = mChg[3] ? parseInt(mChg[3], 10) : 1;
-    charge = sign * mag;
-  }
-  const stack: Array<Record<string, number>> = [{}];
-  let i = 0;
-  while (i < body.length) {
-    const ch = body[i];
-    if (ch === '(') {
-      stack.push({});
-      i++;
-    } else if (ch === ')') {
-      i++;
-      let numS = '';
-      while (i < body.length && /\d/.test(body[i])) {
-        numS += body[i++];
-      }
-      const mult = numS ? parseInt(numS, 10) : 1;
-      if (stack.length < 2) return null;
-      const top = stack.pop()!;
-      const parent = stack[stack.length - 1];
-      for (const [el, c] of Object.entries(top)) {
-        parent[el] = (parent[el] ?? 0) + c * mult;
-      }
-    } else if (/[A-Z]/.test(ch)) {
-      let el = ch;
-      i++;
-      if (i < body.length && /[a-z]/.test(body[i])) {
-        el += body[i++];
-      }
-      let numS = '';
-      while (i < body.length && /\d/.test(body[i])) {
-        numS += body[i++];
-      }
-      const cnt = numS ? parseInt(numS, 10) : 1;
-      const top = stack[stack.length - 1];
-      top[el] = (top[el] ?? 0) + cnt;
-    } else {
-      return null;
-    }
-  }
-  if (stack.length !== 1) return null;
-  return { elems: stack[0], charge };
 }
 
 function toHillKey(elems: Record<string, number>): string {
@@ -283,18 +192,16 @@ async function lookupSpeciesDg298(
   rawFormula: string,
   preferSolid = false
 ): Promise<{ dg298Kj: number; charge: number; elems: Record<string, number>; canonical: string } | null> {
-  const parsed = parseFormulaAndCharge(rawFormula);
+  await ensureChemCoreWasm();
+  const parsed = parseFormulaAndChargeWasmSync(rawFormula);
   if (!parsed) return null;
   const key = normalizeIonLookupKey(rawFormula);
 
   const tryNeutral = async () => {
     if (parsed.charge !== 0) return null;
     const nDb = await ensureNeutralThermoDbLoaded();
-    const hill = toHillKey(parsed.elems);
-    const nHit = nDb.get(hill) ?? nDb.get(key);
+    const nHit = nDb.get(toHillKey(parsed.elems)) ?? nDb.get(key);
     if (!nHit) return null;
-    // 将绝对熵尺度转换为标准生成吉布斯自由能 ΔfG°(298.15 K)，与 OBIGT 水相离子同零点基准：
-    // ΔfG° = ΔfH° - 298.15 * (S°(compound) - Σ ν_i * S°(elem_i)) / 1000
     const isPureElement = Object.keys(parsed.elems).length === 1 && Math.abs(nHit.hf298Kj) < 1e-3;
     let dg = 0.0;
     if (!isPureElement) {
@@ -302,22 +209,14 @@ async function lookupSpeciesDg298(
       let allElemKnown = true;
       for (const [el, cnt] of Object.entries(parsed.elems)) {
         const se = ELEMENT_STD_ENTROPY_J[el];
-        if (se === undefined) {
-          allElemKnown = false;
-          break;
-        }
+        if (se === undefined) { allElemKnown = false; break; }
         sumElemS += se * cnt;
       }
       dg = allElemKnown
         ? Math.round((nHit.hf298Kj - 298.15 * ((nHit.s298J - sumElemS) / 1000)) * 100) / 100
         : nHit.dg298Kj;
     }
-    return {
-      dg298Kj: dg,
-      charge: 0,
-      elems: parsed.elems,
-      canonical: rawFormula.trim(),
-    };
+    return { dg298Kj: dg, charge: 0, elems: parsed.elems, canonical: rawFormula.trim() };
   };
 
   if (preferSolid) {
@@ -328,101 +227,42 @@ async function lookupSpeciesDg298(
   const aqDb = await ensureAqueousIonDbLoaded();
   const aqHit = aqDb.get(key) ?? aqDb.get(rawFormula.trim());
   if (aqHit) {
-    return {
-      dg298Kj: aqHit.dg298Kj,
-      charge: aqHit.charge,
-      elems: parsed.elems,
-      canonical: aqHit.formula,
-    };
+    return { dg298Kj: aqHit.dg298Kj, charge: aqHit.charge, elems: parsed.elems, canonical: aqHit.formula };
   }
   return tryNeutral();
 }
 
-/**
- * 动态推导任意水相半反应的标准还原电势 E° 与 Nernst 修正电势 E(pH, T)
- * 自动配平主元素、O (H2O)、H (H+) 与电子数 n：
- *   a Ox + h H+ + n e- -> b Red + w H2O
- */
+/** 动态推导任意水相半反应的标准还原电势 E° 与 Nernst 修正电势 E(pH, T) */
 export async function deriveHalfReactionE0(
   oxFormula: string,
   redFormula: string,
   opts?: { pH?: number; tempK?: number }
 ): Promise<DerivedHalfReactionE0 | null> {
-  const pH = opts?.pH ?? 0;
+  const ph = opts?.pH ?? 0;
   const tempK = opts?.tempK ?? 298.15;
-  const ox = await lookupSpeciesDg298(oxFormula);
-  const red = await lookupSpeciesDg298(redFormula);
-  const aqDb = await ensureAqueousIonDbLoaded();
+  const [ox, red, aqDb] = await Promise.all([
+    lookupSpeciesDg298(oxFormula),
+    lookupSpeciesDg298(redFormula),
+    ensureAqueousIonDbLoaded(),
+  ]);
   const h2o = aqDb.get('H2O');
   if (!ox || !red || !h2o) return null;
-
-  // 找除 H、O 外的主元素配平系数
-  const nonHO = Array.from(
-    new Set([...Object.keys(ox.elems), ...Object.keys(red.elems)].filter((e) => e !== 'H' && e !== 'O'))
-  );
-  let a = 1;
-  let b = 1;
-  if (nonHO.length === 1) {
-    const el = nonHO[0];
-    const cOx = ox.elems[el] ?? 0;
-    const cRed = red.elems[el] ?? 0;
-    if (cOx <= 0 || cRed <= 0) return null;
-    const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
-    const g = gcd(cOx, cRed);
-    a = cRed / g;
-    b = cOx / g;
-  } else if (nonHO.length > 1) {
-    // 多元素需比例一致
-    const el0 = nonHO[0];
-    const cOx0 = ox.elems[el0] ?? 0;
-    const cRed0 = red.elems[el0] ?? 0;
-    if (cOx0 <= 0 || cRed0 <= 0) return null;
-    const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
-    const g = gcd(cOx0, cRed0);
-    a = cRed0 / g;
-    b = cOx0 / g;
-    for (const el of nonHO) {
-      if ((ox.elems[el] ?? 0) * a !== (red.elems[el] ?? 0) * b) return null;
-    }
-  }
-
-  // 配平 O: a * O_ox = b * O_red + w  => w = a*O_ox - b*O_red
-  const w = a * (ox.elems.O ?? 0) - b * (red.elems.O ?? 0);
-  // 配平 H: a * H_ox + h = b * H_red + 2*w => h = b*H_red + 2*w - a*H_ox
-  const h = b * (red.elems.H ?? 0) + 2 * w - a * (ox.elems.H ?? 0);
-  // 配平电荷: a * q_ox + h - n = b * q_red => n = a*q_ox + h - b*q_red
-  const n = a * ox.charge + h - b * red.charge;
-  if (n <= 0 || !Number.isInteger(n)) return null;
-
-  // ΔrG° = b*G(Red) + w*G(H2O) - a*G(Ox) - h*G(H+)  (G(H+) = 0)
-  const deltaG = b * red.dg298Kj + w * h2o.dg298Kj - a * ox.dg298Kj;
-  const e0 = -deltaG / (n * FARADAY_KJ_V_MOL);
-  const eAtPh = e0 - ((R_KJ_MOL_K * tempK * LN10) / (n * FARADAY_KJ_V_MOL)) * h * pH;
-
-  const fmt = (c: number, s: string) => (c === 1 ? s : `${c} ${s}`);
-  const lhs = [fmt(a, ox.canonical), ...(h > 0 ? [fmt(h, 'H⁺')] : []), ...(w < 0 ? [fmt(-w, 'H₂O')] : []), fmt(n, 'e⁻')].join(' + ');
-  const rhs = [fmt(b, red.canonical), ...(w > 0 ? [fmt(w, 'H₂O')] : []), ...(h < 0 ? [fmt(-h, 'H⁺')] : [])].join(' + ');
-
-  return {
-    oxFormula: ox.canonical,
-    redFormula: red.canonical,
-    electrons: n,
-    hPlusCoeff: h,
-    h2oCoeff: w,
-    deltaG298Kj: Math.round(deltaG * 100) / 100,
-    e0Volt: Math.round(e0 * 1000) / 1000,
-    eAtPhVolt: Math.round(eAtPh * 1000) / 1000,
-    pH,
+  return deriveHalfReactionE0WasmSync({
+    oxCanonical: ox.canonical,
+    oxDg298Kj: ox.dg298Kj,
+    oxCharge: ox.charge,
+    oxElems: ox.elems,
+    redCanonical: red.canonical,
+    redDg298Kj: red.dg298Kj,
+    redCharge: red.charge,
+    redElems: red.elems,
+    h2oDg298Kj: h2o.dg298Kj,
+    ph,
     tempK,
-    equationText: `${lhs} ⇌ ${rhs}`,
-    source: 'OBIGT-Dynamic',
-  };
+  });
 }
 
-/**
- * 动态推导任意难溶盐在水中的溶度积 Ksp 与 pKsp（零 Ksp 死查表）
- * M_a X_b(s) ⇌ a M^(z+)(aq) + b X^(z-)(aq)
- */
+/** 动态推导任意难溶盐在水中的溶度积 Ksp 与 pKsp */
 export async function deriveSolubilityKsp(
   solidFormula: string,
   ions: Array<{ formula: string; coeff: number }>,
@@ -438,34 +278,25 @@ export async function deriveSolubilityKsp(
     ionsDg += sp.dg298Kj * ion.coeff;
     resolvedIons.push({ formula: sp.canonical, coeff: ion.coeff });
   }
-  const deltaDissG = ionsDg - solid.dg298Kj;
-  const pKsp = deltaDissG / (LN10 * R_KJ_MOL_K * tempK);
-  const ksp = Math.pow(10, -pKsp);
-  const solubilityClass: DerivedKspResult['solubilityClass'] =
-    pKsp >= 6 ? 'insoluble' : pKsp >= 2 ? 'sparingly_soluble' : 'soluble';
-
+  const core = deriveSolubilityKspWasmSync(solid.dg298Kj, ionsDg, tempK);
+  if (!core) return null;
   const rhs = resolvedIons
     .map((x) => `${x.coeff === 1 ? '' : `${x.coeff} `}${x.formula}(aq)`)
     .join(' + ');
-
   return {
     solidFormula: solid.canonical,
     ions: resolvedIons,
-    deltaDissGKj: Math.round(deltaDissG * 100) / 100,
-    pKsp: Math.round(pKsp * 100) / 100,
-    ksp,
+    deltaDissGKj: core.deltaDissGKj,
+    pKsp: core.pKsp,
+    ksp: core.ksp,
     tempK,
-    solubilityClass,
+    solubilityClass: core.solubilityClass,
     equationText: `${solid.canonical}(s) ⇌ ${rhs}`,
     source: 'OBIGT-Dynamic',
   };
 }
 
-/**
- * 粗略 / 同系物参数化计量兜底（Homologous Family / Parametric Stoichiometry Fallback）
- * 当精确计量数 n 或多取代度 (x, y) 受晶格堆积、投料比或动力学竞争影响而无法唯一锁定时，
- * 输出带参数化通式与竞争家族范围的化学参考结果，而不是生硬地输出“算不出来”。
- */
+/** 粗略 / 同系物参数化计量兜底 */
 export function buildHomologousFamilyFallback(opts: {
   reactantFormulas: string[];
   gemProducts?: Array<{ formula: string; moles: number; deltaGfKj?: number }>;
@@ -496,7 +327,6 @@ export function buildHomologousFamilyFallback(opts: {
     };
   }
 
-  // 有机多取代 / 聚合兜底：含烷烃/芳烃 + 卤素单质
   const hasHalogen = normList.some((f) => /^(?:Cl2|Br2|F2)$/.test(f));
   const hasHydrocarbon = normList.some((f) => /^C\d*H\d+$/.test(f));
   if (hasHalogen && hasHydrocarbon) {

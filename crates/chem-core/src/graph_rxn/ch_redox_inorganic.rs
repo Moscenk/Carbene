@@ -466,26 +466,35 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     if kin_verdict != "kinetically_blocked" {
                         let dedup_key = format!("tox:{}:{}", z, oxide_lbl);
                         if seen_keys.insert(dedup_key) {
-                            let formula = compute_summary(&oxide_g).formula;
-                            let smi = to_canonical_smiles(&oxide_g);
+                            let has_hydride_h = donor_g.atoms[0].implicit_h > 0;
+                            let mut comps = vec![oxide_g.clone()];
+                            let display_lbl = if has_hydride_h {
+                                let h2o = mk_simple_graph("ox_h2o", &[(1, 8, 0, 2, 0, 0.0, 0.0)], &[]);
+                                comps.push(h2o);
+                                format!("{} + H₂O", oxide_lbl)
+                            } else {
+                                oxide_lbl.to_string()
+                            };
+                            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                            let smi: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
                             out.push(GraphRxnCandidate {
                                 kind: "thermal_oxidation".to_string(),
-                                label: format!("高温氧化燃烧（{} + O₂ → {}）", compute_summary(donor_g).formula, oxide_lbl),
+                                label: format!("高温氧化燃烧（{} + O₂ → {}）", compute_summary(donor_g).formula, display_lbl),
                                 reactant_indices: [i, j],
                                 catalyst_indices: Vec::new(),
                                 hazard_warning: if temp_k >= 520.0 {
                                     Some(format!(
-                                        "高温放热燃烧警告：{} K 下单质与氧气剧烈放热氧化生成 {}，存在明火、剧烈温升及刺激性/有毒气体逸出风险。",
+                                        "高温放热燃烧警告：{} K 下单质/氢化物与氧气剧烈放热氧化生成 {}，存在明火、剧烈温升及刺激性/有毒气体逸出风险。",
                                         temp_k.round() as i32,
-                                        oxide_lbl
+                                        display_lbl
                                     ))
                                 } else {
                                     None
                                 },
-                                product_graph: oxide_g.clone(),
-                                product_graphs: vec![oxide_g],
-                                product_formulas: vec![formula],
-                                product_smiles: vec![smi],
+                                product_graph: oxide_g,
+                                product_graphs: comps,
+                                product_formulas: formulas,
+                                product_smiles: smi,
                                 delta_g_kj_mol: Some(delta_g),
                                 delta_g_dagger_kj_mol: Some(barrier_kj),
                                 kinetic: Some(kin_verdict.to_string()),
@@ -1089,16 +1098,33 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             }
                         }
                     }
-                    // N4) Coinage/transition metal + HNO3 -> NO2 + H2O (ΔE° = 0.96 - E°(M) > 0)
+                    // N4) Coinage/transition/active metal + HNO3 -> M(NO3)n + NO2 + H2O (ΔE° = 0.96 - E°(M) > 0)
                     if is_nitric_acid_graph(acceptor_g) && e0_m < 0.90 && seen_keys.insert(format!("m_hno3:{}", mz)) {
+                        let m_ox_state: i8 = match mz {
+                            3 | 11 | 19 | 37 | 47 | 55 => 1,
+                            13 | 24 | 26 => 3,
+                            _ => 2,
+                        };
+                        let m_ion = mk_simple_graph("prod_m_ion", &[(1, mz, m_ox_state, 0, 0, 0.0, 0.0)], &[]);
+                        let no3 = mk_simple_graph(
+                            "prod_no3",
+                            &[(1, 7, 1, 0, 0, 0.0, 0.0), (2, 8, 0, 0, 0, -34.0, -20.0), (3, 8, -1, 0, 0, -34.0, 20.0), (4, 8, -1, 0, 0, 38.0, 0.0)],
+                            &[(1, 2, 2), (1, 3, 1), (1, 4, 1)],
+                        );
                         let no2 = mk_simple_graph("prod_no2", &[(1, 7, 1, 0, 1, 0.0, 0.0), (2, 8, 0, 0, 0, -34.0, 20.0), (3, 8, -1, 0, 0, 34.0, 20.0)], &[(1, 2, 2), (1, 3, 1)]);
                         let h2o = mk_simple_graph("prod_h2o", &[(1, 8, 0, 2, 0, 0.0, 0.0)], &[]);
-                        let comps = vec![no2.clone(), h2o];
+                        let comps = vec![m_ion, no3, no2.clone(), h2o];
                         let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
                         let smi: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                        let m_sym = element_by_num(mz).symbol;
+                        let salt_lbl = if m_ox_state == 1 {
+                            format!("{}NO₃", m_sym)
+                        } else {
+                            format!("{}(NO₃){}", m_sym, m_ox_state)
+                        };
                         out.push(GraphRxnCandidate {
                             kind: "metal_redox".to_string(),
-                            label: format!("硝酸氧化金属（{} + HNO₃ → 硝酸盐 + NO₂↑ + H₂O）", element_by_num(mz).symbol),
+                            label: format!("硝酸氧化金属（{} + HNO₃ → {} + NO₂↑ + H₂O）", m_sym, salt_lbl),
                             reactant_indices: [i, j],
                             catalyst_indices: Vec::new(),
                             hazard_warning: Some("有毒氮氧化物警告：硝酸氧化金属释放红棕色剧毒二氧化氮（NO₂↑），需在通风橱中操作。".to_string()),
@@ -1111,13 +1137,16 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             kinetic: Some("room_temp_feasible".to_string()),
                         });
                     }
-                    // N5) Metal + Cl2/Br2 at elevated temperature (T >= 380 K) -> Halide
+                    // N5) Metal + Cl2/Br2 at elevated temperature (T >= 380 K) -> Halide with group-accurate oxidation state
                     let is_hal2 = acceptor_g.atoms.len() == 2
                         && acceptor_g.atoms[0].atomic_num == acceptor_g.atoms[1].atomic_num
                         && matches!(acceptor_g.atoms[0].atomic_num, 17 | 35);
                     if is_hal2 && temp_k >= 380.0 && seen_keys.insert(format!("m_x2:{}:{}", mz, acceptor_g.atoms[0].atomic_num)) {
                         let hz = acceptor_g.atoms[0].atomic_num;
-                        let mx = if mz == 26 || mz == 13 {
+                        let mx = if matches!(mz, 3 | 11 | 19 | 37 | 47 | 55) {
+                            // Alkali metals & Ag strictly form +1 halides (e.g. AgBr, NaCl)
+                            mk_simple_graph("prod_mx", &[(1, mz, 1, 0, 0, -24.0, 0.0), (2, hz, -1, 0, 0, 24.0, 0.0)], &[])
+                        } else if matches!(mz, 13 | 24 | 26) {
                             mk_simple_graph("prod_mx3", &[(1, mz, 0, 0, 0, 0.0, 0.0), (2, hz, 0, 0, 0, 0.0, -44.0), (3, hz, 0, 0, 0, -40.0, 24.0), (4, hz, 0, 0, 0, 40.0, 24.0)], &[(1, 2, 1), (1, 3, 1), (1, 4, 1)])
                         } else {
                             mk_simple_graph("prod_mx2", &[(1, mz, 2, 0, 0, 0.0, 0.0), (2, hz, -1, 0, 0, -44.0, 0.0), (3, hz, -1, 0, 0, 44.0, 0.0)], &[])
@@ -1239,16 +1268,37 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     });
                 } else {
                     // Carbonyl C=O reduction by hydride donor (BH4-/AlH4-/AlH)
+                    // Chemoselectivity: mild borohydrides (B, e.g. NaBH4) do NOT reduce deactivated amides/ureas/carboxylates.
+                    let is_mild_borohydride = donor_g.atoms.iter().any(|a| a.atomic_num == 5)
+                        && !donor_g.atoms.iter().any(|a| a.atomic_num == 13);
                     let carbonyl = acceptor_g.bonds.iter().find(|b| {
                         b.order == 2 && {
                             let a1 = acceptor_g.atoms.iter().find(|a| a.id == b.from);
                             let a2 = acceptor_g.atoms.iter().find(|a| a.id == b.to);
-                            matches!(
-                                (a1, a2),
-                                (Some(u), Some(v))
-                                    if (u.atomic_num == 6 && v.atomic_num == 8)
-                                        || (u.atomic_num == 8 && v.atomic_num == 6)
-                            )
+                            let c_id = match (a1, a2) {
+                                (Some(u), Some(v)) if u.atomic_num == 6 && v.atomic_num == 8 => Some(u.id),
+                                (Some(u), Some(v)) if u.atomic_num == 8 && v.atomic_num == 6 => Some(v.id),
+                                _ => None,
+                            };
+                            if let Some(cid) = c_id {
+                                if is_mild_borohydride {
+                                    let bonded_n = acceptor_g.bonds.iter().any(|nb| {
+                                        if nb.from != cid && nb.to != cid { return false; }
+                                        let oid = if nb.from == cid { nb.to } else { nb.from };
+                                        acceptor_g.atoms.iter().any(|oa| oa.id == oid && oa.atomic_num == 7)
+                                    });
+                                    let bonded_o_neg = acceptor_g.bonds.iter().any(|nb| {
+                                        if nb.from != cid && nb.to != cid { return false; }
+                                        let oid = if nb.from == cid { nb.to } else { nb.from };
+                                        acceptor_g.atoms.iter().any(|oa| oa.id == oid && oa.atomic_num == 8 && oa.formal_charge < 0)
+                                    });
+                                    !bonded_n && !bonded_o_neg
+                                } else {
+                                    true
+                                }
+                            } else {
+                                false
+                            }
                         }
                     });
                     if let Some(cb) = carbonyl {
@@ -1279,6 +1329,212 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                 delta_g_kj_mol: Some(-95.0),
                                 delta_g_dagger_kj_mol: Some(52.0),
                                 kinetic: Some("room_temp_feasible".to_string()),
+                            });
+                        }
+                    }
+                }
+            }
+
+            // --- Sulfur + Alkyne Regime Operator (driven by L0 speciation.sulfur_regime) ---
+            if let Some(regime) = speciation.sulfur_regime.as_deref() {
+                if crate::speciation::is_elemental_sulfur_graph(donor_g)
+                    && acceptor_g.bonds.iter().any(|b| {
+                        if b.order != 3 {
+                            return false;
+                        }
+                        let a1 = acceptor_g.atoms.iter().find(|a| a.id == b.from);
+                        let a2 = acceptor_g.atoms.iter().find(|a| a.id == b.to);
+                        matches!((a1, a2), (Some(u), Some(v)) if u.atomic_num == 6 && v.atomic_num == 6)
+                    })
+                {
+                    let c_cnt = acceptor_g.atoms.iter().filter(|a| a.atomic_num == 6).count();
+                    let h_cnt: usize = acceptor_g
+                        .atoms
+                        .iter()
+                        .map(|a| (a.implicit_h as usize) + if a.atomic_num == 1 { 1 } else { 0 })
+                        .sum();
+                    if regime == "thermal_thiophene" && seen_keys.insert(format!("s_alkyne_thio:{}", j)) {
+                        // General 2 RC≡CR' + S -> substituted thiophene (validates stoichiometry via linear solver)
+                        let s_atom_g = mk_simple_graph("s_unit", &[(1, 16, 0, 0, 0, 0.0, 0.0)], &[]);
+                        let thiophene_g = if c_cnt == 2 && h_cnt == 2 {
+                            mk_simple_graph(
+                                "prod_thiophene",
+                                &[
+                                    (1, 16, 0, 0, 0, 0.0, 34.0),
+                                    (2, 6, 0, 1, 0, -36.0, 10.0),
+                                    (3, 6, 0, 1, 0, -22.0, -32.0),
+                                    (4, 6, 0, 1, 0, 22.0, -32.0),
+                                    (5, 6, 0, 1, 0, 36.0, 10.0),
+                                ],
+                                &[(1, 2, 1), (2, 3, 2), (3, 4, 1), (4, 5, 2), (5, 1, 1)],
+                            )
+                        } else {
+                            // General ring-dimerization of two copies of the alkyne across their first C≡C bond + S bridge
+                            let tb = acceptor_g.bonds.iter().find(|b| {
+                                b.order == 3
+                                    && acceptor_g.atoms.iter().any(|a| a.id == b.from && a.atomic_num == 6)
+                                    && acceptor_g.atoms.iter().any(|a| a.id == b.to && a.atomic_num == 6)
+                            });
+                            let Some(tb) = tb else {
+                                return;
+                            };
+                            let mut g = ChemGraph {
+                                id: "prod_sub_thiophene".to_string(),
+                                revision: 0,
+                                atoms: Vec::new(),
+                                bonds: Vec::new(),
+                                overlays: Default::default(),
+                                coordination: Default::default(),
+                                stereo: Default::default(),
+                            };
+                            let max_id = acceptor_g.atoms.iter().map(|a| a.id).max().unwrap_or(0) + 1;
+                            let mut next_bid = 1_u32;
+                            for a in &acceptor_g.atoms {
+                                let mut na = a.clone();
+                                na.pos_2d = [a.pos_2d[0] - 42.0, a.pos_2d[1]];
+                                g.atoms.push(na);
+                            }
+                            for b in &acceptor_g.bonds {
+                                let mut nb = b.clone();
+                                nb.id = next_bid;
+                                next_bid += 1;
+                                if b.id == tb.id {
+                                    nb.order = 2;
+                                }
+                                g.bonds.push(nb);
+                            }
+                            for a in &acceptor_g.atoms {
+                                let mut na = a.clone();
+                                na.id = a.id + max_id;
+                                na.pos_2d = [a.pos_2d[0] + 42.0, a.pos_2d[1]];
+                                g.atoms.push(na);
+                            }
+                            for b in &acceptor_g.bonds {
+                                let mut nb = b.clone();
+                                nb.id = next_bid;
+                                next_bid += 1;
+                                nb.from = b.from + max_id;
+                                nb.to = b.to + max_id;
+                                if b.id == tb.id {
+                                    nb.order = 2;
+                                }
+                                g.bonds.push(nb);
+                            }
+                            let s_id = max_id * 2 + 1;
+                            let mut s_node = AtomNode::new(s_id, 16, 0.0, 48.0);
+                            s_node.lone_pairs = 2;
+                            g.atoms.push(s_node);
+                            g.bonds.push(BondEdge { id: next_bid, from: tb.from, to: s_id, order: 1, stereo: BondStereo::None });
+                            next_bid += 1;
+                            g.bonds.push(BondEdge { id: next_bid, from: tb.to + max_id, to: s_id, order: 1, stereo: BondStereo::None });
+                            next_bid += 1;
+                            g.bonds.push(BondEdge { id: next_bid, from: tb.to, to: tb.from + max_id, order: 1, stereo: BondStereo::None });
+                            g.perceive_implicit_h_and_lone_pairs();
+                            refresh_l1_overlays(&mut g);
+                            g
+                        };
+                        let bal = crate::reaction_pipeline::solve_positive_stoich_balance(
+                            &[s_atom_g, acceptor_g.clone()],
+                            &[thiophene_g.clone()],
+                            8,
+                        );
+                        if bal.balanced {
+                            let formula = compute_summary(&thiophene_g).formula;
+                            let smi = to_canonical_smiles(&thiophene_g);
+                            out.push(GraphRxnCandidate {
+                                kind: "thermal_thiophene_cyclization".to_string(),
+                                label: format!("高温硫-炔烃环化（2 {} + S —[400–550°C]→ {}，噻吩类）", compute_summary(acceptor_g).formula, formula),
+                                reactant_indices: [i, j],
+                                catalyst_indices: Vec::new(),
+                                hazard_warning: Some("高温易燃警告：高温硫蒸气与乙炔/炔烃反应易放热积碳，需惰性气氛与控温。".to_string()),
+                                product_graph: thiophene_g.clone(),
+                                product_graphs: vec![thiophene_g],
+                                product_formulas: vec![formula],
+                                product_smiles: vec![smi],
+                                delta_g_kj_mol: Some(-98.0),
+                                delta_g_dagger_kj_mol: Some(152.0),
+                                kinetic: Some("requires_heating".to_string()),
+                            });
+                        }
+                    } else if regime == "thermal_pyrolysis" && c_cnt == 2 && h_cnt == 2 && seen_keys.insert("s_alkyne_pyrolysis".to_string()) {
+                        let s_atom_g = mk_simple_graph("s_unit", &[(1, 16, 0, 0, 0, 0.0, 0.0)], &[]);
+                        let cs2 = mk_simple_graph("prod_cs2", &[(1, 6, 0, 0, 0, 0.0, 0.0), (2, 16, 0, 2, 0, -44.0, 0.0), (3, 16, 0, 2, 0, 44.0, 0.0)], &[(1, 2, 2), (1, 3, 2)]);
+                        let h2s = mk_simple_graph("prod_h2s", &[(1, 16, 0, 2, 0, 0.0, 0.0)], &[]);
+                        let c_s = mk_simple_graph("prod_c_s", &[(1, 6, 0, 0, 0, 0.0, 0.0)], &[]);
+                        let bal = crate::reaction_pipeline::solve_positive_stoich_balance(
+                            &[s_atom_g, acceptor_g.clone()],
+                            &[cs2.clone(), h2s.clone(), c_s.clone()],
+                            8,
+                        );
+                        if bal.balanced {
+                            let comps = vec![cs2.clone(), h2s, c_s];
+                            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                            let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                            out.push(GraphRxnCandidate {
+                                kind: "thermal_pyrolysis".to_string(),
+                                label: "超高温硫-乙炔热裂解（C₂H₂ + 3 S —[>700°C]→ CS₂ + H₂S↑ + C↓）".to_string(),
+                                reactant_indices: [i, j],
+                                catalyst_indices: Vec::new(),
+                                hazard_warning: Some("极高危有毒易燃警告：产物 CS₂ 与 H₂S 均为剧毒易燃气体，须密闭通风尾气吸收。".to_string()),
+                                product_graph: cs2,
+                                product_graphs: comps,
+                                product_formulas: formulas,
+                                product_smiles: smiles_list,
+                                delta_g_kj_mol: Some(-112.0),
+                                delta_g_dagger_kj_mol: Some(195.0),
+                                kinetic: Some("requires_heating".to_string()),
+                            });
+                        }
+                    } else if regime == "superbase_trofimov" && c_cnt == 2 && h_cnt == 2 && seen_keys.insert("s_alkyne_trofimov".to_string()) {
+                        let s_atom_g = mk_simple_graph("s_unit", &[(1, 16, 0, 0, 0, 0.0, 0.0)], &[]);
+                        let koh = mk_simple_graph("r_koh", &[(1, 19, 1, 0, 0, -40.0, 0.0), (2, 8, -1, 1, 0, 40.0, 0.0)], &[]);
+                        let h2o = mk_simple_graph("r_h2o", &[(1, 8, 0, 2, 0, 0.0, 0.0)], &[]);
+                        let dvs = mk_simple_graph(
+                            "prod_dvs",
+                            &[
+                                (1, 6, 0, 2, 0, -72.0, -20.0),
+                                (2, 6, 0, 1, 0, -36.0, 0.0),
+                                (3, 16, 0, 2, 0, 0.0, -20.0),
+                                (4, 6, 0, 1, 0, 36.0, 0.0),
+                                (5, 6, 0, 2, 0, 72.0, -20.0),
+                            ],
+                            &[(1, 2, 2), (2, 3, 1), (3, 4, 1), (4, 5, 2)],
+                        );
+                        let k2s2o3 = mk_simple_graph(
+                            "prod_k2s2o3",
+                            &[
+                                (1, 16, 0, 0, 0, 0.0, 0.0),
+                                (2, 16, 0, 2, 0, 0.0, -44.0),
+                                (3, 8, 0, 2, 0, 42.0, 0.0),
+                                (4, 8, -1, 3, 0, -36.0, 28.0),
+                                (5, 8, -1, 3, 0, 36.0, 28.0),
+                                (6, 19, 1, 0, 0, -76.0, 28.0),
+                                (7, 19, 1, 0, 0, 76.0, 28.0),
+                            ],
+                            &[(1, 2, 2), (1, 3, 2), (1, 4, 1), (1, 5, 1)],
+                        );
+                        let bal = crate::reaction_pipeline::solve_positive_stoich_balance(
+                            &[s_atom_g, acceptor_g.clone(), koh, h2o],
+                            &[dvs.clone(), k2s2o3.clone()],
+                            8,
+                        );
+                        if bal.balanced {
+                            let comps = vec![dvs.clone(), k2s2o3];
+                            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                            let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                            out.push(GraphRxnCandidate {
+                                kind: "trofimov_vinylation".to_string(),
+                                label: "Trofimov 超碱乙烯基化（4 C₂H₂ + 4 S + 2 KOH + H₂O —[DMSO]→ 2 C=CSC=C + K₂S₂O₃）".to_string(),
+                                reactant_indices: [i, j],
+                                catalyst_indices: Vec::new(),
+                                hazard_warning: Some("强碱与易燃乙炔警告：需在无氧密闭耐压体系中控制乙炔分压与温度。".to_string()),
+                                product_graph: dvs,
+                                product_graphs: comps,
+                                product_formulas: formulas,
+                                product_smiles: smiles_list,
+                                delta_g_kj_mol: Some(-142.0),
+                                delta_g_dagger_kj_mol: Some(82.0),
+                                kinetic: Some("requires_heating".to_string()),
                             });
                         }
                     }

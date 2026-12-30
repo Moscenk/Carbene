@@ -207,6 +207,12 @@ pub fn generate_generic_graph_reactions_with_speciation(
             }
             let donor_g = &reactants[i];
             let acceptor_g = &reactants[j];
+            if speciation.inert_sulfur_blocked
+                && (crate::speciation::is_elemental_sulfur_graph(donor_g)
+                    || crate::speciation::is_elemental_sulfur_graph(acceptor_g))
+            {
+                continue;
+            }
             let donor_prof = &profiles[i];
             let acc_prof = &profiles[j];
             let acc_arom = &aromatic_sets[j];

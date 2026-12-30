@@ -1,6 +1,6 @@
 import { findSuperatomSpec } from '../editor2d/superatoms';
-import { analyzeGraphLocal, computeSummary } from './localKernel';
-import type { AtomNode, BondEdge, BondStereo, CanvasDocument, CanvasNode, ChemGraph } from './types';
+import { analyzeGraphLocal, computeSummary } from '../kernel/localKernel';
+import type { AtomNode, BondEdge, BondStereo, CanvasDocument, CanvasNode, ChemGraph } from '../kernel/types';
 
 function escapeXml(s: string): string {
   return s

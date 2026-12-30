@@ -21,14 +21,14 @@ import {
   exportPublicationSchemeSvg,
   generateExperimentalProcedure,
   type JournalStylePreset,
-} from '../kernel/publicationExport';
+} from '../services/publicationExport';
 import {
   generateElnMarkdown,
   generateElnPrintableHtml,
   generateElnStoichCsv,
 } from '../services/elnExport';
 import { generateMultistepElnMarkdown } from '../kernel/dagAndExport';
-import { exportCanvasToCdxml } from '../kernel/cdxmlCodec';
+import { exportCanvasToCdxml } from '../services/cdxmlCodec';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 async function svgToPngDataUrl(svgString: string, scale = 3, transparent = false): Promise<string> {
