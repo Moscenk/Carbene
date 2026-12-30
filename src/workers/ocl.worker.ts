@@ -906,6 +906,62 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         return m;
       };
 
+      // 精确解析 D_{(N/2)d} 皇冠/椅式构象（修复 S8/S6/Se8 等第 16 族饱和偶数同核环经 MMFF94s 歪斜问题）
+      const tryBuildSymmetricChalcogenCrown3D = (m: Molecule): Molecule | null => {
+        const nAtoms = m.getAllAtoms();
+        const nBonds = m.getAllBonds();
+        if (nAtoms < 6 || nAtoms > 12 || nAtoms % 2 !== 0 || nBonds !== nAtoms) return null;
+        m.ensureHelperArrays(Molecule.cHelperNeighbours);
+        const z0 = m.getAtomicNo(0);
+        if (![8, 16, 34, 52].includes(z0)) return null;
+        for (let i = 0; i < nAtoms; i++) {
+          if (m.getAtomicNo(i) !== z0) return null;
+          if (m.getConnAtoms(i) !== 2) return null;
+          if (m.getImplicitHydrogens(i) !== 0) return null;
+        }
+        for (let b = 0; b < nBonds; b++) {
+          if ((m.getBondOrder(b) || 1) !== 1) return null;
+        }
+        // Trace single cyclic ring order
+        const order: number[] = [0];
+        let prev = -1;
+        let cur = 0;
+        while (order.length < nAtoms) {
+          let next = -1;
+          const cnt = m.getConnAtoms(cur);
+          for (let k = 0; k < cnt; k++) {
+            const nb = m.getConnAtom(cur, k);
+            if (nb !== prev) {
+              next = nb;
+              break;
+            }
+          }
+          if (next < 0 || (next === 0 && order.length < nAtoms)) return null;
+          prev = cur;
+          cur = next;
+          order.push(cur);
+        }
+        const dBond = z0 === 16 ? 2.05 : idealBondLen(z0, z0, 1);
+        const thetaDeg = nAtoms === 6 ? 102.2 : nAtoms === 8 ? 107.9 : 108.0;
+        const theta = (thetaDeg * Math.PI) / 180;
+        const rad = (dBond * Math.sin(theta / 2)) / Math.sin((2 * Math.PI) / nAtoms);
+        const h = 0.5 * Math.sqrt(Math.max(0.04, dBond * dBond - 4 * rad * rad * Math.sin(Math.PI / nAtoms) ** 2));
+        for (let k = 0; k < nAtoms; k++) {
+          const atomIdx = order[k];
+          const phi = (k * 2 * Math.PI) / nAtoms;
+          m.setAtomX(atomIdx, Number((rad * Math.cos(phi)).toFixed(4)));
+          m.setAtomY(atomIdx, Number((rad * Math.sin(phi)).toFixed(4)));
+          m.setAtomZ(atomIdx, Number(((k % 2 === 0 ? h : -h)).toFixed(4)));
+        }
+        return m;
+      };
+
+      const crownMol = tryBuildSymmetricChalcogenCrown3D(mol);
+      if (crownMol) {
+        self.postMessage({ id, ok: true, result: crownMol.toMolfile() });
+        return;
+      }
+
       const { aromaticMacroAtomSets, macroDbTargets } = analyzeMacrocyclesFor3D(mol);
       if (aromaticMacroAtomSets.length > 0) {
         conf = buildPlanarAromaticMacrocycle3D(mol, aromaticMacroAtomSets, macroDbTargets);

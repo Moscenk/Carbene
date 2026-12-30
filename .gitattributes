@@ -5,6 +5,9 @@ public/** linguist-vendored=true
 docs/** linguist-documentation=true
 benchmarks/** linguist-documentation=true
 src/data/*.json linguist-generated=true
+src/data/*.ts linguist-generated=true
+tests/** linguist-detectable=false
+scripts/** linguist-detectable=false
 *.woff2 binary
 *.onnx binary
 *.wasm binary

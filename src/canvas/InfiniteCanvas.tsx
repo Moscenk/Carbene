@@ -4,6 +4,7 @@ import {
   AlignCenterHorizontal,
   ArrowRight,
   BookOpen,
+  Bug,
   CheckSquare,
   Copy,
   Crosshair,
@@ -72,6 +73,7 @@ import {
 } from '../kernel/mechanismStageBuilder';
 import { isReactionModelReady, predictPhyschemOffline, saveTextFile } from '../kernel/kernelBridge';
 import { resolveCardNames } from '../services/cardNaming';
+import { ReactionFeedbackBox } from '../ui/ReactionFeedbackBox';
 import { analyzeChemWorker, graphToSmilesWorker } from '../services/oclWorkerClient';
 import {
   formatDistinctCommonName,
@@ -330,6 +332,7 @@ export const InfiniteCanvas: React.FC = () => {
   const [showEnergyProfile, setShowEnergyProfile] = useState(false);
   const [showKineticsOde, setShowKineticsOde] = useState(false);
   const [showFmoDiagram, setShowFmoDiagram] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'move' | 'pan'>('select');
   type OctantDir = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
   const [moveHoverDir, setMoveHoverDir] = useState<OctantDir | null>(null);
@@ -2579,7 +2582,18 @@ export const InfiniteCanvas: React.FC = () => {
                   完整
                 </button>
               </div>
-              <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
+              <div className="flex flex-wrap items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
+                <button
+                  type="button"
+                  onClick={() => setFeedbackOpen((v) => !v)}
+                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 font-medium ${
+                    feedbackOpen ? 'cb-btn-accent-soft border' : 'cb-btn-crisp'
+                  }`}
+                  title="提交当前反应的全部信息与版本号，帮助我们快速定位计算错误"
+                >
+                  <Bug className="w-3 h-3 shrink-0 cb-text-danger" />
+                  算错了？一键反馈问题
+                </button>
                 <button
                   type="button"
                   onClick={handleExportReactionNote}
@@ -2634,6 +2648,23 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
       ) : (
         <>
+          {/* 一键反馈反应计算错误 */}
+          {feedbackOpen && (
+            <ReactionFeedbackBox
+              activeReportEdge={activeReportEdge}
+              lastSandboxReport={lastSandboxReport}
+              nodeMap={nodeMap}
+              sandboxConditions={sandboxConditions}
+              effectiveReportTitle={effectiveReportTitle}
+              effectiveReportSummary={effectiveReportSummary}
+              activeReportThermo={activeReportThermo}
+              reactionT5Ready={Boolean(reactionModelEnabled && isReactionModelReady(reactionModelStatus))}
+              graphEditOnnxReady={Boolean(graphEditModelStatus?.onnxReady)}
+              xtbReady={Boolean(capabilities?.xtb?.available)}
+              locale={nameDisplayLocale}
+              onClose={() => setFeedbackOpen(false)}
+            />
+          )}
           {/* 内联手动编辑表单（适用于自动推演与顺序连接） */}
           {isEditingReport && activeReportEdge && (
             <div className="rounded-lg bg-[var(--cb-surface-alt)] border border-[color:var(--cb-border)] p-2.5 space-y-2 text-[calc(0.6875rem*var(--cb-text-scale))]">

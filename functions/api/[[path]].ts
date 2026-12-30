@@ -2,6 +2,7 @@ interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   first<T = unknown>(): Promise<T | null>;
   all<T = unknown>(): Promise<{ results?: T[] }>;
+  run(): Promise<{ success?: boolean; meta?: { last_row_id?: number } }>;
 }
 
 interface D1Database {
@@ -10,6 +11,8 @@ interface D1Database {
 
 interface Env {
   DB: D1Database;
+  GITHUB_FEEDBACK_TOKEN?: string;
+  FEEDBACK_ADMIN_TOKEN?: string;
 }
 
 interface PagesContext {
@@ -57,8 +60,8 @@ const ALLOWED_MODEL_FILES = new Set<string>([
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Range',
+  'Access-Control-Allow-Methods': 'GET, POST, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Range, Authorization',
   'Cross-Origin-Resource-Policy': 'cross-origin',
 };
 
@@ -318,6 +321,185 @@ async function handleModelProxy(context: PagesContext, filename: string): Promis
   return resp;
 }
 
+async function sha256HexPrefix(input: string, len = 16): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const arr = Array.from(new Uint8Array(digest));
+  return arr
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, len);
+}
+
+function noStoreJson(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+async function ensureFeedbackTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS reaction_feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        app_version TEXT NOT NULL,
+        platform TEXT,
+        locale TEXT,
+        reaction_title TEXT,
+        equation TEXT,
+        user_note TEXT,
+        report_markdown TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        github_issue_url TEXT,
+        client_fingerprint TEXT
+      )`
+    )
+    .run();
+}
+
+async function handleSubmitFeedback(request: Request, env: Env): Promise<Response> {
+  const rawBody = await request.text();
+  if (rawBody.length === 0) {
+    return noStoreJson({ ok: false, error: 'Empty request body' }, 400);
+  }
+  if (rawBody.length > 32768) {
+    return noStoreJson({ ok: false, error: 'Feedback payload exceeds 32 KB limit' }, 413);
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    const val = JSON.parse(rawBody);
+    if (!val || typeof val !== 'object' || Array.isArray(val)) {
+      return noStoreJson({ ok: false, error: 'Invalid JSON object' }, 400);
+    }
+    parsed = val as Record<string, unknown>;
+  } catch {
+    return noStoreJson({ ok: false, error: 'Malformed JSON body' }, 400);
+  }
+
+  const appVersion = String(parsed.appVersion ?? '').trim().slice(0, 64);
+  const reportMarkdown = String(parsed.reportMarkdown ?? '').trim().slice(0, 20000);
+  if (!appVersion || !reportMarkdown) {
+    return noStoreJson({ ok: false, error: 'Missing required appVersion or reportMarkdown' }, 400);
+  }
+
+  const platform = String(parsed.platform ?? '').trim().slice(0, 128);
+  const locale = String(parsed.locale ?? '').trim().slice(0, 16);
+  const reactionTitle = String(parsed.reactionTitle ?? '').trim().slice(0, 240);
+  const equation = String(parsed.equation ?? '').trim().slice(0, 320);
+  const userNote = String(parsed.userNote ?? '').trim().slice(0, 4000);
+  const payloadJson =
+    typeof parsed.payload === 'object' && parsed.payload !== null
+      ? JSON.stringify(parsed.payload).slice(0, 24000)
+      : '{}';
+
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const ua = request.headers.get('user-agent') || '';
+  const fingerprint = await sha256HexPrefix(`${ip}|${ua}`, 16);
+
+  await ensureFeedbackTable(env.DB);
+
+  const recentRow = await env.DB.prepare(
+    `SELECT COUNT(*) AS cnt FROM reaction_feedback WHERE client_fingerprint = ? AND created_at >= datetime('now', '-1 hour')`
+  )
+    .bind(fingerprint)
+    .first<{ cnt?: number }>();
+  if (Number(recentRow?.cnt ?? 0) >= 15) {
+    return noStoreJson({ ok: false, error: 'Rate limit exceeded (max 15 reports/hour)' }, 429);
+  }
+
+  const createdAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const insertRes = await env.DB.prepare(
+    `INSERT INTO reaction_feedback (
+      created_at, app_version, platform, locale, reaction_title, equation,
+      user_note, report_markdown, payload_json, github_issue_url, client_fingerprint
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      createdAt,
+      appVersion,
+      platform,
+      locale,
+      reactionTitle,
+      equation,
+      userNote,
+      reportMarkdown,
+      payloadJson,
+      null,
+      fingerprint
+    )
+    .run();
+
+  const feedbackId = Number(insertRes?.meta?.last_row_id ?? 0);
+  let issueUrl: string | null = null;
+
+  const ghToken = (env.GITHUB_FEEDBACK_TOKEN || '').trim();
+  if (ghToken) {
+    try {
+      const issueTitle = `[Reaction Bug] ${reactionTitle || equation || 'Untitled'} (${appVersion})`.slice(0, 220);
+      const ghResp = await fetch('https://api.github.com/repos/Moscenk/Carbene/issues', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${ghToken}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'Carbene-Feedback-Bot/1.0',
+        },
+        body: JSON.stringify({
+          title: issueTitle,
+          body: reportMarkdown,
+          labels: ['reaction-bug', 'user-feedback'],
+        }),
+      });
+      if (ghResp.status === 201) {
+        const ghJson = (await ghResp.json()) as { html_url?: string };
+        if (ghJson.html_url) {
+          issueUrl = ghJson.html_url;
+          if (feedbackId > 0) {
+            await env.DB.prepare(`UPDATE reaction_feedback SET github_issue_url = ? WHERE id = ?`)
+              .bind(issueUrl, feedbackId)
+              .run();
+          }
+        }
+      }
+    } catch {
+      // D1 already persisted the feedback safely; ignore GitHub forwarding failure.
+    }
+  }
+
+  return noStoreJson({
+    ok: true,
+    id: feedbackId,
+    storage: issueUrl ? 'd1+github' : 'd1',
+    issueUrl,
+  });
+}
+
+async function handleListFeedback(request: Request, url: URL, env: Env): Promise<Response> {
+  const adminToken = (env.FEEDBACK_ADMIN_TOKEN || '').trim();
+  const auth = request.headers.get('authorization') || '';
+  if (!adminToken || auth !== `Bearer ${adminToken}`) {
+    return noStoreJson({ ok: false, error: 'Forbidden' }, 403);
+  }
+  await ensureFeedbackTable(env.DB);
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 100);
+  const res = await env.DB.prepare(
+    `SELECT id, created_at, app_version, platform, locale, reaction_title, equation, user_note, github_issue_url, report_markdown
+     FROM reaction_feedback
+     ORDER BY id DESC
+     LIMIT ?`
+  )
+    .bind(limit)
+    .all();
+  return noStoreJson({ ok: true, items: res.results || [] });
+}
+
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   if (request.method === 'OPTIONS') {
@@ -328,7 +510,19 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   const path = url.pathname;
 
   if (path === '/api/health' || path === '/api' || path === '/api/') {
-    return jsonResponse({ ok: true, service: 'carbene-pages-api', version: '0.9.9' }, 200, 60);
+    return jsonResponse({ ok: true, service: 'carbene-pages-api', version: '1.6.2' }, 200, 60);
+  }
+  if (path === '/api/feedback') {
+    try {
+      if (request.method === 'POST') return await handleSubmitFeedback(request, env);
+      if (request.method === 'GET') return await handleListFeedback(request, url, env);
+      return noStoreJson({ ok: false, error: 'Method not allowed' }, 405);
+    } catch (err) {
+      return noStoreJson(
+        { ok: false, error: err instanceof Error ? err.message : String(err) },
+        500
+      );
+    }
   }
   if (path === '/api/substances/stats') {
     return handleStats();

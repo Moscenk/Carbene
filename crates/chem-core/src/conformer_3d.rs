@@ -288,18 +288,39 @@ fn build_force_field_terms(
                 }
             }
         } else if !j_sp2 && !k_sp2 {
-            // sp3-sp3 单键：3 重交错势 E = 0.5 * V * (1 + cos(3*phi))，最低点在 ±60°, 180°
-            let barrier = 1.6 * norm;
-            for &(i, l) in &pairs {
-                torsion_terms.push(TorsionTerm {
-                    i,
-                    j,
-                    k,
-                    l,
-                    barrier,
-                    period: 3.0,
-                    sign: 1.0,
-                });
+            // 二价第 16 族（O/S/Se/Te）单键受孤对电子排斥主导（UFF 2 重扭转势，最低点 ±90°，精确对应 S8 皇冠形 D4d 与 H2O2）
+            let is_chalcogen_pair = matches!(atomic_nums[j], 8 | 16 | 34 | 52)
+                && matches!(atomic_nums[k], 8 | 16 | 34 | 52)
+                && nbs_j.len() == 2
+                && nbs_k.len() == 2;
+            if is_chalcogen_pair {
+                let v = if atomic_nums[j] == 8 && atomic_nums[k] == 8 { 2.0 } else { 6.8 };
+                let barrier = v * norm;
+                for &(i, l) in &pairs {
+                    torsion_terms.push(TorsionTerm {
+                        i,
+                        j,
+                        k,
+                        l,
+                        barrier,
+                        period: 2.0,
+                        sign: 1.0, // 1 + cos(2*phi) 最低点 phi = ±90°
+                    });
+                }
+            } else {
+                // sp3-sp3 单键：3 重交错势 E = 0.5 * V * (1 + cos(3*phi))，最低点在 ±60°, 180°
+                let barrier = 1.6 * norm;
+                for &(i, l) in &pairs {
+                    torsion_terms.push(TorsionTerm {
+                        i,
+                        j,
+                        k,
+                        l,
+                        barrier,
+                        period: 3.0,
+                        sign: 1.0,
+                    });
+                }
             }
         } else if j_sp2 && k_sp2 {
             // 共轭 sp2-sp2 单键（如 1,3-丁二烯、酰胺、联苯）：温和 2 重共面势
@@ -474,20 +495,97 @@ pub fn generate_3d_conformer(graph: &mut ChemGraph, max_iters: usize) -> Conform
     let seed_2d = normalized_2d_seed_angstrom(graph);
     let terms = build_force_field_terms(graph, &topo, &rings, Some(&seed_2d));
 
+    // 对饱和偶数单环（尤其 S6/S8/Se8 皇冠形与环己烷椅式）生成解析 D_{(N/2)d} 初始构象，避免局部极小歪斜
+    let mut crown_seed: Option<Vec<[f64; 3]>> = None;
+    if rings.rings.len() == 1 {
+        let r = &rings.rings[0];
+        let rn = r.len();
+        let all_sp3_single = rn >= 6
+            && rn % 2 == 0
+            && !rings.ring_is_aromatic[0]
+            && r.iter().all(|&u| topo.max_bond_order[u] == 1 && topo.neighbors(u).len() == 2);
+        if all_sp3_single && rn == n {
+            // 沿拓扑邻接重走严格环序，不依赖底层环枚举顺序
+            let mut order: Vec<usize> = Vec::with_capacity(rn);
+            let mut prev = usize::MAX;
+            let mut cur = r[0];
+            order.push(cur);
+            while order.len() < rn {
+                let next_opt = topo
+                    .neighbors(cur)
+                    .iter()
+                    .map(|e| e.to)
+                    .find(|&nb| nb != prev && r.contains(&nb));
+                let Some(next) = next_opt else { break };
+                prev = cur;
+                cur = next;
+                if cur == order[0] {
+                    break;
+                }
+                order.push(cur);
+            }
+            if order.len() == rn {
+                let z_first = graph.atoms[order[0]].atomic_num;
+                let homo_chalcogen = matches!(z_first, 8 | 16 | 34 | 52)
+                    && order.iter().all(|&u| graph.atoms[u].atomic_num == z_first);
+                let d_avg = if homo_chalcogen && z_first == 16 {
+                    2.05
+                } else {
+                    (0..rn)
+                        .map(|k| {
+                            ideal_bond_length(
+                                graph.atoms[order[k]].atomic_num,
+                                graph.atoms[order[(k + 1) % rn]].atomic_num,
+                                1,
+                                false,
+                            )
+                        })
+                        .sum::<f64>()
+                        / (rn as f64)
+                };
+                let theta = if homo_chalcogen {
+                    match rn {
+                        6 => 102.2_f64.to_radians(),
+                        8 => 107.9_f64.to_radians(),
+                        _ => 108.0_f64.to_radians(),
+                    }
+                } else {
+                    109.47_f64.to_radians()
+                };
+                let sin_half = (theta * 0.5).sin();
+                let sin_step2 = (2.0 * PI / (rn as f64)).sin().max(1e-4);
+                let sin_step1 = (PI / (rn as f64)).sin();
+                let rad = (d_avg * sin_half / sin_step2).max(0.5);
+                let h = 0.5 * (d_avg * d_avg - 4.0 * rad * rad * sin_step1 * sin_step1).max(0.04).sqrt();
+                let mut seeded = vec![[0.0; 3]; n];
+                for (k, &atom_idx) in order.iter().enumerate() {
+                    let phi = (k as f64) * 2.0 * PI / (rn as f64);
+                    let z = if k % 2 == 0 { h } else { -h };
+                    seeded[atom_idx] = [rad * phi.cos(), rad * phi.sin(), z];
+                }
+                crown_seed = Some(seeded);
+            }
+        }
+    }
+
     let mut pos: Vec<[f64; 3]> = Vec::with_capacity(n);
-    for (i, atom) in graph.atoms.iter().enumerate() {
-        if let Some(p3) = atom.pos_3d {
-            pos.push(p3);
-        } else {
-            let is_planar = rings.atom_is_aromatic[i] || topo.max_bond_order[i] >= 2;
-            let z = if is_planar {
-                0.0
+    if let Some(seeded) = crown_seed {
+        pos = seeded;
+    } else {
+        for (i, atom) in graph.atoms.iter().enumerate() {
+            if let Some(p3) = atom.pos_3d {
+                pos.push(p3);
             } else {
-                let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
-                sign * 0.45 * ((i % 3 + 1) as f64 * 0.4)
-            };
-            let s2 = seed_2d.get(i).copied().unwrap_or(atom.pos_2d);
-            pos.push([s2[0], s2[1], z]);
+                let is_planar = rings.atom_is_aromatic[i] || topo.max_bond_order[i] >= 2;
+                let z = if is_planar {
+                    0.0
+                } else {
+                    let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+                    sign * 0.45 * ((i % 3 + 1) as f64 * 0.4)
+                };
+                let s2 = seed_2d.get(i).copied().unwrap_or(atom.pos_2d);
+                pos.push([s2[0], s2[1], z]);
+            }
         }
     }
 
@@ -1188,6 +1286,13 @@ fn ideal_angle_rad(
     if is_arom || max_order == 2 {
         return 120.0_f64.to_radians();
     }
+    if matches!(z, 16 | 34 | 52) && deg == 2 && lone_pairs >= 2 && smallest_ring >= 6 {
+        return match smallest_ring {
+            6 => 102.2_f64.to_radians(),
+            8 => 107.9_f64.to_radians(),
+            _ => 106.0_f64.to_radians(),
+        };
+    }
     match z {
         8 | 16 => 104.5_f64.to_radians(),
         7 => 107.0_f64.to_radians(),
@@ -1306,5 +1411,66 @@ mod tests {
             if dot > 0.0 { n_cis += 1; } else { n_trans += 1; }
         }
         assert_eq!((n_cis, n_trans), (3, 6), "Expected 3Z + 6E in [18]annulene, got ({n_cis}, {n_trans})");
+    }
+
+    #[test]
+    fn test_s8_crown_d4d_symmetry() {
+        let mut g = parse_smiles("S1SSSSSSS1", "s8").unwrap();
+        generate_2d_coords(&mut g);
+        let rep = generate_3d_conformer(&mut g, 200);
+        assert_eq!(rep.atom_count, 8);
+        let topo = MolTopology::from_graph(&g);
+
+        // Walk cyclic order
+        let mut order: Vec<usize> = vec![0];
+        let mut prev = usize::MAX;
+        let mut cur = 0usize;
+        while order.len() < 8 {
+            let next = topo.neighbors(cur).iter().map(|e| e.to).find(|&nb| nb != prev).unwrap();
+            prev = cur;
+            cur = next;
+            order.push(cur);
+        }
+        let coords: Vec<[f64; 3]> = order.iter().map(|&i| g.atoms[i].pos_3d.unwrap()).collect();
+
+        // Check S-S bond lengths
+        let mut lens: Vec<f64> = Vec::new();
+        for k in 0..8 {
+            let a = coords[k];
+            let b = coords[(k + 1) % 8];
+            let d = ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+            lens.push(d);
+        }
+        let l_min = lens.iter().copied().fold(f64::INFINITY, f64::min);
+        let l_max = lens.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!(l_min >= 2.04 && l_max <= 2.13, "S-S bond lengths out of range: {l_min}..{l_max}");
+        assert!(l_max - l_min < 0.02, "S-S bond lengths asymmetric: spread={}", l_max - l_min);
+
+        // Check S-S-S bond angles
+        let mut angs: Vec<f64> = Vec::new();
+        for k in 0..8 {
+            let p_prev = coords[(k + 7) % 8];
+            let p_cur = coords[k];
+            let p_next = coords[(k + 1) % 8];
+            let v1 = [p_prev[0] - p_cur[0], p_prev[1] - p_cur[1], p_prev[2] - p_cur[2]];
+            let v2 = [p_next[0] - p_cur[0], p_next[1] - p_cur[1], p_next[2] - p_cur[2]];
+            let n1 = (v1[0]*v1[0] + v1[1]*v1[1] + v1[2]*v1[2]).sqrt();
+            let n2 = (v2[0]*v2[0] + v2[1]*v2[1] + v2[2]*v2[2]).sqrt();
+            let cos_t = ((v1[0]*v2[0] + v1[1]*v2[1] + v1[2]*v2[2]) / (n1 * n2)).clamp(-1.0, 1.0);
+            angs.push(cos_t.acos().to_degrees());
+        }
+        let a_min = angs.iter().copied().fold(f64::INFINITY, f64::min);
+        let a_max = angs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!(a_min >= 105.0 && a_max <= 111.0, "S-S-S angles out of range: {a_min}..{a_max}");
+        assert!(a_max - a_min < 1.5, "S-S-S angles asymmetric: spread={}", a_max - a_min);
+
+        // Check exact D4d alternating crown z symmetry
+        let z_abs: Vec<f64> = coords.iter().map(|c| c[2].abs()).collect();
+        let z_min = z_abs.iter().copied().fold(f64::INFINITY, f64::min);
+        let z_max = z_abs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!(z_max - z_min < 0.02, "S8 z heights asymmetric: {z_min}..{z_max}");
+        for k in 0..8 {
+            assert!(coords[k][2] * coords[(k + 1) % 8][2] < 0.0, "S8 z must alternate sign around crown");
+        }
     }
 }

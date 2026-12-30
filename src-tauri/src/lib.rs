@@ -244,6 +244,7 @@ pub fn run() {
             commands::open_data_dir,
             commands::set_network_proxy,
             commands::get_network_proxy,
+            commands::submit_reaction_feedback,
             commands::force_close_main_window,
         ])
         .run(tauri::generate_context!())

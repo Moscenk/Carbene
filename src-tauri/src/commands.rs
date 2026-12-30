@@ -1223,6 +1223,33 @@ pub fn get_network_proxy() -> crate::sidecar_onnx_suite::NetworkProxyStatus {
 }
 
 #[tauri::command]
+pub async fn submit_reaction_feedback(payload_json: String) -> Result<String, String> {
+    if payload_json.len() > 32768 {
+        return Err("反馈内容超过 32 KB 上限".to_string());
+    }
+    let client = crate::sidecar_onnx_suite::apply_network_proxy(
+        reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)),
+    )
+    .build()
+    .map_err(|e| format!("创建网络客户端失败：{e}"))?;
+    let resp = client
+        .post("https://carbene.pages.dev/api/feedback")
+        .header("Content-Type", "application/json")
+        .header("User-Agent", "Carbene-Desktop")
+        .body(payload_json)
+        .send()
+        .await
+        .map_err(|e| format!("网络提交失败：{e}"))?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if status.is_success() {
+        Ok(text)
+    } else {
+        Err(format!("服务端返回 HTTP {}: {}", status.as_u16(), text.chars().take(240).collect::<String>()))
+    }
+}
+
+#[tauri::command]
 pub fn chem_generate_graph_reactions(
     req: chem_core::GraphRxnRequest,
 ) -> Vec<chem_core::GraphRxnCandidate> {
