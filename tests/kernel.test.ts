@@ -14210,8 +14210,8 @@ async function runAsyncArchitectureTests() {
       [mkN('pir', '食人鱼洗液', 'O=S(=O)(O)O.OO.O'), mkN('ac', '丙酮', 'CC(=O)C')],
       { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'water', tempK: 298.15 }
     );
-    if (pirRes.matched || !pirRes.safetyWarning) {
-      throw new Error('Piranha + acetone must trigger explosion veto warning');
+    if (!pirRes.matched || pirRes.stage1Blocked || !pirRes.safetyWarning || !pirRes.newNodes.some((n) => computeSummary(n.graph).formula === 'CO2')) {
+      throw new Error(`Piranha + acetone must deduce CO2/H2O non-blockingly with safetyWarning, got matched=${pirRes.matched} blocked=${pirRes.stage1Blocked}`);
     }
     const slRes = deduceUniverseSandboxReaction(
       [mkN('sl', '碱石灰', '[Ca+2].[O-2].[Na+].[OH-]'), mkN('co2', '二氧化碳', 'O=C=O')],
@@ -16007,6 +16007,42 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #234：SarasaUiSC 实测字宽度量 + Π₁₆¹⁸ 杂原子与孤对电子裁切避让',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #235：高危反应只警告不拦截（食人鱼+乙醚/王水分解）+ 强氧化酸混液禁推 DCM =====
+  try {
+    const { recommendOptimalSolvent } = await import('../src/kernel/propertyReactivityEngine');
+    const mkP = (id: string, title: string, smi: string) => ({ id, title, x: 0, y: 0, graph: parseSmilesV08(smi) });
+    const pir = mkP('pir', '食人鱼洗液', 'O=S(=O)(O)O.OO.O');
+    const ether = mkP('eth', '乙醚', 'CCOCC');
+    const peRes = deduceUniverseSandboxReaction([pir, ether], { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'dcm', tempK: 298.15 });
+    const peFormulas = peRes.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!peRes.matched || peRes.stage1Blocked || !peRes.safetyWarning || !peFormulas.includes('CO2') || !peFormulas.includes('H2O') || !peFormulas.includes('H2O4S')) {
+      throw new Error(`Piranha + ether must deduce CO2/H2O/H2SO4 non-blockingly, got matched=${peRes.matched} blocked=${peRes.stage1Blocked} formulas=${peFormulas.join(',')}`);
+    }
+    if (peRes.newEdges[0]?.reactantCoeffs?.join(',') !== '1,12' || peRes.newEdges[0]?.productCoeffs?.join(',') !== '4,29,12') {
+      throw new Error(`Piranha + ether stoichiometry mismatch: rc=${peRes.newEdges[0]?.reactantCoeffs} pc=${peRes.newEdges[0]?.productCoeffs}`);
+    }
+    const rec = recommendOptimalSolvent([pir, ether], 298.15);
+    if (rec.solvent === 'dcm' || rec.solvent !== 'neat' || !rec.avoidSolvents.includes('dcm')) {
+      throw new Error(`Piranha + ether must NOT recommend DCM, got solvent=${rec.solvent} avoid=${rec.avoidSolvents.join(',')}`);
+    }
+    const arSingle = deduceUniverseSandboxReaction([mkP('ar1', '王水', 'O=[N+]([O-])O.Cl.Cl.Cl.O')], { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'water', tempK: 298.15 });
+    const arF = arSingle.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!arSingle.matched || arSingle.stage1Blocked || !arSingle.safetyWarning || !arF.includes('ClNO') || !arF.includes('Cl2') || !arF.includes('H2O')) {
+      throw new Error(`Aqua regia single-component must deduce ClNO/Cl2/H2O non-blockingly, got matched=${arSingle.matched} blocked=${arSingle.stage1Blocked} formulas=${arF.join(',')}`);
+    }
+    results.push({
+      name: '回归测试 #235：高危反应只警告不拦截（食人鱼+乙醚/王水分解）+ 强氧化酸混液禁推 DCM',
+      ok: true,
+      detail: `piranha+ether=1,12->4,29,12 | solvent=${rec.solvent}(avoidDCM) | aquaRegia=${arF.join('+')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #235：高危反应只警告不拦截（食人鱼+乙醚/王水分解）+ 强氧化酸混液禁推 DCM',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

@@ -2217,7 +2217,8 @@ export function recommendOptimalSolvent(
   const hasHydride = profiles.some((p) => p.isStrongHydride);
   const hasGrignard = profiles.some((p) => p.isGrignardReagent);
   const hasHalide = profiles.some((p) => p.waterSensitiveHalide);
-  const hasStrongOxidant = profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
+  const hasPeroxideBond = nodes.some((n) => n.graph.bonds.some((b) => b.order === 1 && n.graph.atoms.some((a) => a.id === b.from && a.atomic_num === 8) && n.graph.atoms.some((a) => a.id === b.to && a.atomic_num === 8)));
+  const hasStrongOxidant = hasPeroxideBond || profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
   const hasDioxygen = profiles.some((p) => p.isDioxygen || p.formula === 'O2');
   const hasOzone = profiles.some((p) => p.formula === 'O3');
   const hasOrganoAlHydrideOnly =
@@ -2235,6 +2236,7 @@ export function recommendOptimalSolvent(
   const hasAzide = profiles.some((p) => p.isAzide);
   const hasCyanideOrSulfide = profiles.some((p) => p.isCyanideOrSulfide);
   const hasStrongAcid = profiles.some((p) => p.isStrongAcid);
+  const hasAqueousMineralOxidizer = nodes.some((n) => /食人鱼|piranha|王水|aqua\s*regia|硝化混酸/i.test(n.title)) || (hasStrongAcid && hasPeroxideBond);
   // 用统一的分子图路易斯酸/亲电指数识别强亲电体系：推荐溶剂必须避开亲核/可配位溶剂
   const hasStrongElectrophile = nodes.some((n, idx) => computeLewisElectrophileConflictScore(n, profiles[idx]).score >= 0.78);
   const hasOrganicSubstrate = profiles.some((p) => p.isOrganicSubstrate);
@@ -2275,6 +2277,7 @@ export function recommendOptimalSolvent(
     avoidSet.add('dmso');
     avoidSet.add('dmf');
     avoidSet.add('toluene');
+    if (hasStrongOxidant && hasStrongAcid) { avoidSet.add('dcm'); avoidSet.add('ccl4'); }
     if (hasDioxygen || hasOzone) {
       safetyWarnings.push('含氧气/臭氧体系严禁使用甲苯、THF、醇类或 DMSO/DMF 等易燃/易过氧化有机溶剂');
     }
@@ -2347,7 +2350,10 @@ export function recommendOptimalSolvent(
     };
   };
 
-  // --- Stage 0: 无需溶剂（固相热分解 / 干法固-固催化 / 气相 / 严禁同锅）识别 ---
+  // --- Stage 0: 无需溶剂（强氧化酸混液 / 固相热分解 / 干法固-固催化 / 气相 / 严禁同锅）识别 ---
+  if (hasAqueousMineralOxidizer) {
+    return makeRec('neat', '无溶剂（试剂自身酸/水相）', '强氧化性无机酸/过氧化物混液（如食人鱼洗液、王水、混酸）严禁加入二氯甲烷等任何有机溶剂，直接按自身酸/水相推演', ['dcm', 'ccl4', 'toluene', 'anhydrous_thf', 'protic_alcohol', 'dmso', 'dmf', 'acetonitrile', 'liquid_nh3'], ['water']);
+  }
   if (hasStrongOxidant && hasHydride) {
     return makeRec(
       'neat',

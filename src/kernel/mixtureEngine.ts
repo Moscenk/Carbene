@@ -186,12 +186,7 @@ export function evaluateSynergisticMixtureReaction(
       noG.atoms[0].radical_electrons = 1;
       const h2oG = mkG('mix-h2o-ar', [[1, 8, 0, 2, 2, 0, 0]], []);
       return {
-        matched: true,
-        stage2Resolved: true,
-        funnelStage: 'Stage 2B',
-        reactionClass: 'inorganic_redox_fast',
-        deltaGKjMol: isAu ? -148.0 : -162.0,
-        deltaGDaggerKjMol: isAu ? 48.0 : 58.0,
+        matched: true, stage2Resolved: true, funnelStage: 'Stage 2B', reactionClass: 'inorganic_redox_fast', deltaGKjMol: isAu ? -148.0 : -162.0, deltaGDaggerKjMol: isAu ? 48.0 : 58.0,
         title: isAu ? '王水协同溶解金（Au + HNO₃ + 4 HCl → HAuCl₄ + NO↑ + 2 H₂O）' : '王水协同溶解铂（Pt + HNO₃ + 6 HCl → H₂PtCl₆ + ...）',
         summary: `硝酸负责氧化、浓盐酸提供高浓度 Cl⁻ 配体将氧化电位大幅拉低，二者协同溶解惰性贵金属 ${isAu ? 'Au' : 'Pt'}${noteSuffix}。`,
         safetyWarning: '剧毒酸雾与强放气警告：反应持续释放剧毒 NO/NO₂ 与 Cl₂/NOCl 气体，必须在通风橱内操作且严禁密封！',
@@ -201,26 +196,21 @@ export function evaluateSynergisticMixtureReaction(
           { tempKey: 'ar_no', title: '一氧化氮 (NO)', graph: noG, spinLabel: '副产物 · 气体', notes: '硝酸还原气体' },
           { tempKey: 'ar_h2o', title: '水 (H₂O)', graph: h2oG, spinLabel: '副产物', notes: '氧化还原副产物' },
         ],
-        newEdges: [{
-          reactantRefs: [`existing:${noble.id}`, `existing:${aquaNode.id}`],
-          productRefs: ['new:ar_complex', 'new:ar_no', 'new:ar_h2o'],
-          reagentsText: '王水协同氧化配位',
-          stepLabel: isAu ? '王水溶金' : '王水溶铂',
-          yieldPercent: 95,
-          arrowKind: 'forward',
-        }],
+        newEdges: [{ reactantRefs: [`existing:${noble.id}`, `existing:${aquaNode.id}`], productRefs: ['new:ar_complex', 'new:ar_no', 'new:ar_h2o'], reagentsText: '王水协同氧化配位', stepLabel: isAu ? '王水溶金' : '王水溶铂', yieldPercent: 95, arrowKind: 'forward' }],
       };
     }
     if (rawNodes.length === 1) {
+      const rWater = rawNodes[0].graph.atoms.filter((a) => a.atomic_num === 8 && (a.formal_charge || 0) === 0 && (a.implicit_h || 0) === 2 && !rawNodes[0].graph.bonds.some((b) => b.from === a.id || b.to === a.id)).length;
+      const noclG = mkG('ar-nocl', [[1, 8, 0, 2, 0, -48, 0], [2, 7, 0, 1, 0, 0, 0], [3, 17, 0, 3, 0, 48, 0]], [[1, 1, 2, 2], [2, 2, 3, 1]]);
+      const cl2G = mkG('ar-cl2', [[1, 17, 0, 3, 0, -28, 0], [2, 17, 0, 3, 0, 28, 0]], [[1, 1, 2, 1]]);
+      const h2oG = mkG('ar-h2o-d', [[1, 8, 0, 2, 2, 0, 0]], []);
       return {
-        matched: false,
-        title: '王水自发分解风险（HNO₃ + 3 HCl → NOCl↑ + Cl₂↑ + 2 H₂O）',
-        summary: '王水现配现用，静置时会持续分解释放亚硝酰氯（NOCl）与氯气（Cl₂）；严禁密闭储存以防超压炸瓶。',
-        safetyWarning: '高危：持续产气炸瓶与剧毒气体泄漏风险，请置于通风橱敞口/泄压容器内。',
-        conditionsUsed: cond,
-        stage1Blocked: true,
-        newNodes: [],
-        newEdges: [],
+        matched: true, stage2Resolved: true, funnelStage: 'Stage 2B', reactionClass: 'inorganic_redox_fast', deltaGKjMol: -42.0, deltaGDaggerKjMol: 58.0,
+        title: '王水自发分解（HNO₃ + 3 HCl → NOCl↑ + Cl₂↑ + 2 H₂O）',
+        summary: '王水须现配现用，静置时会持续分解释放亚硝酰氯（NOCl）与氯气（Cl₂）；严禁密闭储存以防超压炸瓶。',
+        safetyWarning: '高危：持续产气炸瓶与剧毒气体泄漏风险，请置于通风橱敞口/泄压容器内。', conditionsUsed: cond,
+        newNodes: [{ tempKey: 'ar_nocl', title: '亚硝酰氯', graph: noclG, spinLabel: '副产物 · 气体', notes: '王水自发分解毒气 (NOCl↑)' }, { tempKey: 'ar_cl2', title: '氯气', graph: cl2G, spinLabel: '副产物 · 气体', notes: '王水自发分解毒气 (Cl₂↑)' }, { tempKey: 'ar_h2o_d', title: '水', graph: h2oG, notes: '分解副产物 (H₂O)' }],
+        newEdges: [{ reactantRefs: [`existing:${rawNodes[0].id}`], productRefs: ['new:ar_nocl', 'new:ar_cl2', 'new:ar_h2o_d'], productCoeffs: [1, 1, 2 + rWater], reagentsText: '静置自发分解', stepLabel: '王水分解', yieldPercent: 85, arrowKind: 'forward' }],
       };
     }
   }
@@ -229,56 +219,60 @@ export function evaluateSynergisticMixtureReaction(
   if (prep.isThermite) {
     const reactRefs = rawNodes.map((n) => `existing:${n.id}`);
     if (cond.tempK < 900) {
-      return {
-        matched: false,
-        title: '铝热剂常温动力学稳定（需高温引燃 ≥ 900 K）',
-        summary: `Fe₂O₃ + 2 Al 热力学放热极强（ΔH° ≈ -852 kJ/mol），但受 Al 表面致密 Al₂O₃ 钝化膜阻隔，当前 ${(cond.tempK - 273.15).toFixed(0)} °C 下不自发反应；需提高温度至 ≥ 900 K（如镁条引燃）。`,
-        conditionsUsed: cond,
-        stage1Blocked: true,
-        newNodes: [],
-        newEdges: [],
-      };
+      return { matched: false, title: '铝热剂常温动力学稳定（需高温引燃 ≥ 900 K）', summary: `Fe₂O₃ + 2 Al 热力学放热极强（ΔH° ≈ -852 kJ/mol），但受 Al 表面致密 Al₂O₃ 钝化膜阻隔，当前 ${(cond.tempK - 273.15).toFixed(0)} °C 下不自发反应；需提高温度至 ≥ 900 K（如镁条引燃）。`, conditionsUsed: cond, stage1Blocked: true, newNodes: [], newEdges: [] };
     }
     const feG = mkG('th-fe', [[1, 26, 0, 0, 0, 0, 0]], []);
     const al2o3G = mkG('th-al2o3', [[1, 13, 3, 0, 0, -56, -24], [2, 13, 3, 0, 0, 56, -24], [3, 8, -2, 4, 0, 0, 26], [4, 8, -2, 4, 0, -96, 26], [5, 8, -2, 4, 0, 96, 26]], []);
     return {
-      matched: true,
-      stage2Resolved: true,
-      funnelStage: 'Stage 2B',
-      reactionClass: 'inorganic_redox_fast',
-      deltaGKjMol: -842.0,
-      deltaGDaggerKjMol: 145.0,
+      matched: true, stage2Resolved: true, funnelStage: 'Stage 2B', reactionClass: 'inorganic_redox_fast', deltaGKjMol: -842.0, deltaGDaggerKjMol: 145.0,
       title: '铝热反应（Fe₂O₃ + 2 Al ─[Δ]→ 2 Fe + Al₂O₃）',
       summary: '高温引燃突破 Al₂O₃ 钝化势垒，发生剧烈放热固相氧化还原反应，熔融铁液温度可达 2500 °C 以上。',
-      safetyWarning: '极端高温危险：严禁用水扑灭（会剧烈分解水产生 H₂ 爆炸），需准备干沙灭火与防护屏。',
-      conditionsUsed: cond,
-      newNodes: [
-        { tempKey: 'th_fe', title: '铁 (Fe)', graph: feG, notes: '高温熔融单质铁' },
-        { tempKey: 'th_al2o3', title: '氧化铝 (Al₂O₃)', graph: al2o3G, spinLabel: '副产物 · 熔渣', notes: '铝热反应炉渣' },
-      ],
-      newEdges: [{
-        reactantRefs: reactRefs,
-        productRefs: ['new:th_fe', 'new:th_al2o3'],
-        reagentsText: '高温引燃 (≥900 K)',
-        stepLabel: '铝热反应',
-        yieldPercent: 95,
-        arrowKind: 'forward',
-      }],
+      safetyWarning: '极端高温危险：严禁用水扑灭（会剧烈分解水产生 H₂ 爆炸），需准备干沙灭火与防护屏。', conditionsUsed: cond,
+      newNodes: [{ tempKey: 'th_fe', title: '铁 (Fe)', graph: feG, notes: '高温熔融单质铁' }, { tempKey: 'th_al2o3', title: '氧化铝 (Al₂O₃)', graph: al2o3G, spinLabel: '副产物 · 熔渣', notes: '铝热反应炉渣' }],
+      newEdges: [{ reactantRefs: reactRefs, productRefs: ['new:th_fe', 'new:th_al2o3'], reagentsText: '高温引燃 (≥900 K)', stepLabel: '铝热反应', yieldPercent: 95, arrowKind: 'forward' }],
     };
   }
 
-  // 3. 食人鱼洗液 + 丙酮/醇/有机物：强爆燃警告（拦截虚假加成）
-  if (prep.isPiranha && rawNodes.some((n) => !/食人鱼|piranha/i.test(n.title) && n.graph.atoms.some((a) => a.atomic_num === 6))) {
-    return {
-      matched: false,
-      title: '极高危警告：食人鱼洗液禁止接触有机物/丙酮',
-      summary: 'H₂SO₄ + H₂O₂ 强氧化混液与丙酮、醇类等有机物混合会剧烈放热喷溅，甚至生成极敏感爆炸性有机过氧化物（如 TATP）。已拦截常规加合推演。',
-      safetyWarning: '极高危爆炸与强腐蚀风险：严禁将食人鱼洗液倒入有机废液或与丙酮混放！',
-      conditionsUsed: cond,
-      stage1Blocked: true,
-      newNodes: [],
-      newEdges: [],
-    };
+  // 3. 食人鱼洗液 + 有机物：正常推演剧烈氧化矿化产物并附加极高危警告（严禁拦截推演）
+  if (prep.isPiranha) {
+    const organic = rawNodes.find((n) => !/食人鱼|piranha/i.test(n.title) && n.graph.atoms.some((a) => a.atomic_num === 6));
+    if (organic) {
+      const pirNode = rawNodes.find((n) => n.id !== organic.id) ?? rawNodes[0];
+      const orgAtoms = organic.graph.atoms;
+      const x = orgAtoms.filter((a) => a.atomic_num === 6).length;
+      const y = orgAtoms.reduce((s, a) => s + (a.atomic_num === 1 ? 1 : (a.implicit_h || 0)), 0);
+      const z = orgAtoms.filter((a) => a.atomic_num === 8).length;
+      const pureCHO = orgAtoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1 || a.atomic_num === 8);
+      const pH2SO4 = pirNode.graph.atoms.filter((a) => a.atomic_num === 16).length;
+      const pWater = pirNode.graph.atoms.filter((a) => a.atomic_num === 8 && (a.formal_charge || 0) === 0 && (a.implicit_h || 0) === 2 && !pirNode.graph.bonds.some((b) => b.from === a.id || b.to === a.id)).length;
+      const orgCoeff = y % 2 === 0 ? 1 : 2;
+      const pirCoeff = Math.max(1, orgCoeff * (2 * x + y / 2 - z));
+      const h2oCoeff = Math.max(1, (orgCoeff * y) / 2 + pirCoeff * (1 + pWater));
+      const newNodes: SandboxDeductionResult['newNodes'] = [
+        { tempKey: 'pir_co2', title: '二氧化碳', graph: mkG('pir-co2', [[1, 6, 0, 0, 0, 0, 0], [2, 8, 0, 2, 0, -56, 0], [3, 8, 0, 2, 0, 56, 0]], [[1, 1, 2, 2], [2, 1, 3, 2]]), spinLabel: '氧化气体', notes: '有机物矿化产物 (CO₂↑)' },
+        { tempKey: 'pir_h2o', title: '水', graph: mkG('pir-h2o', [[1, 8, 0, 2, 2, 0, 0]], []), notes: '氧化矿化副产物 (H₂O)' },
+      ];
+      const productRefs = ['new:pir_co2', 'new:pir_h2o'];
+      const productCoeffs = [orgCoeff * x, h2oCoeff];
+      if (pH2SO4 > 0) {
+        newNodes.push({ tempKey: 'pir_h2so4', title: '硫酸', graph: mkG('pir-h2so4', [[1, 16, 0, 0, 0, 0, 0], [2, 8, 0, 2, 0, 0, -56], [3, 8, 0, 2, 0, 0, 56], [4, 8, 0, 2, 1, -56, 0], [5, 8, 0, 2, 1, 56, 0]], [[1, 1, 2, 2], [2, 1, 3, 2], [3, 1, 4, 1], [4, 1, 5, 1]]), notes: '未消耗酸性介质 (H₂SO₄)' });
+        productRefs.push('new:pir_h2so4');
+        productCoeffs.push(pirCoeff * pH2SO4);
+      }
+      const isKetone = /丙酮|acetone|酮/i.test(organic.title) || organic.graph.bonds.some((b) => b.order === 2 && [b.from, b.to].some((id) => orgAtoms.some((a) => a.id === id && a.atomic_num === 6)) && [b.from, b.to].some((id) => orgAtoms.some((a) => a.id === id && a.atomic_num === 8)));
+      const isEther = /乙醚|ether|醚/i.test(organic.title) || organic.graph.bonds.some((b) => b.order === 1 && orgAtoms.some((a) => a.id === b.from && a.atomic_num === 8 && (a.implicit_h || 0) === 0));
+      const riskHint = isKetone ? '含酮类可生成极敏感爆炸性有机过氧化物（如 TATP）。' : isEther ? '醚类极易生成爆炸性过氧化物并在强放热下暴沸闪燃。' : '剧烈放热喷溅并可能生成爆炸性有机过氧化物。';
+      const solvHint = cond.solvent !== 'neat' && cond.solvent !== 'water' ? `当前选用有机溶剂 ${cond.solvent} 会进一步加剧爆燃风险，应按无额外溶剂自身酸/水相评估。` : '';
+      return {
+        matched: true, stage2Resolved: true, funnelStage: 'Stage 2B', reactionClass: 'inorganic_redox_fast', deltaGKjMol: Math.round(-260 * Math.max(1, x)), deltaGDaggerKjMol: 32.0,
+        title: '食人鱼洗液剧烈氧化矿化（有机物 → CO₂↑ + H₂O）',
+        summary: `H₂SO₄ + H₂O₂ 强氧化混液会将「${organic.title}」剧烈放热氧化分解为 CO₂ 与 H₂O。${riskHint}${solvHint}`,
+        safetyWarning: `极高危爆炸与强腐蚀警告：严禁将食人鱼洗液与有机物/丙酮/乙醚或有机溶剂混合！${riskHint}`,
+        conditionsUsed: cond,
+        newNodes,
+        newEdges: [{ reactantRefs: [`existing:${organic.id}`, `existing:${pirNode.id}`], ...(pureCHO ? { reactantCoeffs: [orgCoeff, pirCoeff], productCoeffs } : {}), productRefs, reagentsText: '食人鱼洗液强氧化 (高危)', stepLabel: '剧烈氧化矿化', yieldPercent: 99, arrowKind: 'forward' }],
+      };
+    }
   }
 
   // 4. 斐林试剂 / 银氨溶液：选择性氧化醛基（含环状半缩醛如 D-葡萄糖开环），酮类阴性对照

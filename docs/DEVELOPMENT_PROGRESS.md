@@ -1,6 +1,6 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2026-12-30 | 当前版本：**`v1.6.0`** | 回归测试：**`234 / 234 PASS`** | Rust `chem-core` 单测：**`113 / 113 PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `LICENSE_AUDIT: PASS`（0 GPL/AGPL/NC/SA） | `SECURITY.md` & 单一事实源架构护栏通过
+> 更新时间：2026-12-30 | 当前版本：**`v1.6.0`** | 回归测试：**`235 / 235 PASS`** | Rust `chem-core` 单测：**`113 / 113 PASS`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`95.3% (123/129)`**（`FPR=0` / `ECE=0.0198`） | Rust 生产 `.unwrap()`：**`0`** | `LICENSE_AUDIT: PASS`（0 GPL/AGPL/NC/SA） | `SECURITY.md` & 单一事实源架构护栏通过
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`，合规扫描见 `docs/LICENSE_COMPLIANCE_AUDIT.md`。
 
 ---
@@ -22,7 +22,8 @@
   - 新增 `scripts/train-physchem-residual-onnx.py`，导出 9 输出 `Physchem-GNN-v3`（含 `bpSigma`/`mpSigma`，留出集 `BpMAE=14.5 °C / MpMAE=21.8 °C`）至 `D:\Carbene\sidecar\models\Physchem-GNN\physchem_gnn.onnx`；双端（`sidecar_onnx_suite.rs` / `webOnnxSuite.ts` / `physicalStateEngine.ts`）接入逆方差融合与水溶液 `(aq)` 识别；
   - `crates/chem-core/src/graph.rs` 与 `src/kernel/localKernel.ts` 同步排除吡咯型共轭 `NH` 与酰胺/磺酰胺 `N` 的 `HBA` 误标；`MoleculeSvg.tsx` 为非凸大环 `lobeArcs` 增加环杂原子标签与孤对电子裁切避让（保持零 Bézier 曲线）；
   - `cardNaming.ts` 保持常用名 `高锰酸钾` 居主标题、`灰锰氧` 居副标题；`substanceEncyclopedia.ts` 新增 `四(4-氨基苯基)卟啉 (TAPP)` 与 `[18]轮烯`，并修复 `银氨溶液` 水相 `(aq)` 与 `QuickAddSubstanceModal` 透传 `speciesMeta` 补齐副标题；移除画布重复悬浮工具条并将「宏观实验」合并入顶置 `cb-selection-bar`；`ThemeModal` 合并中间体/过渡态色块，`semWarning` 改为柠檬黄（`#CA8A04` / `#FDE047`）、`semKinetics` 改为青色（`#0891B2` / `#22D3EE`）；
-  - `crates/chem-core/src/speciation.rs` 新增拓扑级 `open_cyclic_hemiacetal`（经 WASM 暴露），`mixtureEngine.ts` 支持环状 D-葡萄糖等还原糖开环并严格按 2e 银镜反应配平（`[1,2] -> [1,2,3,1]`，自动推断水相介质，拒绝甲基糖苷），`stage2Verification.ts` 将 GraphEdit 质子转移候选路由至 `pKa-Eq`（消除气相 `Benson-GA-Est` `+405.7 kJ/mol` 误否决）。
+  - `crates/chem-core/src/speciation.rs` 新增拓扑级 `open_cyclic_hemiacetal`（经 WASM 暴露），`mixtureEngine.ts` 支持环状 D-葡萄糖等还原糖开环并严格按 2e 银镜反应配平（`[1,2] -> [1,2,3,1]`，自动推断水相介质，拒绝甲基糖苷），`stage2Verification.ts` 将 GraphEdit 质子转移候选路由至 `pKa-Eq`（消除气相 `Benson-GA-Est` `+405.7 kJ/mol` 误否决）；
+  - 落实高危反应「只警告、严禁拦截推演」铁律（写入 `AGENTS.md`）：`mixtureEngine.ts` 移除食人鱼洗液 + 有机物与王水自发分解的 `stage1Blocked` 拦截，改为输出严格守恒的氧化矿化/分解产物（`CO₂↑ + H₂O + H₂SO₄` / `NOCl↑ + Cl₂↑ + H₂O`）并附加高危 `safetyWarning`；`propertyReactivityEngine.ts::recommendOptimalSolvent` 禁止对强氧化性无机酸/过氧化物混液推荐 DCM 或任何有机溶剂（固定为 `neat` 自身酸/水相）。
 
 ### 0d. `v1.5.2` Phase A 架构瘦身、单一事实源 GEM 统一、BINAP 正多边形修复、刷新提速与 Web CI 全自动 WASM 同步
 - **BINAP 与孤立单环正多边形重建（`src/editor2d/geometry.ts`）**：新增 `regularizeMonocyclicRings2D()`（针对与其他 3–8 元环零共享顶点的畸变单环执行等边正多边形重建，单外环桥键 `-Ph` 自动沿外键对称对齐并刚性随动悬挂子图），同步将 `symmetrizePlanarFusedRings2D` 触发阈值自 `1.25` 收紧至 `1.08` 并优化管线顺序；BINAP 全部 8 个六元环由 OCL 原始 **`1.576×`** 畸变统一修复至 **`1.000–1.002×`** 且 **`0` 交叉**。
