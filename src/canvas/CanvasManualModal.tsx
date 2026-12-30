@@ -1,15 +1,260 @@
 import React, { useState } from 'react';
 import { HelpCircle, X } from 'lucide-react';
+import { useUiLocale } from '../i18n/ui';
 
 export interface CanvasManualModalProps {
   onClose: () => void;
 }
 
 export const CanvasManualModal: React.FC<CanvasManualModalProps> = ({ onClose }) => {
+  const isEn = useUiLocale() === 'en';
   const [manualTab, setManualTab] = useState<'nav' | 'rendering' | 'reaction' | 'labs' | 'workspace' | 'shortcuts'>('nav');
   const setShowShortcutsModal = (open: boolean) => {
     if (!open) onClose();
   };
+  if (isEn) {
+    return (
+      <div
+        data-layer="overlay"
+        onPointerDown={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+        onClick={() => setShowShortcutsModal(false)}
+        className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-3xl max-h-[86vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl text-slate-200 overflow-hidden"
+        >
+          <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5 shrink-0">
+            <div className="flex items-center gap-2">
+              <HelpCircle className="w-4 h-4 cb-text-accent" />
+              <h2 className="text-sm font-semibold text-slate-100">User Manual</h2>
+              <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.2'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowShortcutsModal(false)}
+              className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-100"
+              title="Close (Esc)"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 px-5 py-2.5 border-b border-slate-800 bg-slate-950/50 shrink-0 overflow-x-auto text-xs">
+            {(
+              [
+                { id: 'nav', label: '1. Navigation & Controls' },
+                { id: 'rendering', label: '2. Display & Rendering' },
+                { id: 'reaction', label: '3. Molecules & Reactions' },
+                { id: 'labs', label: '4. Labs & Nuclear Chem' },
+                { id: 'workspace', label: '5. Panels & Themes' },
+                { id: 'shortcuts', label: '6. Shortcuts' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setManualTab(tab.id)}
+                className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                  manualTab === tab.id
+                    ? 'cb-bg-accent-soft cb-text-accent border cb-border-accent-soft'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 border border-transparent'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-5 text-xs space-y-4">
+            {manualTab === 'nav' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col items-center">
+                    <div className="w-full text-[11px] font-semibold cb-text-accent mb-2">Diagram: Move Mode (M) 8-Octant Roaming</div>
+                    <svg viewBox="0 0 280 156" className="w-full max-w-[280px] h-auto" aria-label="8-octant roaming">
+                      <rect x="6" y="6" width="268" height="144" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
+                      <line x1="140" y1="10" x2="140" y2="146" stroke="#cbd5e1" strokeDasharray="3 3" strokeWidth="1" />
+                      <line x1="12" y1="78" x2="268" y2="78" stroke="#cbd5e1" strokeDasharray="3 3" strokeWidth="1" />
+                      <circle cx="140" cy="78" r="54" fill="none" stroke="#0284c7" strokeOpacity="0.3" strokeDasharray="4 3" />
+                      <circle cx="140" cy="78" r="20" fill="#f1f5f9" stroke="#64748b" strokeWidth="1.2" />
+                      <text x="140" y="81" textAnchor="middle" fill="#475569" fontSize="8" fontWeight="600">Deadzone</text>
+                      <path d="M140 50 L140 24 M135 30 L140 23 L145 30" stroke="#0284c7" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M140 106 L140 132 M135 126 L140 133 L145 126" stroke="#0284c7" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M112 78 L80 78 M86 73 L79 78 L86 83" stroke="#0284c7" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M168 78 L200 78 M194 73 L201 78 L194 83" stroke="#0284c7" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                      <circle cx="216" cy="40" r="5" fill="#d97706" />
+                      <text x="216" y="28" textAnchor="middle" fill="#b45309" fontSize="8.5" fontWeight="600">Hold Left</text>
+                      <text x="234" y="56" textAnchor="middle" fill="#64748b" fontSize="7.5">Faster Further</text>
+                    </svg>
+                  </div>
+                  <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col items-center">
+                    <div className="w-full text-[11px] font-semibold cb-text-success mb-2">Diagram: Right-Click Center / Hold Bird&apos;s-Eye</div>
+                    <svg viewBox="0 0 280 156" className="w-full max-w-[280px] h-auto" aria-label="Right click teleport and bird eye">
+                      <rect x="6" y="6" width="268" height="144" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
+                      <text x="18" y="25" fill="#047857" fontSize="9" fontWeight="600">Short Right-Click (&lt; 0.22s): Center Here</text>
+                      <rect x="18" y="32" width="76" height="36" rx="4" fill="#f8fafc" stroke="#94a3b8" />
+                      <circle cx="76" cy="48" r="4" fill="#059669" />
+                      <text x="44" y="54" fill="#475569" fontSize="8">Target</text>
+                      <path d="M102 50 L146 50 M140 45 L147 50 L140 55" stroke="#059669" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+                      <rect x="156" y="32" width="106" height="36" rx="4" fill="#ecfdf5" stroke="#059669" />
+                      <circle cx="209" cy="50" r="4.5" fill="#059669" />
+                      <text x="209" y="64" textAnchor="middle" fill="#065f46" fontSize="7.5" fontWeight="600">Smooth Center</text>
+                      <line x1="18" y1="78" x2="262" y2="78" stroke="#e2e8f0" />
+                      <text x="18" y="95" fill="#b45309" fontSize="9" fontWeight="600">Hold Right-Click (≥ 0.22s): Bird&apos;s-Eye → Land</text>
+                      <rect x="18" y="102" width="84" height="38" rx="4" fill="#fffbeb" stroke="#d97706" strokeDasharray="3 2" />
+                      <text x="60" y="125" textAnchor="middle" fill="#92400e" fontSize="8" fontWeight="600">Zoom Overview</text>
+                      <path d="M108 121 L142 121 M136 116 L143 121 L136 126" stroke="#d97706" strokeWidth="1.5" fill="none" />
+                      <rect x="148" y="102" width="114" height="38" rx="4" fill="#f0f9ff" stroke="#0284c7" />
+                      <text x="205" y="125" textAnchor="middle" fill="#0369a1" fontSize="8" fontWeight="600">Release to Land at 1×</text>
+                    </svg>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold cb-text-accent">Three Canvas Interaction Modes (Bottom-Right)</div>
+                    <ul className="space-y-2 text-slate-300 leading-relaxed">
+                      <li><strong className="text-slate-100">Select Mode (V):</strong> Left-click cards or reaction arrows (Shift to multi-select), drag blank space for marquee select; right/middle-drag to pan.</li>
+                      <li><strong className="text-slate-100">Hand Mode (H):</strong> Left-drag pans directly, right-drag box-selects. Hold <kbd className="px-1 py-0.5 rounded bg-slate-800 font-mono">Space</kbd> in any mode for temporary pan.</li>
+                      <li><strong className="text-slate-100">Move Mode (M):</strong> Hold left-click in any of the 8 octants to roam continuously (faster farther from center).</li>
+                    </ul>
+                  </div>
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold cb-text-success">Zoom, Fit &amp; Quick Navigation</div>
+                    <ul className="space-y-2 text-slate-300 leading-relaxed">
+                      <li><strong className="text-slate-100">Wheel Zoom:</strong> Smoothly zooms around the cursor (up to 1000%).</li>
+                      <li><strong className="text-slate-100">Focus / Fit:</strong> <kbd className="px-1 py-0.5 rounded bg-slate-800 font-mono">Shift+F</kbd> focuses selected cards; <kbd className="px-1 py-0.5 rounded bg-slate-800 font-mono">F</kbd> fits the entire canvas.</li>
+                      <li><strong className="text-slate-100">Grid &amp; Reset:</strong> Toggle dot grid with <kbd className="px-1 py-0.5 rounded bg-slate-800 font-mono">G</kbd>; double-click zoom percentage or press <kbd className="px-1 py-0.5 rounded bg-slate-800 font-mono">0</kbd> to reset 100%.</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {manualTab === 'rendering' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-accent">Delocalized π &amp; Aromaticity Styles</div>
+                  <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                    <li>• <strong>6 Aromaticity Styles</strong>: Original, Kekulé, Robinson, Thiele, Clar, and Clar+ selectable directly in Settings.</li>
+                    <li>• <strong>Exact Circular π Arcs</strong>: Inscribed solid arcs (<span className="font-mono text-slate-100">r = a − 0.10L̄</span>) with straight chord joins across concave vertices — strictly synced between 2D and 3D.</li>
+                    <li>• <strong>Open-Shell Clar Diradicals</strong>: Automatically detects Chichibabin hydrocarbons and [n]acenes (n ≥ 7) with symmetric outward radical markers.</li>
+                    <li>• <strong>IUPAC GR-2.3 Superatoms</strong>: 60+ contracted labels (Ph, Me, Et, OTs, Bpin, Fmoc, Mes, Dipp, Ad…) with automatic orientation mirroring.</li>
+                  </ul>
+                </div>
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-success">Geometry, Stereo &amp; Valence Rules</div>
+                  <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                    <li>• <strong>Unified Bond Spacing</strong>: Double/triple bonds use <span className="font-mono text-slate-100">0.10L̄</span> based on molecular mean bond length so C₆₀ never blurs.</li>
+                    <li>• <strong>Halo-Free Crossings</strong>: Parallel SVG clip masks carve clean <span className="font-mono text-slate-100">stroke / 2</span> gaps behind 3D overlaps and π arcs.</li>
+                    <li>• <strong>Full Stereo Annotations</strong>: Simultaneous <strong>R/S</strong>, <strong>E/Z</strong>, and helical <strong>P/M</strong> labels (auto-hidden on aromatic bonds).</li>
+                    <li>• <strong>Hypervalent Main-Group Gates</strong>: Supports 14e halogens (IF₇) and 16e/18e noble gases without false octet alerts.</li>
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {manualTab === 'reaction' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-accent">Automatic Deduction &amp; Wiring</div>
+                  <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                    <li>• <strong>Multi-Select Predict</strong>: Select 2+ reactant cards and click <strong>Predict</strong> (or drag cards together) for pure-Rust graph reaction deduction.</li>
+                    <li>• <strong>Port Wiring</strong>: Drag from a card&apos;s right port to build explicit multi-step syntheses and attach catalysts or reagents.</li>
+                    <li>• <strong>One-Click Bug Feedback</strong>: Found a wrong product? Click <strong>Wrong result? Report bug</strong> in the Reaction panel to submit full version, SMILES, conditions &amp; audit logs online.</li>
+                  </ul>
+                </div>
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-warn">Thermo, Kinetics &amp; Mechanisms</div>
+                  <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                    <li>• <strong>Unified Audit</strong>: Combines Inorganic GEM, pKa-Eq, BE-Matrix, ReactionT5v2, and GFN2-xTB with strict positive-integer stoichiometry conservation.</li>
+                    <li>• <strong>Curved Arrows &amp; Energy</strong>: Step-by-step curved arrows, barrier curves, Eyring ODE kinetics, and EHT/FMO orbital diagrams.</li>
+                    <li>• <strong>Hazard Warnings (Non-Blocking)</strong>: Extreme reagent incompatibilities surface clear warnings without blocking user exploration.</li>
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {manualTab === 'labs' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-accent">Quantum, Spectra &amp; Nuclear Labs</div>
+                  <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                    <li>• <strong>Quantum &amp; Spectra</strong>: Pure-Rust EHT molecular orbitals &amp; 3D isosurfaces, HMO/FMO, VSEPR, ¹H/¹³C NMR, IR, HRMS, and CFT.</li>
+                    <li>• <strong>Nuclear Chemistry Lab</strong>: AME2020/SEMF nuclide library, analytic Bateman decay chains (e.g. ¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ), Segrè chart &amp; 3D subatomic particle spheres.</li>
+                    <li>• <strong>ADCR, Retrosynthesis &amp; Isomers</strong>: Automated reaction discovery, 10-step retrosynthesis trees, and batch constitutional isomer enumeration.</li>
+                  </ul>
+                </div>
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-success">Macro Lab, Library &amp; AI</div>
+                  <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                    <li>• <strong>Macro Lab Simulator</strong>: 7 glassware apparatuses with real-time conversion, adiabatic T(t), gas evolution V(t) &amp; workup SOP.</li>
+                    <li>• <strong>567K Compound DB</strong>: Fast offline SQLite (desktop) or Cloudflare D1 (web) with 4 domains, 7 roles, GHS badges &amp; favorites.</li>
+                    <li>• <strong>Periodic Table &amp; Crystal Lab</strong>: 118 elements with 8 heatmaps and 4 electronegativity scales, plus .cif XRD simulation.</li>
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {manualTab === 'workspace' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-accent">Adaptive Docks &amp; 6 Themes</div>
+                  <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                    <li>• <strong>Single / Multi Dock</strong>: Zero-gap adaptive tab strips; drag tabs to reorder or tear off as floating windows.</li>
+                    <li>• <strong>6 Color Themes</strong>: Warm Stone, Cool Paper, Dark Night, Warm Cream, etc., with instant bilingual EN/ZH UI switching.</li>
+                    <li>• <strong>Export Formats</strong>: `.r2c` project, ACS/Smart-SVG, Smart-PNG, MOL/SDF, LaTeX, ORCA/Gaussian/xTB/Psi4 inputs, and JSON config backup.</li>
+                  </ul>
+                </div>
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-success">Desktop, Mobile &amp; Web Parity</div>
+                  <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                    <li>• <strong>Shared Core</strong>: Pure-Rust `chem-core` compiles identically to native desktop and WebAssembly.</li>
+                    <li>• <strong>Desktop Bonus</strong>: Full offline 567K SQLite DB, local GFN2-xTB / GFN-FF / ORCA, 31+1 ONNX models, auto-update &amp; system tray.</li>
+                    <li>• <strong>Web Demo</strong>: Zero install, instant Cloudflare D1 567K search and on-demand WASM/ONNX caching.</li>
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {manualTab === 'shortcuts' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-success">Canvas &amp; View</div>
+                  <ul className="space-y-1.5 text-slate-300">
+                    <li className="flex justify-between gap-2"><span>Select Mode</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">V</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Hand Mode</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">H</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Move Mode (8-Octant)</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">M</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Auto Layout</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">L</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Fit All / Focus Selection</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">F / Shift+F</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Zoom In / Out / 100%</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">+ / - / 0</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Toggle Grid</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">G</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Open / Close Manual</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">?</kbd></li>
+                  </ul>
+                </div>
+                <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                  <div className="font-semibold cb-text-warn">Edit &amp; Global</div>
+                  <ul className="space-y-1.5 text-slate-300">
+                    <li className="flex justify-between gap-2"><span>Command Palette</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+K</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Undo / Redo</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+Z / Ctrl+Y</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Select All</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+A</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Duplicate Selection</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+D</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Paste SMILES / MOL / CDXML</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+V</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Nudge / Pan (Shift faster)</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">↑ ↓ ← →</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Close Modal / Deselect</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Esc</kbd></li>
+                    <li className="flex justify-between gap-2"><span>Delete Selected</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Delete</kbd></li>
+                  </ul>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
         <div
           data-layer="overlay"
