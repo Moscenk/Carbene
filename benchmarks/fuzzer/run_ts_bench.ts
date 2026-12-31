@@ -10,8 +10,8 @@ import fs from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import readline from 'node:readline';
 import { Molecule } from 'openchemlib';
-import { partitionCatalystsContextual } from '../../src/kernel/catalystRegistry';
-import { evaluateSolventInterference } from '../../src/kernel/solventDescriptors';
+import { partitionCatalystsContextual } from '../../src/data/catalystRegistry';
+import { evaluateSolventInterference } from '../../src/data/solventDescriptors';
 import type {
   InorganicEquilibriumRequest,
   InorganicEquilibriumResult,
