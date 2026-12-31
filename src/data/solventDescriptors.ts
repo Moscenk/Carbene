@@ -147,6 +147,28 @@ export const SOLVENT_DESCRIPTORS: Record<string, SolventDescriptor> = {
     waterMiscible: true,
     boilingPointK: 239.82,
   },
+  formic_acid: {
+    id: 'formic_acid',
+    nameZh: '甲酸 (HCOOH)',
+    smiles: 'O=CO',
+    dielectricEps: 58.5,
+    protic: true,
+    donorNumber: 19.0,
+    pka: 3.75,
+    waterMiscible: true,
+    boilingPointK: 373.95,
+  },
+  acetic_acid: {
+    id: 'acetic_acid',
+    nameZh: '乙酸 (AcOH)',
+    smiles: 'CC(=O)O',
+    dielectricEps: 6.15,
+    protic: true,
+    donorNumber: 20.0,
+    pka: 4.76,
+    waterMiscible: true,
+    boilingPointK: 391.05,
+  },
 };
 
 export interface SolventInterferenceReport {
@@ -397,6 +419,21 @@ export function identifySolventCard(input: {
       return mk('liquid_nh3', false, '液氨 (NH₃)');
     }
   }
+  if (formula === 'CH2O2' && (!g || (hasCarbonyl && hasOh))) {
+    return mk('formic_acid', false, '甲酸 (HCOOH)');
+  }
+  if (formula === 'C2H4O2' && (!g || (hasCarbonyl && hasOh))) {
+    return mk('acetic_acid', false, '乙酸 (AcOH)');
+  }
+  if (formula === 'C3H6O' && (!g || (hasCarbonyl && !hasOh))) {
+    return mk('acetonitrile', false, '丙酮 (Acetone)');
+  }
+  if (formula === 'C4H8O2' && (!g || (hasCarbonyl && !hasOh))) {
+    return mk('dcm', true, '乙酸乙酯 (EtOAc)');
+  }
+  if (formula === 'C5H5N') {
+    return mk('dmf', false, '吡啶 (Pyridine)');
+  }
 
   return null;
 }
@@ -524,21 +561,117 @@ export interface CommonSolventCardOption {
   nameEn: string;
   shortLabel: string;
   smiles: string;
+  /** 安全与易防护评分 1-5（参考 CHEM21 绿色溶剂指南：5=绿色低毒，1=高毒/致癌/受控） */
+  safetyScore: number;
+  /** 价格与易获取性评分 1-5（5=极廉价易得，1=昂贵或受管制） */
+  costScore: number;
 }
 
 export const COMMON_SOLVENT_CARDS: CommonSolventCardOption[] = [
-  { solventId: 'water', nameZh: '水', nameEn: 'Water', shortLabel: 'H₂O', smiles: 'O' },
-  { solventId: 'dmso', nameZh: '二甲基亚砜 (DMSO)', nameEn: 'DMSO', shortLabel: 'DMSO', smiles: 'CS(=O)C' },
-  { solventId: 'dmf', nameZh: 'N,N-二甲基甲酰胺 (DMF)', nameEn: 'DMF', shortLabel: 'DMF', smiles: 'CN(C)C=O' },
-  { solventId: 'acetonitrile', nameZh: '乙腈', nameEn: 'Acetonitrile', shortLabel: 'MeCN', smiles: 'CC#N' },
-  { solventId: 'dcm', nameZh: '二氯甲烷', nameEn: 'Dichloromethane', shortLabel: 'DCM', smiles: 'ClCCl' },
-  { solventId: 'anhydrous_thf', nameZh: '四氢呋喃 (THF)', nameEn: 'THF', shortLabel: 'THF', smiles: 'C1CCOC1' },
-  { solventId: 'toluene', nameZh: '甲苯', nameEn: 'Toluene', shortLabel: 'PhMe', smiles: 'Cc1ccccc1' },
-  { solventId: 'protic_alcohol', nameZh: '乙醇', nameEn: 'Ethanol', shortLabel: 'EtOH', smiles: 'CCO' },
-  { solventId: 'protic_alcohol', nameZh: '甲醇', nameEn: 'Methanol', shortLabel: 'MeOH', smiles: 'CO' },
-  { solventId: 'ccl4', nameZh: '四氯化碳', nameEn: 'Carbon tetrachloride', shortLabel: 'CCl₄', smiles: 'ClC(Cl)(Cl)Cl' },
-  { solventId: 'anhydrous_thf', nameZh: '乙醚', nameEn: 'Diethyl ether', shortLabel: 'Et₂O', smiles: 'CCOCC' },
-  { solventId: 'toluene', nameZh: '正己烷', nameEn: 'Hexane', shortLabel: 'Hexane', smiles: 'CCCCCC' },
-  { solventId: 'anhydrous_thf', nameZh: '1,4-二氧六环', nameEn: '1,4-Dioxane', shortLabel: 'Dioxane', smiles: 'C1COCCO1' },
-  { solventId: 'liquid_nh3', nameZh: '液氨', nameEn: 'Liquid NH3', shortLabel: 'NH₃(l)', smiles: 'N' },
+  { solventId: 'water', nameZh: '水', nameEn: 'Water', shortLabel: 'H₂O', smiles: 'O', safetyScore: 5, costScore: 5 },
+  { solventId: 'protic_alcohol', nameZh: '乙醇', nameEn: 'Ethanol', shortLabel: 'EtOH', smiles: 'CCO', safetyScore: 5, costScore: 5 },
+  { solventId: 'dcm', nameZh: '乙酸乙酯', nameEn: 'Ethyl acetate', shortLabel: 'EtOAc', smiles: 'CCOC(=O)C', safetyScore: 5, costScore: 5 },
+  { solventId: 'acetonitrile', nameZh: '丙酮', nameEn: 'Acetone', shortLabel: 'Acetone', smiles: 'CC(=O)C', safetyScore: 5, costScore: 5 },
+  { solventId: 'acetic_acid', nameZh: '乙酸', nameEn: 'Acetic acid', shortLabel: 'AcOH', smiles: 'CC(=O)O', safetyScore: 4, costScore: 5 },
+  { solventId: 'formic_acid', nameZh: '甲酸', nameEn: 'Formic acid', shortLabel: 'HCOOH', smiles: 'O=CO', safetyScore: 4, costScore: 4 },
+  { solventId: 'protic_alcohol', nameZh: '甲醇', nameEn: 'Methanol', shortLabel: 'MeOH', smiles: 'CO', safetyScore: 3, costScore: 5 },
+  { solventId: 'acetonitrile', nameZh: '乙腈', nameEn: 'Acetonitrile', shortLabel: 'MeCN', smiles: 'CC#N', safetyScore: 4, costScore: 4 },
+  { solventId: 'dmso', nameZh: '二甲基亚砜 (DMSO)', nameEn: 'DMSO', shortLabel: 'DMSO', smiles: 'CS(=O)C', safetyScore: 4, costScore: 3 },
+  { solventId: 'toluene', nameZh: '甲苯', nameEn: 'Toluene', shortLabel: 'PhMe', smiles: 'Cc1ccccc1', safetyScore: 3, costScore: 4 },
+  { solventId: 'anhydrous_thf', nameZh: '四氢呋喃 (THF)', nameEn: 'THF', shortLabel: 'THF', smiles: 'C1CCOC1', safetyScore: 3, costScore: 3 },
+  { solventId: 'toluene', nameZh: '正己烷', nameEn: 'Hexane', shortLabel: 'Hexane', smiles: 'CCCCCC', safetyScore: 3, costScore: 4 },
+  { solventId: 'anhydrous_thf', nameZh: '乙醚', nameEn: 'Diethyl ether', shortLabel: 'Et₂O', smiles: 'CCOCC', safetyScore: 2, costScore: 3 },
+  { solventId: 'dmf', nameZh: 'N,N-二甲基甲酰胺 (DMF)', nameEn: 'DMF', shortLabel: 'DMF', smiles: 'CN(C)C=O', safetyScore: 2, costScore: 4 },
+  { solventId: 'dcm', nameZh: '二氯甲烷', nameEn: 'Dichloromethane', shortLabel: 'DCM', smiles: 'ClCCl', safetyScore: 2, costScore: 4 },
+  { solventId: 'anhydrous_thf', nameZh: '1,4-二氧六环', nameEn: '1,4-Dioxane', shortLabel: 'Dioxane', smiles: 'C1COCCO1', safetyScore: 2, costScore: 2 },
+  { solventId: 'dmf', nameZh: '吡啶', nameEn: 'Pyridine', shortLabel: 'Py', smiles: 'c1ccncc1', safetyScore: 2, costScore: 3 },
+  { solventId: 'dcm', nameZh: '氯仿', nameEn: 'Chloroform', shortLabel: 'CHCl₃', smiles: 'ClC(Cl)Cl', safetyScore: 1, costScore: 3 },
+  { solventId: 'liquid_nh3', nameZh: '液氨', nameEn: 'Liquid NH3', shortLabel: 'NH₃(l)', smiles: 'N', safetyScore: 1, costScore: 2 },
+  { solventId: 'ccl4', nameZh: '四氯化碳', nameEn: 'Carbon tetrachloride', shortLabel: 'CCl₄', smiles: 'ClC(Cl)(Cl)Cl', safetyScore: 1, costScore: 2 },
 ];
+
+export interface RankedSolventOption extends CommonSolventCardOption {
+  effectScore: number;
+  isRecommended: boolean;
+  isAvoid: boolean;
+}
+
+/**
+ * 综合排序溶剂列表：效果与加速优先 > 低毒与易防护次之 > 价格与易获取性再次之。
+ */
+export function rankSolventsForReaction(
+  rec: { solvent: string; avoidSolvents: string[] },
+  query?: string,
+  limit = 10
+): RankedSolventOption[] {
+  const qLow = (query ?? '').trim().toLowerCase();
+  const avoidSet = new Set(rec.avoidSolvents);
+  const recDesc = getSolventDescriptor(rec.solvent);
+  const pool = !qLow
+    ? COMMON_SOLVENT_CARDS
+    : COMMON_SOLVENT_CARDS.filter(
+        (o) =>
+          o.nameZh.toLowerCase().includes(qLow) ||
+          o.nameEn.toLowerCase().includes(qLow) ||
+          o.shortLabel.toLowerCase().includes(qLow) ||
+          o.smiles.toLowerCase().includes(qLow)
+      );
+  const scored: RankedSolventOption[] = pool.map((opt) => {
+    const isAvoid = avoidSet.has(opt.solventId);
+    const isRecommended = !isAvoid && rec.solvent !== 'neat' && opt.solventId === rec.solvent;
+    const d = getSolventDescriptor(opt.solventId);
+    let effectScore = 50;
+    if (isAvoid) effectScore = -100;
+    else if (isRecommended) effectScore = 100;
+    else if (rec.solvent !== 'neat') {
+      const sameProtic = d.protic === recDesc.protic;
+      const polarDiff = Math.abs(Math.log10(Math.max(1.5, d.dielectricEps)) - Math.log10(Math.max(1.5, recDesc.dielectricEps)));
+      if (sameProtic && polarDiff < 0.45) effectScore = 80;
+      else if (sameProtic) effectScore = 65;
+    }
+    return { ...opt, effectScore, isRecommended, isAvoid };
+  });
+  scored.sort((a, b) =>
+    b.effectScore - a.effectScore ||
+    b.safetyScore - a.safetyScore ||
+    b.costScore - a.costScore
+  );
+  return qLow ? scored : scored.slice(0, limit);
+}
+
+export function inferLegacyEdgeSolvent(
+  reagentsText?: string | null,
+  reportSolvent?: string | null
+): CommonSolventCardOption | null {
+  const sid = (reportSolvent ?? '').trim().toLowerCase();
+  if (sid && sid !== 'neat' && sid !== 'gas') {
+    const byId = COMMON_SOLVENT_CARDS.find((c) => c.solventId === sid);
+    if (byId) return byId;
+  }
+  const txt = (reagentsText ?? '').trim();
+  if (!txt) return null;
+  const rules: Array<[RegExp, string]> = [
+    [/甲酸|formic\s*acid|\bhcooh\b/i, 'O=CO'],
+    [/乙酸|冰醋酸|acetic\s*acid|\bacoh\b/i, 'CC(=O)O'],
+    [/\bdmso\b|二甲基亚砜/i, 'CS(=O)C'],
+    [/\bdmf\b|二甲基甲酰胺/i, 'CN(C)C=O'],
+    [/\bmecn\b|acetonitrile|乙腈/i, 'CC#N'],
+    [/\bdcm\b|ch2cl2|二氯甲烷/i, 'ClCCl'],
+    [/\bthf\b|四氢呋喃/i, 'C1CCOC1'],
+    [/ccl4|四氯化碳/i, 'ClC(Cl)(Cl)Cl'],
+    [/chcl3|氯仿/i, 'ClC(Cl)Cl'],
+    [/\betoac\b|乙酸乙酯/i, 'CCOC(=O)C'],
+    [/甲苯|toluene/i, 'Cc1ccccc1'],
+    [/乙醇|\betoh\b|ethanol/i, 'CCO'],
+    [/甲醇|\bmeoh\b|methanol/i, 'CO'],
+    [/乙醚|\bet2o\b/i, 'CCOCC'],
+    [/二氧六环|dioxane/i, 'C1COCCO1'],
+    [/吡啶|pyridine/i, 'c1ccncc1'],
+    [/液氨|liquid\s*nh3/i, 'N'],
+    [/水溶液|\baq\.?\b|水相|h2o(?![0-9])|(?<![一二三四五六七八九十双过])水(?=[\s,，/·]|$)/i, 'O'],
+  ];
+  for (const [re, smi] of rules) {
+    if (re.test(txt)) return COMMON_SOLVENT_CARDS.find((c) => c.smiles === smi) ?? null;
+  }
+  return null;
+}

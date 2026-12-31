@@ -9454,11 +9454,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             }
           } else if (!metalCation) {
             const netChg = spGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
-            if (netChg < 0 && !/离子|根|盐/.test(resolvedZh)) {
-              resolvedZh = `${resolvedZh}阴离子`;
-            } else if (netChg > 0 && !/离子|鎓|盐/.test(resolvedZh)) {
-              resolvedZh = `${resolvedZh}阳离子`;
-            }
+            const cleanBase = resolvedZh.replace(/\s+(?:radical\s+)?(?:tri|di)?(?:cation|anion|ion)$/i, '').trim();
+            const sep = /[A-Za-z0-9]$/.test(cleanBase) ? ' ' : '';
+            if (netChg < 0 && !/离子|根|盐/.test(cleanBase)) resolvedZh = `${cleanBase}${sep}阴离子`;
+            else if (netChg > 0 && !/离子|鎓|盐/.test(cleanBase)) resolvedZh = `${cleanBase}${sep}阳离子`;
           }
         }
         const predTitle =

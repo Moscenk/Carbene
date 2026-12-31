@@ -110,6 +110,7 @@ import {
   inspectSolventReagentConflicts,
 } from '../kernel/propertyReactivityEngine';
 import { resolveCanonicalReactionName } from '../data/reactionNameRegistry';
+import { inferLegacyEdgeSolvent } from '../data/solventDescriptors';
 import { matchVisualMechanismForEdge } from '../data/mechanismVisualAtlas';
 import {
   ensureExtendedReactionKbLoaded,
@@ -5384,6 +5385,14 @@ export const InfiniteCanvas: React.FC = () => {
               })()}
             </div>
 
+            {/* 兼容已有反应：若 edge.solvents 为空但反应条件/试剂含溶剂，自动在箭头正下方显示青色溶剂卡片 */}
+            {!(edge.solvents && edge.solvents.length > 0) && (() => {
+              const legSolv = inferLegacyEdgeSolvent(edge.reagents_text, edgeSandboxReports[edge.id]?.conditionsUsed?.solvent);
+              if (!legSolv) return null;
+              return (
+                <button type="button" key={`legacy-solv-${edge.id}`} style={{ left: (isExpandedInt ? mx : pillMx) - 66, top: isExpandedInt ? my + intHalfH + 74 : my + 16, width: 132, borderColor: 'var(--cb-node-border-solvent)', color: 'var(--cb-node-border-solvent)' }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void useWorkspaceStore.getState().insertTemplateSmiles(legSolv.nameZh, legSolv.smiles, '溶剂卡片').then(() => { const sid = useWorkspaceStore.getState().activeNodeId; if (!sid) return; useWorkspaceStore.setState((st) => ({ doc: { ...st.doc, edges: st.doc.edges.map((ed) => ed.id === edge.id ? { ...ed, solvents: [...(ed.solvents ?? []), { node_id: sid, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }] } : ed) } })); }); }} title="点击将该溶剂实体化为可编辑溶剂卡片" className="absolute z-10 px-2 py-1 rounded-lg bg-slate-950/90 border border-dashed text-[calc(0.625rem*var(--cb-text-scale))] font-medium flex items-center justify-center gap-1 hover:brightness-110 shadow-md"><Droplets className="w-3 h-3 shrink-0" /><span className="truncate">{legSolv.nameZh.replace(/\s*\(.*\)$/, '')}</span><span className="font-mono opacity-75 text-[calc(0.5625rem*var(--cb-text-scale))]">{legSolv.shortLabel}</span></button>
+              );
+            })()}
             {/* 内联展开的反应中间体列：纵向堆叠并按行对齐左右反应物/产物（不遮挡上方催化剂） */}
             {isExpandedInt && orderedIntCards.length > 0 && (() => {
               const intW = 250;
@@ -5662,8 +5671,9 @@ export const InfiniteCanvas: React.FC = () => {
           return doc.nodes
             .filter((node) => !(reagentFeedDisplayMode === 'off' && node.node_role === 'reagent_source'))
             .map((node) => {
-          const isSelected = node.id === activeNodeId || selectedNodeIds.includes(node.id);
-          const isMultiPicked = selectedNodeIds.includes(node.id);
+          const multiPickIndex = selectedNodeIds.indexOf(node.id);
+          const isSelected = node.id === activeNodeId || multiPickIndex >= 0;
+          const isMultiPicked = multiPickIndex >= 0;
           const isIntermediate = node.kind === 'intermediate';
           const isTs = node.kind === 'transition_state';
           const isSolventConflict = node.node_role === 'solvent_conflict';
@@ -5856,7 +5866,9 @@ export const InfiniteCanvas: React.FC = () => {
                         isMultiPicked ? 'cb-text-success' : 'text-slate-500 hover:text-slate-300'
                       }`}
                     >
-                      {isMultiPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
+                      {isMultiPicked ? (
+                        <span className="inline-flex items-center justify-center min-w-[15px] h-[15px] px-0.5 rounded bg-[var(--cb-success)] text-white text-[10px] font-bold leading-none font-mono">{multiPickIndex + 1}</span>
+                      ) : <Square className="w-3 h-3" />}
                     </button>
                       {(() => {
                         const resolvedCardName = resolveCardNames(node, nameDisplayLocale);
@@ -6478,17 +6490,6 @@ export const InfiniteCanvas: React.FC = () => {
               <Sparkles className="w-3 h-3" />
               {nameDisplayLocale === 'en' ? 'Predict' : '自动推演'}
             </button>
-            {!isEdgeSelectionMode && validSelectedIds.length >= 2 && (
-              <button
-                type="button"
-                onClick={() => setShowMacroLabModal(true, validSelectedIds)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full cb-bg-accent-soft hover:cb-bg-accent-soft-hover cb-text-accent border cb-border-accent-soft"
-                title="带入当前选中的物质进入宏观实验仿真"
-              >
-                <FlaskConical className="w-3 h-3" />
-                {nameDisplayLocale === 'en' ? 'Macro' : '宏观实验'}
-              </button>
-            )}
             {/* 自适应蓝色主操作按钮（5 态合一）：溶剂冲突反应→更换溶剂；常规反应→更新条件；全为异常卡→清除标记；单物质→添加物质；多物质→顺序连接 */}
             {isEdgeSelectionMode && selectedEdge ? (
               isSolventConflictEdge ? (
@@ -6658,7 +6659,7 @@ export const InfiniteCanvas: React.FC = () => {
                 className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
               />
             </label>
-            <SolventPickerPopover />
+            <SolventPickerPopover openEdgeId={openEdgeId} />
             <button
               type="button"
               onClick={() => resetAllStoichiometryToDefault(selectedNodeIds)}

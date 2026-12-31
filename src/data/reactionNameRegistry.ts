@@ -102,6 +102,10 @@ export const CANONICAL_REACTION_NAMES = [
   '环加成反应',
   '聚合反应',
   '双水解反应',
+  '加成反应',
+  '取代反应',
+  '卤代反应',
+  '偶联反应',
   '化学反应',
 ] as const;
 
@@ -206,7 +210,29 @@ const PATTERN_RULES: ReadonlyArray<readonly [RegExp, CanonicalReactionName]> = [
   [/化合(?!物)/i, '化合反应'],
   [/金属氧化/i, '金属氧化'],
   [/热力学平衡|无机平衡/i, '热力学平衡'],
-  [/氧化还原|氧化|还原/i, '氧化还原反应'],
+  [/氧化还原|氧化|还原|oxidat|reduct/i, '氧化还原反应'],
+  // 英文/通用机理兜底（避免 ML / ADCR 英文标签退化为笼统的「化学反应」）
+  [/nucleophilic\s+addition/i, '亲核加成'],
+  [/electrophilic\s+addition/i, '亲电加成'],
+  [/radical\s+addition/i, '自由基加成'],
+  [/nucleophilic\s+substitution/i, '亲核取代'],
+  [/electrophilic\s+aromatic/i, '亲电芳香取代'],
+  [/radical\s+substitution|Wohl[-–—]?Ziegler/i, '自由基取代'],
+  [/brominat|chlorinat|iodinat|fluorinat|halogenat|溴代|氯代|碘代|氟代/i, '卤代反应'],
+  [/eliminat/i, '消去反应'],
+  [/hydrolys/i, '水解反应'],
+  [/esterif/i, '酯化反应'],
+  [/condensat/i, '缩合反应'],
+  [/rearrang/i, '重排反应'],
+  [/cycloaddit/i, '环加成反应'],
+  [/coupling|偶联/i, '偶联反应'],
+  [/addition|加成/i, '加成反应'],
+  [/substitut|取代/i, '取代反应'],
+  [/decompos/i, '分解反应'],
+  [/neutraliz/i, '酸碱中和'],
+  [/precipitat/i, '复分解沉淀'],
+  [/proton\s+transfer/i, '质子转移'],
+  [/complexat|coordinat/i, '络合反应'],
 ];
 
 const CLASS_FALLBACK: Readonly<Record<string, CanonicalReactionName>> = {

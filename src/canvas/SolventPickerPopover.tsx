@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Droplets, Plus, Sparkles, Star } from 'lucide-react';
+import { ChevronDown, Droplets, Sparkles, Star } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
-import { COMMON_SOLVENT_CARDS, identifySolventCard } from '../data/solventDescriptors';
-import type { SandboxSolvent } from '../kernel/universalReactionSandbox';
+import { COMMON_SOLVENT_CARDS, identifySolventCard, rankSolventsForReaction } from '../data/solventDescriptors';
 
 const SOLVENT_ID_TO_OPTION = new Map(COMMON_SOLVENT_CARDS.map((s) => [s.solventId, s]));
 
-export const SolventPickerPopover: React.FC = () => {
+export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({ openEdgeId }) => {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const nodes = useWorkspaceStore((s) => s.doc.nodes);
   const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
@@ -56,20 +56,24 @@ export const SolventPickerPopover: React.FC = () => {
     return out;
   }, [favoriteEntries]);
 
-  const handleSelectOrAdd = async (opt: { nameZh: string; smiles: string; solventId: string }) => {
+  const attachToOpenEdge = (nodeId: string) => {
+    if (!openEdgeId) return;
+    useWorkspaceStore.setState((st) => ({ doc: { ...st.doc, edges: st.doc.edges.map((ed) => ed.id === openEdgeId && !(ed.solvents ?? []).some((s) => s.node_id === nodeId) ? { ...ed, solvents: [...(ed.solvents ?? []), { node_id: nodeId, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }] } : ed) } }));
+  };
+  const handlePickExistingNode = (nodeId: string) => { setOpen(false); setSelectedNodeIds(Array.from(new Set([...useWorkspaceStore.getState().selectedNodeIds, nodeId]))); attachToOpenEdge(nodeId); };
+  const handleSelectOrAdd = async (opt: { nameZh: string; smiles: string; solventId?: string }) => {
     setOpen(false);
     const prevSelected = useWorkspaceStore.getState().selectedNodeIds;
-    const curNodes = useWorkspaceStore.getState().doc.nodes;
     const baseName = opt.nameZh.split(' ')[0];
-    const existing = curNodes.find((n) => {
-      const m = identifySolventCard({ graph: n.graph, title: n.title });
-      return m && m.solventId === opt.solventId && (n.title.includes(baseName) || m.solventId !== 'protic_alcohol');
-    });
-    if (existing) { setSelectedNodeIds(Array.from(new Set([...prevSelected, existing.id]))); return; }
+    const existing = opt.solventId ? useWorkspaceStore.getState().doc.nodes.find((n) => { const m = identifySolventCard({ graph: n.graph, title: n.title }); return m && m.solventId === opt.solventId && (n.title.includes(baseName) || m.solventId !== 'protic_alcohol'); }) : undefined;
+    if (existing) { setSelectedNodeIds(Array.from(new Set([...prevSelected, existing.id]))); attachToOpenEdge(existing.id); return; }
     await insertTemplateSmiles(opt.nameZh, opt.smiles, '溶剂卡片');
     const newId = useWorkspaceStore.getState().activeNodeId;
-    if (newId) setSelectedNodeIds(Array.from(new Set([...prevSelected, newId])));
+    if (newId) { setSelectedNodeIds(Array.from(new Set([...prevSelected, newId]))); attachToOpenEdge(newId); }
   };
+  const qLow = query.trim().toLowerCase();
+  const rankedTop10 = useMemo(() => rankSolventsForReaction(solventRec, query, 10), [solventRec, query]);
+  const canvasChoices = useMemo(() => nodes.filter((n) => !selectedNodeIds.includes(n.id) && (!qLow || n.title.toLowerCase().includes(qLow))).slice(0, 6), [nodes, selectedNodeIds, qLow]);
 
   const recOpt = SOLVENT_ID_TO_OPTION.get(solventRec.solvent);
 
@@ -89,60 +93,42 @@ export const SolventPickerPopover: React.FC = () => {
 
       {open && (
         <div className="absolute left-0 top-full mt-1.5 z-50 w-72 rounded-lg border border-slate-700 bg-slate-950/95 backdrop-blur-md shadow-2xl p-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 space-y-2" onMouseDown={(e) => e.stopPropagation()}>
+          <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && query.trim()) { e.preventDefault(); void handleSelectOrAdd(rankedTop10[0] ?? { nameZh: query.trim(), smiles: query.trim() }); setQuery(''); } }} placeholder={isEn ? 'Search or enter SMILES + Enter…' : '搜索溶剂/画布物质，或输 SMILES 回车添加…'} className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[calc(0.625rem*var(--cb-text-scale))] outline-none focus:border-teal-500" />
           <div className="rounded-md border border-slate-800 bg-slate-900/80 p-2 space-y-1">
             <div className="flex items-center justify-between gap-1.5">
-              <span className="inline-flex items-center gap-1 font-semibold text-[calc(0.625rem*var(--cb-text-scale))]" style={{ color: 'var(--cb-node-border-solvent)' }}>
-                <Sparkles className="w-3 h-3" />
-                {isEn ? 'Recommended Solvent' : '推荐溶剂'}
-              </span>
-              {recOpt ? (
-                <button type="button" onClick={() => void handleSelectOrAdd(recOpt)} className="px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium hover:brightness-110 transition" style={{ borderColor: 'var(--cb-node-border-solvent)', color: 'var(--cb-node-border-solvent)', backgroundColor: 'color-mix(in srgb, var(--cb-node-border-solvent) 12%, transparent)' }}>
-                  + {solventRec.label}
-                </button>
-              ) : (
-                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]">{solventRec.label}</span>
-              )}
+              <span className="inline-flex items-center gap-1 font-semibold text-[calc(0.625rem*var(--cb-text-scale))]" style={{ color: 'var(--cb-node-border-solvent)' }}><Sparkles className="w-3 h-3" />{isEn ? 'Recommended Solvent' : '推荐溶剂'}</span>
+              {recOpt ? <button type="button" onClick={() => void handleSelectOrAdd(recOpt)} className="px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium hover:brightness-110 transition" style={{ borderColor: 'var(--cb-node-border-solvent)', color: 'var(--cb-node-border-solvent)', backgroundColor: 'color-mix(in srgb, var(--cb-node-border-solvent) 12%, transparent)' }}>+ {solventRec.label}</button> : <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]">{solventRec.label}</span>}
             </div>
             <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 leading-snug">{solventRec.reason}</p>
           </div>
-
           {favoriteSolvents.length > 0 && (
             <div className="space-y-1">
-              <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-amber-400 px-0.5">
-                <Star className="w-3 h-3 fill-amber-400" />
-                {isEn ? 'Favorited Solvents' : '收藏夹溶剂'}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {favoriteSolvents.map((fav) => (
-                  <button key={fav.id} type="button" onClick={() => void handleSelectOrAdd(fav)} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-200 text-[calc(0.625rem*var(--cb-text-scale))]" title={fav.smiles}>
-                    {isEn && fav.nameEn ? fav.nameEn : fav.nameZh}
-                  </button>
-                ))}
-              </div>
+              <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-amber-400 px-0.5"><Star className="w-3 h-3 fill-amber-400" />{isEn ? 'Favorited Solvents' : '收藏夹溶剂'}</div>
+              <div className="flex flex-wrap gap-1">{favoriteSolvents.map((fav) => <button key={fav.id} type="button" onClick={() => void handleSelectOrAdd(fav)} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-200 text-[calc(0.625rem*var(--cb-text-scale))]" title={fav.smiles}>{isEn && fav.nameEn ? fav.nameEn : fav.nameZh}</button>)}</div>
             </div>
           )}
-
+          {canvasChoices.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-400 px-0.5">{isEn ? 'On Canvas' : '画布已有物质（选为溶剂）'}</div>
+              <div className="flex flex-wrap gap-1">{canvasChoices.map((cn) => <button key={cn.id} type="button" onClick={() => handlePickExistingNode(cn.id)} className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[calc(0.625rem*var(--cb-text-scale))] max-w-[125px] truncate">{cn.title}</button>)}</div>
+            </div>
+          )}
           <div className="space-y-1">
-            <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-400 px-0.5">
-              {isEn ? 'Common Solvents (Add & Select)' : '常用溶剂（点击上画布并选中）'}
+            <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 px-0.5">
+              <span className="font-semibold">{isEn ? 'Top 10 Ranked Solvents' : '综合推荐前 10 溶剂'}</span>
+              <span className="text-[calc(0.5625rem*var(--cb-text-scale))] opacity-75">{isEn ? 'Effect · Safety · Cost' : '效果 › 低毒 › 价格'}</span>
             </div>
             <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto pr-0.5">
-              {COMMON_SOLVENT_CARDS.map((opt) => {
-                const isRec = solventRec.solvent === opt.solventId;
-                const isAvoid = solventRec.avoidSolvents.includes(opt.solventId as SandboxSolvent);
-                return (
-                  <button key={`${opt.solventId}-${opt.smiles}`} type="button" onClick={() => void handleSelectOrAdd(opt)} className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border text-left text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${isAvoid ? 'border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20' : isRec ? 'border-teal-500/50 bg-teal-500/15 hover:bg-teal-500/25' : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:bg-slate-800'}`} style={isRec && !isAvoid ? { color: 'var(--cb-node-border-solvent)' } : undefined} title={isAvoid ? '当前体系慎用该溶剂' : `${opt.nameZh} (${opt.smiles})`}>
-                    <span className="truncate">{isEn ? opt.nameEn : opt.nameZh.replace(/\s*\(.*\)$/, '')}</span>
-                    <span className="font-mono text-[calc(0.5625rem*var(--cb-text-scale))] opacity-70 shrink-0">{opt.shortLabel}</span>
-                  </button>
-                );
-              })}
+              {rankedTop10.map((opt, idx) => (
+                <button key={`${opt.solventId}-${opt.smiles}`} type="button" onClick={() => void handleSelectOrAdd(opt)} className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border text-left text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${opt.isAvoid ? 'border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20' : opt.isRecommended ? 'border-teal-500/50 bg-teal-500/15 hover:bg-teal-500/25' : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:bg-slate-800'}`} style={opt.isRecommended ? { color: 'var(--cb-node-border-solvent)' } : undefined} title={`${opt.nameZh} (${opt.smiles}) · 效果${opt.effectScore} / 安全${opt.safetyScore}★ / 经济${opt.costScore}★`}>
+                  <span className="truncate"><span className="font-mono opacity-50 mr-1">{idx + 1}.</span>{isEn ? opt.nameEn : opt.nameZh.replace(/\s*\(.*\)$/, '')}</span>
+                  <span className="font-mono text-[calc(0.5625rem*var(--cb-text-scale))] opacity-70 shrink-0">{opt.isRecommended ? '优' : opt.safetyScore >= 5 ? '绿' : opt.shortLabel}</span>
+                </button>
+              ))}
             </div>
           </div>
-
-          <button type="button" onClick={() => { setOpen(false); openEncyclopediaAtlasModal({ tab: 'encyclopedia', query: '' }); }} className="w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors">
-            <Plus className="w-3.5 h-3.5" style={{ color: 'var(--cb-node-border-solvent)' }} />
-            {isEn ? 'Browse Substance Library…' : '跳转到添加物质界面选择更多溶剂…'}
+          <button type="button" onClick={() => { setOpen(false); openEncyclopediaAtlasModal({ tab: 'encyclopedia', query: '' }); }} className="w-full py-0.5 text-center text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 transition-colors">
+            {isEn ? 'Find more…' : '查找更多…'}
           </button>
         </div>
       )}

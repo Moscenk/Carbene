@@ -688,6 +688,159 @@ const STEM_EN_TO_ZH: &[(&str, &str)] = &[
     ("di", "二"),
 ];
 
+const ELEMENT_EN_ZH: &[(&str, &str, &str)] = &[
+    ("H", "hydrogen", "氢"), ("He", "helium", "氦"), ("Li", "lithium", "锂"), ("Be", "beryllium", "铍"),
+    ("B", "boron", "硼"), ("C", "carbon", "碳"), ("N", "nitrogen", "氮"), ("O", "oxygen", "氧"),
+    ("F", "fluorine", "氟"), ("Ne", "neon", "氖"), ("Na", "sodium", "钠"), ("Mg", "magnesium", "镁"),
+    ("Al", "aluminum", "铝"), ("Al", "aluminium", "铝"), ("Si", "silicon", "硅"), ("P", "phosphorus", "磷"),
+    ("S", "sulfur", "硫"), ("S", "sulphur", "硫"), ("Cl", "chlorine", "氯"), ("Ar", "argon", "氩"),
+    ("K", "potassium", "钾"), ("Ca", "calcium", "钙"), ("Sc", "scandium", "钪"), ("Ti", "titanium", "钛"),
+    ("V", "vanadium", "钒"), ("Cr", "chromium", "铬"), ("Mn", "manganese", "锰"), ("Fe", "iron", "铁"),
+    ("Co", "cobalt", "钴"), ("Ni", "nickel", "镍"), ("Cu", "copper", "铜"), ("Zn", "zinc", "锌"),
+    ("Ga", "gallium", "镓"), ("Ge", "germanium", "锗"), ("As", "arsenic", "砷"), ("Se", "selenium", "硒"),
+    ("Br", "bromine", "溴"), ("Kr", "krypton", "氪"), ("Rb", "rubidium", "铷"), ("Sr", "strontium", "锶"),
+    ("Y", "yttrium", "钇"), ("Zr", "zirconium", "锆"), ("Nb", "niobium", "铌"), ("Mo", "molybdenum", "钼"),
+    ("Tc", "technetium", "锝"), ("Ru", "ruthenium", "钌"), ("Rh", "rhodium", "铑"), ("Pd", "palladium", "钯"),
+    ("Ag", "silver", "银"), ("Cd", "cadmium", "镉"), ("In", "indium", "铟"), ("Sn", "tin", "锡"),
+    ("Sb", "antimony", "锑"), ("Te", "tellurium", "碲"), ("I", "iodine", "碘"), ("Xe", "xenon", "氙"),
+    ("Cs", "cesium", "铯"), ("Cs", "caesium", "铯"), ("Ba", "barium", "钡"), ("La", "lanthanum", "镧"),
+    ("Ce", "cerium", "铈"), ("W", "tungsten", "钨"), ("Os", "osmium", "锇"), ("Ir", "iridium", "铱"),
+    ("Pt", "platinum", "铂"), ("Au", "gold", "金"), ("Hg", "mercury", "汞"), ("Tl", "thallium", "铊"),
+    ("Pb", "lead", "铅"), ("Bi", "bismuth", "铋"), ("Ra", "radium", "镭"), ("Th", "thorium", "钍"),
+    ("U", "uranium", "铀"),
+];
+
+const INORGANIC_ION_EN_TO_ZH: &[(&str, &str)] = &[
+    ("hydroxide", "氢氧根"), ("oxide", "氧离子"), ("peroxide", "过氧根"), ("superoxide", "超氧根"),
+    ("hydride", "氢负离子"), ("sulfide", "硫离子"), ("bisulfide", "硫氢根"), ("hydrogen sulfide", "硫氢根"),
+    ("nitride", "氮离子"), ("azide", "叠氮根"), ("phosphide", "磷离子"), ("carbide", "碳离子"),
+    ("chloride", "氯离子"), ("bromide", "溴离子"), ("fluoride", "氟离子"), ("iodide", "碘离子"),
+    ("cyanide", "氰根"), ("cyanate", "氰酸根"), ("thiocyanate", "硫氰酸根"),
+    ("hypochlorite", "次氯酸根"), ("chlorite", "亚氯酸根"), ("chlorate", "氯酸根"), ("perchlorate", "高氯酸根"),
+    ("hypobromite", "次溴酸根"), ("bromate", "溴酸根"), ("iodate", "碘酸根"), ("periodate", "高碘酸根"),
+    ("nitrate", "硝酸根"), ("nitrite", "亚硝酸根"), ("sulfate", "硫酸根"), ("sulfite", "亚硫酸根"),
+    ("bisulfate", "硫酸氢根"), ("hydrogen sulfate", "硫酸氢根"), ("bisulfite", "亚硫酸氢根"),
+    ("thiosulfate", "硫代硫酸根"), ("peroxydisulfate", "过二硫酸根"),
+    ("carbonate", "碳酸根"), ("bicarbonate", "碳酸氢根"), ("hydrogen carbonate", "碳酸氢根"),
+    ("phosphate", "磷酸根"), ("hydrogen phosphate", "磷酸氢根"), ("dihydrogen phosphate", "磷酸二氢根"),
+    ("phosphite", "亚磷酸根"), ("borate", "硼酸根"), ("silicate", "硅酸根"), ("aluminate", "偏铝酸根"),
+    ("permanganate", "高锰酸根"), ("manganate", "锰酸根"), ("chromate", "铬酸根"), ("dichromate", "重铬酸根"),
+    ("acetate", "乙酸根"), ("formate", "甲酸根"), ("oxalate", "草酸根"), ("citrate", "柠檬酸根"),
+    ("ammonium", "铵离子"), ("hydronium", "水合氢离子"), ("nitronium", "硝鎓离子"), ("nitrosonium", "亚硝鎓离子"),
+];
+
+fn lookup_element_zh_by_symbol(sym: &str) -> Option<&'static str> {
+    ELEMENT_EN_ZH.iter().find(|(s, _, _)| *s == sym).map(|(_, _, zh)| *zh)
+}
+
+fn lookup_element_zh_by_name(name_lower: &str) -> Option<&'static str> {
+    ELEMENT_EN_ZH.iter().find(|(_, en, _)| *en == name_lower).map(|(_, _, zh)| *zh)
+}
+
+fn lookup_inorganic_ion_zh(name_lower: &str) -> Option<&'static str> {
+    INORGANIC_ION_EN_TO_ZH.iter().find(|(en, _)| *en == name_lower).map(|(_, zh)| *zh)
+}
+
+/// True when `s` is a pure ASCII chemical formula token like `CaClO`, `NH4`, `FeCl4`.
+fn is_chemical_formula_token(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() || !bytes[0].is_ascii_uppercase() {
+        return false;
+    }
+    let mut i = 0usize;
+    let mut elem_count = 0usize;
+    while i < bytes.len() {
+        if !bytes[i].is_ascii_uppercase() {
+            return false;
+        }
+        let start = i;
+        i += 1;
+        if i < bytes.len() && bytes[i].is_ascii_lowercase() {
+            i += 1;
+        }
+        let sym = &s[start..i];
+        if lookup_element_zh_by_symbol(sym).is_none() {
+            return false;
+        }
+        elem_count += 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    elem_count >= 1
+}
+
+/// Translate PubChem-style charged element tokens such as `oxygen(2-)`, `calcium(2+)`, `iron(3+)`.
+fn translate_charged_element_token(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let open = trimmed.find('(')?;
+    if !trimmed.ends_with(')') || open == 0 {
+        return None;
+    }
+    let elem_part = trimmed[..open].trim();
+    let charge_part = trimmed[open + 1..trimmed.len() - 1].trim();
+    if charge_part.is_empty()
+        || !charge_part.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'))
+        || !charge_part.chars().any(|c| matches!(c, '+' | '-'))
+    {
+        return None;
+    }
+    let zh = lookup_element_zh_by_name(&elem_part.to_ascii_lowercase())
+        .or_else(|| lookup_element_zh_by_symbol(elem_part))?;
+    if charge_part == "+" || charge_part == "1+" || charge_part == "-" || charge_part == "1-" {
+        Some(format!("{zh}离子"))
+    } else {
+        Some(format!("{zh}离子({charge_part})"))
+    }
+}
+
+fn translate_semicolon_part_zh(part: &str) -> String {
+    let p = part.trim();
+    if let Some(charged) = translate_charged_element_token(p) {
+        return charged;
+    }
+    let low = p.to_ascii_lowercase();
+    if let Some(ion_zh) = lookup_inorganic_ion_zh(&low) {
+        return ion_zh.to_string();
+    }
+    if let Some(elem_zh) = lookup_element_zh_by_name(&low) {
+        return format!("{elem_zh}离子");
+    }
+    translate_iupac_en_to_zh(p)
+}
+
+fn strip_trailing_en_ion_suffix(s: &str) -> (&str, Option<&'static str>) {
+    let trimmed = s.trim();
+    let low = trimmed.to_ascii_lowercase();
+    for (sfx, zh_kind) in [
+        (" radical cation", "自由基阳离子"),
+        (" radical anion", "自由基阴离子"),
+        (" trication", "三价阳离子"),
+        (" dication", "二价阳离子"),
+        (" cation", "阳离子"),
+        (" trianion", "三价阴离子"),
+        (" dianion", "二价阴离子"),
+        (" anion", "阴离子"),
+        (" ion", "离子"),
+    ] {
+        if low.ends_with(sfx) {
+            let mut base = trimmed[..trimmed.len() - sfx.len()].trim();
+            if base.ends_with(')') {
+                if let Some(open) = base.rfind('(') {
+                    let inner = base[open + 1..base.len() - 1].trim();
+                    if inner.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'))
+                        && inner.chars().any(|c| matches!(c, '+' | '-'))
+                    {
+                        base = base[..open].trim();
+                    }
+                }
+            }
+            return (base, Some(zh_kind));
+        }
+    }
+    (trimmed, None)
+}
+
 pub fn lookup_inorganic_formula_en(formula: &str) -> Option<&'static str> {
     INORGANIC_FORMULA_EN
         .iter()
@@ -813,8 +966,14 @@ pub fn translate_iupac_en_to_zh(en_name: &str) -> String {
         return String::new();
     }
     let lower = raw.to_ascii_lowercase();
+    if let Some(charged) = translate_charged_element_token(raw) {
+        return charged;
+    }
     if let Some(exact) = lookup_exact_en_to_zh(&lower) {
         return exact.to_string();
+    }
+    if let Some(ion_zh) = lookup_inorganic_ion_zh(&lower) {
+        return ion_zh.to_string();
     }
     if lower.starts_with("3,5,7-trithia-1,2,4,6-tetraphosphatricyclo") || lower == "tetraphosphorus trisulfide" || lower == "phosphorus sesquisulfide" {
         return "三硫化四磷".to_string();
@@ -882,9 +1041,17 @@ pub fn translate_iupac_en_to_zh(en_name: &str) -> String {
             };
             if let Some(h) = hyd {
                 let main = parts[..parts.len() - 1].join("; ");
-                return format!("{}（{h}）", translate_iupac_en_to_zh(&main));
+                let main_zh = translate_iupac_en_to_zh(&main);
+                if has_untranslated_english_residue(&main_zh) {
+                    return raw.to_string();
+                }
+                return format!("{main_zh}（{h}）");
             }
-            return parts.iter().map(|p| translate_iupac_en_to_zh(p)).collect::<Vec<_>>().join(" · ");
+            let translated: Vec<String> = parts.iter().map(|p| translate_semicolon_part_zh(p)).collect();
+            if translated.iter().any(|t| has_untranslated_english_residue(t)) {
+                return raw.to_string();
+            }
+            return translated.join(" · ");
         }
     }
     if raw.chars().any(|c| ('\u{4e00}'..='\u{9fa5}').contains(&c)) && !has_untranslated_english_residue(raw) {
@@ -937,20 +1104,28 @@ pub fn translate_iupac_en_to_zh(en_name: &str) -> String {
             }
         }
     }
-    for (sfx, zh_kind) in [
-        (" radical cation", "自由基阳离子"),
-        (" radical anion", "自由基阴离子"),
-        (" trication", "三价阳离子"),
-        (" dication", "二价阳离子"),
-        (" cation", "阳离子"),
-        (" trianion", "三价阴离子"),
-        (" dianion", "二价阴离子"),
-        (" anion", "阴离子"),
-    ] {
-        if lower.ends_with(sfx) {
-            let base = raw[..raw.len() - sfx.len()].trim();
-            let out = format!("{}{zh_kind}", translate_iupac_en_to_zh(base));
-            return if has_untranslated_english_residue(&out) { raw.to_string() } else { out };
+    let (ion_base, ion_zh_opt) = strip_trailing_en_ion_suffix(raw);
+    if let Some(zh_kind) = ion_zh_opt {
+        if !ion_base.is_empty() {
+            if let Some(elem_zh) = lookup_element_zh_by_symbol(ion_base)
+                .or_else(|| lookup_element_zh_by_name(&ion_base.to_ascii_lowercase()))
+            {
+                return match zh_kind {
+                    "二价阳离子" | "三价阳离子" | "阳离子" | "离子" => format!("{elem_zh}离子"),
+                    "二价阴离子" => format!("{elem_zh}离子(2-)"),
+                    "三价阴离子" => format!("{elem_zh}离子(3-)"),
+                    "阴离子" => format!("{elem_zh}负离子"),
+                    _ => format!("{elem_zh}{zh_kind}"),
+                };
+            }
+            if is_chemical_formula_token(ion_base) {
+                return format!("{ion_base} {zh_kind}");
+            }
+            let base_zh = translate_iupac_en_to_zh(ion_base);
+            if !has_untranslated_english_residue(&base_zh) {
+                return format!("{base_zh}{zh_kind}");
+            }
+            return raw.to_string();
         }
     }
 
@@ -1013,29 +1188,43 @@ pub fn ensure_ion_name_en(name_en: &str, net_charge: i32) -> String {
 }
 
 pub fn ensure_ion_title_zh(title_zh: &str, net_charge: i32) -> String {
-    let s = title_zh.trim();
-    if s.is_empty() || net_charge == 0 {
-        return s.to_string();
+    let raw = title_zh.trim();
+    if raw.is_empty() || net_charge == 0 {
+        return raw.to_string();
     }
+    let (stripped, _) = strip_trailing_en_ion_suffix(raw);
+    let s = if stripped.is_empty() { raw } else { stripped };
+    if let Some(elem_zh) = lookup_element_zh_by_symbol(s)
+        .or_else(|| lookup_element_zh_by_name(&s.to_ascii_lowercase()))
+    {
+        return if net_charge > 0 {
+            format!("{elem_zh}离子")
+        } else if net_charge == -1 {
+            format!("{elem_zh}负离子")
+        } else {
+            format!("{elem_zh}离子({}-)", net_charge.abs())
+        };
+    }
+    let sep = if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric()) { " " } else { "" };
     if net_charge > 0 {
         if ["阳离子", "正离子", "离子", "鎓", "铵", "钅", "质子", "正电子", "⁺", "+"].iter().any(|k| s.contains(k)) {
             return s.to_string();
         }
         return match net_charge {
-            1 => format!("{s}阳离子"),
-            2 => format!("{s}二价阳离子"),
-            3 => format!("{s}三价阳离子"),
-            q => format!("{s}(+{q})阳离子"),
+            1 => format!("{s}{sep}阳离子"),
+            2 => format!("{s}{sep}二价阳离子"),
+            3 => format!("{s}{sep}三价阳离子"),
+            q => format!("{s}{sep}(+{q})阳离子"),
         };
     }
     if ["阴离子", "负离子", "离子", "根", "酸根", "化物", "电子", "⁻"].iter().any(|k| s.contains(k)) || s.ends_with('-') {
         return s.to_string();
     }
     match net_charge.abs() {
-        1 => format!("{s}阴离子"),
-        2 => format!("{s}二价阴离子"),
-        3 => format!("{s}三价阴离子"),
-        aq => format!("{s}(-{aq})阴离子"),
+        1 => format!("{s}{sep}阴离子"),
+        2 => format!("{s}{sep}二价阴离子"),
+        3 => format!("{s}{sep}三价阴离子"),
+        aq => format!("{s}{sep}(-{aq})阴离子"),
     }
 }
 
@@ -1051,5 +1240,18 @@ mod tests {
         assert_eq!(translate_iupac_en_to_zh("2-bromopropane"), "2-溴丙烷");
         assert_eq!(ensure_ion_name_en("methyl", 1), "methyl cation");
         assert_eq!(ensure_ion_title_zh("甲基", 1), "甲基阳离子");
+    }
+
+    #[test]
+    fn no_mixed_cn_en_ion_or_salt_titles() {
+        assert_eq!(translate_iupac_en_to_zh("oxygen(2-)"), "氧离子(2-)");
+        assert_eq!(
+            translate_iupac_en_to_zh("calcium;sodium;oxygen(2-);hydroxide"),
+            "钙离子 · 钠离子 · 氧离子(2-) · 氢氧根"
+        );
+        assert_eq!(translate_iupac_en_to_zh("Na cation"), "钠离子");
+        assert_eq!(translate_iupac_en_to_zh("CaClO anion"), "CaClO 阴离子");
+        assert_eq!(ensure_ion_title_zh("Na cation", 1), "钠离子");
+        assert_eq!(ensure_ion_title_zh("CaClO anion", -1), "CaClO 阴离子");
     }
 }
