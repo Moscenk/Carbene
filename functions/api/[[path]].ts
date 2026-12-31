@@ -357,10 +357,67 @@ async function ensureFeedbackTable(db: D1Database): Promise<void> {
         report_markdown TEXT NOT NULL,
         payload_json TEXT NOT NULL,
         github_issue_url TEXT,
-        client_fingerprint TEXT
+        client_fingerprint TEXT,
+        screenshot_base64 TEXT,
+        screenshot_token TEXT
       )`
     )
     .run();
+  // 兼容旧版 D1 表结构，幂等补列
+  for (const alterSql of [
+    `ALTER TABLE reaction_feedback ADD COLUMN screenshot_base64 TEXT`,
+    `ALTER TABLE reaction_feedback ADD COLUMN screenshot_token TEXT`,
+  ]) {
+    try {
+      await db.prepare(alterSql).run();
+    } catch {
+      // duplicate column name — already migrated
+    }
+  }
+}
+
+function randomHexToken(bytes = 16): string {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return Array.from(arr)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function handleGetFeedbackScreenshot(idStr: string, url: URL, env: Env): Promise<Response> {
+  const id = Number.parseInt(idStr, 10);
+  const token = (url.searchParams.get('k') || '').trim();
+  if (!Number.isFinite(id) || id <= 0 || token.length < 16) {
+    return noStoreJson({ ok: false, error: 'Invalid screenshot request' }, 400);
+  }
+  await ensureFeedbackTable(env.DB);
+  const row = await env.DB.prepare(
+    `SELECT screenshot_base64, screenshot_token FROM reaction_feedback WHERE id = ?`
+  )
+    .bind(id)
+    .first<{ screenshot_base64?: string | null; screenshot_token?: string | null }>();
+  if (!row?.screenshot_base64 || !row.screenshot_token || row.screenshot_token !== token) {
+    return noStoreJson({ ok: false, error: 'Screenshot not found' }, 404);
+  }
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(row.screenshot_base64);
+  if (!m) {
+    return noStoreJson({ ok: false, error: 'Corrupt screenshot payload' }, 500);
+  }
+  return new Response(decodeBase64ToBytes(m[2]), {
+    status: 200,
+    headers: {
+      'Content-Type': m[1],
+      'Cache-Control': 'public, max-age=86400',
+      ...CORS_HEADERS,
+    },
+  });
 }
 
 async function handleSubmitFeedback(request: Request, env: Env): Promise<Response> {
@@ -368,8 +425,8 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
   if (rawBody.length === 0) {
     return noStoreJson({ ok: false, error: 'Empty request body' }, 400);
   }
-  if (rawBody.length > 32768) {
-    return noStoreJson({ ok: false, error: 'Feedback payload exceeds 32 KB limit' }, 413);
+  if (rawBody.length > 524288) {
+    return noStoreJson({ ok: false, error: 'Feedback payload exceeds 512 KB limit' }, 413);
   }
 
   let parsed: Record<string, unknown>;
@@ -384,7 +441,7 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
   }
 
   const appVersion = String(parsed.appVersion ?? '').trim().slice(0, 64);
-  const reportMarkdown = String(parsed.reportMarkdown ?? '').trim().slice(0, 20000);
+  const reportMarkdown = String(parsed.reportMarkdown ?? '').trim().slice(0, 48000);
   if (!appVersion || !reportMarkdown) {
     return noStoreJson({ ok: false, error: 'Missing required appVersion or reportMarkdown' }, 400);
   }
@@ -396,8 +453,17 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
   const userNote = String(parsed.userNote ?? '').trim().slice(0, 4000);
   const payloadJson =
     typeof parsed.payload === 'object' && parsed.payload !== null
-      ? JSON.stringify(parsed.payload).slice(0, 24000)
+      ? JSON.stringify(parsed.payload).slice(0, 64000)
       : '{}';
+
+  const rawShot = typeof parsed.screenshotDataUrl === 'string' ? parsed.screenshotDataUrl.trim() : '';
+  const validShot =
+    rawShot.length > 0 &&
+    rawShot.length <= 360000 &&
+    /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawShot)
+      ? rawShot
+      : null;
+  const screenshotToken = validShot ? randomHexToken(16) : null;
 
   const ip = request.headers.get('cf-connecting-ip') || 'unknown';
   const ua = request.headers.get('user-agent') || '';
@@ -418,8 +484,9 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
   const insertRes = await env.DB.prepare(
     `INSERT INTO reaction_feedback (
       created_at, app_version, platform, locale, reaction_title, equation,
-      user_note, report_markdown, payload_json, github_issue_url, client_fingerprint
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      user_note, report_markdown, payload_json, github_issue_url, client_fingerprint,
+      screenshot_base64, screenshot_token
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       createdAt,
@@ -432,11 +499,20 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
       reportMarkdown,
       payloadJson,
       null,
-      fingerprint
+      fingerprint,
+      validShot,
+      screenshotToken
     )
     .run();
 
   const feedbackId = Number(insertRes?.meta?.last_row_id ?? 0);
+  const screenshotUrl =
+    feedbackId > 0 && screenshotToken
+      ? `https://carbene.pages.dev/api/feedback/screenshot/${feedbackId}?k=${screenshotToken}`
+      : null;
+  const fullMarkdown = screenshotUrl
+    ? `${reportMarkdown}\n\n### Screenshot\n\n![Feedback Screenshot](${screenshotUrl})`
+    : reportMarkdown;
   let issueUrl: string | null = null;
 
   const ghToken = (env.GITHUB_FEEDBACK_TOKEN || '').trim();
@@ -453,7 +529,7 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
         },
         body: JSON.stringify({
           title: issueTitle,
-          body: reportMarkdown,
+          body: fullMarkdown,
           labels: ['reaction-bug', 'user-feedback'],
         }),
       });
@@ -511,6 +587,14 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   if (path === '/api/health' || path === '/api' || path === '/api/') {
     return jsonResponse({ ok: true, service: 'carbene-pages-api', version: '1.6.2' }, 200, 60);
+  }
+  if (path.startsWith('/api/feedback/screenshot/')) {
+    if (request.method !== 'GET') return noStoreJson({ ok: false, error: 'Method not allowed' }, 405);
+    try {
+      return await handleGetFeedbackScreenshot(path.slice('/api/feedback/screenshot/'.length), url, env);
+    } catch (err) {
+      return noStoreJson({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
   }
   if (path === '/api/feedback') {
     try {

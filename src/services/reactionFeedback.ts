@@ -1,4 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
+import { getRecentDiagnosticLogs, type DiagnosticLogEntry } from './diagnosticLog';
+import { extractVisibleReportSnapshot } from './feedbackCapture';
+import { graphToSmilesWorker } from './oclWorkerClient';
+import { computeSummary } from '../kernel/localKernel';
+import { stripFormulaSuffixFromTitle } from '../kernel/physicalStateEngine';
+import type { CanvasNode, ReactionEdge } from '../kernel/types';
+import type { WorkspaceState } from '../store/useWorkspaceStore';
 
 export interface FeedbackSpeciesItem {
   title: string;
@@ -7,11 +14,15 @@ export interface FeedbackSpeciesItem {
   coeff?: number;
   charge?: number;
   phase?: string;
+  role?: string;
+  written?: boolean;
+  notes?: string;
 }
 
 export interface FeedbackCandidateItem {
   smiles: string;
   displayLabel?: string;
+  reactionLabel?: string;
   score?: number;
   deltaGKjMol?: number | null;
   deltaGSource?: string | null;
@@ -21,11 +32,32 @@ export interface FeedbackCandidateItem {
   atomMismatchWarning?: string | null;
 }
 
+export interface FeedbackStage2Meta {
+  engine?: string;
+  status?: string;
+  confidenceTier?: string | null;
+  deltaGKjMol?: number | null;
+  deltaGSource?: string | null;
+  deltaGDaggerKjMol?: number | null;
+  kineticVerdict?: string | null;
+  aiTopSmiles?: string | null;
+  aiConfidence?: number | null;
+  consensusSummary?: string;
+  summary?: string;
+  missingThermoData?: boolean;
+  missingThermoSpecies?: string[];
+  spectatorFormulas?: string[];
+}
+
 export interface ReactionFeedbackInput {
   reactionTitle: string;
   equation: string;
   reactants: FeedbackSpeciesItem[];
   products: FeedbackSpeciesItem[];
+  catalysts?: FeedbackSpeciesItem[];
+  solvents?: FeedbackSpeciesItem[];
+  canvasSpecies?: FeedbackSpeciesItem[];
+  stage1Products?: FeedbackSpeciesItem[];
   conditions: {
     solvent?: string;
     tempK?: number;
@@ -41,7 +73,32 @@ export interface ReactionFeedbackInput {
     barrierSource?: string | null;
     confidenceTier?: string | null;
     participatingTracks?: string[];
+    kineticsSummary?: string;
+    halfLifeLabel?: string;
+    sigmaKjMol?: number;
+    selectivityRangeLabel?: string;
+    lowConfidenceAbstain?: boolean;
+    refinementReason?: string | null;
   };
+  pipeline?: {
+    funnelStage?: string;
+    stage1Blocked?: boolean;
+    stage2Resolved?: boolean;
+    isStage2Running?: boolean;
+    isStale?: boolean;
+    autoMaterializeDeferredReason?: string;
+    writeError?: string;
+    safetyWarning?: string;
+    stoichNotice?: string;
+    stoichSummary?: string;
+    recommendedSolventText?: string;
+    solventConflictText?: string;
+    mechanismName?: string;
+    mechanismStages?: string[];
+    intermediates?: string[];
+    competingPathways?: string[];
+  };
+  stage2Meta?: FeedbackStage2Meta | null;
   summary: string;
   stage2Details?: string[];
   aiCandidates?: FeedbackCandidateItem[];
@@ -50,6 +107,9 @@ export interface ReactionFeedbackInput {
     graphEditOnnxReady?: boolean;
     xtbReady?: boolean;
   };
+  visibleReportText?: string;
+  diagnosticLogs?: DiagnosticLogEntry[];
+  screenshotDataUrl?: string | null;
   locale?: string;
   userNote?: string;
 }
@@ -72,6 +132,22 @@ export interface ReactionFeedbackResult {
   copiedFallback?: boolean;
   githubIssueUrl: string;
   error?: string;
+}
+
+export interface CollectFeedbackArgs {
+  activeReportEdge: ReactionEdge | null;
+  lastSandboxReport: NonNullable<WorkspaceState['lastSandboxReport']>;
+  nodeMap: Map<string, CanvasNode>;
+  sandboxConditions: WorkspaceState['sandboxConditions'];
+  effectiveReportTitle: string;
+  effectiveReportSummary: string;
+  activeReportThermo?: WorkspaceState['edgeThermoById'][string];
+  reactionT5Ready: boolean;
+  graphEditOnnxReady: boolean;
+  xtbReady: boolean;
+  locale: string;
+  userNote: string;
+  screenshotDataUrl?: string | null;
 }
 
 function getAppVersion(): string {
@@ -102,8 +178,200 @@ function fmtSpecies(list: FeedbackSpeciesItem[]): string[] {
     if (s.smiles) parts.push(`SMILES: \`${s.smiles}\``);
     if (typeof s.charge === 'number' && s.charge !== 0) parts.push(`q=${s.charge > 0 ? `+${s.charge}` : s.charge}`);
     if (s.phase) parts.push(`phase=${s.phase}`);
+    if (s.role) parts.push(`role=${s.role}`);
+    if (typeof s.written === 'boolean') parts.push(s.written ? '[已写入画布]' : '[未自动写入]');
+    if (s.notes) parts.push(`(${s.notes.slice(0, 120)})`);
     return `- ${parts.join(' · ')}`;
   });
+}
+
+async function safeSmiles(graph: CanvasNode['graph'] | undefined): Promise<string | undefined> {
+  if (!graph || graph.atoms.length === 0) return undefined;
+  try {
+    const s = await graphToSmilesWorker(graph);
+    return s ? s.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function mapNodeRefs(
+  refs: Array<{ node_id: string; coeff?: number }> | undefined,
+  nodeMap: Map<string, CanvasNode>,
+  role?: string
+): Promise<FeedbackSpeciesItem[]> {
+  if (!refs || refs.length === 0) return [];
+  return Promise.all(
+    refs.map(async (r) => {
+      const n = nodeMap.get(r.node_id);
+      const sum = n?.graph ? computeSummary(n.graph) : null;
+      return {
+        title: stripFormulaSuffixFromTitle(n?.title || r.node_id),
+        formula: sum?.formula,
+        smiles: await safeSmiles(n?.graph),
+        coeff: r.coeff,
+        charge: sum?.net_charge ?? undefined,
+        role,
+      };
+    })
+  );
+}
+
+export async function collectReactionFeedbackInput(args: CollectFeedbackArgs): Promise<ReactionFeedbackInput> {
+  const {
+    activeReportEdge,
+    lastSandboxReport,
+    nodeMap,
+    sandboxConditions,
+    effectiveReportTitle,
+    effectiveReportSummary,
+    activeReportThermo,
+    reactionT5Ready,
+    graphEditOnnxReady,
+    xtbReady,
+    locale,
+    userNote,
+    screenshotDataUrl,
+  } = args;
+  const cond = lastSandboxReport.conditionsUsed ?? sandboxConditions;
+
+  const reactants = activeReportEdge
+    ? await mapNodeRefs(activeReportEdge.reactants, nodeMap)
+    : await mapNodeRefs(
+        (lastSandboxReport.stage1ReactantIds ?? []).map((id) => ({ node_id: id })),
+        nodeMap
+      );
+  const catalysts = activeReportEdge ? await mapNodeRefs(activeReportEdge.catalysts, nodeMap, 'catalyst') : [];
+  const solvents = activeReportEdge ? await mapNodeRefs(activeReportEdge.solvents, nodeMap, 'solvent') : [];
+
+  const stage1Products: FeedbackSpeciesItem[] = await Promise.all(
+    (lastSandboxReport.stage1Products ?? []).map(async (p) => ({
+      title: stripFormulaSuffixFromTitle(p.title),
+      formula: p.formula,
+      smiles: await safeSmiles(p.graph),
+      written: Boolean(p.writtenNodeId),
+      notes: p.notes || undefined,
+    }))
+  );
+
+  const products: FeedbackSpeciesItem[] =
+    activeReportEdge && activeReportEdge.products.length > 0
+      ? await mapNodeRefs(activeReportEdge.products, nodeMap)
+      : stage1Products;
+
+  const canvasSpecies: FeedbackSpeciesItem[] = await Promise.all(
+    Array.from(nodeMap.values())
+      .slice(0, 20)
+      .map(async (n) => {
+        const sum = n.graph ? computeSummary(n.graph) : null;
+        return {
+          title: stripFormulaSuffixFromTitle(n.title || n.id),
+          formula: sum?.formula,
+          smiles: await safeSmiles(n.graph),
+          charge: sum?.net_charge ?? undefined,
+          role: n.stoich_mode ? `${n.stoich_mode}${n.stoich_ratio ? `:${n.stoich_ratio}` : ''}` : undefined,
+        };
+      })
+  );
+
+  const eqLeft = reactants.map((r) => `${r.coeff && r.coeff > 1 ? `${r.coeff} ` : ''}${r.title}`).join(' + ');
+  const eqRight = products.map((p) => `${p.coeff && p.coeff > 1 ? `${p.coeff} ` : ''}${p.title}`).join(' + ');
+  const s2 = lastSandboxReport.stage2Report;
+  const recSol = lastSandboxReport.recommendedSolvent;
+  const solConf = lastSandboxReport.solventConflict;
+
+  return {
+    reactionTitle: effectiveReportTitle || 'Untitled Reaction',
+    equation: `${eqLeft || '(none)'} -> ${eqRight || '(pending)'}`,
+    reactants,
+    products,
+    catalysts,
+    solvents,
+    canvasSpecies,
+    stage1Products,
+    conditions: {
+      solvent: cond.solvent,
+      tempK: cond.tempK,
+      pressureBar: cond.pressureBar ?? undefined,
+      wavelengthNm: cond.wavelengthNm ?? undefined,
+      reagentsText: activeReportEdge?.reagents_text || lastSandboxReport.stage1ReagentsText,
+    },
+    thermo: {
+      deltaGKjMol: s2?.deltaGKjMol ?? activeReportThermo?.deltaGKjMol ?? null,
+      deltaGSource: s2?.deltaGSource ?? activeReportThermo?.source ?? null,
+      stage1DeltaGKjMol: lastSandboxReport.stage1DeltaGKjMol ?? null,
+      deltaGDaggerKjMol: s2?.deltaGDaggerKjMol ?? lastSandboxReport.deltaGDaggerKjMol ?? null,
+      barrierSource: lastSandboxReport.barrierSource ?? null,
+      confidenceTier: lastSandboxReport.confidenceTier ?? s2?.confidenceTier ?? null,
+      participatingTracks: s2?.participatingTracks ?? [],
+      kineticsSummary: lastSandboxReport.kineticsSummary,
+      halfLifeLabel: lastSandboxReport.halfLifeLabel,
+      sigmaKjMol: lastSandboxReport.sigmaKjMol,
+      selectivityRangeLabel: lastSandboxReport.selectivityRangeLabel,
+      lowConfidenceAbstain: lastSandboxReport.lowConfidenceAbstain,
+      refinementReason: lastSandboxReport.refinementReason,
+    },
+    pipeline: {
+      funnelStage: lastSandboxReport.funnelStage,
+      stage1Blocked: lastSandboxReport.stage1Blocked,
+      stage2Resolved: lastSandboxReport.stage2Resolved,
+      isStage2Running: lastSandboxReport.isStage2Running,
+      isStale: lastSandboxReport.isStale,
+      autoMaterializeDeferredReason: lastSandboxReport.autoMaterializeDeferredReason,
+      writeError: lastSandboxReport.writeError,
+      safetyWarning: lastSandboxReport.safetyWarning,
+      stoichNotice: lastSandboxReport.stoichNotice,
+      stoichSummary: lastSandboxReport.stoichSummary,
+      recommendedSolventText: recSol ? `${recSol.label || recSol.solvent} (${recSol.reason})` : undefined,
+      solventConflictText: solConf ? `[${solConf.severity}] ${solConf.title}: ${solConf.shortReason}` : undefined,
+      mechanismName: lastSandboxReport.mechanismName,
+      mechanismStages: (lastSandboxReport.mechanismStages ?? []).map(
+        (st, i) => `${i + 1}. ${st.label || st.shortLabel}${st.description ? `: ${st.description}` : ''}`
+      ),
+      intermediates: (lastSandboxReport.intermediates ?? []).map((im) => `${im.title}${im.formula ? ` [${im.formula}]` : ''}`),
+      competingPathways: (lastSandboxReport.competingPathways ?? []).map(
+        (cp) => `${cp.label} [${cp.severity}, ${cp.estimatedShare}]: ${cp.mechanism}${cp.sideProducts ? ` -> ${cp.sideProducts}` : ''}`
+      ),
+    },
+    stage2Meta: s2
+      ? {
+          engine: s2.engine,
+          status: s2.status,
+          confidenceTier: s2.confidenceTier ?? null,
+          deltaGKjMol: s2.deltaGKjMol ?? null,
+          deltaGSource: s2.deltaGSource ?? null,
+          deltaGDaggerKjMol: s2.deltaGDaggerKjMol ?? null,
+          kineticVerdict: s2.kineticVerdict ?? null,
+          aiTopSmiles: s2.aiTopSmiles ?? null,
+          aiConfidence: s2.aiConfidence ?? null,
+          consensusSummary: s2.consensusSummary,
+          summary: s2.summary,
+          missingThermoData: s2.missingThermoData,
+          missingThermoSpecies: s2.missingThermoSpecies,
+          spectatorFormulas: s2.spectatorFormulas,
+        }
+      : null,
+    summary: effectiveReportSummary || '',
+    stage2Details: s2?.details ?? [],
+    aiCandidates: (s2?.aiCandidates ?? []).slice(0, 10).map((c) => ({
+      smiles: c.smiles,
+      displayLabel: c.displayLabel,
+      reactionLabel: c.reactionLabel,
+      score: c.score,
+      deltaGKjMol: c.deltaGKjMol,
+      deltaGSource: c.deltaGSource,
+      deltaGDaggerKjMol: c.deltaGDaggerKjMol,
+      barrierSource: c.barrierSource,
+      tracks: c.tracks,
+      atomMismatchWarning: c.atomMismatchWarning,
+    })),
+    engines: { reactionT5Ready, graphEditOnnxReady, xtbReady },
+    visibleReportText: extractVisibleReportSnapshot(5000),
+    diagnosticLogs: getRecentDiagnosticLogs(40),
+    screenshotDataUrl: screenshotDataUrl ?? null,
+    locale,
+    userNote,
+  };
 }
 
 export function buildReactionBugReport(input: ReactionFeedbackInput): BuiltReactionFeedback {
@@ -130,7 +398,15 @@ export function buildReactionBugReport(input: ReactionFeedbackInput): BuiltReact
   }
 
   lines.push('', '### Reactants', ...(input.reactants.length ? fmtSpecies(input.reactants) : ['- (none)']));
-  lines.push('', '### Products', ...(input.products.length ? fmtSpecies(input.products) : ['- (none)']));
+  if (input.catalysts?.length) lines.push('', '### Catalysts (on Edge)', ...fmtSpecies(input.catalysts));
+  if (input.solvents?.length) lines.push('', '### Solvents (on Edge)', ...fmtSpecies(input.solvents));
+  lines.push('', '### Products (Written / Active)', ...(input.products.length ? fmtSpecies(input.products) : ['- (none)']));
+  if (input.stage1Products?.length) {
+    lines.push('', '### Stage 1 Suggested / Preview Products', ...fmtSpecies(input.stage1Products));
+  }
+  if (input.canvasSpecies?.length) {
+    lines.push('', '### All Canvas Species', ...fmtSpecies(input.canvasSpecies));
+  }
 
   lines.push(
     '',
@@ -151,10 +427,37 @@ export function buildReactionBugReport(input: ReactionFeedbackInput): BuiltReact
       ? [`- **ΔG° (Stage 1 Est)**: ${input.thermo.stage1DeltaGKjMol.toFixed(2)} kJ/mol`]
       : []),
     `- **ΔG‡**: ${typeof input.thermo.deltaGDaggerKjMol === 'number' ? `${input.thermo.deltaGDaggerKjMol.toFixed(2)} kJ/mol (${input.thermo.barrierSource || 'unknown'})` : 'N/A'}`,
-    ...(input.thermo.participatingTracks?.length
-      ? [`- **Tracks**: ${input.thermo.participatingTracks.join(', ')}`]
-      : []),
+    ...(input.thermo.kineticsSummary ? [`- **Kinetics**: ${input.thermo.kineticsSummary}`] : []),
+    ...(input.thermo.halfLifeLabel ? [`- **Half-Life**: ${input.thermo.halfLifeLabel}`] : []),
+    ...(typeof input.thermo.sigmaKjMol === 'number' ? [`- **Uncertainty σ**: ${input.thermo.sigmaKjMol.toFixed(2)} kJ/mol`] : []),
+    ...(input.thermo.selectivityRangeLabel ? [`- **Selectivity Range**: ${input.thermo.selectivityRangeLabel}`] : []),
+    ...(input.thermo.lowConfidenceAbstain ? [`- **Low-Confidence Abstain**: \`true\``] : []),
+    ...(input.thermo.refinementReason ? [`- **Refinement Reason**: ${input.thermo.refinementReason}`] : []),
+    ...(input.thermo.participatingTracks?.length ? [`- **Tracks**: ${input.thermo.participatingTracks.join(', ')}`] : []),
   );
+
+  const p = input.pipeline;
+  if (p) {
+    const pLines = [
+      p.funnelStage ? `- **Funnel Stage**: \`${p.funnelStage}\`` : '',
+      typeof p.stage1Blocked === 'boolean' ? `- **Stage 1 Blocked**: \`${p.stage1Blocked}\`` : '',
+      typeof p.stage2Resolved === 'boolean' ? `- **Stage 2 Resolved**: \`${p.stage2Resolved}\`` : '',
+      typeof p.isStage2Running === 'boolean' ? `- **Stage 2 Still Running at Submit**: \`${p.isStage2Running}\`` : '',
+      p.isStale ? `- **Report Stale**: \`true\`` : '',
+      p.autoMaterializeDeferredReason ? `- **Auto-Materialize Deferred Reason**: ${p.autoMaterializeDeferredReason}` : '',
+      p.writeError ? `- **Write Error**: ${p.writeError}` : '',
+      p.safetyWarning ? `- **Safety Warning**: ${p.safetyWarning}` : '',
+      p.stoichSummary ? `- **Stoichiometry**: ${p.stoichSummary}` : '',
+      p.stoichNotice ? `- **Stoich Notice**: ${p.stoichNotice}` : '',
+      p.recommendedSolventText ? `- **Recommended Solvent**: ${p.recommendedSolventText}` : '',
+      p.solventConflictText ? `- **Solvent Conflict**: ${p.solventConflictText}` : '',
+      p.mechanismName ? `- **Mechanism**: ${p.mechanismName}` : '',
+    ].filter(Boolean);
+    if (pLines.length > 0) lines.push('', '### Pipeline & UI State', ...pLines);
+    if (p.mechanismStages?.length) lines.push('', '### Mechanism Stages', ...p.mechanismStages.map((s) => `- ${s}`));
+    if (p.intermediates?.length) lines.push('', '### Intermediates', ...p.intermediates.map((s) => `- ${s}`));
+    if (p.competingPathways?.length) lines.push('', '### Competing Pathways', ...p.competingPathways.map((s) => `- ${s}`));
+  }
 
   if (input.engines) {
     lines.push(
@@ -165,36 +468,81 @@ export function buildReactionBugReport(input: ReactionFeedbackInput): BuiltReact
   }
 
   if (input.summary) {
-    lines.push('', '### Summary', '', input.summary.slice(0, 1200));
+    lines.push('', '### Summary', '', input.summary.slice(0, 1800));
   }
 
-  const details = (input.stage2Details ?? []).slice(0, 12);
-  if (details.length > 0) {
-    lines.push('', '### Audit Log', ...details.map((d) => `- ${d.slice(0, 260)}`));
+  const s2m = input.stage2Meta;
+  if (s2m) {
+    const s2Lines = [
+      s2m.engine ? `- **Engine**: \`${s2m.engine}\` · **Status**: \`${s2m.status || 'unknown'}\`` : '',
+      s2m.aiTopSmiles ? `- **AI Top SMILES**: \`${s2m.aiTopSmiles}\`${typeof s2m.aiConfidence === 'number' ? ` (conf=${s2m.aiConfidence.toFixed(3)})` : ''}` : '',
+      s2m.consensusSummary ? `- **Consensus**: ${s2m.consensusSummary}` : '',
+      s2m.kineticVerdict ? `- **Kinetic Verdict**: ${s2m.kineticVerdict}` : '',
+      s2m.missingThermoSpecies?.length ? `- **Missing Thermo Species**: ${s2m.missingThermoSpecies.join(', ')}` : '',
+      s2m.spectatorFormulas?.length ? `- **Spectator Formulas**: ${s2m.spectatorFormulas.join(', ')}` : '',
+      s2m.summary ? `- **Stage 2 Summary**: ${s2m.summary.slice(0, 1200)}` : '',
+    ].filter(Boolean);
+    if (s2Lines.length > 0) lines.push('', '### Stage 2 Verification', ...s2Lines);
   }
 
-  const cands = (input.aiCandidates ?? []).slice(0, 5);
+  const cands = (input.aiCandidates ?? []).slice(0, 10);
   if (cands.length > 0) {
     lines.push(
       '',
-      '### Top Candidates',
+      '### All Multi-Engine Candidates',
       ...cands.map((c, i) => {
         const meta = [
+          c.displayLabel ? `label="${c.displayLabel}"` : '',
+          c.reactionLabel && c.reactionLabel !== c.displayLabel ? `rxn="${c.reactionLabel}"` : '',
           typeof c.score === 'number' ? `score=${c.score.toFixed(3)}` : '',
-          typeof c.deltaGKjMol === 'number' ? `dG=${c.deltaGKjMol.toFixed(1)}` : '',
+          typeof c.deltaGKjMol === 'number' ? `ΔG=${c.deltaGKjMol.toFixed(2)} kJ/mol (${c.deltaGSource || '?'})` : '',
+          typeof c.deltaGDaggerKjMol === 'number' ? `ΔG‡=${c.deltaGDaggerKjMol.toFixed(2)} kJ/mol (${c.barrierSource || '?'})` : '',
           c.tracks?.length ? `tracks=[${c.tracks.join('+')}]` : '',
           c.atomMismatchWarning ? `warn=${c.atomMismatchWarning}` : '',
         ]
           .filter(Boolean)
           .join(', ');
-        return `${i + 1}. \`${c.smiles.slice(0, 180)}\`${meta ? ` (${meta})` : ''}`;
+        return `${i + 1}. \`${c.smiles.slice(0, 220)}\`${meta ? ` (${meta})` : ''}`;
       }),
+    );
+  }
+
+  const details = (input.stage2Details ?? []).slice(0, 30);
+  if (details.length > 0) {
+    lines.push('', '### Audit Log', ...details.map((d) => `- ${d.slice(0, 360)}`));
+  }
+
+  const visibleSnap = (input.visibleReportText ?? '').trim();
+  if (visibleSnap) {
+    lines.push(
+      '',
+      '<details>',
+      '<summary>用户界面完整可见内容快照 (Visible Report Panel Snapshot)</summary>',
+      '',
+      '```text',
+      visibleSnap.slice(0, 5000),
+      '```',
+      '</details>',
+    );
+  }
+
+  const logs = (input.diagnosticLogs ?? []).slice(-40);
+  if (logs.length > 0) {
+    lines.push(
+      '',
+      '<details>',
+      `<summary>内部运行与控制台日志 (${logs.length} entries)</summary>`,
+      '',
+      '```text',
+      ...logs.map((l) => `[${l.ts}] [${l.level.toUpperCase()}] [${l.scope}] ${l.message}`),
+      '```',
+      '</details>',
     );
   }
 
   const markdown = lines.join('\n');
   const issueTitle = `[Reaction Bug] ${input.reactionTitle || input.equation || 'Untitled'} (v${appVersion})`.slice(0, 180);
-  const issueBody = markdown.length > 5200 ? `${markdown.slice(0, 5150)}\n\n...(truncated)` : markdown;
+  const issueBody = markdown.length > 6000 ? `${markdown.slice(0, 5950)}\n\n...(truncated for URL)` : markdown;
   const githubIssueUrl = `https://github.com/Moscenk/Carbene/issues/new?title=${encodeURIComponent(issueTitle)}&labels=reaction-bug&body=${encodeURIComponent(issueBody)}`;
 
   const payload: Record<string, unknown> = {
@@ -205,21 +553,34 @@ export function buildReactionBugReport(input: ReactionFeedbackInput): BuiltReact
     equation: input.equation,
     userNote,
     reportMarkdown: markdown,
+    ...(input.screenshotDataUrl ? { screenshotDataUrl: input.screenshotDataUrl } : {}),
     payload: {
       runtime,
       timestamp,
       reactants: input.reactants,
       products: input.products,
+      catalysts: input.catalysts,
+      solvents: input.solvents,
+      stage1Products: input.stage1Products,
+      canvasSpecies: input.canvasSpecies,
       conditions: input.conditions,
       thermo: input.thermo,
+      pipeline: input.pipeline,
+      stage2Meta: input.stage2Meta,
       engines: input.engines,
       stage2Details: details,
       aiCandidates: cands,
+      diagnosticLogs: logs,
+      hasScreenshot: Boolean(input.screenshotDataUrl),
     },
   };
 
   let payloadJson = JSON.stringify(payload);
-  if (payloadJson.length > 31000) {
+  if (payloadJson.length > 490000) {
+    delete payload.screenshotDataUrl;
+    payloadJson = JSON.stringify(payload);
+  }
+  if (payloadJson.length > 490000) {
     payload.payload = { runtime, timestamp, truncated: true };
     payloadJson = JSON.stringify(payload);
   }

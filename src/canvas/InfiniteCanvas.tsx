@@ -2721,7 +2721,7 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           )}
 
-          <div className="space-y-2.5">
+          <div data-feedback-report-panel="true" className="space-y-2.5">
               {/* 顶部状态条：简洁模式仅展示面向化学的确定度；工程溯源层级与轨名仅在完整模式显示 */}
               {(lastSandboxReport.confidenceTier ||
                 (reportViewMode === 'audit' && (lastSandboxReport.stage2Report?.participatingTracks?.length ?? 0) > 0)) && (

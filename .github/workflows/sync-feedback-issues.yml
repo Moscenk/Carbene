@@ -77,13 +77,29 @@ jobs:
           }
 
           async function main() {
-            const { missingTable, rows } = await queryD1(
-              `SELECT id, created_at, app_version, platform, locale, reaction_title, equation, user_note, report_markdown
-               FROM reaction_feedback
-               WHERE github_issue_url IS NULL OR TRIM(github_issue_url) = ''
-               ORDER BY id ASC
-               LIMIT 30`
-            );
+            let queryRes;
+            try {
+              queryRes = await queryD1(
+                `SELECT id, created_at, app_version, platform, locale, reaction_title, equation, user_note, report_markdown, screenshot_token
+                 FROM reaction_feedback
+                 WHERE github_issue_url IS NULL OR TRIM(github_issue_url) = ''
+                 ORDER BY id ASC
+                 LIMIT 30`
+              );
+            } catch (err) {
+              if (/no such column:\s*screenshot_token/i.test(String(err))) {
+                queryRes = await queryD1(
+                  `SELECT id, created_at, app_version, platform, locale, reaction_title, equation, user_note, report_markdown
+                   FROM reaction_feedback
+                   WHERE github_issue_url IS NULL OR TRIM(github_issue_url) = ''
+                   ORDER BY id ASC
+                   LIMIT 30`
+                );
+              } else {
+                throw err;
+              }
+            }
+            const { missingTable, rows } = queryRes;
 
             if (missingTable) {
               console.log('D1 表 reaction_feedback 尚未初始化（目前 0 条反馈）。');
@@ -99,8 +115,12 @@ jobs:
 
             for (const row of rows) {
               const title = `[Reaction Bug] ${row.reaction_title || row.equation || 'Untitled'} (${row.app_version || 'unknown'}) #FB-${row.id}`.slice(0, 180);
+              const screenshotBlock = row.screenshot_token
+                ? ['', '### Screenshot', '', `![Feedback Screenshot](https://carbene.pages.dev/api/feedback/screenshot/${row.id}?k=${row.screenshot_token})`]
+                : [];
               const body = [
                 row.report_markdown || `**Equation:** ${row.equation || 'N/A'}\n\n**Note:** ${row.user_note || 'N/A'}`,
+                ...screenshotBlock,
                 '',
                 '---',
                 `_Synced automatically from Cloudflare D1 \`reaction_feedback\` (id=${row.id}, created_at=${row.created_at || 'N/A'}, platform=${row.platform || 'N/A'})_`,

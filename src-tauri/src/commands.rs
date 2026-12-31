@@ -1224,11 +1224,11 @@ pub fn get_network_proxy() -> crate::sidecar_onnx_suite::NetworkProxyStatus {
 
 #[tauri::command]
 pub async fn submit_reaction_feedback(payload_json: String) -> Result<String, String> {
-    if payload_json.len() > 32768 {
-        return Err("反馈内容超过 32 KB 上限".to_string());
+    if payload_json.len() > 524_288 {
+        return Err("反馈内容超过 512 KB 上限".to_string());
     }
     let client = crate::sidecar_onnx_suite::apply_network_proxy(
-        reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)),
+        reqwest::Client::builder().timeout(std::time::Duration::from_secs(25)),
     )
     .build()
     .map_err(|e| format!("创建网络客户端失败：{e}"))?;

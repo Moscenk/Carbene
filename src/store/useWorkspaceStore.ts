@@ -16,6 +16,7 @@ import {
 } from './slices/teachingDocs';
 import { createSettingsAndThemeSlice } from './slices/settingsAndThemeSlice';
 import { createSidecarModelsSlice } from './slices/sidecarModelsSlice';
+import { recordDiagnosticLog } from '../services/diagnosticLog';
 import {
   AUTOSAVE_INTERVAL_KEY,
   AUTOSAVE_MAX_COUNT_KEY,
@@ -3551,6 +3552,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             xtbAvailable: Boolean(latest.capabilities?.xtb?.available),
             xtbCustomPath: latest.xtbCustomPath || undefined,
           });
+          recordDiagnosticLog('stage2', 'Stage 2 verification finished', { engine: stage2Report.engine, status: stage2Report.status, dG: stage2Report.deltaGKjMol, src: stage2Report.deltaGSource, top: stage2Report.aiTopSmiles, cands: stage2Report.aiCandidates?.length ?? 0 });
           set((s) => {
             if (!s.lastSandboxReport || s.lastSandboxReport.conditionFingerprint !== runFingerprint) {
               return {};
@@ -3590,7 +3592,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
               lastSandboxReport: { ...s.lastSandboxReport, stage2Report, isStage2Running: false },
             };
           });
-        })().catch(() => {
+        })().catch((err) => {
+          recordDiagnosticLog('stage2', 'Stage 2 verification failed', { error: err instanceof Error ? err.message : String(err) }, 'error');
           set((s) => ({
             lastSandboxReport:
               s.lastSandboxReport && s.lastSandboxReport.conditionFingerprint === runFingerprint
@@ -3624,6 +3627,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         get().reactionHalfLifeThresholdSec ?? DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC
       );
       if (!decision.autoMaterialize) {
+        recordDiagnosticLog('sandbox', 'Auto-materialize deferred', { title: res.title, stage: res.funnelStage, halfLifeSec: derivedHalfLifeSeconds, reason: decision.reason }, 'warn');
         set({
           lastSandboxReport: {
             title: res.title,
