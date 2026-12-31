@@ -219,6 +219,16 @@ function isBronstedAcidCatalyst(g: ChemGraph): boolean {
   return g.atoms.some((a) => (a.implicit_h ?? 0) > 0) && g.atoms.some((a) => [15, 16, 17].includes(a.atomic_num)) && (g.atoms.some((a) => a.atomic_num === 8) || g.atoms.length === 1);
 }
 
+function isCarboxylicAcidGraph(g: ChemGraph): boolean {
+  const { atomMap, adj } = buildAdj(g);
+  return g.atoms.some((a) => {
+    if (a.atomic_num !== 6) return false;
+    const nbs = adj.get(a.id) ?? [];
+    return nbs.some((nb) => nb.bond.order === 2 && atomMap.get(nb.to)?.atomic_num === 8) &&
+      nbs.some((nb) => nb.bond.order === 1 && atomMap.get(nb.to)?.atomic_num === 8 && (atomMap.get(nb.to)?.implicit_h ?? 0) === 1);
+  });
+}
+
 function isAlkoxideOrHydroxideBase(g: ChemGraph): { oId: number; metalZ: number | null; isHydroxide: boolean } | null {
   const metal = g.atoms.find((a) => [3, 11, 19].includes(a.atomic_num));
   const oAtom = g.atoms.find((a) => a.atomic_num === 8 && a.formal_charge === -1);
@@ -497,6 +507,48 @@ export function tryOrganicGraphReactionRules(
         summary: `在酸催化下，「${diolNode.title}」的两个羟基相继对质子化「${carbNode.title}」亲核加成并脱水关环，生成环状缩酮/缩醛（${f}）与 H₂O。`,
         reactionClass: 'acetal_ketal_protection', stepLabel: '酸催化缩酮保护', reagentsText: `${acidNode?.title ?? 'H⁺'} 催化, 分水回流`, yieldPercent: 84, cond, fallbackDeltaG: -18.0,
       });
+    }
+  }
+
+  // 5. 酸催化醛/酮 α-卤代（含 α-H 羰基 + Br₂/Cl₂ + 质子酸或羧酸催化/介质，如乙酸/甲酸/HCl/H₂SO₄）
+  {
+    const acidNode = nodes.find((n) => isBronstedAcidCatalyst(n.graph) || isCarboxylicAcidGraph(n.graph));
+    const hasAcid = Boolean(acidNode) || catStr === 'acid' || /硫酸|磷酸|乙酸|甲酸|醋酸|tsoh|酸/.test(catStr);
+    const halNode = nodes.find((n) => n !== acidNode && n.graph.atoms.length === 2 && n.graph.bonds.length === 1 && [17, 35].includes(n.graph.atoms[0].atomic_num) && n.graph.atoms[0].atomic_num === n.graph.atoms[1].atomic_num);
+    const carbNode = nodes.find((n) => n !== acidNode && n !== halNode && findKetoneOrAldehyde(n.graph) !== null);
+    if (hasAcid && halNode && carbNode) {
+      const carb = findKetoneOrAldehyde(carbNode.graph)!;
+      const { atomMap, adj } = buildAdj(carbNode.graph);
+      const alphaCandidates = carb.alphaCIds
+        .map((id) => atomMap.get(id)!)
+        .filter((a) => a && (a.implicit_h ?? 0) >= 1 && (adj.get(a.id) ?? []).every((nb) => nb.bond.order === 1))
+        .sort((a, b) => (a.implicit_h ?? 0) - (b.implicit_h ?? 0)); // 酸催化优先热力学更稳定的多取代烯醇 α-位
+      if (alphaCandidates.length > 0) {
+        const xZ = halNode.graph.atoms[0].atomic_num;
+        const targetAlpha = alphaCandidates[0];
+        const cloned = cloneGraph(carbNode.graph);
+        const aAtom = cloned.atoms.find((a) => a.id === targetAlpha.id)!;
+        aAtom.implicit_h = Math.max(0, (aAtom.implicit_h ?? 1) - 1);
+        const nextAtomId = Math.max(0, ...cloned.atoms.map((a) => a.id)) + 1;
+        const nextBondId = Math.max(0, ...cloned.bonds.map((b) => b.id)) + 1;
+        cloned.atoms.push({ id: nextAtomId, atomic_num: xZ, pos_2d: [aAtom.pos_2d[0] + 1.2, aAtom.pos_2d[1] + 0.8], pos_3d: null, formal_charge: 0, implicit_h: 0, lone_pairs: 3, radical_electrons: 0 });
+        cloned.bonds.push({ id: nextBondId, from: aAtom.id, to: nextAtomId, order: 1, stereo: 'None' });
+        const haloProd = finalizeGraph(cloned);
+        const hx = makeMol('hx_alpha_hal', [[1, xZ, 0, 0, 1]], []);
+        const f = computeSummary(haloProd).formula, hxF = computeSummary(hx).formula;
+        const xName = xZ === 35 ? '溴' : '氯';
+        const hxName = xZ === 35 ? '溴化氢' : '氯化氢';
+        return buildResult({
+          reactants: [carbNode, halNode], catalysts: acidNode ? [acidNode] : [],
+          products: [
+            { key: 'prod_alpha_hal', title: `${sysTitle(haloProd, `α-${xName}代羰基化合物`)} (${f})`, notes: `酸催化烯醇化选择性单${xName}代主产物`, graph: haloProd },
+            { key: 'prod_hx_alpha', title: `${hxName} (${hxF})`, notes: '亲电卤代脱质子副产物', graph: hx },
+          ],
+          title: `酸催化羰基 α-${xName}代（${carbNode.title} + ${halNode.title} → ${f} + ${hxF}）`,
+          summary: `在质子酸「${acidNode?.title ?? 'H⁺'}」催化下，「${carbNode.title}」先互变为烯醇，再与「${halNode.title}」发生亲电 α-${xName}代，停留在单${xName}代主产物（${f}）并放出 ${hxF}。`,
+          reactionClass: 'acid_catalyzed_alpha_halogenation', stepLabel: `酸催化 α-${xName}代`, reagentsText: `${acidNode?.title ?? 'H⁺'} 催化/介质`, yieldPercent: 86, cond, fallbackDeltaG: xZ === 35 ? -36.0 : -88.0,
+        });
+      }
     }
   }
 
