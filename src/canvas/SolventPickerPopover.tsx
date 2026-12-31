@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Droplets, Sparkles, Star } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
-import { COMMON_SOLVENT_CARDS, identifySolventCard, rankSolventsForReaction } from '../data/solventDescriptors';
+import { COMMON_SOLVENT_CARDS, buildTwelveSlotSolventMenu, detectSelectedSpectatorSolvent, identifySolventCard } from '../data/solventDescriptors';
 
 const SOLVENT_ID_TO_OPTION = new Map(COMMON_SOLVENT_CARDS.map((s) => [s.solventId, s]));
 
@@ -17,6 +17,7 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
   const isEn = useWorkspaceStore((s) => s.nameDisplayLocale) === 'en';
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
   const setSelectedNodeIds = useWorkspaceStore((s) => s.setSelectedNodeIds);
+  const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
   const openEncyclopediaAtlasModal = useWorkspaceStore((s) => s.openEncyclopediaAtlasModal);
 
   useEffect(() => {
@@ -27,18 +28,11 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
   }, [open]);
 
   const pickedNodes = useMemo(() => nodes.filter((n) => selectedNodeIds.includes(n.id)), [nodes, selectedNodeIds]);
-  const activeSolventLabel = useMemo(() => {
-    for (const n of pickedNodes) {
-      const m = identifySolventCard({ graph: n.graph, title: n.title });
-      if (m) return m.descriptor.nameZh;
-    }
-    return null;
-  }, [pickedNodes]);
-
   const solventRec = useMemo(() => recommendOptimalSolvent(pickedNodes.length > 0 ? pickedNodes : nodes.slice(0, 4), {
     tempK: sandboxConditions.tempK, pressureBar: sandboxConditions.pressureBar,
     wavelengthNm: sandboxConditions.wavelengthNm, lightMode: sandboxConditions.lightMode,
   }), [pickedNodes, nodes, sandboxConditions.tempK, sandboxConditions.pressureBar, sandboxConditions.wavelengthNm, sandboxConditions.lightMode]);
+  const selectedSpectator = useMemo(() => detectSelectedSpectatorSolvent(pickedNodes, solventRec.avoidSolvents), [pickedNodes, solventRec.avoidSolvents]);
 
   const favoriteSolvents = useMemo(() => {
     const out: Array<{ id: string; nameZh: string; nameEn?: string; smiles: string; solventId: string }> = [];
@@ -71,8 +65,14 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
     const newId = useWorkspaceStore.getState().activeNodeId;
     if (newId) { setSelectedNodeIds(Array.from(new Set([...prevSelected, newId]))); attachToOpenEdge(newId); }
   };
+  const handleClearSolvent = () => {
+    setOpen(false);
+    setSandboxConditions({ solvent: 'neat' });
+    if (selectedSpectator) setSelectedNodeIds(useWorkspaceStore.getState().selectedNodeIds.filter((id) => id !== selectedSpectator.nodeId));
+    if (openEdgeId) useWorkspaceStore.setState((st) => ({ doc: { ...st.doc, edges: st.doc.edges.map((ed) => ed.id === openEdgeId ? { ...ed, solvents: [] } : ed) } }));
+  };
   const qLow = query.trim().toLowerCase();
-  const rankedTop10 = useMemo(() => rankSolventsForReaction(solventRec, query, 10), [solventRec, query]);
+  const twelveSlots = useMemo(() => buildTwelveSlotSolventMenu(solventRec, selectedSpectator, query), [solventRec, selectedSpectator, query]);
   const canvasChoices = useMemo(() => nodes.filter((n) => !selectedNodeIds.includes(n.id) && (!qLow || n.title.toLowerCase().includes(qLow))).slice(0, 6), [nodes, selectedNodeIds, qLow]);
 
   const recOpt = SOLVENT_ID_TO_OPTION.get(solventRec.solvent);
@@ -83,17 +83,17 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap transition-colors"
-        style={{ borderColor: activeSolventLabel ? 'var(--cb-node-border-solvent)' : 'rgb(51 65 85)', color: activeSolventLabel ? 'var(--cb-node-border-solvent)' : 'rgb(226 232 240)' }}
-        title={isEn ? `Solvent (Recommended: ${solventRec.label} — ${solventRec.reason})` : `选择溶剂卡片（推荐：${solventRec.label} — ${solventRec.reason}）`}
+        style={{ borderColor: selectedSpectator ? 'var(--cb-node-border-solvent)' : 'rgb(51 65 85)', color: selectedSpectator ? 'var(--cb-node-border-solvent)' : 'rgb(226 232 240)' }}
+        title={selectedSpectator ? `已选定溶剂：${selectedSpectator.nameZh}（推荐：${solventRec.label}）` : `当前溶剂：无（推荐：${solventRec.label} — ${solventRec.reason}）`}
       >
         <Droplets className="w-3 h-3 shrink-0" style={{ color: 'var(--cb-node-border-solvent)' }} />
-        <span>{activeSolventLabel ? `${isEn ? 'Solvent' : '溶剂'}·${activeSolventLabel}` : isEn ? 'Solvent' : '溶剂'}</span>
+        <span>{selectedSpectator ? (isEn ? 'Solvent·Selected' : '溶剂·已选定') : (isEn ? 'Solvent·None' : '溶剂·无')}</span>
         <ChevronDown className="w-3 h-3 opacity-75" />
       </button>
 
       {open && (
         <div className="absolute left-0 top-full mt-1.5 z-50 w-72 rounded-lg border border-slate-700 bg-slate-950/95 backdrop-blur-md shadow-2xl p-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 space-y-2" onMouseDown={(e) => e.stopPropagation()}>
-          <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && query.trim()) { e.preventDefault(); void handleSelectOrAdd(rankedTop10[0] ?? { nameZh: query.trim(), smiles: query.trim() }); setQuery(''); } }} placeholder={isEn ? 'Search or enter SMILES + Enter…' : '搜索溶剂/画布物质，或输 SMILES 回车添加…'} className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[calc(0.625rem*var(--cb-text-scale))] outline-none focus:border-teal-500" />
+          <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && query.trim()) { e.preventDefault(); const firstSolv = twelveSlots.find((it) => it.kind === 'solvent' && it.option)?.option; void handleSelectOrAdd(firstSolv ?? { nameZh: query.trim(), smiles: query.trim() }); setQuery(''); } }} placeholder={isEn ? 'Search or enter SMILES + Enter…' : '搜索溶剂/画布物质，或输 SMILES 回车添加…'} className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[calc(0.625rem*var(--cb-text-scale))] outline-none focus:border-teal-500" />
           <div className="rounded-md border border-slate-800 bg-slate-900/80 p-2 space-y-1">
             <div className="flex items-center justify-between gap-1.5">
               <span className="inline-flex items-center gap-1 font-semibold text-[calc(0.625rem*var(--cb-text-scale))]" style={{ color: 'var(--cb-node-border-solvent)' }}><Sparkles className="w-3 h-3" />{isEn ? 'Recommended Solvent' : '推荐溶剂'}</span>
@@ -115,21 +115,30 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
           )}
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 px-0.5">
-              <span className="font-semibold">{isEn ? 'Top 10 Ranked Solvents' : '综合推荐前 10 溶剂'}</span>
-              <span className="text-[calc(0.5625rem*var(--cb-text-scale))] opacity-75">{isEn ? 'Effect · Safety · Cost' : '效果 › 低毒 › 价格'}</span>
+              <span className="font-semibold">{isEn ? 'Solvents (12)' : '溶剂选择（12 项）'}</span>
+              <span className="text-[calc(0.5625rem*var(--cb-text-scale))] opacity-75">{isEn ? 'Effect › Safety › Cost' : '效果 › 低毒 › 价格'}</span>
             </div>
-            <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto pr-0.5">
-              {rankedTop10.map((opt, idx) => (
-                <button key={`${opt.solventId}-${opt.smiles}`} type="button" onClick={() => void handleSelectOrAdd(opt)} className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border text-left text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${opt.isAvoid ? 'border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20' : opt.isRecommended ? 'border-teal-500/50 bg-teal-500/15 hover:bg-teal-500/25' : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:bg-slate-800'}`} style={opt.isRecommended ? { color: 'var(--cb-node-border-solvent)' } : undefined} title={`${opt.nameZh} (${opt.smiles}) · 效果${opt.effectScore} / 安全${opt.safetyScore}★ / 经济${opt.costScore}★`}>
-                  <span className="truncate"><span className="font-mono opacity-50 mr-1">{idx + 1}.</span>{isEn ? opt.nameEn : opt.nameZh.replace(/\s*\(.*\)$/, '')}</span>
-                  <span className="font-mono text-[calc(0.5625rem*var(--cb-text-scale))] opacity-70 shrink-0">{opt.isRecommended ? '优' : opt.safetyScore >= 5 ? '绿' : opt.shortLabel}</span>
+            <div className="grid grid-cols-2 gap-1">
+              {twelveSlots.map((slot) => (
+                <button
+                  key={slot.key}
+                  type="button"
+                  onClick={() => {
+                    if (slot.kind === 'none') handleClearSolvent();
+                    else if (slot.kind === 'other') { setOpen(false); openEncyclopediaAtlasModal({ tab: 'encyclopedia', query: '' }); }
+                    else if (slot.kind === 'selected') setOpen(false);
+                    else if (slot.option) void handleSelectOrAdd(slot.option);
+                  }}
+                  className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border text-left text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${slot.kind === 'other' ? 'border-slate-800/80 bg-slate-900/40 text-slate-400 hover:text-slate-200 hover:bg-slate-800/70' : slot.isAvoid ? 'border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20' : slot.highlighted ? 'border-teal-500/60 bg-teal-500/15 hover:bg-teal-500/25 font-medium' : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:bg-slate-800'}`}
+                  style={slot.highlighted && !slot.isAvoid ? { color: 'var(--cb-node-border-solvent)' } : undefined}
+                  title={slot.title}
+                >
+                  <span className="truncate">{isEn ? slot.labelEn : slot.labelZh}</span>
+                  {slot.badge && <span className="font-mono text-[calc(0.5625rem*var(--cb-text-scale))] opacity-75 shrink-0">{slot.badge}</span>}
                 </button>
               ))}
             </div>
           </div>
-          <button type="button" onClick={() => { setOpen(false); openEncyclopediaAtlasModal({ tab: 'encyclopedia', query: '' }); }} className="w-full py-0.5 text-center text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 transition-colors">
-            {isEn ? 'Find more…' : '查找更多…'}
-          </button>
         </div>
       )}
     </div>

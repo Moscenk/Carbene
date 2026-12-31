@@ -600,12 +600,13 @@ export interface RankedSolventOption extends CommonSolventCardOption {
  * 综合排序溶剂列表：效果与加速优先 > 低毒与易防护次之 > 价格与易获取性再次之。
  */
 export function rankSolventsForReaction(
-  rec: { solvent: string; avoidSolvents: string[] },
+  rec: { solvent: string; avoidSolvents: string[]; alternatives?: Array<{ solvent: string }> },
   query?: string,
   limit = 10
 ): RankedSolventOption[] {
   const qLow = (query ?? '').trim().toLowerCase();
   const avoidSet = new Set(rec.avoidSolvents);
+  const altSet = new Set((rec.alternatives ?? []).map((a) => a.solvent));
   const recDesc = getSolventDescriptor(rec.solvent);
   const pool = !qLow
     ? COMMON_SOLVENT_CARDS
@@ -619,15 +620,18 @@ export function rankSolventsForReaction(
   const scored: RankedSolventOption[] = pool.map((opt) => {
     const isAvoid = avoidSet.has(opt.solventId);
     const isRecommended = !isAvoid && rec.solvent !== 'neat' && opt.solventId === rec.solvent;
+    const isAlt = !isAvoid && !isRecommended && altSet.has(opt.solventId);
     const d = getSolventDescriptor(opt.solventId);
-    let effectScore = 50;
+    let effectScore = 55;
     if (isAvoid) effectScore = -100;
-    else if (isRecommended) effectScore = 100;
+    else if (isRecommended) effectScore = opt.safetyScore <= 1 ? 84 : 100;
+    else if (isAlt) effectScore = 88;
     else if (rec.solvent !== 'neat') {
       const sameProtic = d.protic === recDesc.protic;
       const polarDiff = Math.abs(Math.log10(Math.max(1.5, d.dielectricEps)) - Math.log10(Math.max(1.5, recDesc.dielectricEps)));
-      if (sameProtic && polarDiff < 0.45) effectScore = 80;
-      else if (sameProtic) effectScore = 65;
+      if (sameProtic && polarDiff < 0.45) effectScore = 78;
+      else if (sameProtic) effectScore = 66;
+      else if (opt.safetyScore >= 4) effectScore = 62; // 绿色无冲突质子/非质子通用备选（如水/乙醇）不被同类冗余溶剂挤出前10
     }
     return { ...opt, effectScore, isRecommended, isAvoid };
   });
@@ -636,7 +640,164 @@ export function rankSolventsForReaction(
     b.safetyScore - a.safetyScore ||
     b.costScore - a.costScore
   );
-  return qLow ? scored : scored.slice(0, limit);
+  if (qLow) return scored;
+  // 适度去重同类 solventId（除主推荐外，每个溶剂类别优先展示 1 个最优代表进入前 10，其余排后）
+  const seenFamily = new Map<string, number>();
+  const primaryPass: RankedSolventOption[] = [];
+  const overflowPass: RankedSolventOption[] = [];
+  for (const item of scored) {
+    const count = seenFamily.get(item.solventId) ?? 0;
+    const maxInTop = item.isRecommended ? 2 : 1;
+    if (count < maxInTop && !item.isAvoid) {
+      seenFamily.set(item.solventId, count + 1);
+      primaryPass.push(item);
+    } else {
+      overflowPass.push(item);
+    }
+  }
+  return [...primaryPass, ...overflowPass].slice(0, limit);
+}
+
+export interface SelectedSpectatorSolvent {
+  nodeId: string;
+  solventId: string;
+  nameZh: string;
+  shortLabel: string;
+  smiles: string;
+}
+
+export interface TwelveSlotSolventItem {
+  key: string;
+  kind: 'selected' | 'none' | 'solvent' | 'other';
+  labelZh: string;
+  labelEn: string;
+  badge?: string;
+  title: string;
+  option?: RankedSolventOption;
+  selected?: SelectedSpectatorSolvent;
+  highlighted?: boolean;
+  isAvoid?: boolean;
+}
+
+/**
+ * 判定已选卡片中是否已包含「反应前后不消耗且能溶解其余反应物」的合适溶剂卡片。
+ * 若无法确定是否消耗或能否溶解其余反应物，一律保守视为常规反应物并返回 null（显示「无」）。
+ */
+export function detectSelectedSpectatorSolvent(
+  pickedNodes: CanvasNode[],
+  avoidSolvents: string[]
+): SelectedSpectatorSolvent | null {
+  if (pickedNodes.length < 2) return null;
+  const avoidSet = new Set(avoidSolvents);
+  const hasBond = (n: CanvasNode, z1: number, z2: number, minOrder = 1) =>
+    n.graph.bonds.some((b) => {
+      if (b.order < minOrder) return false;
+      const a = n.graph.atoms.find((x) => x.id === b.from);
+      const c = n.graph.atoms.find((x) => x.id === b.to);
+      return (a?.atomic_num === z1 && c?.atomic_num === z2) || (a?.atomic_num === z2 && c?.atomic_num === z1);
+    });
+  for (const n of pickedNodes) {
+    const m = identifySolventCard({ graph: n.graph, title: n.title });
+    if (!m || avoidSet.has(m.solventId)) continue;
+    const others = pickedNodes.filter((o) => o.id !== n.id);
+    const othersAllInorganicIonic = others.every(
+      (o) => !o.graph.atoms.some((a) => a.atomic_num === 6) && o.graph.atoms.some((a) => a.formal_charge !== 0 || [3, 11, 12, 19, 20, 26, 29, 30, 47, 56].includes(a.atomic_num))
+    );
+    // 非极性溶剂无法溶解纯无机离子盐
+    if (othersAllInorganicIonic && m.descriptor.dielectricEps < 15) continue;
+    if (!m.isInertAprotic) {
+      // 双角色溶剂保守检查：存在明显消耗反应时视作常规反应物
+      const hasAcylHalide = others.some((o) => hasBond(o, 6, 8, 2) && (hasBond(o, 6, 17, 1) || hasBond(o, 6, 35, 1)));
+      const hasCarboxylic = others.some((o) => hasBond(o, 6, 8, 2) && o.graph.atoms.some((a) => a.atomic_num === 8 && (a.implicit_h ?? 0) > 0));
+      const hasBase = others.some((o) => o.graph.atoms.some((a) => a.atomic_num === 7) || /氢氧化|hydroxide|naoh|koh|氨|amine/i.test(o.title));
+      if (m.solventId === 'water' && hasAcylHalide) continue;
+      if (m.solventId === 'protic_alcohol' && (hasAcylHalide || hasCarboxylic)) continue;
+      if ((m.solventId === 'formic_acid' || m.solventId === 'acetic_acid') && hasBase) continue;
+      if (m.solventId === 'water' && others.every((o) => o.graph.atoms.some((a) => a.atomic_num === 6) && !o.graph.atoms.some((a) => [7, 8, 16].includes(a.atomic_num) || a.formal_charge !== 0))) {
+        continue; // 纯非极性烃类不溶于水
+      }
+    }
+    const cardOpt = COMMON_SOLVENT_CARDS.find((c) => c.solventId === m.solventId);
+    return {
+      nodeId: n.id,
+      solventId: m.solventId,
+      nameZh: n.title || m.descriptor.nameZh,
+      shortLabel: cardOpt?.shortLabel ?? m.descriptor.id.toUpperCase(),
+      smiles: cardOpt?.smiles ?? m.descriptor.smiles,
+    };
+  }
+  return null;
+}
+
+/**
+ * 构建严格的 12 格溶剂下拉菜单：
+ * - 默认：1–10 综合推荐溶剂，11「无」，12「其他…」
+ * - 已选定：1「已选定」，2–10 其余推荐溶剂（或若推荐无溶剂则 2「无」、3–11 其余推荐），12「其他…」
+ * - 无需溶剂（rec.solvent === 'neat'）：1「无」，2–11 推荐溶剂，12「其他…」
+ */
+export function buildTwelveSlotSolventMenu(
+  rec: { solvent: string; avoidSolvents: string[]; reason?: string },
+  selected: SelectedSpectatorSolvent | null,
+  query?: string
+): TwelveSlotSolventItem[] {
+  const qTrim = (query ?? '').trim();
+  const isNeatRec = rec.solvent === 'neat';
+  const rankedAll = rankSolventsForReaction(rec, query, 20).filter(
+    (o) => !selected || (o.solventId !== selected.solventId && o.smiles !== selected.smiles)
+  );
+  const toItem = (opt: RankedSolventOption, rankNum: number): TwelveSlotSolventItem => ({
+    key: `solv-${opt.solventId}-${opt.smiles}`,
+    kind: 'solvent',
+    labelZh: `${rankNum}. ${opt.nameZh.replace(/\s*\(.*\)$/, '')}`,
+    labelEn: `${rankNum}. ${opt.nameEn}`,
+    badge: opt.isRecommended ? '优' : opt.safetyScore >= 5 ? '绿' : opt.shortLabel,
+    title: `${opt.nameZh} (${opt.smiles}) · 效果${opt.effectScore} / 安全${opt.safetyScore}★ / 经济${opt.costScore}★`,
+    option: opt,
+    highlighted: opt.isRecommended,
+    isAvoid: opt.isAvoid,
+  });
+  const selectedItem: TwelveSlotSolventItem | null = selected
+    ? {
+        key: `selected-${selected.nodeId}`,
+        kind: 'selected',
+        labelZh: `已选定 · ${selected.nameZh.replace(/\s*\(.*\)$/, '')}`,
+        labelEn: `Selected · ${selected.shortLabel}`,
+        badge: '当前',
+        title: `已选溶剂卡片：${selected.nameZh}（反应前后不消耗且可溶解体系）`,
+        selected,
+        highlighted: true,
+      }
+    : null;
+  const noneItem: TwelveSlotSolventItem = {
+    key: 'solvent-none',
+    kind: 'none',
+    labelZh: '无',
+    labelEn: 'None',
+    badge: isNeatRec ? '推荐' : 'Neat',
+    title: isNeatRec ? `推荐无溶剂（${rec.reason || '当前体系无需溶剂'}）` : '不使用溶剂（Neat）',
+    highlighted: !selected && isNeatRec,
+  };
+  const otherItem: TwelveSlotSolventItem = {
+    key: 'solvent-other',
+    kind: 'other',
+    labelZh: '其他…',
+    labelEn: 'Other…',
+    title: '打开添加物质界面选择任意其他溶剂',
+  };
+
+  if (qTrim) {
+    return [...rankedAll.slice(0, 10).map((o, i) => toItem(o, i + 1)), noneItem, otherItem];
+  }
+  if (selectedItem && isNeatRec) {
+    return [selectedItem, noneItem, ...rankedAll.slice(0, 9).map((o, i) => toItem(o, i + 1)), otherItem];
+  }
+  if (selectedItem) {
+    return [selectedItem, ...rankedAll.slice(0, 9).map((o, i) => toItem(o, i + 1)), noneItem, otherItem];
+  }
+  if (isNeatRec) {
+    return [noneItem, ...rankedAll.slice(0, 10).map((o, i) => toItem(o, i + 1)), otherItem];
+  }
+  return [...rankedAll.slice(0, 10).map((o, i) => toItem(o, i + 1)), noneItem, otherItem];
 }
 
 export function inferLegacyEdgeSolvent(
