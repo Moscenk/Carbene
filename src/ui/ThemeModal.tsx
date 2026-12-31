@@ -239,6 +239,7 @@ export const ThemeModal: React.FC = () => {
         viewer3dBg: activeTheme.viewer3dBg,
         nodeBorderNormal: activeNodeBorders.normal,
         nodeBorderCatalyst: activeNodeBorders.catalyst,
+        nodeBorderSolvent: activeNodeBorders.solvent,
         nodeBorderSolventConflict: activeNodeBorders.solventConflict,
         nodeBorderIntermediate: activeNodeBorders.intermediate,
         nodeBorderTransitionState: activeNodeBorders.transitionState,

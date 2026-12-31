@@ -107,6 +107,7 @@ export function createSettingsAndThemeSlice(
               viewer3dBg: activeTheme.viewer3dBg,
               nodeBorderNormal: activeTheme.nodeBorderNormal,
               nodeBorderCatalyst: activeTheme.nodeBorderCatalyst,
+              nodeBorderSolvent: activeTheme.nodeBorderSolvent,
               nodeBorderSolventConflict: activeTheme.nodeBorderSolventConflict,
               nodeBorderIntermediate: activeTheme.nodeBorderIntermediate,
               nodeBorderTransitionState: activeTheme.nodeBorderTransitionState,

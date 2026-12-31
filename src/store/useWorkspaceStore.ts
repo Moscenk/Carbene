@@ -183,6 +183,7 @@ export interface BackgroundTaskEntry {
   progress?: number;
   startedAt: number;
 }
+import { attachSolventCardsToEdges } from '../data/solventDescriptors';
 import { create } from 'zustand';
 import {
   balanceReactionEquation,
@@ -358,6 +359,7 @@ function findFreeCanvasPosition(
         ...e.reactants.map((r) => r.node_id),
         ...e.products.map((p) => p.node_id),
         ...(e.catalysts ?? []).map((c) => c.node_id),
+        ...(e.solvents ?? []).map((s) => s.node_id),
       ];
       for (let i = 1; i < ids.length; i++) link(ids[0], ids[i]);
     }
@@ -2595,6 +2597,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       for (const c of e.catalysts ?? []) {
         catalystNodeIdSet.add(c.node_id);
       }
+      for (const s of e.solvents ?? []) {
+        catalystNodeIdSet.add(s.node_id);
+      }
     }
     const isMarkedNode = (n: (typeof doc.nodes)[number]) =>
       // 核素 / 亚原子粒子卡片不是「待清除标记」的异常卡：它们保持核反应红，不提供转蓝入口
@@ -2622,9 +2627,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         : n
     );
     const nextEdges = doc.edges.map((e) => {
-      if (!e.catalysts || e.catalysts.length === 0) return e;
-      const filtered = e.catalysts.filter((c) => !idSet.has(c.node_id));
-      return filtered.length === e.catalysts.length ? e : { ...e, catalysts: filtered };
+      const hasCat = Boolean(e.catalysts && e.catalysts.length > 0);
+      const hasSolv = Boolean(e.solvents && e.solvents.length > 0);
+      if (!hasCat && !hasSolv) return e;
+      const filteredCat = hasCat ? e.catalysts!.filter((c) => !idSet.has(c.node_id)) : e.catalysts;
+      const filteredSolv = hasSolv ? e.solvents!.filter((s) => !idSet.has(s.node_id)) : e.solvents;
+      const catChanged = hasCat && filteredCat!.length !== e.catalysts!.length;
+      const solvChanged = hasSolv && filteredSolv!.length !== e.solvents!.length;
+      if (!catChanged && !solvChanged) return e;
+      return {
+        ...e,
+        ...(catChanged ? { catalysts: filteredCat } : {}),
+        ...(solvChanged ? { solvents: filteredSolv } : {}),
+      };
     });
     set({
       doc: { ...doc, nodes: nextNodes, edges: nextEdges },
@@ -2678,6 +2693,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       for (const r of oe.reactants) usedElsewhere.add(r.node_id);
       for (const p of oe.products) usedElsewhere.add(p.node_id);
       for (const c of oe.catalysts ?? []) usedElsewhere.add(c.node_id);
+      for (const s of oe.solvents ?? []) usedElsewhere.add(s.node_id);
     }
     const removeNodeIds = new Set<string>();
     for (const p of edge.products) {
@@ -2736,6 +2752,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           .filter((x): x is MissingSpeciesSnapshot => Boolean(x));
         const nextR = e.reactants.filter((r) => !idSet.has(r.node_id));
         const nextP = e.products.filter((p) => !idSet.has(p.node_id));
+        const nextC = e.catalysts ? e.catalysts.filter((c) => !idSet.has(c.node_id)) : undefined;
+        const nextS = e.solvents ? e.solvents.filter((s) => !idSet.has(s.node_id)) : undefined;
         const touched = nextR.length !== e.reactants.length || nextP.length !== e.products.length;
         if (removedR.length > 0 && nextR.length > 0 && nextP.length > 0) removedReactantEdges += 1;
         if (removedP.length > 0 && nextR.length > 0 && nextP.length > 0) removedProductEdges += 1;
@@ -2751,6 +2769,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ...e,
           reactants: nextR.map((r, i) => ({ ...r, is_limiting: nextR.some((x) => x.is_limiting) ? r.is_limiting : i === 0 })),
           products: nextP,
+          ...(e.catalysts ? { catalysts: nextC } : {}),
+          ...(e.solvents ? { solvents: nextS } : {}),
           ...(touched
             ? {
                 stoich_dirty: true,
@@ -3709,6 +3729,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const eFullKey = buildNodeIdSetKey([
         ...e.reactants.map((r) => r.node_id),
         ...(e.catalysts ?? []).map((c) => c.node_id),
+        ...(e.solvents ?? []).map((s) => s.node_id),
       ]);
       if (eFullKey === selectedReactantSetKey || eFullKey === primaryInputSetKey) return true;
       if (eReactantsKey === selectedReactantSetKey) return true;
@@ -4029,6 +4050,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
               })),
           }
         : {}),
+      ...(eb.solventRefs?.length
+        ? { solvents: eb.solventRefs.map(resolveRef).filter(Boolean).map((nid) => ({ node_id: nid, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false })) }
+        : {}),
       yield_percent: eb.yieldPercent,
       reagents_text: eb.reagentsText,
       step_label: eb.stepLabel,
@@ -4089,6 +4113,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ce.catalysts = catalystEntries;
       }
     }
+    attachSolventCardsToEdges(createdEdges, selectedNodes, createdNodeById, allEdgeReactantIds, res.solventNodeIds, droppedDuplicateProductIds);
     const finalCreatedNodes =
       droppedDuplicateProductIds.size > 0
         ? createdNodes.filter((n) => !droppedDuplicateProductIds.has(n.id))
@@ -4205,6 +4230,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ...other.reactants.map((r) => r.node_id),
             ...other.products.map((p) => p.node_id),
             ...(other.catalysts ?? []).map((c) => c.node_id),
+            ...(other.solvents ?? []).map((s) => s.node_id),
           ];
           if (otherRefs.some((id) => compGenNodeIds.has(id))) {
             visitedOldSb.add(other.id);
@@ -4219,6 +4245,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
         for (const c of ce.catalysts ?? []) {
           if (!compGenNodeIds.has(c.node_id)) compExtInputIds.add(c.node_id);
+        }
+        for (const s of ce.solvents ?? []) {
+          if (!compGenNodeIds.has(s.node_id)) compExtInputIds.add(s.node_id);
         }
       }
       const extExactMatch =
@@ -4247,7 +4276,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           !compEdgeIdSet.has(other.id) &&
           (other.reactants.some((r) => compGenNodeIds.has(r.node_id)) ||
             other.products.some((p) => compGenNodeIds.has(p.node_id)) ||
-            (other.catalysts ?? []).some((c) => compGenNodeIds.has(c.node_id)))
+            (other.catalysts ?? []).some((c) => compGenNodeIds.has(c.node_id)) ||
+            (other.solvents ?? []).some((s) => compGenNodeIds.has(s.node_id)))
       );
       if (!referencedElsewhere) {
         for (const ce of compEdges) staleSandboxEdgeIds.add(ce.id);
@@ -4293,6 +4323,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       for (const r of ce.reactants) reactionFocusIdSet.add(r.node_id);
       for (const p of ce.products) reactionFocusIdSet.add(p.node_id);
       for (const c of ce.catalysts ?? []) reactionFocusIdSet.add(c.node_id);
+      for (const s of ce.solvents ?? []) reactionFocusIdSet.add(s.node_id);
     }
     const createdEdgeIdSet = new Set(allCreatedEdges.map((e) => e.id));
     const localFocusNodes = nextDoc.nodes.filter((n) => reactionFocusIdSet.has(n.id));
@@ -4369,9 +4400,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const primaryCreatedEdge = createdEdges[createdEdges.length - 1];
     const primaryEdgeCatIds = new Set((primaryCreatedEdge?.catalysts ?? []).map((c) => c.node_id));
     const catIdSet = new Set([...(res.catalystNodeIds ?? []), ...primaryEdgeCatIds]);
+    const primaryEdgeSolvIds = new Set((primaryCreatedEdge?.solvents ?? []).map((s) => s.node_id));
+    const solvIdSet = new Set([...(res.solventNodeIds ?? []), ...primaryEdgeSolvIds]);
     const allPoolNodes = [...selectedNodes, ...allCreatedNodes];
     const catalystNodes = allPoolNodes.filter((n) => catIdSet.has(n.id));
-    const reactantOnlyNodes = selectedNodes.filter((n) => !catIdSet.has(n.id));
+    const reactantOnlyNodes = selectedNodes.filter((n) => !catIdSet.has(n.id) && !solvIdSet.has(n.id));
 
     const mechPlan = buildMechanismPlan({
       title: res.title,
@@ -4783,6 +4816,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const catDy = Math.round(desiredBottom - currentBottom);
       if (catDx !== 0 || catDy !== 0) {
         shifts.push({ nodeId: c.node_id, dx: catDx, dy: catDy });
+      }
+    }
+    for (const s of edge.solvents ?? []) {
+      if (downstreamSet.has(s.node_id) || reactantSet.has(s.node_id)) continue;
+      if (catDx !== 0) {
+        shifts.push({ nodeId: s.node_id, dx: catDx, dy: 0 });
       }
     }
 
@@ -6180,6 +6219,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         for (const r of e.reactants) connectedIds.add(r.node_id);
         for (const p of e.products) connectedIds.add(p.node_id);
         for (const c of e.catalysts ?? []) connectedIds.add(c.node_id);
+        for (const s of e.solvents ?? []) connectedIds.add(s.node_id);
       }
       const orphanNodes = doc.nodes.filter(
         (n) => !connectedIds.has(n.id) && !n.id.startsWith('sb-int-')

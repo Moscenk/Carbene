@@ -1,5 +1,5 @@
 import { computeSummary } from '../kernel/localKernel';
-import type { CanvasNode } from '../kernel/types';
+import type { CanvasNode, ChemGraph } from '../kernel/types';
 
 export interface SolventDescriptor {
   id: string;
@@ -268,3 +268,277 @@ export function evaluateSolventInterference(
     saltPrecipitationDriveKj,
   };
 }
+
+export interface SolventCardMatch {
+  solventId: string;
+  descriptor: SolventDescriptor;
+  /** true 表示经典惰性非质子溶剂（DMSO/DMF/MeCN/DCM/CHCl3/CCl4/THF/Et2O/1,4-二氧六环），通常仅作反应介质 */
+  isInertAprotic: boolean;
+  reason: string;
+}
+
+/**
+ * 识别画布上的单个物质卡片是否对应已知反应溶剂。
+ * 对同分异构体做严格结构检查（如区分乙醇 vs 二甲醚、THF vs 丁醛/丁酮、1,4-二氧六环 vs 乙酸乙酯），防止误判。
+ */
+export function identifySolventCard(input: {
+  graph?: ChemGraph;
+  formula?: string;
+  title?: string;
+}): SolventCardMatch | null {
+  const g = input.graph;
+  const formula = (input.formula ?? (g ? computeSummary(g).formula : '')).trim();
+  const titleNorm = (input.title ?? '').trim().toLowerCase();
+
+  // 显式排除催化剂/自由基/离子盐/聚合物卡片
+  if (/(?:催化剂|catalyst|\bcat\.)/i.test(input.title ?? '')) return null;
+  if (g) {
+    if (g.atoms.some((a) => (a.formal_charge ?? 0) !== 0 || (a.radical_electrons ?? 0) > 0)) {
+      return null;
+    }
+    if (g.atoms.some((a) => a.atomic_num === 0)) {
+      return null;
+    }
+  }
+
+  const heavyAtoms = g ? g.atoms.filter((a) => a.atomic_num > 1) : [];
+  const hasOh = g
+    ? g.atoms.some((a) => a.atomic_num === 8 && (a.implicit_h ?? 0) > 0) ||
+      g.bonds.some((b) => {
+        const u = g.atoms.find((a) => a.id === b.from);
+        const v = g.atoms.find((a) => a.id === b.to);
+        return (u?.atomic_num === 8 && v?.atomic_num === 1) || (v?.atomic_num === 8 && u?.atomic_num === 1);
+      })
+    : false;
+  const hasCarbonyl = g
+    ? g.bonds.some((b) => {
+        if (b.order !== 2) return false;
+        const u = g.atoms.find((a) => a.id === b.from);
+        const v = g.atoms.find((a) => a.id === b.to);
+        return (u?.atomic_num === 6 && v?.atomic_num === 8) || (v?.atomic_num === 6 && u?.atomic_num === 8);
+      })
+    : false;
+
+  const mk = (solventId: string, isInertAprotic: boolean, reason: string): SolventCardMatch => ({
+    solventId,
+    descriptor: getSolventDescriptor(solventId),
+    isInertAprotic,
+    reason,
+  });
+
+  // 1. 经典惰性非质子溶剂
+  if (formula === 'C2H6OS') {
+    const hasSO = !g || g.bonds.some((b) => {
+      const u = g.atoms.find((a) => a.id === b.from);
+      const v = g.atoms.find((a) => a.id === b.to);
+      return (u?.atomic_num === 16 && v?.atomic_num === 8) || (v?.atomic_num === 16 && u?.atomic_num === 8);
+    });
+    if (hasSO && !hasOh) return mk('dmso', true, '二甲基亚砜 (DMSO)');
+  }
+  if (formula === 'C3H7NO') {
+    const isDmf = /dmf|二甲基甲酰胺|dimethylformamide/.test(titleNorm) || (hasCarbonyl && !hasOh);
+    if (isDmf) return mk('dmf', true, 'N,N-二甲基甲酰胺 (DMF)');
+  }
+  if (formula === 'C2H3N') {
+    const hasCNTriple = !g || g.bonds.some((b) => {
+      if (b.order !== 3) return false;
+      const u = g.atoms.find((a) => a.id === b.from);
+      const v = g.atoms.find((a) => a.id === b.to);
+      return (u?.atomic_num === 6 && v?.atomic_num === 7) || (v?.atomic_num === 6 && u?.atomic_num === 7);
+    });
+    if (hasCNTriple) return mk('acetonitrile', true, '乙腈 (MeCN)');
+  }
+  if (formula === 'CH2Cl2') return mk('dcm', true, '二氯甲烷 (DCM)');
+  if (formula === 'CHCl3') return mk('dcm', true, '氯仿 (CHCl₃)');
+  if (formula === 'CCl4') return mk('ccl4', true, '四氯化碳 (CCl₄)');
+  if (formula === 'C4H8O') {
+    // 严格区分 THF（5 元环醚，无 C=O、无 O-H、5 个重原子成环）vs 丁醛/丁酮/巴豆醇
+    const isThf = !g || (heavyAtoms.length === 5 && g.bonds.filter((b) => {
+      const u = g.atoms.find((a) => a.id === b.from);
+      const v = g.atoms.find((a) => a.id === b.to);
+      return (u?.atomic_num ?? 0) > 1 && (v?.atomic_num ?? 0) > 1;
+    }).length === 5 && !hasCarbonyl && !hasOh);
+    if (isThf) return mk('anhydrous_thf', true, '四氢呋喃 (THF)');
+  }
+  if (formula === 'C4H10O') {
+    // 严格区分乙醚（无 O-H）vs 丁醇
+    if (!hasOh && (!g || heavyAtoms.length === 5)) return mk('anhydrous_thf', true, '乙醚 (Et₂O)');
+  }
+  if (formula === 'C4H8O2') {
+    // 严格区分 1,4-二氧六环（6 重原子环醚，无 C=O、无 O-H）vs 乙酸乙酯/丁酸
+    const isDioxane = !g
+      ? /二氧六环|dioxane/.test(titleNorm)
+      : heavyAtoms.length === 6 && !hasCarbonyl && !hasOh && g.bonds.filter((b) => {
+          const u = g.atoms.find((a) => a.id === b.from);
+          const v = g.atoms.find((a) => a.id === b.to);
+          return (u?.atomic_num ?? 0) > 1 && (v?.atomic_num ?? 0) > 1;
+        }).length === 6;
+    if (isDioxane) return mk('anhydrous_thf', true, '1,4-二氧六环');
+  }
+
+  // 2. 可兼作反应物的双角色溶剂（水、醇、芳烃、液氨）
+  if (formula === 'H2O') return mk('water', false, '水 (H₂O)');
+  if ((formula === 'CH4O' || formula === 'C2H6O' || formula === 'C3H8O') && (!g || hasOh)) {
+    return mk('protic_alcohol', false, formula === 'CH4O' ? '甲醇 (MeOH)' : formula === 'C2H6O' ? '乙醇 (EtOH)' : '丙醇/异丙醇');
+  }
+  if (formula === 'C7H8') {
+    const isTol = !g || (heavyAtoms.length === 7 && g.bonds.some((b) => b.order === 1.5 || b.order === 2));
+    if (isTol) return mk('toluene', false, '甲苯 (Toluene)');
+  }
+  if (formula === 'C6H6') {
+    const isBenzene = !g || (heavyAtoms.length === 6 && g.bonds.some((b) => b.order === 1.5 || b.order === 2));
+    if (isBenzene) return mk('toluene', false, '苯 (Benzene)');
+  }
+  if (formula === 'C6H14' && (!g || heavyAtoms.length === 6)) {
+    return mk('toluene', true, '正己烷 (Hexane)');
+  }
+  if (formula === 'H3N' || formula === 'NH3') {
+    if (/液氨|liquid\s*nh3|nh3\(l\)/.test(titleNorm)) {
+      return mk('liquid_nh3', false, '液氨 (NH₃)');
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 从选中的画布物质卡片中自动识别潜在溶剂卡片。
+ * 优先采用惰性非质子溶剂，其次采用质子/芳烃等双角色溶剂。
+ */
+export function inferSolventFromNodes(nodes: CanvasNode[]): {
+  solvent: string | null;
+  solventIds: Set<string>;
+  inertSolventIds: Set<string>;
+  matches: Map<string, SolventCardMatch>;
+} {
+  const solventIds = new Set<string>();
+  const inertSolventIds = new Set<string>();
+  const matches = new Map<string, SolventCardMatch>();
+  let primaryInert: string | null = null;
+  let primaryDual: string | null = null;
+
+  for (const n of nodes) {
+    const hit = identifySolventCard({ graph: n.graph, title: n.title });
+    if (!hit) continue;
+    solventIds.add(n.id);
+    matches.set(n.id, hit);
+    if (hit.isInertAprotic) {
+      inertSolventIds.add(n.id);
+      if (!primaryInert) primaryInert = hit.solventId;
+    } else if (!primaryDual) {
+      primaryDual = hit.solventId;
+    }
+  }
+
+  return {
+    solvent: primaryInert ?? primaryDual,
+    solventIds,
+    inertSolventIds,
+    matches,
+  };
+}
+
+export function collectSpectatorSolventIds(
+  solventIds: Set<string>,
+  edges: Array<{ reactantRefs: string[] }>,
+  catalystNodeIds?: string[]
+): string[] {
+  const used = new Set<string>(catalystNodeIds ?? []);
+  for (const e of edges) {
+    for (const r of e.reactantRefs) {
+      if (r.startsWith('existing:')) used.add(r.slice('existing:'.length));
+    }
+  }
+  const out: string[] = [];
+  for (const sid of solventIds) {
+    if (!used.has(sid)) out.push(sid);
+  }
+  return out;
+}
+
+export function resolveEffectiveSolventWithNodes<T extends CanvasNode>(
+  nodes: T[],
+  baseSolvent: string,
+  hasConflict: (nonSolventNodes: T[], candidateSolvent: string) => boolean
+): { effectiveSolvent: string; solventIds: Set<string> } {
+  const inferred = inferSolventFromNodes(nodes);
+  if (baseSolvent && baseSolvent !== 'neat') {
+    return { effectiveSolvent: baseSolvent, solventIds: inferred.solventIds };
+  }
+  if (!inferred.solvent) {
+    return { effectiveSolvent: baseSolvent, solventIds: inferred.solventIds };
+  }
+  const nonSolv = nodes.filter((n) => !inferred.solventIds.has(n.id));
+  const conflict = nonSolv.length > 0 && hasConflict(nonSolv, inferred.solvent);
+  return {
+    effectiveSolvent: conflict ? baseSolvent : inferred.solvent,
+    solventIds: inferred.solventIds,
+  };
+}
+
+export function attachSolventCardsToEdges(
+  createdEdges: Array<{
+    reactants: Array<{ node_id: string; coeff: number; equiv: number; mass_g: number | null; moles_mmol: number; is_limiting: boolean }>;
+    products: Array<{ node_id: string }>;
+    solvents?: Array<{ node_id: string; coeff: number; equiv: number; mass_g: number | null; moles_mmol: number; is_limiting: boolean }>;
+  }>,
+  selectedNodes: CanvasNode[],
+  createdNodeById: Map<string, CanvasNode>,
+  allEdgeReactantIds: Set<string>,
+  solventNodeIds: string[] | undefined,
+  droppedDuplicateProductIds: Set<string>
+): void {
+  const effectiveSolventIdSet = new Set<string>(solventNodeIds ?? []);
+  if (effectiveSolventIdSet.size === 0) return;
+  for (const ce of createdEdges) {
+    const edgeReactantIds = new Set(ce.reactants.map((r) => r.node_id));
+    const solventEntries = [...(ce.solvents ?? [])];
+    const existingSolvIds = new Set(solventEntries.map((s) => s.node_id));
+    for (const sn of selectedNodes) {
+      if (!effectiveSolventIdSet.has(sn.id)) continue;
+      const rFormula = computeSummary(sn.graph).formula;
+      const dupProdEntry = ce.products.find((p) => {
+        const pn = createdNodeById.get(p.node_id);
+        return pn && computeSummary(pn.graph).formula === rFormula;
+      });
+      if (dupProdEntry && ce.reactants.length > 1 && ce.products.length > 1) {
+        droppedDuplicateProductIds.add(dupProdEntry.node_id);
+        ce.products = ce.products.filter((p) => p.node_id !== dupProdEntry.node_id);
+        ce.reactants = ce.reactants.filter((r) => r.node_id !== sn.id);
+        if (!existingSolvIds.has(sn.id)) {
+          existingSolvIds.add(sn.id);
+          solventEntries.push({ node_id: sn.id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false });
+        }
+      } else if (!edgeReactantIds.has(sn.id) && !allEdgeReactantIds.has(sn.id) && !existingSolvIds.has(sn.id)) {
+        existingSolvIds.add(sn.id);
+        solventEntries.push({ node_id: sn.id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false });
+      }
+    }
+    if (solventEntries.length > 0) ce.solvents = solventEntries;
+  }
+}
+
+export interface CommonSolventCardOption {
+  solventId: string;
+  nameZh: string;
+  nameEn: string;
+  shortLabel: string;
+  smiles: string;
+}
+
+export const COMMON_SOLVENT_CARDS: CommonSolventCardOption[] = [
+  { solventId: 'water', nameZh: '水', nameEn: 'Water', shortLabel: 'H₂O', smiles: 'O' },
+  { solventId: 'dmso', nameZh: '二甲基亚砜 (DMSO)', nameEn: 'DMSO', shortLabel: 'DMSO', smiles: 'CS(=O)C' },
+  { solventId: 'dmf', nameZh: 'N,N-二甲基甲酰胺 (DMF)', nameEn: 'DMF', shortLabel: 'DMF', smiles: 'CN(C)C=O' },
+  { solventId: 'acetonitrile', nameZh: '乙腈', nameEn: 'Acetonitrile', shortLabel: 'MeCN', smiles: 'CC#N' },
+  { solventId: 'dcm', nameZh: '二氯甲烷', nameEn: 'Dichloromethane', shortLabel: 'DCM', smiles: 'ClCCl' },
+  { solventId: 'anhydrous_thf', nameZh: '四氢呋喃 (THF)', nameEn: 'THF', shortLabel: 'THF', smiles: 'C1CCOC1' },
+  { solventId: 'toluene', nameZh: '甲苯', nameEn: 'Toluene', shortLabel: 'PhMe', smiles: 'Cc1ccccc1' },
+  { solventId: 'protic_alcohol', nameZh: '乙醇', nameEn: 'Ethanol', shortLabel: 'EtOH', smiles: 'CCO' },
+  { solventId: 'protic_alcohol', nameZh: '甲醇', nameEn: 'Methanol', shortLabel: 'MeOH', smiles: 'CO' },
+  { solventId: 'ccl4', nameZh: '四氯化碳', nameEn: 'Carbon tetrachloride', shortLabel: 'CCl₄', smiles: 'ClC(Cl)(Cl)Cl' },
+  { solventId: 'anhydrous_thf', nameZh: '乙醚', nameEn: 'Diethyl ether', shortLabel: 'Et₂O', smiles: 'CCOCC' },
+  { solventId: 'toluene', nameZh: '正己烷', nameEn: 'Hexane', shortLabel: 'Hexane', smiles: 'CCCCCC' },
+  { solventId: 'anhydrous_thf', nameZh: '1,4-二氧六环', nameEn: '1,4-Dioxane', shortLabel: 'Dioxane', smiles: 'C1COCCO1' },
+  { solventId: 'liquid_nh3', nameZh: '液氨', nameEn: 'Liquid NH3', shortLabel: 'NH₃(l)', smiles: 'N' },
+];

@@ -340,7 +340,9 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({ ctx }) => {
                           ? activeNodeBorders.normal
                           : field.key === 'nodeBorderCatalyst'
                             ? activeNodeBorders.catalyst
-                            : field.key === 'nodeBorderSolventConflict'
+                            : field.key === 'nodeBorderSolvent'
+                              ? activeNodeBorders.solvent
+                              : field.key === 'nodeBorderSolventConflict'
                               ? activeNodeBorders.solventConflict
                               : field.key === 'nodeBorderIntermediate'
                                 ? activeNodeBorders.intermediate

@@ -138,7 +138,8 @@ export const StoichBar: React.FC<{ embedded?: boolean }> = ({ embedded = false }
       (e) =>
         e.reactants.some((r) => r.node_id === activeNodeId) ||
         e.products.some((p) => p.node_id === activeNodeId) ||
-        (e.catalysts ?? []).some((c) => c.node_id === activeNodeId)
+        (e.catalysts ?? []).some((c) => c.node_id === activeNodeId) ||
+        (e.solvents ?? []).some((s) => s.node_id === activeNodeId)
     )?.id ??
     doc.edges[0]?.id;
   const greenMetrics = evaluateRouteGreenMetrics(doc, focusEdgeId);

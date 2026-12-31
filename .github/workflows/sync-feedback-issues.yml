@@ -1,0 +1,136 @@
+name: Sync Reaction Feedback (Cloudflare D1 -> GitHub Issues)
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sync-feedback-issues.yml']
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: sync-feedback-issues
+  cancel-in-progress: false
+
+jobs:
+  sync-d1-to-issues:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync unsynced D1 reaction_feedback rows to GitHub Issues
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CFAPI }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CFID }}
+          D1_DB_ID: 4982ec2c-112b-4a99-a879-ab790d219d7b
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          node - <<'EOF'
+          const { CF_TOKEN, CF_ACCOUNT_ID, D1_DB_ID, GH_TOKEN, GH_REPO } = process.env;
+          if (!CF_TOKEN || !CF_ACCOUNT_ID) {
+            console.log('::notice::未检测到 CLOUDFLARE_API_TOKEN / CFAPI 或 CLOUDFLARE_ACCOUNT_ID / CFID，跳过同步。');
+            process.exit(0);
+          }
+
+          async function queryD1(sql, params = []) {
+            const url = `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/d1/database/${D1_DB_ID}/query`;
+            const res = await fetch(url, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${CF_TOKEN}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ sql, params }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+              const msg = JSON.stringify(data.errors || data);
+              if (/no such table:\s*reaction_feedback/i.test(msg)) {
+                return { missingTable: true, rows: [] };
+              }
+              throw new Error(`D1 query failed (${res.status}): ${msg}`);
+            }
+            const first = Array.isArray(data.result) ? data.result[0] : data.result;
+            return { missingTable: false, rows: first?.results || [] };
+          }
+
+          async function ensureLabels() {
+            const labels = [
+              { name: 'reaction-bug', color: 'D93F0B', description: 'Reaction prediction bug reported from Carbene' },
+              { name: 'user-feedback', color: '0E8A16', description: 'Submitted via in-app one-click feedback' },
+            ];
+            for (const lb of labels) {
+              await fetch(`https://api.github.com/repos/${GH_REPO}/labels`, {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${GH_TOKEN}`,
+                  Accept: 'application/vnd.github+json',
+                  'Content-Type': 'application/json',
+                  'User-Agent': 'Carbene-Feedback-Sync/1.0',
+                },
+                body: JSON.stringify(lb),
+              }).catch(() => {});
+            }
+          }
+
+          async function main() {
+            const { missingTable, rows } = await queryD1(
+              `SELECT id, created_at, app_version, platform, locale, reaction_title, equation, user_note, report_markdown
+               FROM reaction_feedback
+               WHERE github_issue_url IS NULL OR TRIM(github_issue_url) = ''
+               ORDER BY id ASC
+               LIMIT 30`
+            );
+
+            if (missingTable) {
+              console.log('D1 表 reaction_feedback 尚未初始化（目前 0 条反馈）。');
+              return;
+            }
+            if (rows.length === 0) {
+              console.log('当前无待同步的新反馈（0 条）。');
+              return;
+            }
+
+            console.log(`发现 ${rows.length} 条待同步反馈，开始创建 GitHub Issues...`);
+            await ensureLabels();
+
+            for (const row of rows) {
+              const title = `[Reaction Bug] ${row.reaction_title || row.equation || 'Untitled'} (${row.app_version || 'unknown'}) #FB-${row.id}`.slice(0, 180);
+              const body = [
+                row.report_markdown || `**Equation:** ${row.equation || 'N/A'}\n\n**Note:** ${row.user_note || 'N/A'}`,
+                '',
+                '---',
+                `_Synced automatically from Cloudflare D1 \`reaction_feedback\` (id=${row.id}, created_at=${row.created_at || 'N/A'}, platform=${row.platform || 'N/A'})_`,
+              ].join('\n');
+
+              const ghRes = await fetch(`https://api.github.com/repos/${GH_REPO}/issues`, {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${GH_TOKEN}`,
+                  Accept: 'application/vnd.github+json',
+                  'Content-Type': 'application/json',
+                  'User-Agent': 'Carbene-Feedback-Sync/1.0',
+                },
+                body: JSON.stringify({
+                  title,
+                  body,
+                  labels: ['reaction-bug', 'user-feedback'],
+                }),
+              });
+              const ghData = await ghRes.json();
+              if (!ghRes.ok || !ghData.html_url) {
+                throw new Error(`Failed to create issue for #FB-${row.id}: ${ghRes.status} ${JSON.stringify(ghData)}`);
+              }
+              await queryD1(`UPDATE reaction_feedback SET github_issue_url = ? WHERE id = ?`, [ghData.html_url, row.id]);
+              console.log(`已同步 #FB-${row.id} -> ${ghData.html_url}`);
+            }
+          }
+
+          main().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF

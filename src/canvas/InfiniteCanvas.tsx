@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { SolventPickerPopover } from './SolventPickerPopover';
 import {
   AlignCenterHorizontal,
   ArrowRight,
@@ -104,11 +105,9 @@ import {
   SANDBOX_PRESSURE_BAR_MIN,
   SANDBOX_TEMP_K_MAX,
   SANDBOX_TEMP_K_MIN,
-  type SandboxSolvent,
 } from '../kernel/universalReactionSandbox';
 import {
   inspectSolventReagentConflicts,
-  recommendOptimalSolvent,
 } from '../kernel/propertyReactivityEngine';
 import { resolveCanonicalReactionName } from '../data/reactionNameRegistry';
 import { matchVisualMechanismForEdge } from '../data/mechanismVisualAtlas';
@@ -814,22 +813,6 @@ export const InfiniteCanvas: React.FC = () => {
       setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, tempUnit)));
     }
   }, [sandboxConditions.tempK, tempUnit, isTempFocused]);
-  const solventRec = useMemo(() => {
-    const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
-    return recommendOptimalSolvent(picked.length > 0 ? picked : doc.nodes.slice(0, 4), {
-      tempK: sandboxConditions.tempK,
-      pressureBar: sandboxConditions.pressureBar,
-      wavelengthNm: sandboxConditions.wavelengthNm,
-      lightMode: sandboxConditions.lightMode,
-    });
-  }, [
-    doc.nodes,
-    selectedNodeIds,
-    sandboxConditions.tempK,
-    sandboxConditions.pressureBar,
-    sandboxConditions.wavelengthNm,
-    sandboxConditions.lightMode,
-  ]);
   // 第一遍实时溶剂相容性预检（多选阶段即可 <1ms 预警，不必等推演结束才发现溶剂冲突）
   const liveSolventConflict = useMemo(() => {
     const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
@@ -1269,6 +1252,7 @@ export const InfiniteCanvas: React.FC = () => {
       const edgeInputs = new Set([
         ...openEdge.reactants.map((r) => r.node_id),
         ...(openEdge.catalysts ?? []).map((c) => c.node_id),
+        ...(openEdge.solvents ?? []).map((s) => s.node_id),
       ]);
       return (
         reportReactants.length === edgeInputs.size &&
@@ -1358,6 +1342,7 @@ export const InfiniteCanvas: React.FC = () => {
     const stoichParts = [
       ...openEdge.reactants.map((r) => `${nodeMap.get(r.node_id)?.title ?? r.node_id}(×${r.coeff})`),
       ...(openEdge.catalysts ?? []).map((c) => `${nodeMap.get(c.node_id)?.title ?? c.node_id}(cat.)`),
+      ...(openEdge.solvents ?? []).map((s) => `${nodeMap.get(s.node_id)?.title ?? s.node_id}(solv.)`),
     ];
     return {
       title: titleText,
@@ -2610,6 +2595,7 @@ export const InfiniteCanvas: React.FC = () => {
                       ? [
                           ...activeReportEdge.reactants.map((r) => r.node_id),
                           ...(activeReportEdge.catalysts ?? []).map((c) => c.node_id),
+                          ...(activeReportEdge.solvents ?? []).map((s) => s.node_id),
                         ]
                       : lastSandboxReport.stage1ReactantIds ?? [];
                     setShowMacroLabModal(true, macroIds.length > 0 ? macroIds : null);
@@ -4947,6 +4933,50 @@ export const InfiniteCanvas: React.FC = () => {
                     </g>
                   );
                 })}
+                {/* 溶剂介质通道：正交虚线从反应箭头正下方的溶剂卡片连向反应箭头底部（青色） */}
+                {(edge.solvents ?? []).map((solv) => {
+                  const sn = nodeMap.get(solv.node_id);
+                  if (!sn) return null;
+                  const mxR = Math.round((rxMax + pxMin) / 2);
+                  const my = (ryMid + pyMid) / 2;
+                  const edgeIntsForSolv = edgeIntermediatesMap.get(edge.id) ?? [];
+                  const isExpInt = Boolean(expandedIntermediateShifts[edge.id]) && edgeIntsForSolv.length > 0;
+                  const anchorY = isExpInt ? my + (edgeIntsForSolv[0]?.counterionGraph ? 234 : 106) : my + 48;
+                  const sx = Math.round(sn.x + CARD_W / 2);
+                  const sy = sn.y - 3;
+                  const midY = Math.round((sy + anchorY) / 2);
+                  const solvColor = isDirty || isEdgeOpen ? 'var(--cb-arrow-active)' : 'var(--cb-node-border-solvent)';
+                  const segArrow = (x0: number, y0: number, x1: number, y1: number) => {
+                    if (Math.hypot(x1 - x0, y1 - y0) < 18) return null;
+                    const deg = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+                    return (
+                      <polygon
+                        points="-4.5,-3.2 4.5,0 -4.5,3.2"
+                        fill={solvColor}
+                        transform={`translate(${((x0 + x1) / 2).toFixed(1)},${((y0 + y1) / 2).toFixed(1)}) rotate(${deg.toFixed(1)})`}
+                      />
+                    );
+                  };
+                  const alignedVert = Math.abs(sx - mxR) <= 2;
+                  return (
+                    <g key={`solv-link-${edge.id}-${sn.id}`}>
+                      <path
+                        d={alignedVert ? `M ${sx} ${sy} V ${anchorY}` : `M ${sx} ${sy} V ${midY} H ${mxR} V ${anchorY}`}
+                        fill="none"
+                        stroke={solvColor}
+                        strokeWidth={1.9}
+                        strokeDasharray="5 3"
+                      />
+                      {alignedVert ? segArrow(sx, sy, sx, anchorY) : (
+                        <>
+                          {segArrow(sx, sy, sx, midY)}
+                          {segArrow(sx, midY, mxR, midY)}
+                          {segArrow(mxR, midY, mxR, anchorY)}
+                        </>
+                      )}
+                    </g>
+                  );
+                })}
                 {sortedP.length > 1 &&
                   sortedP.slice(0, -1).map((pn, idx) => {
                     const next = sortedP[idx + 1];
@@ -5607,6 +5637,7 @@ export const InfiniteCanvas: React.FC = () => {
           const nuclearNodeIds = new Set<string>();
           const chemicalNodeIds = new Set<string>();
           const catalystNodeIdSet = new Set<string>();
+          const solventNodeIdSet = new Set<string>();
           for (const e of doc.edges) {
             const isNuclearEdge = isEffectiveNuclearEdge(e, nodeMap);
             const bucket = isNuclearEdge ? nuclearNodeIds : chemicalNodeIds;
@@ -5614,6 +5645,9 @@ export const InfiniteCanvas: React.FC = () => {
             for (const p of e.products) bucket.add(p.node_id);
             if (e.catalysts) {
               for (const c of e.catalysts) catalystNodeIdSet.add(c.node_id);
+            }
+            if (e.solvents) {
+              for (const s of e.solvents) solventNodeIdSet.add(s.node_id);
             }
           }
           // 视口裁剪（缓冲外框 = 桌面 1.5 卡 / 移动端 1.0 卡，容器尺寸未知时不做裁剪）
@@ -5636,6 +5670,7 @@ export const InfiniteCanvas: React.FC = () => {
           const isCatalystNode =
             catalystNodeIdSet.has(node.id) ||
             node.node_role === 'ephemeral_catalyst';
+          const isSolventNode = solventNodeIdSet.has(node.id);
           const isPureNuclideOrParticle = isPureNuclideOrParticleGraph(node.graph);
           const isNuclearNode = nuclearNodeIds.has(node.id) || isPureNuclideOrParticle;
           // 上下文着色：核素/粒子卡进入普通化学反应时临时跟随化学色（蓝），脱离后恢复核反应红；
@@ -5669,9 +5704,11 @@ export const InfiniteCanvas: React.FC = () => {
                 ? 'var(--cb-node-border-intermediate)'
                 : isCatalystNode
                   ? 'var(--cb-node-border-catalyst)'
-                  : isNuclearStyled
-                    ? 'var(--cb-arrow-nuclear)'
-                    : 'var(--cb-node-border-normal)';
+                  : isSolventNode
+                    ? 'var(--cb-node-border-solvent)'
+                    : isNuclearStyled
+                      ? 'var(--cb-arrow-nuclear)'
+                      : 'var(--cb-node-border-normal)';
           const selectionShadow = cardDrop
             ? undefined
             : isMultiPicked && selectedNodeIds.length >= 2
@@ -6371,6 +6408,9 @@ export const InfiniteCanvas: React.FC = () => {
           for (const c of e.catalysts ?? []) {
             catalystNodeIdSet.add(c.node_id);
           }
+          for (const s of e.solvents ?? []) {
+            catalystNodeIdSet.add(s.node_id);
+          }
         }
         const isMarkedNonStandard = (n: (typeof selectedNodesForBar)[number]) =>
           !isPureNuclideOrParticleGraph(n.graph) &&
@@ -6618,49 +6658,7 @@ export const InfiniteCanvas: React.FC = () => {
                 className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
               />
             </label>
-            <div className="inline-flex items-center gap-1">
-              <select
-                value={sandboxConditions.solvent}
-                onChange={(e) => setSandboxConditions({ solvent: e.target.value as SandboxSolvent })}
-                className={`px-1.5 py-0.5 rounded bg-slate-950 border text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] ${
-                  solventRec.avoidSolvents.includes(sandboxConditions.solvent)
-                    ? 'cb-border-danger-soft cb-text-danger'
-                    : 'border-slate-700'
-                }`}
-                title={`反应溶剂体系（推荐：${solventRec.label} — ${solventRec.reason}）`}
-              >
-                {(
-                  [
-                    ['neat', '无溶剂'],
-                    ['water', '水 H₂O'],
-                    ['ccl4', '四氯化碳 CCl₄'],
-                    ['dcm', '二氯甲烷 DCM'],
-                    ['anhydrous_thf', '无水 THF'],
-                    ['toluene', '甲苯 Toluene'],
-                    ['acetonitrile', '乙腈 MeCN'],
-                    ['dmso', 'DMSO'],
-                    ['dmf', 'DMF'],
-                    ['protic_alcohol', '醇相 ROH'],
-                    ['liquid_nh3', '液氨 NH₃(l)'],
-                  ] as Array<[SandboxSolvent, string]>
-                ).map(([val, lbl]) => (
-                  <option key={val} value={val}>
-                    {lbl}
-                    {solventRec.solvent === val ? ' ★ 推荐' : solventRec.avoidSolvents.includes(val) ? ' ⚠️ 慎用' : ''}
-                  </option>
-                ))}
-              </select>
-              {sandboxConditions.solvent !== solventRec.solvent && (
-                <button
-                  type="button"
-                  onClick={() => setSandboxConditions({ solvent: solventRec.solvent })}
-                  title={solventRec.reason}
-                  className="px-1.5 py-0.5 rounded cb-bg-success-soft border cb-border-success-soft cb-text-success hover:cb-bg-success-soft-hover text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
-                >
-                  推荐:{solventRec.label}
-                </button>
-              )}
-            </div>
+            <SolventPickerPopover />
             <button
               type="button"
               onClick={() => resetAllStoichiometryToDefault(selectedNodeIds)}
@@ -7727,6 +7725,7 @@ export const InfiniteCanvas: React.FC = () => {
               ...e.reactants.map((r) => r.node_id),
               ...e.products.map((p) => p.node_id),
               ...(e.catalysts ?? []).map((c) => c.node_id),
+              ...(e.solvents ?? []).map((s) => s.node_id),
             ];
             if (participants.some((id) => seedNodeIds.has(id))) {
               touchedEdgeIds.add(e.id);
@@ -7743,6 +7742,7 @@ export const InfiniteCanvas: React.FC = () => {
                 ...e.reactants.map((r) => r.node_id),
                 ...e.products.map((p) => p.node_id),
                 ...(e.catalysts ?? []).map((c) => c.node_id),
+                ...(e.solvents ?? []).map((s) => s.node_id),
               ]) {
                 if (!visitedNodes.has(id)) {
                   visitedNodes.add(id);
@@ -7756,6 +7756,7 @@ export const InfiniteCanvas: React.FC = () => {
                 ...e.reactants.map((r) => r.node_id),
                 ...e.products.map((p) => p.node_id),
                 ...(e.catalysts ?? []).map((c) => c.node_id),
+                ...(e.solvents ?? []).map((s) => s.node_id),
               ];
               if (participants.some((id) => visitedNodes.has(id))) {
                 touchedEdgeIds.add(e.id);
@@ -7771,6 +7772,9 @@ export const InfiniteCanvas: React.FC = () => {
           for (const e of doc.edges) {
             for (const c of e.catalysts ?? []) {
               bottomCatalystNodeIdSet.add(c.node_id);
+            }
+            for (const s of e.solvents ?? []) {
+              bottomCatalystNodeIdSet.add(s.node_id);
             }
           }
           const bottomAllMarked =

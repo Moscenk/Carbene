@@ -119,7 +119,7 @@ export const EN_EXACT_MAP: Record<string, string> = {
   '顶栏面板激活与一级分类高亮': 'Top-bar active state and primary accent',
   '细分类页签、徽章与交互组件高亮': 'Sub-tabs, badges, and interactive accent',
   '3D 分子视窗背景色': '3D molecule viewport background',
-  '催化剂卡片与催化箭头': 'Catalyst Card & Arrow', '溶剂冲突卡片与冲突箭头': 'Conflict Card & Arrow',
+  '催化剂卡片与催化箭头': 'Catalyst Card & Arrow', '溶剂卡片与溶剂连线': 'Solvent Card & Link', '溶剂冲突卡片与冲突箭头': 'Conflict Card & Arrow',
   '中间体卡片与标注': 'Intermediate Card & Label', '过渡态卡片与 TS 标注': 'Transition State & TS Label',
   '光波卡与光化学标记': 'Photon Card & hν Marker', '常规卡片与反应箭头': 'Default Card & Arrow',
   '选中状态色': 'Selection Color', '核反应卡片与核反应箭头': 'Nuclear Card & Arrow',

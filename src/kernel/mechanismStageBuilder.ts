@@ -69,23 +69,18 @@ export function detectMechanismArchetype(
 ): MechanismArchetype {
   const sig = `${reactionClass ?? ''} ${reactionHint}`.toLowerCase();
 
-  if (/hydride_quench|淬灭|析氢/.test(sig)) {
+  if (/hydride_quench|质子淬灭|析氢/.test(sig)) {
     return 'hydride_quench';
   }
   if (/halogen_pseudohalide_substitution|亲核卤代|hassner/.test(sig)) {
     return 'nucleophilic_halogenation';
   }
   if (
-    /sear|aromatic_sulfon|亲电芳香|亲电磺化|硝化|芳环卤代|亲电卤代|friedel|傅-克|芳环亲电/.test(sig)
+    /sear|snar|芳香亲核取代|aromatic_sulfon|亲电芳香|亲电磺化|硝化|芳环卤代|亲电卤代|friedel|傅-克|芳环亲电/.test(sig)
   ) {
     return 'electrophilic_aromatic';
   }
-  if (
-    /acyl|ester|amide|酰氯|酸酐|酯化|酰胺化|皂化|水解|alcoholysis|aminolysis|transester/.test(sig)
-  ) {
-    return 'acyl_substitution';
-  }
-  if (/diels|alder|cycloadd|pericyclic|环加成|周环|电环化|\[4\+2\]|\[2\+2\]/.test(sig)) {
+  if (/diels|alder|cycloadd|pericyclic|环加成|周环|电环化|\[4\+2\]|\[2\+2\]|prilezhaev|环氧化|硼氢化(?!钠)|hydroboration|二羟基化|wittig/.test(sig)) {
     return 'pericyclic';
   }
   if (/michael|1,4-共轭|共轭加成|conjugate_addition/.test(sig)) {
@@ -94,18 +89,23 @@ export function detectMechanismArchetype(
   if (/\bsn2\b|sₙ2|双分子亲核取代|williamson|walden/.test(sig)) {
     return 'sn2';
   }
-  if (/\bsn1\b|sₙ1|\be1\b|碳正离子|carbocation|单分子/.test(sig)) {
+  if (/\bsn1\b|sₙ1|\be1\b|碳正离子|carbocation|单分子|溶剂解|醇酸催化分子内脱水/.test(sig)) {
     return 'sn1_e1';
   }
-  if (/\be2\b|反式共平面|消除|elimination|脱卤化氢|脱水成烯/.test(sig)) {
-    return 'e2';
-  }
   if (
-    /dibal|nabh4|lialh4|hydride|grignard|carbonyl_add|氢负离子|羰基还原|亲核加成|醛|半缩醛|格氏/.test(
+    /dibal|nabh4|lialh4|hydride|grignard|carbonyl_add|氢负离子|羰基还原|酯还原|硼氢化钠|四氢铝锂|亲核加成|半缩醛|格氏|aldol|羟醛|烯胺|缩酮|缩醛/.test(
       sig
     )
   ) {
     return 'carbonyl_addition';
+  }
+  if (
+    /acyl|ester|amide|酰氯|酸酐|酯化|酰胺化|皂化|水解|alcoholysis|aminolysis|transester|claisen|酯缩合|baeyer|拜耳/.test(sig)
+  ) {
+    return 'acyl_substitution';
+  }
+  if (/\be2\b|反式共平面|消除|elimination|脱卤化氢|脱水成烯/.test(sig)) {
+    return 'e2';
   }
   if (/acid_base|中和|质子转移|脱质子|neutraliz/.test(sig)) {
     return 'acid_base';

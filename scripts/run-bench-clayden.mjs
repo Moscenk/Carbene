@@ -1,0 +1,41 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tmpDir = path.join(root, '.tmp-bench-clayden');
+const bundleOut = path.join(tmpDir, 'bench-clayden.cjs');
+
+function findEsbuildBin() {
+  const isWin = process.platform === 'win32';
+  const binName = isWin ? 'esbuild.exe' : 'esbuild';
+  const pnpmDir = path.join(root, 'node_modules', '.pnpm');
+  if (existsSync(pnpmDir)) {
+    for (const dir of readdirSync(pnpmDir)) {
+      if (!dir.startsWith('@esbuild+')) continue;
+      const pkgScope = path.join(pnpmDir, dir, 'node_modules', '@esbuild');
+      if (!existsSync(pkgScope)) continue;
+      for (const sub of readdirSync(pkgScope)) {
+        const direct = path.join(pkgScope, sub, binName);
+        if (existsSync(direct)) return direct;
+        const binSub = path.join(pkgScope, sub, 'bin', binName);
+        if (existsSync(binSub)) return binSub;
+      }
+    }
+  }
+  return path.join(root, 'node_modules', '.bin', isWin ? 'esbuild.cmd' : 'esbuild');
+}
+
+mkdirSync(tmpDir, { recursive: true });
+try {
+  const esbuildBin = findEsbuildBin();
+  execFileSync(
+    esbuildBin,
+    ['scripts/bench-clayden.ts', '--bundle', '--platform=node', '--outfile=.tmp-bench-clayden/bench-clayden.cjs'],
+    { cwd: root, stdio: 'inherit' }
+  );
+  execFileSync(process.execPath, [bundleOut], { cwd: root, stdio: 'inherit' });
+} finally {
+  rmSync(tmpDir, { recursive: true, force: true });
+}

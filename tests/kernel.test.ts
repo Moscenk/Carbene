@@ -16216,6 +16216,112 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // ===== 回归测试 #239：溶剂卡片自动识别与箭头下方布局 + 催化剂墨绿/溶剂青色语义色回归 =====
+  try {
+    const { identifySolventCard } = await import('../src/data/solventDescriptors');
+    const { resolveSemanticNodeBorders, THEME_PRESETS } = await import('../src/theme/themes');
+    const { computeReactionCanvasLayout } = await import('../src/canvas/canvasAutoLayout');
+    const { parseSmilesWasmSync } = await import('../src/kernel/chemCoreWasm');
+
+    // 1) 同分异构体严格区分：乙醇(醇相) vs 二甲醚(非溶剂)，THF(无水THF) vs 丁醛(非溶剂)
+    const etohG = parseSmilesWasmSync('CCO', 't239-etoh', true)!;
+    const me2oG = parseSmilesWasmSync('COC', 't239-me2o', true)!;
+    const thfG = parseSmilesWasmSync('C1CCOC1', 't239-thf', true)!;
+    const butanalG = parseSmilesWasmSync('CCCC=O', 't239-butanal', true)!;
+    const dmsoG = parseSmilesWasmSync('CS(=O)C', 't239-dmso', true)!;
+    const h2oG = parseSmilesWasmSync('O', 't239-h2o', true)!;
+    if (identifySolventCard({ graph: etohG, title: '乙醇' })?.solventId !== 'protic_alcohol') {
+      throw new Error('EtOH must be recognized as protic_alcohol');
+    }
+    if (identifySolventCard({ graph: me2oG, title: '二甲醚' }) !== null) {
+      throw new Error('Me2O (isomer of EtOH) must NOT be misidentified as protic_alcohol');
+    }
+    if (identifySolventCard({ graph: thfG, title: 'THF' })?.solventId !== 'anhydrous_thf') {
+      throw new Error('THF must be recognized as anhydrous_thf');
+    }
+    if (identifySolventCard({ graph: butanalG, title: '丁醛' }) !== null) {
+      throw new Error('Butanal (isomer of THF) must NOT be misidentified as anhydrous_thf');
+    }
+    if (identifySolventCard({ graph: dmsoG, title: 'DMSO' })?.solventId !== 'dmso') {
+      throw new Error('DMSO must be recognized as dmso');
+    }
+
+    // 2) EtBr + NaOH + DMSO（无显式溶剂条件）：自动识别 DMSO 为旁观溶剂卡片，conditionsUsed.solvent === 'dmso'
+    const etbrNode: CanvasNode = { id: 't239-etbr', title: '溴乙烷', x: 0, y: 0, graph: parseSmilesWasmSync('CCBr', 't239-etbr', true)! };
+    const naohNode: CanvasNode = { id: 't239-naoh', title: '氢氧化钠', x: 0, y: 200, graph: parseSmilesWasmSync('[Na+].[OH-]', 't239-naoh', true)! };
+    const dmsoNode: CanvasNode = { id: 't239-dmso', title: 'DMSO', x: 200, y: 400, graph: dmsoG };
+    const sn2Res = deduceUniverseSandboxReaction([etbrNode, naohNode, dmsoNode], { solvent: 'neat', tempK: 298.15, pressureBar: 1 });
+    if (!sn2Res.matched || sn2Res.conditionsUsed?.solvent !== 'dmso' || !(sn2Res.solventNodeIds ?? []).includes('t239-dmso')) {
+      throw new Error(`Expected EtBr+NaOH+DMSO to auto-recognize DMSO solvent card, got matched=${sn2Res.matched}, solv=${sn2Res.conditionsUsed?.solvent}, ids=${JSON.stringify(sn2Res.solventNodeIds)}`);
+    }
+
+    // 3) 反应性溶剂不误剥离：Na + H2O 中 H2O 必须保留为反应物而非溶剂
+    const naNode: CanvasNode = { id: 't239-na', title: '钠', x: 0, y: 0, graph: parseSmilesWasmSync('[Na]', 't239-na', true)! };
+    const h2oNode: CanvasNode = { id: 't239-h2o', title: '水', x: 0, y: 200, graph: h2oG };
+    const naH2oRes = deduceUniverseSandboxReaction([naNode, h2oNode], { solvent: 'neat', tempK: 298.15, pressureBar: 1 });
+    if (!naH2oRes.matched || (naH2oRes.solventNodeIds ?? []).includes('t239-h2o')) {
+      throw new Error(`Na+H2O must NOT strip H2O as spectator solvent: matched=${naH2oRes.matched}, solvIds=${JSON.stringify(naH2oRes.solventNodeIds)}`);
+    }
+
+    // 4) 自动排版：催化剂在反应箭头上方、溶剂在反应箭头下方
+    const catNode: CanvasNode = { id: 't239-cat', title: 'Pd', x: 0, y: 0, graph: parseSmilesWasmSync('[Pd]', 't239-cat', true)! };
+    const prodNode: CanvasNode = { id: 't239-prod', title: '乙醇', x: 500, y: 0, graph: etohG };
+    const layoutRes = computeReactionCanvasLayout({
+      nodes: [etbrNode, naohNode, catNode, dmsoNode, prodNode],
+      edges: [
+        {
+          id: 't239-edge',
+          reactants: [
+            { node_id: 't239-etbr', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: true },
+            { node_id: 't239-naoh', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false },
+          ],
+          products: [
+            { node_id: 't239-prod', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 1, is_limiting: false },
+          ],
+          catalysts: [
+            { node_id: 't239-cat', coeff: 1, equiv: 0.1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          ],
+          solvents: [
+            { node_id: 't239-dmso', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          ],
+          yield_percent: 90,
+          reagents_text: 'DMSO',
+          mechanism_arrows: [],
+        },
+      ],
+    });
+    const catY = layoutRes.positions['t239-cat']?.y;
+    const solvY = layoutRes.positions['t239-dmso']?.y;
+    const prodY = layoutRes.positions['t239-prod']?.y;
+    if (catY === undefined || solvY === undefined || prodY === undefined || !(catY < prodY && solvY > prodY)) {
+      throw new Error(`Expected catalyst above arrow and solvent below arrow, got catY=${catY}, prodY=${prodY}, solvY=${solvY}`);
+    }
+
+    // 5) 语义色回归：催化剂恢复墨绿 (#047857 / #10B981)，溶剂使用青色 (#0D9488 / #2DD4BF)
+    const lightTheme = THEME_PRESETS.find((t) => !t.isDark)!;
+    const darkTheme = THEME_PRESETS.find((t) => t.isDark)!;
+    const lightBorders = resolveSemanticNodeBorders(lightTheme);
+    const darkBorders = resolveSemanticNodeBorders(darkTheme);
+    if (lightBorders.catalyst !== '#047857' || darkBorders.catalyst !== '#10B981') {
+      throw new Error(`Catalyst semantic color mismatch: light=${lightBorders.catalyst}, dark=${darkBorders.catalyst}`);
+    }
+    if (lightBorders.solvent !== '#0D9488' || darkBorders.solvent !== '#2DD4BF') {
+      throw new Error(`Solvent semantic color mismatch: light=${lightBorders.solvent}, dark=${darkBorders.solvent}`);
+    }
+
+    results.push({
+      name: '回归测试 #239：溶剂卡片自动识别与箭头下方布局 + 催化剂墨绿/溶剂青色语义色',
+      ok: true,
+      detail: `isomers=OK | dmsoSolv=OK | Na+H2O=reactant | catY(${catY})<prodY(${prodY})<solvY(${solvY}) | cat=#047857/#10B981 | solv=#0D9488/#2DD4BF`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #239：溶剂卡片自动识别与箭头下方布局 + 催化剂墨绿/溶剂青色语义色',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
 console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

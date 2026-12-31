@@ -1,6 +1,8 @@
 import { refineLocal2DGeometry } from '../editor2d/geometry';
 import { generateSystematicNameOffline } from './iupacEngine';
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+import { estimateKineticBarrierBep } from './propertyReactivityEngine';
+import { estimateReactionDeltaGLocal } from './thermoLite';
 
 function systematicNodeTitle(graph: ChemGraph, fallback: string): string {
   try {
@@ -897,6 +899,32 @@ export function tryBimolecularGraphCoupling(
   nodeB: CanvasNode,
   cond?: SandboxReactionConditions
 ): SandboxDeductionResult | null {
+  const res = tryBimolecularGraphCouplingCore(nodeA, nodeB, cond);
+  if (!res || !res.matched || res.newNodes.length === 0) return res;
+  if (typeof res.deltaGKjMol === 'number' && typeof res.deltaGDaggerKjMol === 'number') return res;
+  const tempK = cond?.tempK ?? 298.15;
+  const pBar = cond?.pressureBar ?? 1.0;
+  const thermo = estimateReactionDeltaGLocal(
+    [{ graph: nodeA.graph, coeff: 1 }, { graph: nodeB.graph, coeff: 1 }],
+    res.newNodes.map((n) => ({ graph: n.graph, coeff: 1 })),
+    tempK,
+    pBar
+  );
+  const deltaG = typeof res.deltaGKjMol === 'number' ? res.deltaGKjMol : (thermo.reliableDeltaGKjMol ?? thermo.deltaGKjMol ?? -35.0);
+  const kin = estimateKineticBarrierBep(res.reactionClass ?? 'bimolecular_organic', deltaG, tempK);
+  return {
+    ...res,
+    deltaGKjMol: Math.round(deltaG * 10) / 10,
+    deltaGDaggerKjMol: typeof res.deltaGDaggerKjMol === 'number' ? res.deltaGDaggerKjMol : Math.round(kin.deltaGDaggerKjMol * 10) / 10,
+    halfLifeLabel: res.halfLifeLabel ?? kin.halfLifeLabel,
+  };
+}
+
+function tryBimolecularGraphCouplingCore(
+  nodeA: CanvasNode,
+  nodeB: CanvasNode,
+  cond?: SandboxReactionConditions
+): SandboxDeductionResult | null {
   const pairs: Array<[CanvasNode, CanvasNode]> = [
     [nodeA, nodeB],
     [nodeB, nodeA],
@@ -1364,6 +1392,35 @@ export function tryBimolecularGraphCoupling(
       if (cAtom && oAtom && coBond) {
         coBond.order = 1;
         cAtom.implicit_h = (cAtom.implicit_h ?? 0) + 1;
+        const isProticWorkup = cond?.solvent === 'protic_alcohol' || cond?.solvent === 'water';
+        if (isProticWorkup) {
+          oAtom.implicit_h = (oAtom.implicit_h ?? 0) + 1;
+          prod.atoms.forEach((a) => { a.pos_3d = null; });
+          const alcAnalyzed = analyzeGraphLocal(prod, false).graph;
+          const alcF = computeSummary(alcAnalyzed).formula;
+          const borate = makeSmallByproduct('bp-borate', [[1, 5, 220, 180, 0], [2, 8, 255, 180, 1], [3, 8, 202, 210, 1], [4, 8, 202, 150, 1]], [[1, 2, 1], [1, 3, 1], [1, 4, 1]]);
+          return {
+            matched: true,
+            reactionClass: 'nabh4_carbonyl_reduction',
+            deltaGKjMol: -88.0,
+            title: `硼氢化钠羰基还原（${carbNode.title} → ${alcF}）`,
+            summary: `在质子溶剂中，NaBH₄ 的氢负离子 (H⁻) 沿 Bürgi–Dunitz 角进攻「${carbNode.title}」羰基碳并经原位质子化，生成对应醇（${alcF}）与硼酸副产物。`,
+            newNodes: [
+              { tempKey: 'prod_alc', title: `${systematicNodeTitle(alcAnalyzed, '醇')} (${alcF})`, notes: 'NaBH₄ 质子相还原所得醇产物', graph: alcAnalyzed },
+              { tempKey: 'prod_borate', title: '硼酸/硼酸盐副产物 (H₃BO₃)', notes: '硼氢化钠还原并质子解后生成的含硼副产物', graph: borate },
+            ],
+            newEdges: [
+              {
+                reactantRefs: [`existing:${carbNode.id}`, `existing:${bhNode.id}`],
+                productRefs: ['new:prod_alc', 'new:prod_borate'],
+                reagentsText: 'NaBH₄, MeOH / EtOH, 0 °C → r.t.',
+                stepLabel: 'NaBH₄ 羰基还原',
+                yieldPercent: 95,
+                arrowKind: 'forward',
+              },
+            ],
+          };
+        }
         const maxAtomId = prod.atoms.reduce((m, a) => Math.max(m, a.id), 0);
         const maxBondId = prod.bonds.reduce((m, b) => Math.max(m, b.id), 0);
         const dx = oAtom.pos_2d[0] - cAtom.pos_2d[0];

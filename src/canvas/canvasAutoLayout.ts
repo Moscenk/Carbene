@@ -202,6 +202,7 @@ export function computeReactionCanvasLayout(
     const rIds = edge.reactants.map((r) => r.node_id).filter((id) => nodeIndex.has(id));
     const pIds = edge.products.map((p) => p.node_id).filter((id) => nodeIndex.has(id));
     const cIds = (edge.catalysts ?? []).map((c) => c.node_id).filter((id) => nodeIndex.has(id));
+    const sIds = (edge.solvents ?? []).map((s) => s.node_id).filter((id) => nodeIndex.has(id));
 
     // 同一步共反应物/共产物归属同一连通分量
     for (let i = 1; i < rIds.length; i++) {
@@ -227,6 +228,11 @@ export function computeReactionCanvasLayout(
         if (c === anchor) continue;
         undirAdj.get(anchor)!.add(c);
         undirAdj.get(c)!.add(anchor);
+      }
+      for (const s of sIds) {
+        if (s === anchor) continue;
+        undirAdj.get(anchor)!.add(s);
+        undirAdj.get(s)!.add(anchor);
       }
     }
   }
@@ -285,7 +291,8 @@ export function computeReactionCanvasLayout(
       (e) =>
         e.reactants.some((r) => compSet.has(r.node_id)) ||
         e.products.some((p) => compSet.has(p.node_id)) ||
-        (e.catalysts ?? []).some((c) => compSet.has(c.node_id))
+        (e.catalysts ?? []).some((c) => compSet.has(c.node_id)) ||
+        (e.solvents ?? []).some((s) => compSet.has(s.node_id))
     );
 
     // 催化剂槽位节点识别（覆盖两类）：
@@ -312,7 +319,16 @@ export function computeReactionCanvasLayout(
       }
     }
     const catalystSlotSet = new Set<string>([...pureCatalystSet, ...generatedCatalystSet]);
-    const layoutComp = comp.filter((id) => !catalystSlotSet.has(id));
+    const solventSlotSet = new Set<string>();
+    for (const edge of compEdges) {
+      for (const s of edge.solvents ?? []) {
+        if (!compSet.has(s.node_id)) continue;
+        if (!reactantNodeSet.has(s.node_id) && !productNodeSet.has(s.node_id) && !catalystSlotSet.has(s.node_id)) {
+          solventSlotSet.add(s.node_id);
+        }
+      }
+    }
+    const layoutComp = comp.filter((id) => !catalystSlotSet.has(id) && !solventSlotSet.has(id));
 
     // 2. 最长路径分层（同时把同一步的共反应物推齐到同一列：若 A 是上游产物在第 k 列，共反应物 B 原本在第 0 列，则把 B 拉到第 k 列）
     const layer = new Map<string, number>();
@@ -536,7 +552,10 @@ export function computeReactionCanvasLayout(
           gapForCol = Math.max(gapForCol, EXPANDED_INT_COL_GAP);
         } else if ((edge.catalysts ?? []).some((c) => generatedCatalystSet.has(c.node_id))) {
           gapForCol = Math.max(gapForCol, GENERATED_CATALYST_COL_GAP);
-        } else if (edge.catalysts && edge.catalysts.length > 0) {
+        } else if (
+          (edge.catalysts && edge.catalysts.length > 0) ||
+          (edge.solvents && edge.solvents.length > 0)
+        ) {
           gapForCol = Math.max(gapForCol, CATALYST_COL_GAP);
         }
       }
@@ -607,6 +626,39 @@ export function computeReactionCanvasLayout(
           }
         }
         positions[catId] = { x: catX, y: catY };
+      });
+    }
+
+    // 4.6 将每条反应边的溶剂卡片单独居中放置于反应箭头/展开中间体列正下方（与上方催化剂对称）
+    for (const edge of compEdges) {
+      const solvIds = (edge.solvents ?? [])
+        .map((s) => s.node_id)
+        .filter((id) => solventSlotSet.has(id));
+      if (solvIds.length === 0) continue;
+      const rPos = edge.reactants.map((r) => positions[r.node_id]).filter(Boolean);
+      const pPos = edge.products.map((p) => positions[p.node_id]).filter(Boolean);
+      if (rPos.length === 0 || pPos.length === 0) continue;
+      const rxMax = Math.max(...rPos.map((p) => p.x + CANVAS_CARD_W));
+      const pxMin = Math.min(...pPos.map((p) => p.x));
+      const ryMid = rPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / rPos.length;
+      const pyMid = pPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / pPos.length;
+      const arrowMidY = (ryMid + pyMid) / 2;
+      const expHalfH = expandedEdgeHeights[edge.id] ?? 0;
+      const bottomAnchorY = expHalfH > 0 ? arrowMidY + expHalfH + 6 : arrowMidY + 62;
+      const solvX = Math.round((rxMax + pxMin) / 2 - CANVAS_CARD_W / 2);
+      const SOLV_GAP = 65;
+      solvIds.forEach((solvId, idx) => {
+        let solvY = Math.round(bottomAnchorY + SOLV_GAP + idx * (CANVAS_CARD_H + 25));
+        for (const otherId of layoutComp) {
+          const op = positions[otherId];
+          if (!op) continue;
+          const xOverlap = solvX < op.x + CANVAS_CARD_W + 25 && solvX + CANVAS_CARD_W + 25 > op.x;
+          const yOverlap = solvY < op.y + CANVAS_CARD_H + 25 && solvY + CANVAS_CARD_H + 25 > op.y;
+          if (xOverlap && yOverlap) {
+            solvY = Math.max(solvY, op.y + CANVAS_CARD_H + 50);
+          }
+        }
+        positions[solvId] = { x: solvX, y: solvY };
       });
     }
 

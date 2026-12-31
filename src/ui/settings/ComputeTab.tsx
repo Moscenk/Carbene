@@ -15,14 +15,12 @@ export const ComputeTab: React.FC<ComputeTabProps> = ({ ctx }) => {
     computeCacheStats,
     computeHardwareInfo,
     computeSettings,
-    defaultReactionSolvent,
     defaultReactionTempC,
     isEn,
     isMobile,
     isomerBatchSize,
     setAutoComputeDeltaG,
     setConfigNotice,
-    setDefaultReactionSolvent,
     setDefaultReactionTempC,
     setIsomerBatchSize,
     updateComputeSettings,
@@ -332,33 +330,6 @@ export const ComputeTab: React.FC<ComputeTabProps> = ({ ctx }) => {
                       }`}
                     >
                       {tC}°C
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-slate-300">{isEn ? 'Default reaction solvent' : '新反应默认溶剂'}</span>
-                <div className="inline-flex flex-wrap rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([
-                    ['neat', isEn ? 'Neat' : '无溶剂'],
-                    ['water', isEn ? 'Water' : '水'],
-                    ['ethanol', isEn ? 'EtOH' : '乙醇'],
-                    ['toluene', isEn ? 'Tol' : '甲苯'],
-                    ['thf', 'THF'],
-                    ['dmf', 'DMF'],
-                  ] as const).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setDefaultReactionSolvent(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
-                        defaultReactionSolvent === val
-                          ? 'cb-block-active font-semibold'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lbl}
                     </button>
                   ))}
                 </div>

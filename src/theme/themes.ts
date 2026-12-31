@@ -23,6 +23,7 @@ export interface ThemePalette {
   /** 语义卡片边框色（未填写时按明暗模式自动回落默认值） */
   nodeBorderNormal?: string;
   nodeBorderCatalyst?: string;
+  nodeBorderSolvent?: string;
   nodeBorderSolventConflict?: string;
   nodeBorderIntermediate?: string;
   nodeBorderTransitionState?: string;
@@ -48,6 +49,7 @@ export interface CustomThemeColors {
   viewer3dBg: string;
   nodeBorderNormal?: string;
   nodeBorderCatalyst?: string;
+  nodeBorderSolvent?: string;
   nodeBorderSolventConflict?: string;
   nodeBorderIntermediate?: string;
   nodeBorderTransitionState?: string;
@@ -67,6 +69,7 @@ export const DEFAULT_NODE_BORDER_PHOTON_DARK = '#C084FC';
 export function resolveSemanticNodeBorders(theme: ThemePalette): {
   normal: string;
   catalyst: string;
+  solvent: string;
   solventConflict: string;
   intermediate: string;
   transitionState: string;
@@ -75,7 +78,9 @@ export function resolveSemanticNodeBorders(theme: ThemePalette): {
   return {
     // 常规卡片边框与常规反应箭头必须使用同一个颜色源；旧的 nodeBorderNormal 个性化值不再单独覆盖箭头色
     normal: theme.arrowDefault || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
-    catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#2DD4BF' : '#0D9488'),
+    // 催化剂恢复原版墨绿色（浅色 #047857 / 暗色 #10B981）；青色（浅色 #0D9488 / 暗色 #2DD4BF）专用于溶剂卡片与溶剂连线
+    catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#10B981' : '#047857'),
+    solvent: theme.nodeBorderSolvent || (theme.isDark ? '#2DD4BF' : '#0D9488'),
     solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#FB7185' : '#DC2626'),
     intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#FB923C' : '#EA580C'),
     transitionState: theme.nodeBorderTransitionState || (theme.isDark ? '#FB923C' : '#EA580C'),
@@ -281,6 +286,7 @@ export function buildCustomTheme(colors: CustomThemeColors): ThemePalette {
     viewer3dBg: colors.viewer3dBg,
     nodeBorderNormal: colors.nodeBorderNormal,
     nodeBorderCatalyst: colors.nodeBorderCatalyst,
+    nodeBorderSolvent: colors.nodeBorderSolvent,
     nodeBorderSolventConflict: colors.nodeBorderSolventConflict,
     nodeBorderIntermediate: colors.nodeBorderIntermediate,
     nodeBorderTransitionState: colors.nodeBorderTransitionState,
@@ -452,6 +458,7 @@ export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: St
   const arrowStates = resolveSemanticArrowsAndStates(theme);
   root.style.setProperty('--cb-node-border-normal', nodeBorders.normal);
   root.style.setProperty('--cb-node-border-catalyst', nodeBorders.catalyst);
+  root.style.setProperty('--cb-node-border-solvent', nodeBorders.solvent);
   root.style.setProperty('--cb-node-border-solvent-conflict', nodeBorders.solventConflict);
   root.style.setProperty('--cb-node-border-intermediate', nodeBorders.intermediate);
   root.style.setProperty('--cb-node-border-ts', nodeBorders.transitionState);
@@ -507,6 +514,7 @@ export function exportThemeJson(theme: ThemePalette, styleToneOverride?: StyleTo
       viewer3dBg: theme.viewer3dBg,
       nodeBorderNormal: borders.normal,
       nodeBorderCatalyst: borders.catalyst,
+      nodeBorderSolvent: borders.solvent,
       nodeBorderSolventConflict: borders.solventConflict,
       nodeBorderIntermediate: borders.intermediate,
       nodeBorderTransitionState: borders.transitionState,
@@ -556,6 +564,7 @@ export function parseImportedThemeJson(
       viewer3dBg: pick('viewer3dBg') ?? fallback.viewer3dBg,
       nodeBorderNormal: unifiedNodeBorderNormal,
       nodeBorderCatalyst: pick('nodeBorderCatalyst'),
+      nodeBorderSolvent: pick('nodeBorderSolvent'),
       nodeBorderSolventConflict: pick('nodeBorderSolventConflict'),
       nodeBorderIntermediate: pick('nodeBorderIntermediate'),
       nodeBorderTransitionState: pick('nodeBorderTransitionState'),

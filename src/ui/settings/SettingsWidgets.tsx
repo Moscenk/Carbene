@@ -32,6 +32,7 @@ export const CUSTOM_FIELD_GROUPS: Array<{
     title: '画布卡片与反应箭头',
     fields: [
       { key: 'nodeBorderCatalyst', label: '催化剂卡片与催化箭头', desc: '催化剂/原位活化卡片边框、催化激活/再生箭头及箭头头部的统一颜色' },
+      { key: 'nodeBorderSolvent', label: '溶剂卡片与溶剂连线', desc: '反应溶剂卡片边框及反应箭头下方溶剂连线的统一青色' },
       { key: 'nodeBorderSolventConflict', label: '溶剂冲突卡片与冲突箭头', desc: '高危不相容预警卡片边框及对应反应箭头的统一颜色' },
       { key: 'nodeBorderIntermediate', label: '中间体 / 自由基 / 过渡态边框与标注', desc: '反应中间体虚线框、开壳层自由基（无括号）与 TS‡ 过渡态卡片/标注的统一橙色' },
       { key: 'nodeBorderPhoton', label: '光波卡与光化学标记', desc: '光化学激发光源卡片边框与 hν 标记的统一颜色' },

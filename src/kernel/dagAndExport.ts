@@ -315,6 +315,7 @@ export function mergeDuplicateEdgeProducts(
     for (const r of e.reactants) stillReferenced.add(r.node_id);
     for (const p of e.products) stillReferenced.add(p.node_id);
     for (const c of e.catalysts ?? []) stillReferenced.add(c.node_id);
+    for (const s of e.solvents ?? []) stillReferenced.add(s.node_id);
   }
 
   const nextNodes = doc.nodes

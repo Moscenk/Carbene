@@ -5,6 +5,7 @@ import {
   deduceSingleReactantThermalDecomposition,
 } from './inorganicGeneralRules';
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
+import { tryOrganicGraphReactionRules } from './organicReactionRules';
 import { generateGenericGraphCandidates } from './graphReactionGenerator';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
@@ -21,7 +22,7 @@ import {
 function formatShortReactionLabel(rawTitle: string, reactionClass?: string): string {
   return resolveCanonicalReactionName(rawTitle, reactionClass);
 }
-import { evaluateSolventInterference } from '../data/solventDescriptors';
+import { collectSpectatorSolventIds, evaluateSolventInterference, resolveEffectiveSolventWithNodes } from '../data/solventDescriptors';
 import type { RedoxEvidenceSummary } from './redoxEvidence';
 import {
   evaluatePolymerReactionWasmSync,
@@ -350,6 +351,8 @@ export interface SandboxEdgeBlueprint {
   productRefs: string[];
   /** 可选催化剂引用（'existing:<nodeId>' 或 'new:<tempKey>'） */
   catalystRefs?: string[];
+  /** 可选溶剂引用（'existing:<nodeId>' 或 'new:<tempKey>'） */
+  solventRefs?: string[];
   /** 可选化学计量系数与当量（与 reactantRefs / productRefs 一一对应） */
   reactantCoeffs?: number[];
   reactantEquivs?: number[];
@@ -417,6 +420,8 @@ export interface SandboxDeductionResult {
   suggestedNodes?: SandboxNodeBlueprint[];
   /** 仅起催化作用（反应前后不被消耗）的节点 ID */
   catalystNodeIds?: string[];
+  /** 仅起溶剂介质作用（反应前后不被消耗）的节点 ID */
+  solventNodeIds?: string[];
   /** 实际参与该基元步骤但以溶剂形式存在未占画布节点的分子图（用于全局原子守恒校验） */
   implicitSolventGraphs?: ChemGraph[];
   newNodes: SandboxNodeBlueprint[];
@@ -1309,10 +1314,12 @@ export function deduceUniverseSandboxReaction(
     return finalizeChannelWireResult(passiv, rawSelectedNodes, condNorm);
   }
   const mixPrep = preprocessMixtureNodes(rawSelectedNodes, condNorm);
-  const effectiveCond: SandboxReactionConditions = {
-    ...condNorm,
-    solvent: mixPrep.effectiveSolvent,
-  };
+  const { effectiveSolvent, solventIds: inferredSolventIds } = resolveEffectiveSolventWithNodes(
+    mixPrep.nodes,
+    mixPrep.effectiveSolvent,
+    (nonSolv, cand) => Boolean(inspectSolventReagentConflicts(nonSolv, cand as SandboxSolvent, condNorm.tempK))
+  );
+  const effectiveCond: SandboxReactionConditions = { ...condNorm, solvent: effectiveSolvent as SandboxSolvent };
   const synMix = evaluateSynergisticMixtureReaction(mixPrep, rawSelectedNodes, effectiveCond);
   if (synMix) {
     if (mixPrep.mixtureNotes.length > 0 && !synMix.summary.includes(mixPrep.mixtureNotes[0])) {
@@ -1370,48 +1377,51 @@ export function deduceUniverseSandboxReaction(
       };
     }
   }
+  const activeNodes = selectedNodes;
+  const spectatorSolventIds = new Set<string>();
+
   let gated = enforceGlobalConservationGate(
-    selectedNodes,
-    deduceUniverseSandboxReactionInner(selectedNodes, effectiveCond)
+    activeNodes,
+    deduceUniverseSandboxReactionInner(activeNodes, effectiveCond)
   );
   // 若常规路径未命中、或被守恒门控拦截、或三组分仅触发了局部双分子副反应、或碳酸盐/亚硫酸盐+强酸仅停留在单步酸式盐阶段，则尝试通用无机/有机通则并再次过守恒门控
   const isPartialMultiMatch =
     gated.matched &&
-    selectedNodes.length >= 3 &&
-    (gated.newEdges[0]?.reactantRefs?.length ?? 0) < selectedNodes.length;
+    activeNodes.length >= 3 &&
+    (gated.newEdges[0]?.reactantRefs?.length ?? 0) < activeNodes.length;
   const shouldTryGeneral =
     !gated.matched ||
     isPartialMultiMatch ||
-    (selectedNodes.length === 2 &&
-      rawConditions?.solvent === 'protic_alcohol' &&
+    (activeNodes.length === 2 &&
+      effectiveCond.solvent === 'protic_alcohol' &&
       (rawConditions?.tempK ?? 298.15) >= 330 &&
-      selectedNodes.some((n) => {
+      activeNodes.some((n) => {
         const f = computeSummary(n.graph).formula;
         return f === 'HNaO' || f === 'HKO';
       })) ||
-    (selectedNodes.length === 2 &&
+    (activeNodes.length === 2 &&
       gated.title.includes('酸碱质子转移成盐') &&
-      selectedNodes.some((n) => {
+      activeNodes.some((n) => {
         const f = computeSummary(n.graph).formula;
         return f === 'CCaO3' || f === 'Na2O3S' || f === 'CNa2O3' || f === 'CK2O3' || f === 'Na2S' || f === 'K2S';
       })) ||
-    (selectedNodes.length === 2 &&
-      (!rawConditions?.solvent || rawConditions.solvent === 'water' || rawConditions.solvent === 'neat') &&
-      selectedNodes.some((n) => computeSummary(n.graph).formula === 'C6H6O') &&
-      selectedNodes.some((n) => computeSummary(n.graph).formula === 'Br2')) ||
-    (selectedNodes.length === 2 &&
-      selectedNodes.some((n) => computeSummary(n.graph).formula === 'Fe') &&
-      selectedNodes.some((n) => computeSummary(n.graph).formula === 'Cl2')) ||
-    (selectedNodes.length === 2 &&
+    (activeNodes.length === 2 &&
+      (!effectiveCond.solvent || effectiveCond.solvent === 'water' || effectiveCond.solvent === 'neat') &&
+      activeNodes.some((n) => computeSummary(n.graph).formula === 'C6H6O') &&
+      activeNodes.some((n) => computeSummary(n.graph).formula === 'Br2')) ||
+    (activeNodes.length === 2 &&
+      activeNodes.some((n) => computeSummary(n.graph).formula === 'Fe') &&
+      activeNodes.some((n) => computeSummary(n.graph).formula === 'Cl2')) ||
+    (activeNodes.length === 2 &&
       (/主族亲核取代|质子转移（|酸碱质子转移成盐/.test(gated.title) ||
-        (/沉淀/.test(gated.title) && selectedNodes.some((n) => /^(Al2O3|AlH3O3|OZn|H2O2Zn)$/.test(computeSummary(n.graph).formula)))) &&
-      selectedNodes.some((n) =>
+        (/沉淀/.test(gated.title) && activeNodes.some((n) => /^(Al2O3|AlH3O3|OZn|H2O2Zn)$/.test(computeSummary(n.graph).formula)))) &&
+      activeNodes.some((n) =>
         /^(AlCl3|Cl3Fe|FeCl3|Na2O3Si|ClKO3|ClNaO3|Al2O3|AlH3O3|OZn|H2O2Zn|FeH2O2|CNa2O3|CK2O3|CHNaO3|CHKO3)$/.test(computeSummary(n.graph).formula)
       ));
-  if (shouldTryGeneral && selectedNodes.length >= 2) {
-    const generalRes = deduceGeneralInorganicAndOrganicRules(selectedNodes, effectiveCond);
+  if (shouldTryGeneral && activeNodes.length >= 2) {
+    const generalRes = deduceGeneralInorganicAndOrganicRules(activeNodes, effectiveCond);
     if (generalRes) {
-      const checked = enforceGlobalConservationGate(selectedNodes, generalRes);
+      const checked = enforceGlobalConservationGate(activeNodes, generalRes);
       if (
         checked.matched &&
         (!isPartialMultiMatch ||
@@ -1420,6 +1430,23 @@ export function deduceUniverseSandboxReaction(
         gated = checked;
       }
     }
+  }
+  if (inferredSolventIds.size > 0 && selectedNodes.length >= 3) {
+    const nonAnySolv = selectedNodes.filter((n) => !inferredSolventIds.has(n.id));
+    if (!gated.matched && nonAnySolv.length >= 2) {
+      let retry = enforceGlobalConservationGate(nonAnySolv, deduceUniverseSandboxReactionInner(nonAnySolv, effectiveCond));
+      if (!retry.matched) {
+        const rg = deduceGeneralInorganicAndOrganicRules(nonAnySolv, effectiveCond);
+        if (rg) { const c = enforceGlobalConservationGate(nonAnySolv, rg); if (c.matched) retry = c; }
+      }
+      if (retry.matched) { gated = retry; inferredSolventIds.forEach((sid) => spectatorSolventIds.add(sid)); }
+    } else if (gated.matched) {
+      collectSpectatorSolventIds(inferredSolventIds, gated.newEdges, gated.catalystNodeIds).forEach((sid) => spectatorSolventIds.add(sid));
+    }
+  }
+  if (spectatorSolventIds.size > 0) {
+    gated.solventNodeIds = Array.from(new Set([...(gated.solventNodeIds ?? []), ...spectatorSolventIds]));
+    gated.conditionsUsed = { ...(gated.conditionsUsed ?? effectiveCond), solvent: effectiveCond.solvent };
   }
   if (selectedNodes.length >= 2) {
     if (mixPrep.mixtureNotes.length > 0 && !gated.summary.includes(mixPrep.mixtureNotes[0])) {
@@ -1628,7 +1655,8 @@ function deduceUniverseSandboxReactionInner(
 
   // 通用多组分（N >= 3）反应调度器（置于原生三组分名反应如 Reimer–Tiemann 之后）
   if (selectedNodes.length >= 3) {
-    return deduceMultiReactantMixture(selectedNodes, cond);
+    const orgMulti = tryOrganicGraphReactionRules(selectedNodes, cond);
+    return orgMulti ?? deduceMultiReactantMixture(selectedNodes, cond);
   }
 
   {
@@ -1673,6 +1701,8 @@ function deduceUniverseSandboxReactionInner(
       };
     }
   }
+  const organicRule = tryOrganicGraphReactionRules(selectedNodes, cond);
+  if (organicRule) return organicRule;
 
   // Layer 0 物种物性漏斗预评估（零查表：Stage 0 画像 -> Stage 1 负向拦截/可逆络合门 -> 动力学阻滞与守恒产物图重写）
   // 在 KB 正则兜底之前先判 Stage 1 与常温动力学阻滞，杜绝「C=C + H₂」因反应物顺序触发未催化氢化幻觉！
