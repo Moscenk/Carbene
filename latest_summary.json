@@ -1,79 +1,234 @@
 {
-  "run_id": "run_20261229_185918",
+  "run_id": "run_20261231_195803",
   "mode": "full-stack",
-  "seed": 923757,
+  "seed": 55348,
   "rust_gem_connected": true,
   "metrics": {
-    "total": 200,
-    "adjudicated": 162,
-    "passed": 161,
-    "failures": 1,
-    "l0_bugs": 0,
-    "uncovered": 38,
-    "pass_rate": 0.9938,
-    "l0_clean_rate": 1.0,
-    "symmetry_rate": 1.0
+    "total": 50,
+    "adjudicated": 43,
+    "passed": 17,
+    "failures": 26,
+    "l0_bugs": 3,
+    "uncovered": 7,
+    "pass_rate": 0.3953,
+    "l0_clean_rate": 0.94,
+    "symmetry_rate": 0.94
   },
   "buckets": {
-    "catalytic": {
-      "total": 40,
-      "pass": 40,
-      "fail": 0,
-      "uncovered": 0
-    },
-    "explicit_negative": {
-      "total": 40,
-      "pass": 40,
-      "fail": 0,
-      "uncovered": 0
-    },
     "positive_perturb": {
-      "total": 40,
-      "pass": 40,
-      "fail": 0,
+      "total": 10,
+      "pass": 1,
+      "fail": 9,
       "uncovered": 0
     },
     "rare_polyfunc": {
-      "total": 30,
+      "total": 8,
       "pass": 0,
+      "fail": 1,
+      "uncovered": 7
+    },
+    "catalytic": {
+      "total": 10,
+      "pass": 2,
+      "fail": 8,
+      "uncovered": 0
+    },
+    "explicit_negative": {
+      "total": 10,
+      "pass": 10,
       "fail": 0,
-      "uncovered": 30
+      "uncovered": 0
     },
     "inorganic_redox": {
-      "total": 20,
-      "pass": 11,
-      "fail": 1,
-      "uncovered": 8
+      "total": 5,
+      "pass": 1,
+      "fail": 4,
+      "uncovered": 0
     },
     "metamorphic": {
-      "total": 30,
-      "pass": 30,
-      "fail": 0,
+      "total": 7,
+      "pass": 3,
+      "fail": 4,
       "uncovered": 0
     }
   },
   "top_root_causes": [
     {
-      "module": "Inorganic_GEM",
-      "tag": "delta_g_out_of_reference_range",
-      "count": 1
+      "module": "Stage2_Rule",
+      "tag": "missed_catalytic",
+      "count": 8
+    },
+    {
+      "module": "Stage2_Rule",
+      "tag": "missed_inorganic_redox",
+      "count": 4
+    },
+    {
+      "module": "Stage1_Gate",
+      "tag": "reactant_order_asymmetry",
+      "count": 3
+    },
+    {
+      "module": "Stage2_Rule",
+      "tag": "missed_hydride_quench",
+      "count": 2
+    },
+    {
+      "module": "Stage2_Rule",
+      "tag": "missed_inorganic_redox_fast",
+      "count": 2
     }
   ],
   "golden": {
     "total": 43,
     "rust_gem_connected": true,
     "positive_total": 27,
-    "positive_passed": 27,
-    "positive_recall": 1,
+    "positive_passed": 3,
+    "positive_recall": 0.1111,
     "negative_total": 16,
     "negative_rejected": 15,
     "negative_rejection_rate": 0.9375,
-    "symmetry_rate": 1,
+    "symmetry_rate": 0.9302,
     "failures": [
       {
-        "case_id": "gold_neg_ethane_o2_298k",
+        "case_id": "gold_pos_toluene_h2so4",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=aromatic_sulfonation) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_mcpba_lialh4",
+        "kind": "SYMMETRY",
+        "detail": "fwd=(none, reacted=true) vs rev=(none, reacted=false)"
+      },
+      {
+        "case_id": "gold_pos_mcpba_lialh4",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=true class=null(exp=hydride_quench) fmls=[C7H7ClO3]"
+      },
+      {
+        "case_id": "gold_pos_tfa_dibal",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=hydride_quench) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_phenol_dibal",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=hydride_quench) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_tfa_kscn",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=acid_base) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_br2_nan3",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=halogen_pseudohalide_substitution) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_kmno4_dibal",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=inorganic_redox_fast) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_pcc_dibal",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=inorganic_redox_fast) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_agno3_nacl",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=undefined) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_bubr_nan3",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=sn2_nucleophilic) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_diels_alder",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=diels_alder_cycloaddition) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_pcl3_h2o",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=hydrolysis_halide) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_nah_etoh",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=hydride_quench) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_fe_cuso4",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=undefined) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_acoh_naoh",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=acid_base) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_propene_br2",
+        "kind": "SYMMETRY",
+        "detail": "fwd=(none, reacted=true) vs rev=(none, reacted=false)"
+      },
+      {
+        "case_id": "gold_pos_propene_br2",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=true class=null(exp=alkene_electrophilic_addition) fmls=[C3H6Br2]"
+      },
+      {
+        "case_id": "gold_pos_cyclopentene_mcpba",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=alkene_electrophilic_addition) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_benzaldehyde_nabh4",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=true class=nabh4_carbonyl_reduction(exp=undefined) fmls=[C7H8O,BH3O3]"
+      },
+      {
+        "case_id": "gold_pos_acetone_phmgbr",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=carbonyl_addition) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_bacl2_na2so4",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=ionic_precipitation) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_h2so4_kscn",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=acid_base) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_et3n_hcl",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=acid_base) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_thiol_acrylate_michael",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=michael_conjugate_addition) fmls=[]"
+      },
+      {
+        "case_id": "gold_pos_na2co3_hcl",
+        "kind": "POSITIVE_MISS",
+        "detail": "reacted=false class=null(exp=acid_base) fmls=[]"
+      },
+      {
+        "case_id": "gold_neg_ethene_h2_298k",
+        "kind": "SYMMETRY",
+        "detail": "fwd=(none, reacted=true) vs rev=(none, reacted=false)"
+      },
+      {
+        "case_id": "gold_neg_ethene_h2_298k",
         "kind": "NEGATIVE_FALSE_POSITIVE",
-        "detail": "class=combustion title=在 298.15 K、1 bar、neat 条件下，有机底物的 C/H/O/N/S/卤素按完全氧化去向（C→CO₂、H→"
+        "detail": "class=null title=基于试剂特征匹配 ORD · Clayden Ch.23（预估分支比 100% · 298.15 K）"
       }
     ]
   }
