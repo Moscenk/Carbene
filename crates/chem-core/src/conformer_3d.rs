@@ -1190,44 +1190,11 @@ fn eval_energy_and_grad(
 }
 
 fn covalent_radius(z: u8) -> f64 {
-    match z {
-        1 => 0.31,
-        5 => 0.84,
-        6 => 0.76,
-        7 => 0.71,
-        8 => 0.66,
-        9 => 0.57,
-        14 => 1.11,
-        15 => 1.07,
-        16 => 1.05,
-        17 => 1.02,
-        26 => 1.32, // Fe
-        28 => 1.24, // Ni
-        29 => 1.32, // Cu
-        30 => 1.22, // Zn
-        35 => 1.20,
-        46 => 1.39, // Pd
-        53 => 1.39,
-        78 => 1.36, // Pt
-        79 => 1.36, // Au
-        _ => 1.25,
-    }
+    crate::elements::covalent_radius_angstrom(z)
 }
 
 fn vdw_radius(z: u8) -> f64 {
-    match z {
-        1 => 1.20,
-        6 => 1.70,
-        7 => 1.55,
-        8 => 1.52,
-        9 => 1.47,
-        15 => 1.80,
-        16 => 1.80,
-        17 => 1.75,
-        35 => 1.85,
-        53 => 1.98,
-        _ => 1.85,
-    }
+    crate::elements::vdw_radius_angstrom(z)
 }
 
 fn ideal_bond_length(z1: u8, z2: u8, order: u8, both_arom: bool) -> f64 {

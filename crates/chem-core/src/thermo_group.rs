@@ -65,15 +65,34 @@ fn round1(v: f64) -> f64 {
 fn elem_std_entropy_j(z: u8) -> Option<f64> {
     match z {
         1 => Some(65.34),
+        3 => Some(29.12),
+        5 => Some(5.90),
         6 => Some(5.74),
         7 => Some(95.80),
         8 => Some(102.57),
         9 => Some(101.40),
+        11 => Some(51.30),
+        12 => Some(32.67),
+        13 => Some(28.30),
+        14 => Some(18.81),
         15 => Some(41.09),
         16 => Some(32.05),
         17 => Some(111.54),
+        19 => Some(64.68),
+        20 => Some(41.59),
+        26 => Some(27.28),
+        29 => Some(33.15),
+        30 => Some(41.63),
+        33 => Some(35.10),
+        34 => Some(42.44),
         35 => Some(76.10),
+        46 => Some(37.57),
+        47 => Some(42.55),
+        50 => Some(51.18),
         53 => Some(58.07),
+        78 => Some(41.63),
+        79 => Some(47.40),
+        82 => Some(64.80),
         _ => None,
     }
 }
@@ -523,51 +542,128 @@ pub fn estimate_reaction_delta_g_benson(
     Some(round1(dg))
 }
 
+/// Pauling electronegativity + homonuclear single-bond BDE + period-aware pi-overlap estimator
+/// for any bond `(z1, z2, order)` not explicitly tabulated in the L1 experimental BDE table.
+pub fn estimate_pauling_bond_energy_kj(z1: u8, z2: u8, order: u8) -> f64 {
+    let ord = order.max(1);
+    let e1 = crate::elements::element_by_num(z1);
+    let e2 = crate::elements::element_by_num(z2);
+    let d1 = crate::elements::homonuclear_single_bde_kj(z1);
+    let d2 = crate::elements::homonuclear_single_bde_kj(z2);
+    let chi1 = crate::elements::pauling_electronegativity(z1);
+    let chi2 = crate::elements::pauling_electronegativity(z2);
+    let dchi = chi1 - chi2;
+    let single = ((d1 * d2).sqrt() + 96.485 * dchi * dchi).clamp(60.0, 750.0);
+    let p_max = e1.period.max(e2.period);
+    let scaled = match ord {
+        1 => single,
+        2 => single * if p_max <= 2 { 1.80 } else if p_max == 3 { 1.50 } else { 1.38 },
+        3 => single * if p_max <= 2 { 2.45 } else if p_max == 3 { 1.95 } else { 1.75 },
+        4 => single * if p_max <= 2 { 1.48 } else { 1.30 },
+        _ => single,
+    };
+    round1(scaled.clamp(60.0, 1100.0))
+}
+
 /// Average covalent bond dissociation energy BDE (kJ/mol).
+/// L1: curated experimental BDEs (organic, main-group, diatomics, polarized & aromatic bonds).
+/// L2: physics-based Pauling electronegativity + homonuclear BDE + period-aware pi-bond scaling.
 pub fn lookup_bond_energy_kj(z1: u8, z2: u8, order: u8) -> f64 {
     let (a, b) = if z1 <= z2 { (z1, z2) } else { (z2, z1) };
     let ord = order.max(1);
     match (a, b, ord) {
+        // Hydrogen & diatomics
         (1, 1, 1) => 436.0,
+        (1, 5, 1) => 389.0,
         (1, 6, 1) => 413.0,
         (1, 7, 1) => 391.0,
         (1, 8, 1) => 463.0,
         (1, 9, 1) => 569.0,
+        (1, 13, 1) => 285.0,
+        (1, 14, 1) => 323.0,
+        (1, 15, 1) => 322.0,
+        (1, 16, 1) => 347.0,
         (1, 17, 1) => 431.0,
+        (1, 34, 1) => 305.0,
         (1, 35, 1) => 366.0,
         (1, 53, 1) => 298.0,
+        (5, 5, 1) => 293.0,
+        (7, 7, 1) => 163.0,
+        (7, 7, 2) => 418.0,
+        (7, 7, 3) => 945.0,
+        (7, 7, 4) => 380.0,
+        (8, 8, 1) => 146.0,
+        (8, 8, 2) => 498.0,
         (9, 9, 1) => 159.0,
+        (14, 14, 1) => 226.0,
+        (15, 15, 1) => 201.0,
+        (16, 16, 1) => 266.0,
+        (16, 16, 2) => 425.0,
         (17, 17, 1) => 243.0,
+        (34, 34, 1) => 193.0,
         (35, 35, 1) => 193.0,
         (53, 53, 1) => 151.0,
+        // Carbon-element & aromatic bonds (order 4 = aromatic)
+        (5, 6, 1) => 372.0,
         (6, 6, 1) => 348.0,
         (6, 6, 2) => 614.0,
         (6, 6, 3) => 839.0,
+        (6, 6, 4) => 518.0,
         (6, 7, 1) => 305.0,
         (6, 7, 2) => 615.0,
         (6, 7, 3) => 891.0,
+        (6, 7, 4) => 480.0,
         (6, 8, 1) => 358.0,
         (6, 8, 2) => 799.0,
+        (6, 8, 3) => 1072.0,
+        (6, 8, 4) => 495.0,
         (6, 9, 1) => 485.0,
+        (6, 14, 1) => 301.0,
+        (6, 15, 1) => 264.0,
+        (6, 16, 1) => 272.0,
+        (6, 16, 2) => 573.0,
+        (6, 16, 4) => 415.0,
         (6, 17, 1) => 328.0,
+        (6, 34, 1) => 245.0,
         (6, 35, 1) => 276.0,
         (6, 53, 1) => 240.0,
+        // Boron, Silicon, Aluminum, Phosphorus, Sulfur, Arsenic, N/O-halogens, Interhalogens
+        (5, 7, 1) => 389.0,
+        (5, 8, 1) => 536.0,
+        (5, 9, 1) => 613.0,
+        (5, 17, 1) => 456.0,
         (7, 8, 1) => 201.0,
         (7, 8, 2) => 607.0,
-        (8, 8, 1) => 146.0,
-        (8, 8, 2) => 498.0,
-        (1, 15, 1) => 322.0,
-        (6, 15, 1) => 264.0,
+        (7, 9, 1) => 272.0,
+        (7, 13, 1) => 340.0,
+        (7, 14, 1) => 355.0,
+        (7, 17, 1) => 200.0,
+        (7, 33, 1) => 290.0,
+        (7, 35, 1) => 243.0,
+        (8, 9, 1) => 190.0,
+        (8, 13, 1) => 511.0,
+        (8, 14, 1) => 452.0,
         (8, 15, 1) => 335.0,
         (8, 15, 2) => 544.0,
-        (15, 17, 1) => 326.0,
-        (1, 16, 1) => 347.0,
-        (6, 16, 1) => 272.0,
         (8, 16, 1) => 265.0,
         (8, 16, 2) => 523.0,
+        (8, 17, 1) => 205.0,
+        (8, 33, 1) => 330.0,
+        (9, 14, 1) => 565.0,
+        (9, 15, 1) => 490.0,
+        (9, 16, 1) => 327.0,
+        (9, 17, 1) => 253.0,
+        (9, 33, 1) => 480.0,
+        (13, 17, 1) => 421.0,
+        (14, 17, 1) => 381.0,
+        (14, 35, 1) => 310.0,
+        (15, 17, 1) => 326.0,
+        (15, 35, 1) => 264.0,
         (16, 17, 1) => 255.0,
-        _ if ord >= 2 => 560.0,
-        _ => 310.0,
+        (17, 35, 1) => 218.0,
+        (17, 53, 1) => 208.0,
+        (35, 53, 1) => 178.0,
+        _ => estimate_pauling_bond_energy_kj(a, b, ord),
     }
 }
 
@@ -625,7 +721,7 @@ pub fn estimate_graph_stabilization_kj(graph: &ChemGraph, temp_k: f64) -> GraphS
         if a.implicit_h > 0 {
             bond_sum += (a.implicit_h as f64) * lookup_bond_energy_kj(1, a.atomic_num, 1);
         }
-        if matches!(a.atomic_num, 3 | 11 | 19) && a.formal_charge > 0 {
+        if matches!(a.atomic_num, 3 | 11 | 19 | 37 | 55 | 12 | 20 | 38 | 56) && a.formal_charge > 0 {
             pos_metal += 1;
         }
         if a.formal_charge < 0 {

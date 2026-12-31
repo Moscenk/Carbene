@@ -99,6 +99,11 @@ fn solvent_label(code: &str) -> &'static str {
         "dmf" => "DMF",
         "protic_alcohol" => "醇相 ROH",
         "liquid_nh3" => "液氨 NH₃(l)",
+        "acetic_acid" => "乙酸 AcOH",
+        "formic_acid" => "甲酸 HCOOH",
+        "acetone" => "丙酮 Acetone",
+        "ethyl_acetate" => "乙酸乙酯 EtOAc",
+        "diethyl_ether" => "乙醚 Et₂O",
         _ => "无溶剂",
     }
 }
@@ -152,6 +157,11 @@ fn gutmann_dn(solvent: &str) -> (f64, bool) {
         "water" => (18.0, true),
         "protic_alcohol" => (19.0, true),
         "anhydrous_thf" | "thf" => (20.0, false),
+        "diethyl_ether" => (19.2, false),
+        "acetic_acid" => (20.0, true),
+        "formic_acid" => (19.0, true),
+        "ethyl_acetate" => (17.1, false),
+        "acetone" => (17.0, false),
         "acetonitrile" => (14.1, false),
         "dcm" => (1.0, false),
         "toluene" => (0.1, false),
