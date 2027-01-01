@@ -1,18 +1,18 @@
 {
-  "run_id": "run_20270101_004742",
+  "run_id": "run_20270101_083109",
   "mode": "full-stack",
-  "seed": 301879,
+  "seed": 574732,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
-    "adjudicated": 161,
-    "passed": 67,
-    "failures": 94,
-    "l0_bugs": 9,
-    "uncovered": 39,
-    "pass_rate": 0.4161,
-    "l0_clean_rate": 0.955,
-    "symmetry_rate": 0.955
+    "adjudicated": 169,
+    "passed": 68,
+    "failures": 101,
+    "l0_bugs": 11,
+    "uncovered": 31,
+    "pass_rate": 0.4024,
+    "l0_clean_rate": 0.945,
+    "symmetry_rate": 0.945
   },
   "buckets": {
     "positive_perturb": {
@@ -20,6 +20,12 @@
       "pass": 5,
       "fail": 35,
       "uncovered": 0
+    },
+    "rare_polyfunc": {
+      "total": 30,
+      "pass": 2,
+      "fail": 2,
+      "uncovered": 26
     },
     "metamorphic": {
       "total": 30,
@@ -39,17 +45,11 @@
       "fail": 0,
       "uncovered": 0
     },
-    "rare_polyfunc": {
-      "total": 30,
-      "pass": 1,
-      "fail": 0,
-      "uncovered": 29
-    },
     "inorganic_redox": {
       "total": 20,
       "pass": 2,
-      "fail": 8,
-      "uncovered": 10
+      "fail": 13,
+      "uncovered": 5
     }
   },
   "top_root_causes": [
@@ -61,7 +61,7 @@
     {
       "module": "Stage1_Gate",
       "tag": "reactant_order_asymmetry",
-      "count": 9
+      "count": 11
     },
     {
       "module": "Stage2_Rule",
@@ -75,8 +75,8 @@
     },
     {
       "module": "Stage2_Rule",
-      "tag": "missed_inorganic_redox_fast",
-      "count": 4
+      "tag": "cameo_missed_react_violent_exotherm",
+      "count": 5
     }
   ],
   "golden": {
