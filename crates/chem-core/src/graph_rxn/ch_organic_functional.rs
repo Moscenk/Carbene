@@ -706,9 +706,11 @@ fn run_oxidation_and_deprotection(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandi
         }
     }
 
-    // 7b-1) Acid-catalyzed Boc deprotection: -NH-C(=O)-O-C(CH3)3 -> -NH2 + CO2 + CC(C)=C
-    let acc_is_acid = ctx.acc_prof.pka_acid.map(|p| p <= 1.0).unwrap_or(false)
-        || matches!(ox_f.as_str(), "ClH" | "HCl" | "BrH" | "C2HF3O2" | "H2O4S");
+    // 7b-1) Acid-catalyzed Boc deprotection: -NH-C(=O)-O-C(CH3)3 or >N-Boc -> -NH2 / >NH + CO2 + CC(C)=C
+    let acc_is_acid = ctx.strong_acid_indices.contains(&ctx.j)
+        || ctx.acc_prof.pka_acid.map(|p| p <= 2.5).unwrap_or(false)
+        || (acc.atoms.len() == 1 && acc.atoms[0].atomic_num == 1 && acc.atoms[0].formal_charge == 1)
+        || matches!(ox_f.as_str(), "ClH" | "HCl" | "BrH" | "C2HF3O2" | "H2O4S" | "CH2O2");
     if acc_is_acid && !has_non_spectator_metal(don) {
         let boc_site = don.atoms.iter().find_map(|n| {
             if n.atomic_num != 7 || n.formal_charge != 0 { return None; }
@@ -752,7 +754,7 @@ fn run_oxidation_and_deprotection(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandi
                     let smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
                     if seen_keys.insert(format!("boc_dep:{}", smis.join("+"))) {
                         let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
-                        let kin = estimate_kinetic_barrier_bep("elimination", -62.0, ctx.temp_k);
+                        let kin = estimate_kinetic_barrier_bep("elimination", -82.0, ctx.temp_k);
                         out.push(GraphRxnCandidate {
                             kind: "deprotection".to_string(),
                             label: format!("酸促 Boc 脱保护（{} → {} + CO₂↑ + 异丁烯↑）", compute_summary(don).formula, formulas[0]),
@@ -763,7 +765,7 @@ fn run_oxidation_and_deprotection(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandi
                             product_graphs: comps,
                             product_formulas: formulas,
                             product_smiles: smis,
-                            delta_g_kj_mol: Some(-62.0),
+                            delta_g_kj_mol: Some(-82.0),
                             delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
                             kinetic: Some(kin.kinetic_verdict),
                         });
@@ -935,7 +937,12 @@ fn run_snar_substitution(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, se
     if has_non_spectator_metal(acc) || has_non_spectator_metal(don) || ctx.acc_arom.is_empty() {
         return;
     }
-    let Some((c_id, x_id, x_z, ewg_score)) = acc.atoms.iter().find_map(|ca| {
+    let don_is_azide = don.atoms.len() == 3
+        && don.atoms.iter().all(|a| a.atomic_num == 7)
+        && don.atoms.iter().any(|a| a.formal_charge < 0);
+    let has_base_aux = ctx.reactants.iter().enumerate().any(|(k, rg)| k != ctx.i && k != ctx.j && is_base_promoter(rg));
+    // Select best activated aryl-halide site (highest EWG score; supports heteroaryl N, NO2, CN, CF3, C=O, SO2, and Ar-Br/I + azide)
+    let Some((c_id, x_id, x_z, ewg_score)) = acc.atoms.iter().filter_map(|ca| {
         if ca.atomic_num != 6 || !ctx.acc_arom.contains(&ca.id) { return None; }
         let c_nbs = neighbor_ids(acc, ca.id);
         let (_, xid, _) = c_nbs.iter().copied().find(|&(_, nb, ord)| {
@@ -961,7 +968,7 @@ fn run_snar_substitution(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, se
             if d != 1 && d != 3 { continue; }
             let Some(ra) = atom_by(acc, rid) else { continue };
             if ra.atomic_num == 7 {
-                score += 1.5;
+                score += 1.6;
             }
             for &(_, sub, ord) in &neighbor_ids(acc, rid) {
                 if ctx.acc_arom.contains(&sub) || sub == xid || ord != 1 { continue; }
@@ -971,26 +978,41 @@ fn run_snar_substitution(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, se
                     score += 3.0;
                 } else if sa.atomic_num == 6 && s_nbs.iter().any(|&(_, o, o2)| o2 == 3 && atom_by(acc, o).map(|oa| oa.atomic_num == 7).unwrap_or(false)) {
                     score += 2.0;
+                } else if sa.atomic_num == 16 && s_nbs.iter().filter(|&&(_, o, o2)| o2 == 2 && atom_by(acc, o).map(|oa| oa.atomic_num == 8).unwrap_or(false)).count() >= 2 {
+                    score += 2.2;
                 } else if sa.atomic_num == 6 && s_nbs.iter().filter(|&&(_, o, _)| atom_by(acc, o).map(|oa| oa.atomic_num == 9).unwrap_or(false)).count() >= 3 {
                     score += 1.8;
                 } else if sa.atomic_num == 6 && s_nbs.iter().any(|&(_, o, o2)| o2 == 2 && atom_by(acc, o).map(|oa| oa.atomic_num == 8).unwrap_or(false)) {
-                    score += 1.1;
+                    score += 1.2;
                 }
             }
         }
-        if score >= 1.5 || (score >= 1.0 && ctx.temp_k >= 370.0) {
+        let azide_ok = don_is_azide && (matches!(xz, 35 | 53) || score >= 1.0);
+        if score >= 1.5 || azide_ok || (score >= 1.0 && (ctx.temp_k >= 370.0 || has_base_aux)) {
             Some((ca.id, xid, xz, score))
         } else {
             None
         }
-    }) else { return };
+    }).max_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal)) else { return };
 
     let nu_info = don.atoms.iter().find(|a| a.formal_charge < 0 && matches!(a.atomic_num, 7 | 8 | 16)).map(|a| (a.id, a.atomic_num, true))
         .or_else(|| {
             don.atoms.iter().find(|a| {
-                a.atomic_num == 7 && a.formal_charge == 0 && a.implicit_h >= 1
-                    && !neighbor_ids(don, a.id).iter().any(|&(_, nb, ord)| ord >= 2 || (atom_by(don, nb).map(|x| x.atomic_num == 6).unwrap_or(false) && neighbor_ids(don, nb).iter().any(|&(_, o2, ord2)| ord2 == 2 && atom_by(don, o2).map(|x| x.atomic_num == 8).unwrap_or(false))))
+                a.atomic_num == 7 && a.formal_charge == 0 && a.implicit_h >= 1 && !is_amide_or_sulfon_n(don, a.id)
+                    && !neighbor_ids(don, a.id).iter().any(|&(_, _, ord)| ord >= 2)
             }).map(|a| (a.id, a.atomic_num, false))
+        })
+        .or_else(|| {
+            // Neutral thiol / phenol / alcohol O/S nucleophile on strongly activated heteroaryl or with base promoter
+            if ewg_score >= 1.5 || has_base_aux {
+                don.atoms.iter().find(|a| {
+                    matches!(a.atomic_num, 8 | 16) && a.formal_charge == 0 && a.implicit_h == 1
+                        && don.atoms.iter().any(|c| c.atomic_num == 6)
+                        && !neighbor_ids(don, a.id).iter().any(|&(_, nb, _)| is_carbonyl_c(don, nb) || is_sulfonyl_s(don, nb))
+                }).map(|a| (a.id, a.atomic_num, false))
+            } else {
+                None
+            }
         });
     let Some((nu_id, _nu_z, is_anion)) = nu_info else { return };
 
@@ -1007,7 +1029,7 @@ fn run_snar_substitution(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, se
         if let Some(xa) = prod.atoms.iter_mut().find(|a| a.id == px) { xa.implicit_h = xa.implicit_h.saturating_add(1); }
     }
     let lg_bonus = match x_z { 9 => 12.0, 17 => 2.0, 35 => 0.0, _ => -3.0 };
-    let dg = -48.0 - 4.0 * ewg_score - lg_bonus * 0.5;
+    let dg = -58.0 - 4.0 * ewg_score - lg_bonus * 0.5;
     emit_if_conserved(
         ctx, seen_keys, out, "snar", "snar_substitution",
         format!("芳香亲核取代 SₙAr（{} + {}）", compute_summary(acc).formula, compute_summary(don).formula),
@@ -1590,6 +1612,70 @@ fn run_wave5_general_organic(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>
                     delta_g_dagger_kj_mol: Some(68.0),
                     kinetic: Some("room_temp_feasible".to_string()),
                 });
+            }
+        }
+    }
+
+    // 11) Thiophosgene / Phosgene + Primary Amine -> Isothiocyanate / Isocyanate + 2 HCl
+    if acc.atoms.len() == 4 {
+        let phos_c = acc.atoms.iter().find_map(|ca| {
+            if ca.atomic_num != 6 || ca.formal_charge != 0 { return None; }
+            let nbs = neighbor_ids(acc, ca.id);
+            let has_os = nbs.iter().any(|&(_, nb, ord)| ord == 2 && atom_by(acc, nb).map(|a| matches!(a.atomic_num, 8 | 16)).unwrap_or(false));
+            let cls: Vec<u32> = nbs.iter().filter(|&&(_, nb, ord)| ord == 1 && atom_by(acc, nb).map(|a| a.atomic_num == 17).unwrap_or(false)).map(|&(_, nb, _)| nb).collect();
+            if has_os && cls.len() == 2 { Some((ca.id, cls[0], cls[1])) } else { None }
+        });
+        if let Some((c_id, cl1, cl2)) = phos_c {
+            if let Some(n_id) = don.atoms.iter().find_map(|na| {
+                if na.atomic_num == 7 && na.formal_charge == 0 && na.implicit_h == 2 && !is_amide_or_sulfon_n(don, na.id) {
+                    Some(na.id)
+                } else { None }
+            }) {
+                let (mut prod, m0, m1) = merge_pair_with_maps(don, acc);
+                if let (Some(&pn), Some(&pc), Some(&pcl1), Some(&pcl2)) = (m0.get(&n_id), m1.get(&c_id), m1.get(&cl1), m1.get(&cl2)) {
+                    prod.bonds.retain(|b| !((b.from == pc && (b.to == pcl1 || b.to == pcl2)) || (b.to == pc && (b.from == pcl1 || b.from == pcl2))));
+                    let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                    prod.bonds.push(BondEdge { id: next_bid, from: pn, to: pc, order: 2, stereo: BondStereo::None });
+                    if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == pn) { na.implicit_h = 0; }
+                    if let Some(c1a) = prod.atoms.iter_mut().find(|a| a.id == pcl1) { c1a.implicit_h = 1; }
+                    if let Some(c2a) = prod.atoms.iter_mut().find(|a| a.id == pcl2) { c2a.implicit_h = 1; }
+                    emit_if_conserved(
+                        ctx, seen_keys, out, "phosgene_isoc", "acyl_substitution",
+                        format!("（硫代）光气与伯胺缩合制异（硫）氰酸酯（{} + {}）", compute_summary(don).formula, compute_summary(acc).formula),
+                        Vec::new(), None, prod, Vec::new(), -96.0, "substitution",
+                    );
+                }
+            }
+        }
+    }
+
+    // 12) Gabriel Phthalimide Hydrazinolysis: R-N(CO)2Ar + NH2NH2 -> R-NH2 + Phthalhydrazide
+    if don.atoms.len() == 2 && don.atoms.iter().all(|a| a.atomic_num == 7 && a.formal_charge == 0 && a.implicit_h == 2) {
+        let imide_hit = acc.atoms.iter().find_map(|na| {
+            if na.atomic_num != 7 || na.formal_charge != 0 || na.implicit_h != 0 { return None; }
+            let nbs = neighbor_ids(acc, na.id);
+            let carbs: Vec<u32> = nbs.iter().filter(|&&(_, nb, ord)| ord == 1 && is_carbonyl_c(acc, nb)).map(|&(_, nb, _)| nb).collect();
+            if carbs.len() == 2 && nbs.len() == 3 {
+                Some((na.id, carbs[0], carbs[1]))
+            } else { None }
+        });
+        if let Some((n_id, c1, c2)) = imide_hit {
+            let (n1, n2) = (don.atoms[0].id, don.atoms[1].id);
+            let (mut prod, m0, m1) = merge_pair_with_maps(don, acc);
+            if let (Some(&pn1), Some(&pn2), Some(&pim), Some(&pc1), Some(&pc2)) = (m0.get(&n1), m0.get(&n2), m1.get(&n_id), m1.get(&c1), m1.get(&c2)) {
+                prod.bonds.retain(|b| !((b.from == pim && (b.to == pc1 || b.to == pc2)) || (b.to == pim && (b.from == pc1 || b.from == pc2))));
+                let mut next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                prod.bonds.push(BondEdge { id: next_bid, from: pn1, to: pc1, order: 1, stereo: BondStereo::None });
+                next_bid += 1;
+                prod.bonds.push(BondEdge { id: next_bid, from: pn2, to: pc2, order: 1, stereo: BondStereo::None });
+                if let Some(a) = prod.atoms.iter_mut().find(|a| a.id == pim) { a.implicit_h = 2; }
+                if let Some(a) = prod.atoms.iter_mut().find(|a| a.id == pn1) { a.implicit_h = 1; }
+                if let Some(a) = prod.atoms.iter_mut().find(|a| a.id == pn2) { a.implicit_h = 1; }
+                emit_if_conserved(
+                    ctx, seen_keys, out, "gabriel_hyd", "deprotection",
+                    format!("Gabriel 邻苯二甲酰亚胺肼解脱保护（{} + N₂H₄）", compute_summary(acc).formula),
+                    Vec::new(), None, prod, Vec::new(), -74.0, "substitution",
+                );
             }
         }
     }

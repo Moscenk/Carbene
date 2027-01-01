@@ -122,6 +122,30 @@
         "USPTO_STEREO": { "n": 150, "matchedPct": 83.3, "formulaHitPct": 36.0, "exactSmilesPct": 28.0 },
         "USPTO_FULL": { "n": 150, "matchedPct": 84.7, "formulaHitPct": 22.7, "exactSmilesPct": 17.3 }
       }
+    },
+    {
+      "wave": "v2-W6",
+      "label": "v2-W6 (Wave 12 Rust)",
+      "date": "2027-01-01",
+      "seed": 20271106,
+      "n": 1000,
+      "skipped": 0,
+      "crashes": 0,
+      "matchedPct": 70.3,
+      "formulaHitPct": 37.9,
+      "exactSmilesPct": 35.3,
+      "conservedPct": 68.4,
+      "meanMs": 47,
+      "report": "docs/audits/multi1000_v2_wave6_seed_20271106.md",
+      "bySource": {
+        "Real-CChO-Official": { "n": 150, "matchedPct": 53.3, "formulaHitPct": 40.0, "exactSmilesPct": 39.3 },
+        "Real-IChO-Official": { "n": 150, "matchedPct": 43.3, "formulaHitPct": 24.7, "exactSmilesPct": 22.7 },
+        "Curated-Olympiad-20y": { "n": 100, "matchedPct": 93.0, "formulaHitPct": 87.0, "exactSmilesPct": 87.0 },
+        "USPTO_50K": { "n": 150, "matchedPct": 62.0, "formulaHitPct": 44.0, "exactSmilesPct": 40.0 },
+        "USPTO_MIT": { "n": 150, "matchedPct": 80.0, "formulaHitPct": 32.0, "exactSmilesPct": 29.3 },
+        "USPTO_STEREO": { "n": 150, "matchedPct": 82.0, "formulaHitPct": 20.7, "exactSmilesPct": 17.3 },
+        "USPTO_FULL": { "n": 150, "matchedPct": 86.0, "formulaHitPct": 33.3, "exactSmilesPct": 28.7 }
+      }
     }
   ],
   "real_ccho_icho_608": [
@@ -209,6 +233,23 @@
       "conservedPct": 43.6,
       "meanMs": 21,
       "report": "docs/audits/real_ccho_icho_608_v5.md"
+    },
+    {
+      "wave": "v2-W6",
+      "date": "2027-01-01",
+      "seed": 20270806,
+      "n": 608,
+      "cchoCount": 299,
+      "ichoCount": 309,
+      "yearSpan": "1989-2025",
+      "skipped": 0,
+      "crashes": 0,
+      "matchedPct": 46.9,
+      "formulaHitPct": 29.6,
+      "exactSmilesPct": 28.0,
+      "conservedPct": 44.6,
+      "meanMs": 13,
+      "report": "docs/audits/real_ccho_icho_608_v6.md"
     }
   ]
 }
