@@ -565,7 +565,9 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
         let has_triple = n.graph.bonds.iter().any(|b| b.order == 3);
         heavy >= 5 && has_c && (has_x || o_cnt >= 3 || (has_al_or_b && (o_cnt >= 1 || has_triple)))
     });
-    let nah_is_synth_base = (strong_hyds.iter().all(|p| p.is_ionic_salt) || has_al_or_b) && organic_large_count >= 1 && has_org_reducible_or_halide;
+    let has_alkali_counterion = nodes.iter().any(|n| n.graph.atoms.len() == 1 && matches!(n.graph.atoms[0].atomic_num, 3 | 11 | 19));
+    let hyd_is_na_or_al_b = strong_hyds.iter().all(|p| p.is_ionic_salt || p.formula == "H") || has_al_or_b;
+    let nah_is_synth_base = hyd_is_na_or_al_b && organic_large_count >= 1 && (has_org_reducible_or_halide || has_alkali_counterion);
     if !strong_hyds.is_empty() && !nah_is_synth_base && (!protics.is_empty() || solv_is_protic) {
         let hyd_n = find_node(&strong_hyds[0].id);
         let prot_n = protics.first().and_then(|p| find_node(&p.id));

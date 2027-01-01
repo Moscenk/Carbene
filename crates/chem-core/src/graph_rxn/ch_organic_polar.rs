@@ -372,7 +372,10 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         && rg.atoms.iter().any(|a| a.atomic_num == 6)
                         && rg.atoms.iter().any(|a| matches!(a.atomic_num, 7 | 8 | 16) && a.formal_charge == 0 && a.implicit_h >= 1)
                 });
-            if !pool_has_protic_org_nu && !has_non_spectator_metal(donor_g) && !has_non_spectator_metal(acceptor_g) {
+            let acc_f_sn2 = compute_summary(acceptor_g).formula;
+            let acc_is_chlorinated_solv = matches!(acc_f_sn2.as_str(), "CH2Cl2" | "CHCl3" | "C2H4Cl2")
+                && reactants.iter().enumerate().any(|(k, rg)| k != j && rg.atoms.len() >= 6 && rg.atoms.iter().any(|a| a.atomic_num == 6));
+            if !acc_is_chlorinated_solv && !pool_has_protic_org_nu && !has_non_spectator_metal(donor_g) && !has_non_spectator_metal(acceptor_g) {
                 let sn2_nuc_atoms: Vec<u32> = donor_g
                     .atoms
                     .iter()

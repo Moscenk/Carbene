@@ -2511,6 +2511,67 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     kinetic: Some("instantaneous".to_string()),
                 });
             }
+            // --- Channel N10c-3: ClO3- + Cl- -> Cl2 + H2O synproportionation & CN- + H2O -> HCN + OH- hydrolysis ---
+            if acceptor_g.atoms.len() == 4
+                && acceptor_g.atoms.iter().any(|a| a.atomic_num == 17)
+                && acceptor_g.atoms.iter().filter(|a| a.atomic_num == 8).count() == 3
+                && acceptor_g.atoms.iter().map(|a| a.formal_charge as i32).sum::<i32>() == -1
+                && donor_g.atoms.len() == 1
+                && donor_g.atoms[0].atomic_num == 17
+                && donor_g.atoms[0].formal_charge == -1
+                && seen_keys.insert("clo3_cl_synprop".to_string())
+            {
+                let cl2 = mk_simple_graph("p_cl2_syn", &[(1, 17, 0, 0, 3, -16.0, 0.0), (2, 17, 0, 0, 3, 16.0, 0.0)], &[(1, 2, 1)]);
+                let h2o = mk_simple_graph("p_h2o_syn", &[(1, 8, 0, 2, 2, 0.0, 0.0)], &[]);
+                let comps = vec![cl2.clone(), h2o];
+                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                let smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                out.push(GraphRxnCandidate {
+                    kind: "electron_transfer_redox".to_string(),
+                    label: "氯酸根与氯离子归中反应（ClO₃⁻ + 5 Cl⁻ + 6 H⁺ → 3 Cl₂↑ + 3 H₂O）".to_string(),
+                    reactant_indices: [i, j],
+                    catalyst_indices: Vec::new(),
+                    hazard_warning: Some("放出剧毒黄绿色氯气 Cl₂↑。".to_string()),
+                    product_graph: cl2,
+                    product_graphs: comps,
+                    product_formulas: formulas,
+                    product_smiles: smis,
+                    delta_g_kj_mol: Some(-92.0),
+                    delta_g_dagger_kj_mol: Some(32.0),
+                    kinetic: Some("room_temp_feasible".to_string()),
+                });
+            }
+            if reactants.len() == 2
+                && donor_g.atoms.len() == 2
+                && donor_g.atoms.iter().any(|a| a.atomic_num == 6)
+                && donor_g.atoms.iter().any(|a| a.atomic_num == 7)
+                && donor_g.atoms.iter().map(|a| a.formal_charge as i32).sum::<i32>() == -1
+                && acceptor_g.atoms.len() == 1
+                && acceptor_g.atoms[0].atomic_num == 8
+                && acceptor_g.atoms[0].formal_charge == 0
+                && acceptor_g.atoms[0].implicit_h == 2
+                && seen_keys.insert("cn_h2o_hyd".to_string())
+            {
+                let hcn = mk_simple_graph("p_hcn", &[(1, 6, 0, 1, 0, -14.0, 0.0), (2, 7, 0, 0, 1, 14.0, 0.0)], &[(1, 2, 3)]);
+                let oh = mk_simple_graph("p_oh_cn", &[(1, 8, -1, 1, 3, 0.0, 0.0)], &[]);
+                let comps = vec![hcn.clone(), oh];
+                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                let smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                out.push(GraphRxnCandidate {
+                    kind: "proton_transfer".to_string(),
+                    label: "氰根离子水解（CN⁻ + H₂O ⇌ HCN + OH⁻）".to_string(),
+                    reactant_indices: [i, j],
+                    catalyst_indices: Vec::new(),
+                    hazard_warning: None,
+                    product_graph: hcn,
+                    product_graphs: comps,
+                    product_formulas: formulas,
+                    product_smiles: smis,
+                    delta_g_kj_mol: Some(-8.0),
+                    delta_g_dagger_kj_mol: Some(14.0),
+                    kinetic: Some("instantaneous".to_string()),
+                });
+            }
             if !strong_acid_indices.is_empty()
                 && strong_acid_indices.contains(&j)
                 && donor_g.atoms.len() == 4

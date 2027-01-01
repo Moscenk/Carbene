@@ -826,6 +826,82 @@ fn run_oxidation_and_deprotection(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandi
                 });
             }
         }
+        // 7b-1c) Pd-catalyzed Benzyl Ester / Benzyl Ether Hydrogenolysis: R-O-CH2-Ar + [Pd] -> R-OH + Ar-CH3
+        if let Some((oid, ch2_id)) = don.atoms.iter().find_map(|o| {
+            if o.atomic_num != 8 || o.formal_charge != 0 || bond_degree(don, o.id) != 2 { return None; }
+            let nbs = neighbor_ids(don, o.id);
+            let ch2 = nbs.iter().find(|&&(_, c, ord)| {
+                ord == 1 && atom_by(don, c).map(|a| a.atomic_num == 6 && a.implicit_h == 2).unwrap_or(false)
+                    && neighbor_ids(don, c).iter().any(|&(_, ar, _)| ar != o.id && ctx.donor_arom.contains(&ar))
+            })?.1;
+            let other_nb = nbs.iter().find(|&&(_, x, _)| x != ch2)?.1;
+            // Ensure other side is not a carbamate C(=O)N (already handled by Cbz above)
+            let is_cbz_c = is_carbonyl_c(don, other_nb) && neighbor_ids(don, other_nb).iter().any(|&(_, n, _)| atom_by(don, n).map(|a| a.atomic_num == 7).unwrap_or(false));
+            if is_cbz_c { return None; }
+            Some((o.id, ch2))
+        }) {
+            let mut prod = don.clone();
+            prod.bonds.retain(|b| !((b.from == oid && b.to == ch2_id) || (b.to == oid && b.from == ch2_id)));
+            if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == oid) { oa.implicit_h = oa.implicit_h.saturating_add(1); }
+            let mut keep_ids: HashSet<u32> = HashSet::new();
+            let mut stack = vec![oid];
+            keep_ids.insert(oid);
+            while let Some(curr) = stack.pop() {
+                for &(_, nb, _) in &neighbor_ids(&prod, curr) {
+                    if keep_ids.insert(nb) { stack.push(nb); }
+                }
+            }
+            prod.atoms.retain(|a| keep_ids.contains(&a.id));
+            prod.bonds.retain(|b| keep_ids.contains(&b.from) && keep_ids.contains(&b.to));
+            refresh_l1_overlays(&mut prod);
+            let formulas = vec![compute_summary(&prod).formula];
+            let smis = vec![to_canonical_smiles(&prod)];
+            if seen_keys.insert(format!("obn_dep:{}", smis[0])) {
+                let kin = estimate_kinetic_barrier_bep("hydrogenation", -95.0, ctx.temp_k);
+                out.push(GraphRxnCandidate {
+                    kind: "deprotection".to_string(),
+                    label: format!("Pd 催化苄基氢解脱保护（{} → {}）", compute_summary(don).formula, formulas[0]),
+                    reactant_indices: [ctx.i, ctx.j],
+                    catalyst_indices: vec![ctx.j],
+                    hazard_warning: None,
+                    product_graph: prod.clone(),
+                    product_graphs: vec![prod],
+                    product_formulas: formulas,
+                    product_smiles: smis,
+                    delta_g_kj_mol: Some(-95.0),
+                    delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
+                    kinetic: Some(kin.kinetic_verdict),
+                });
+            }
+        }
+    }
+    // 7b-1d) Peroxyacid / H2O2 Sulfide Oxidation to Sulfoxide: R-S-R' + R''CO3H -> R-S(=O)-R' + R''CO2H
+    if !has_non_spectator_metal(don) && !has_non_spectator_metal(acc) {
+        let peroxy_oo = acc.bonds.iter().find_map(|b| {
+            if b.order != 1 { return None; }
+            let a1 = atom_by(acc, b.from)?;
+            let a2 = atom_by(acc, b.to)?;
+            if a1.atomic_num != 8 || a2.atomic_num != 8 { return None; }
+            if a1.implicit_h == 1 && bond_degree(acc, a1.id) == 1 { Some((a1.id, a2.id)) }
+            else if a2.implicit_h == 1 && bond_degree(acc, a2.id) == 1 { Some((a2.id, a1.id)) }
+            else { None }
+        });
+        let thioether_s = don.atoms.iter().find(|s| {
+            s.atomic_num == 16 && s.formal_charge == 0 && bond_degree(don, s.id) == 2 && bond_order_sum(don, s.id) == 2
+                && neighbor_ids(don, s.id).iter().all(|&(_, nb, ord)| ord == 1 && atom_by(don, nb).map(|a| a.atomic_num == 6).unwrap_or(false))
+        });
+        if let (Some((oh_o, inner_o)), Some(sa)) = (peroxy_oo, thioether_s) {
+            let (mut prod, m0, m1) = merge_pair_with_maps(don, acc);
+            if let (Some(&ps), Some(&poh), Some(&pinn)) = (m0.get(&sa.id), m1.get(&oh_o), m1.get(&inner_o)) {
+                prod.bonds.retain(|b| !((b.from == poh && b.to == pinn) || (b.to == poh && b.from == pinn)));
+                let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                prod.bonds.push(BondEdge { id: next_bid, from: ps, to: poh, order: 2, stereo: BondStereo::None });
+                if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == poh) { oa.implicit_h = 0; }
+                if let Some(ia) = prod.atoms.iter_mut().find(|a| a.id == pinn) { ia.implicit_h = ia.implicit_h.saturating_add(1); }
+                let lbl = format!("硫醚氧化制亚砜（{} + {} → 亚砜）", compute_summary(don).formula, compute_summary(acc).formula);
+                emit_if_conserved(ctx, seen_keys, out, "sulf_ox", "sulfide_oxidation", lbl, Vec::new(), None, prod, Vec::new(), -118.0, "substitution");
+            }
+        }
     }
 
     // 7b-2) Fluoride silyl-ether deprotection: R-O-SiR'3 + F- -> R-O- + F-SiR'3

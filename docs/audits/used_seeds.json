@@ -59,6 +59,21 @@
         "USPTO_FULL": 150,
         "Curated-Olympiad-20y": 100
       }
+    },
+    {
+      "seed": 20271105,
+      "createdAt": "2027-01-01T13:10:58.794Z",
+      "total": 1000,
+      "outPath": "D:\\Carbene\\project\\carbene\\benchmarks\\multi_1000_v2_seed_20271105.jsonl",
+      "counts": {
+        "USPTO_FULL": 150,
+        "USPTO_STEREO": 150,
+        "USPTO_MIT": 150,
+        "Real-CChO-Official": 150,
+        "Curated-Olympiad-20y": 100,
+        "USPTO_50K": 150,
+        "Real-IChO-Official": 150
+      }
     }
   ]
 }
