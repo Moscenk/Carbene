@@ -1,6 +1,6 @@
 # Carbene 未覆盖反应模式待审摘要（Uncovered Digest）
 
-- 更新日期：`2027-01-01` | 去重后待审模式总数：**1489**（本次新增 **23**）
+- 更新日期：`2027-01-01` | 去重后待审模式总数：**1508**（本次新增 **19**）
 - 说明：日常离线巡检不消耗任何大模型 Token；攒满 20–30 条高频模式后，定期联网精审并回流至 `truth_tables/periodic_audit_truth.jsonl`（标记 `TIER3_PERIODIC_AUDIT`）。
 
 | 频次 | 模式指纹 (`pattern_signature`) | 代表样本 | Carbene 推演 | 状态 |
@@ -11,13 +11,14 @@
 | 10 | `aromatic_hydrocarbon+halogen|solv:dcm|T:ambient` | 苯 + 液溴 (dcm, 298.15K) | 不反应 (-) | PENDING |
 | 9 | `amine+other_organic|solv:acetonitrile|T:warm` | 2-chloro-6-(trichloromethyl)pyridine + 2-phenylchromen-4-one (acetonitrile, 353.15K) | 不反应 (-) | PENDING |
 | 9 | `amine+other_organic|solv:dmf|T:high_T` | 2-amino-2-methylpropan-1-ol + (4-methylcyclohexyl)methanol (dmf, 424.04K) | 不反应 (-) | PENDING |
+| 9 | `amine+other_organic|solv:neat|T:ambient` | 4-amino-1-[(2R,4S,5R)-4-hydroxy-5-(hydroxymethyl)oxolan-2-yl]pyrimidin-2-one + oxacyclohexadecan-2-one (neat, 320.87K) | 不反应 (-) | PENDING |
 | 8 | `amine+other_organic|solv:dcm|T:high_T` | 2-hydroxy-2-methyl-1-phenylpropan-1-one + 4-(2-imidazol-1-ylethoxy)benzoic acid (dcm, 808.79K) | 不反应 (-) | PENDING |
-| 8 | `amine+other_organic|solv:neat|T:ambient` | 4-amino-1-[(2R,4S,5R)-4-hydroxy-5-(hydroxymethyl)oxolan-2-yl]pyrimidin-2-one + oxacyclohexadecan-2-one (neat, 320.87K) | 不反应 (-) | PENDING |
 | 8 | `azide+organohalide|solv:dmso|T:warm` | 1-溴丁烷 + 叠氮化钠 (dmso, 323.15K) | 反应 (sn2_nucleophilic) | PENDING |
 | 8 | `azide+organohalide|solv:protic_alcohol|T:warm` | 1-溴丁烷 + 叠氮化钠 (protic_alcohol, 323.15K) | 反应 (sn2_nucleophilic) | PENDING |
 | 8 | `carbonyl+metal_hydride|solv:anhydrous_thf|T:ambient` | 苯甲醛 + 氢化铝锂 (anhydrous_thf, 273.15K) | 反应 (carbonyl_reduction) | PENDING |
 | 8 | `other_organic+water_or_alcohol|solv:neat|T:ambient` | 丙二酸 + 水 (neat, 298.15K) | 不反应 (-) | PENDING |
 | 7 | `amine+amine+other_organic+other_organic|solv:neat|T:ambient` | 1,2,3,4-tetramethylbenzene + 2-[2-[bis(carboxymethyl)amino]ethyl-(2-hydroxyethyl)amino]acetic acid + 2-(2-hydroxyethyldisulfanyl)ethanol + pyridine-4-carbaldehyde (neat, 321.57K) | 不反应 (-) | PENDING |
+| 7 | `amine+amine|solv:acetonitrile|T:high_T` | N-[[(1R,2R)-2-(2,3-dihydro-1-benzofuran-4-yl)cyclopropyl]methyl]propanamide + (2S)-2-acetamidopropanoic acid (acetonitrile, 439.81K) | 不反应 (-) | PENDING |
 | 7 | `amine+other_organic|solv:dcm|T:warm` | 4-methylbenzoic acid + diethyl (6-methyl-2-propan-2-ylpyrimidin-4-yl) phosphate (dcm, 353.15K) | 反应 (-) | PENDING |
 | 7 | `amine+other_organic|solv:dmf|T:warm` | N-bromoacetamide + 3-methylbutyl 3-methylbutanoate (dmf, 353.15K) | 不反应 (-) | PENDING |
 | 7 | `amine+other_organic|solv:toluene|T:ambient` | 1-(3-二甲氨基丙基)-3-乙基碳二亚胺 + 2-nonylphenol (toluene, 320.58K) | 反应 (acid_base) | PENDING |
@@ -25,7 +26,6 @@
 | 7 | `peroxide+water_or_alcohol|solv:water|T:ambient` | 过氧化氢 + 水 (water, 298.15K) | 不反应 (-) | PENDING |
 | 6 | `amine+amine+other_organic|solv:dcm|T:ambient` | 二苯基乙二酮 + 环磷酰胺 + 4-chlorobenzene-1,2-diamine (dcm, 304.2K) | 反应 (-) | PENDING |
 | 6 | `amine+amine+other_organic|solv:toluene|T:warm` | 5-methyl-1-phenylpyridin-2-one + furan-2,5-dicarboxylic acid + 2-chloro-6-(trichloromethyl)pyridine (toluene, 353.15K) | 不反应 (-) | PENDING |
-| 6 | `amine+amine|solv:acetonitrile|T:high_T` | N-[[(1R,2R)-2-(2,3-dihydro-1-benzofuran-4-yl)cyclopropyl]methyl]propanamide + (2S)-2-acetamidopropanoic acid (acetonitrile, 439.81K) | 不反应 (-) | PENDING |
 | 6 | `amine+other_organic|solv:dcm|T:ambient` | propan-2-amine + oxan-2-one (dcm, 298.15K) | 不反应 (-) | PENDING |
 | 5 | `amine+amine+other_organic+other_organic|solv:neat|T:warm` | (4-methoxyphenyl)methanamine + undecanoic acid + 苯妥英 + 1-diethoxyphosphorylsulfanyl-2-ethylsulfanylethane (neat, 345.02K) | 反应 (bronsted_acid_base) | PENDING |
 | 5 | `amine+amine+other_organic|solv:acetonitrile|T:ambient` | 1,2-丙二醇 + 乙醯半胱氨酸 + methyl N-(1H-benzimidazol-2-yl)carbamate (acetonitrile, 298.15K) | 反应 (-) | PENDING |
@@ -37,6 +37,7 @@
 | 5 | `amine+other_organic+other_organic|solv:dcm|T:high_T` | 3-[2-(methylamino)ethyl]-1H-indol-5-ol + 3-methyl-2-oxopentanoic acid + dimethyl hydrogen phosphate (dcm, 430.37K) | 反应 (acid_base) | PENDING |
 | 5 | `amine+other_organic+other_organic|solv:dmf|T:warm` | 1-(4-hydroxy-3-methoxyphenyl)decan-3-one + 1,3-bis(2-isocyanatopropan-2-yl)benzene + 2,4,6,8-tetrahydroxy-1,3,5,7,2lambda5,4lambda5,6lambda5,8lambda5-tetraoxatetraphosphocane 2,4,6,8-tetraoxide (dmf, 333.15K) | 不反应 (-) | PENDING |
 | 5 | `amine+other_organic|solv:acetonitrile|T:high_T` | 5-methyl-2-(5-methylpyridin-2-yl)pyridine + (E)-carbamoyliminourea (acetonitrile, 426.29K) | 不反应 (-) | PENDING |
+| 4 | `amine+amine+amine+other_organic+other_organic+other_organic|solv:acetonitrile|T:ambient` | 2-(2-butoxyethoxy)ethyl thiocyanate + (2R)-2-amino-3-sulfinopropanoic acid + N,N-bis(prop-2-enyl)prop-2-en-1-amine + 3-(3-ethyl-1-methylazepan-3-yl)phenol + methyl (1R,4aS,7aS)-1-hydroxy-7-(hydroxymethyl)-1,4a,5,7a-tetrahydrocyclopenta[c]pyran-4-carboxylate + (2E,4E)-hepta-2,4-dienal (acetonitrile, 316.53K) | 反应 (bronsted_acid_base) | PENDING |
 | 4 | `amine+amine+amine+other_organic+other_organic+other_organic|solv:dmf|T:high_T` | 1,3-thiazolidine-2-thione + N-methyl-3-(2-tricyclo[9.4.0.03,8]pentadeca-1(15),3,5,7,9,11,13-heptaenyl)propan-1-amine + ethyl 2-diethoxyphosphorylacetate + 2-methylbenzenethiol + 1,3-diphenylpropane-1,3-dione + 3,4-dihydro-1H-isoquinoline-2-carboximidamide (dmf, 479.2K) | 反应 (acid_base) | PENDING |
 | 4 | `amine+amine+amine+other_organic+other_organic|solv:neat|T:ambient` | 2-methyldecane + 6-chloro-1,3,5-triazine-2,4-diamine + 1-(dimethylsulfamoylamino)-4-methylbenzene + 2-ethylhexyl 4-(dimethylamino)benzoate + 1-methylpyridin-1-ium-3-carboxamide (neat, 288.23K) | 不反应 (-) | PENDING |
 | 4 | `amine+amine+amine+other_organic+other_organic|solv:neat|T:high_T` | (NE)-N-[[1-[[4-[(E)-hydroxyiminomethyl]pyridin-1-ium-1-yl]methyl]pyridin-1-ium-4-yl]methylidene]hydroxylamine + 1-isothiocyanato-4-methylsulfinylbutane + 2-bromo-N-carbamoyl-2-ethylbutanamide + 1,2-dimethylnaphthalene + (1R,2S)-2-amino-1-phenylpropan-1-ol (neat, 456.65K) | 不反应 (-) | PENDING |
@@ -54,4 +55,3 @@
 | 4 | `amine+amine|solv:neat|T:high_T` | pyrazine-2-carboxylic acid + (2S)-2-acetamidobutanedioic acid (neat, 1120.61K) | 不反应 (-) | PENDING |
 | 4 | `amine+ester+other_organic|solv:neat|T:ambient` | 3-(3-hydroxyphenyl)propanoic acid + 2,2-dimethyl-1,3-dioxane-4,6-dione + 2-[(5-methyl-2-propan-2-ylphenoxy)methyl]-4,5-dihydro-1H-imidazole (neat, 314.39K) | 反应 (acid_base) | PENDING |
 | 4 | `amine+ester|solv:toluene|T:warm` | 1,3-thiazolidine-2,4-dione + dibutyl (Z)-but-2-enedioate (toluene, 353.15K) | 不反应 (-) | PENDING |
-| 4 | `amine+organohalide|solv:neat|T:high_T` | 1-(2,4-dichlorophenyl)-2-imidazol-1-ylethanol + 1,1-二氯乙烷 (neat, 1095.79K) | 不反应 (-) | PENDING |
