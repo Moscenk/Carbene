@@ -86,6 +86,58 @@
     }
 
     #[test]
+    fn test_pd_buchwald_hartwig_and_suzuki_cross_coupling() {
+        let bh = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("arbr", "Brc1ccccc1"), mk("amine", "CN"), mk("pd", "[Pd]")],
+            temp_k: 363.15,
+            solvent: "toluene".to_string(),
+            max_candidates: 12,
+        });
+        assert!(
+            bh.iter().any(|c| c.kind == "pd_cross_coupling" && c.catalyst_indices == vec![2]),
+            "ArBr + MeNH2 + [Pd] should yield Buchwald-Hartwig pd_cross_coupling, got {:?}",
+            bh.iter().map(|c| (&c.kind, &c.catalyst_indices)).collect::<Vec<_>>()
+        );
+        let suz = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("arbr", "Brc1ccccc1"), mk("bpin", "CC1(C)OB(c2ccccc2)OC1(C)C"), mk("pd", "[Pd]")],
+            temp_k: 353.15,
+            solvent: "toluene".to_string(),
+            max_candidates: 12,
+        });
+        assert!(
+            suz.iter().any(|c| c.kind == "pd_cross_coupling" && c.catalyst_indices == vec![2]),
+            "ArBr + PhBpin + [Pd] should yield Suzuki pd_cross_coupling, got {:?}",
+            suz.iter().map(|c| (&c.kind, &c.catalyst_indices)).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn test_carbocation_capture_and_unimolecular_collapse() {
+        let cap = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("tbu", "C[C+](C)C"), mk("cl", "[Cl-]")],
+            temp_k: 298.15,
+            solvent: "dcm".to_string(),
+            max_candidates: 8,
+        });
+        assert!(
+            cap.iter().any(|c| c.kind == "carbocation_capture" && c.product_formulas.contains(&"C4H9Cl".to_string())),
+            "t-Bu+ + Cl- should yield t-BuCl, got {:?}",
+            cap.iter().map(|c| (&c.kind, &c.product_formulas)).collect::<Vec<_>>()
+        );
+        let col = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("tet", "CC([O-])(Cl)C")],
+            temp_k: 298.15,
+            solvent: "dcm".to_string(),
+            max_candidates: 4,
+        });
+        assert!(
+            col.iter().any(|c| c.kind == "tetrahedral_collapse"),
+            "CC([O-])(Cl)C should collapse to acetone + Cl-, got {:?}",
+            col.iter().map(|c| &c.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn test_nucleophilic_addition_and_imine_condensation() {
         let req = GraphRxnRequest {
             reactants: vec![mk("hcho", "C=O"), mk("nh3", "N")],

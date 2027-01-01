@@ -690,8 +690,8 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                 (matches!(a.atomic_num, 33 | 51 | 53) && f_cnt >= 4) || (a.atomic_num == 54 && f_cnt >= 2)
             });
             if is_hypervalent_fluoride && !donor_arom.is_empty() {
-                let donor_homo = crate::orbitals::solve_eht_orbitals(donor_g)
-                    .ok()
+                let donor_homo = ctx
+                    .cached_eht(i)
                     .and_then(|r| r.homo_energy_ev)
                     .unwrap_or(-99.0);
                 if donor_homo > -11.5 && seen_keys.insert(format!("set_ox:{}:{}", i, j)) {
@@ -969,6 +969,174 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         }
                     }
                 }
+                }
+            }
+
+            // --- Channel T: Pd/Ni-Catalyzed Cross-Coupling (Buchwald–Hartwig C–N & Suzuki–Miyaura C–C) ---
+            let pd_ni_cat_idx = reactants.iter().enumerate().find_map(|(k, rg)| {
+                if k == i || k == j {
+                    return None;
+                }
+                if rg.atoms.iter().any(|a| matches!(a.atomic_num, 28 | 46)) {
+                    Some(k)
+                } else {
+                    None
+                }
+            });
+            if let Some(cat_idx) = pd_ni_cat_idx {
+                let ar_x_bond = acceptor_g
+                    .bonds
+                    .iter()
+                    .filter_map(|b| {
+                        if b.order != 1 {
+                            return None;
+                        }
+                        let a1 = acceptor_g.atoms.iter().find(|a| a.id == b.from)?;
+                        let a2 = acceptor_g.atoms.iter().find(|a| a.id == b.to)?;
+                        if a1.atomic_num == 6 && acc_arom.contains(&a1.id) && matches!(a2.atomic_num, 17 | 35 | 53) {
+                            Some((b.id, a1.id, a2.id, a2.atomic_num))
+                        } else if a2.atomic_num == 6 && acc_arom.contains(&a2.id) && matches!(a1.atomic_num, 17 | 35 | 53) {
+                            Some((b.id, a2.id, a1.id, a1.atomic_num))
+                        } else {
+                            None
+                        }
+                    })
+                    .max_by_key(|&(_, _, _, z)| z);
+                if let Some((cx_bid, c_ar_id, x_id, x_z)) = ar_x_bond {
+                    let cat_sym = reactants[cat_idx].atoms.iter().find(|a| matches!(a.atomic_num, 28 | 46)).map(|a| element_by_num(a.atomic_num).symbol).unwrap_or("Pd");
+                    // T1) Buchwald–Hartwig C–N coupling: neutral nucleophilic N–H + Ar–X -> Ar–N + HX
+                    // Prefer free amine N–H (no adjacent C=O / S=O) over resonance-deactivated amide/sulfonamide N–H.
+                    let donor_nh_opt = donor_g
+                        .atoms
+                        .iter()
+                        .filter(|a| {
+                            a.atomic_num == 7
+                                && a.formal_charge == 0
+                                && a.implicit_h >= 1
+                                && !donor_g.bonds.iter().any(|b| b.order >= 2 && (b.from == a.id || b.to == a.id))
+                        })
+                        .max_by_key(|a| {
+                            let is_amide_or_sulfon = donor_g.bonds.iter().any(|b| {
+                                if b.from != a.id && b.to != a.id {
+                                    return false;
+                                }
+                                let other = if b.from == a.id { b.to } else { b.from };
+                                let Some(oa) = donor_g.atoms.iter().find(|x| x.id == other) else {
+                                    return false;
+                                };
+                                matches!(oa.atomic_num, 6 | 16)
+                                    && donor_g.bonds.iter().any(|ob| {
+                                        ob.order == 2
+                                            && (ob.from == other || ob.to == other)
+                                            && {
+                                                let ox = if ob.from == other { ob.to } else { ob.from };
+                                                donor_g.atoms.iter().any(|x| x.id == ox && x.atomic_num == 8)
+                                            }
+                                    })
+                            });
+                            if is_amide_or_sulfon { 1u8 } else { 2u8 }
+                        });
+                    if let Some(n_at) = donor_nh_opt {
+                        let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                        if let (Some(&n_id), Some(&c_id), Some(&mx_id)) = (map0.get(&n_at.id), map1.get(&c_ar_id), map1.get(&x_id)) {
+                            prod.bonds.retain(|b| !((b.from == c_id && b.to == mx_id) || (b.to == c_id && b.from == mx_id)));
+                            let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                            prod.bonds.push(BondEdge { id: next_bid, from: c_id, to: n_id, order: 1, stereo: BondStereo::None });
+                            if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == n_id) {
+                                na.implicit_h = na.implicit_h.saturating_sub(1);
+                            }
+                            if let Some(xa) = prod.atoms.iter_mut().find(|a| a.id == mx_id) {
+                                xa.implicit_h = xa.implicit_h.saturating_add(1);
+                            }
+                            let _ = cx_bid;
+                            refresh_l1_overlays(&mut prod);
+                            let mut comps = split_connected_components(&prod);
+                            for c in &mut comps {
+                                refresh_l1_overlays(c);
+                            }
+                            if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                                let mut smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                                smis.sort();
+                                if seen_keys.insert(format!("bh:{}", smis.join("+"))) {
+                                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                    out.push(GraphRxnCandidate {
+                                        kind: "pd_cross_coupling".to_string(),
+                                        label: format!("{cat_sym} 催化 Buchwald–Hartwig C–N 偶联（{} + {} → C–N + H{}）", compute_summary(acceptor_g).formula, compute_summary(donor_g).formula, element_by_num(x_z).symbol),
+                                        reactant_indices: [i, j],
+                                        catalyst_indices: vec![cat_idx],
+                                        hazard_warning: None,
+                                        product_graph: prod,
+                                        product_graphs: comps,
+                                        product_formulas: formulas,
+                                        product_smiles: smis,
+                                        delta_g_kj_mol: Some(-65.0),
+                                        delta_g_dagger_kj_mol: Some(62.0),
+                                        kinetic: Some("room_temp_feasible".to_string()),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    // T2) Suzuki–Miyaura C–C coupling: Ar'–B(OR)2 / B(OH)2 + Ar–X -> Ar–Ar' + X–B(OR)2
+                    let cb_bond = donor_g.bonds.iter().find_map(|b| {
+                        if b.order != 1 {
+                            return None;
+                        }
+                        let a1 = donor_g.atoms.iter().find(|a| a.id == b.from)?;
+                        let a2 = donor_g.atoms.iter().find(|a| a.id == b.to)?;
+                        let (cid, bid) = if a1.atomic_num == 6 && a2.atomic_num == 5 {
+                            (a1.id, a2.id)
+                        } else if a2.atomic_num == 6 && a1.atomic_num == 5 {
+                            (a2.id, a1.id)
+                        } else {
+                            return None;
+                        };
+                        let o_cnt = donor_g.bonds.iter().filter(|ob| ob.from == bid || ob.to == bid).filter(|ob| {
+                            let o = if ob.from == bid { ob.to } else { ob.from };
+                            donor_g.atoms.iter().any(|a| a.id == o && a.atomic_num == 8)
+                        }).count();
+                        if o_cnt >= 2 { Some((cid, bid)) } else { None }
+                    });
+                    if let Some((c_bor_id, b_atom_id)) = cb_bond {
+                        let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                        if let (Some(&c2_id), Some(&b_id), Some(&c1_id), Some(&mx_id)) =
+                            (map0.get(&c_bor_id), map0.get(&b_atom_id), map1.get(&c_ar_id), map1.get(&x_id))
+                        {
+                            prod.bonds.retain(|b| {
+                                !((b.from == c1_id && b.to == mx_id) || (b.to == c1_id && b.from == mx_id))
+                                    && !((b.from == c2_id && b.to == b_id) || (b.to == c2_id && b.from == b_id))
+                            });
+                            let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                            prod.bonds.push(BondEdge { id: next_bid, from: c1_id, to: c2_id, order: 1, stereo: BondStereo::None });
+                            prod.bonds.push(BondEdge { id: next_bid + 1, from: b_id, to: mx_id, order: 1, stereo: BondStereo::None });
+                            refresh_l1_overlays(&mut prod);
+                            let mut comps = split_connected_components(&prod);
+                            for c in &mut comps {
+                                refresh_l1_overlays(c);
+                            }
+                            if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                                let mut smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                                smis.sort();
+                                if seen_keys.insert(format!("suz:{}", smis.join("+"))) {
+                                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                    out.push(GraphRxnCandidate {
+                                        kind: "pd_cross_coupling".to_string(),
+                                        label: format!("{cat_sym} 催化 Suzuki–Miyaura C–C 偶联（{} + {}）", compute_summary(acceptor_g).formula, compute_summary(donor_g).formula),
+                                        reactant_indices: [i, j],
+                                        catalyst_indices: vec![cat_idx],
+                                        hazard_warning: None,
+                                        product_graph: prod,
+                                        product_graphs: comps,
+                                        product_formulas: formulas,
+                                        product_smiles: smis,
+                                        delta_g_kj_mol: Some(-78.0),
+                                        delta_g_dagger_kj_mol: Some(65.0),
+                                        kinetic: Some("room_temp_feasible".to_string()),
+                                    });
+                                }
+                            }
+                        }
+                    }
                 }
             }
 }

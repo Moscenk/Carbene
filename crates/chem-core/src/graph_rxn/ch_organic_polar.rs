@@ -1065,8 +1065,14 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
 
             // --- Channel L: Electrophilic Aromatic Substitution (SEAr: Halogenation + FMO-guided Carbocation Attack) ---
             if !acc_arom.is_empty() {
-                let eht_homo_weights: HashMap<u32, f64> = crate::orbitals::solve_eht_orbitals(acceptor_g)
-                    .ok()
+                let c_pos_opt = donor_g.atoms.iter().find(|a| a.atomic_num == 6 && a.formal_charge == 1);
+                let is_x2 = donor_g.atoms.len() == 2
+                    && donor_g.atoms[0].atomic_num == donor_g.atoms[1].atomic_num
+                    && matches!(donor_g.atoms[0].atomic_num, 17 | 35);
+                let is_hno3 = is_nitric_acid_graph(donor_g);
+                if c_pos_opt.is_some() || is_x2 || is_hno3 {
+                let eht_homo_weights: HashMap<u32, f64> = ctx
+                    .cached_eht(j)
                     .and_then(|rep| rep.homo_index.and_then(|hi| rep.levels.get(hi).cloned()))
                     .map(|lv| lv.atom_contribs.into_iter().map(|c| (c.atom_id, c.weight)).collect())
                     .unwrap_or_default();
@@ -1081,7 +1087,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     })
                     .map(|a| a.id);
                 if let Some(ch_id) = arom_ch_id {
-                    if let Some(c_pos) = donor_g.atoms.iter().find(|a| a.atomic_num == 6 && a.formal_charge == 1) {
+                    if let Some(c_pos) = c_pos_opt {
                         let (mut sub_prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
                         if let (Some(&e_id), Some(&ar_id)) = (map0.get(&c_pos.id), map1.get(&ch_id)) {
                             let next_bid = sub_prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
@@ -1131,9 +1137,6 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         }
                     }
                     // L1) Halogenation: Ar-H + X2 (Br2/Cl2) catalyzed by FeX3/AlX3 OR activated by phenolic -OH
-                    let is_x2 = donor_g.atoms.len() == 2
-                        && donor_g.atoms[0].atomic_num == donor_g.atoms[1].atomic_num
-                        && matches!(donor_g.atoms[0].atomic_num, 17 | 35);
                     let lewis_cat_idx = speciation
                         .l0b_catalysts
                         .iter()
@@ -1205,7 +1208,6 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     }
 
                     // L2) Mixed-Acid Nitration: Ar-H + HNO3 + strong acid promoter (H2SO4) -> Ar-NO2 + H2O
-                    let is_hno3 = is_nitric_acid_graph(donor_g);
                     let acid_prom = strong_acid_indices.iter().copied().find(|&k| k != i && k != j);
                     if is_hno3 && acid_prom.is_some() {
                         let mut prod = acceptor_g.clone();
@@ -1247,6 +1249,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             }
                         }
                     }
+                }
                 }
             }
 

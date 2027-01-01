@@ -545,7 +545,7 @@ export const ThemeModal: React.FC = () => {
             <Settings className="w-4 h-4 cb-text-danger" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">{isEn ? 'Settings' : '设置'}</span>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
-              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.4'}
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.5'}
             </span>
           </div>
           <div className="relative flex-1 max-w-xs">

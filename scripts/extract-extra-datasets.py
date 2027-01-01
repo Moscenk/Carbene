@@ -100,12 +100,47 @@ def sample_orderly(orderly_zip: Path, rng: random.Random, n_each: int) -> list[d
     return out
 
 
+def sample_uspto_csv(uspto_dir: Path, rng: random.Random, per_file: int) -> list[dict]:
+    import re
+    pat = re.compile(r"([A-Za-z0-9@+\-\[\]\(\)\\\/=#$%.]+>[A-Za-z0-9@+\-\[\]\(\)\\\/=#$%.]*>[A-Za-z0-9@+\-\[\]\(\)\\\/=#$%.]+)")
+    out: list[dict] = []
+    for fname in ["USPTO_50K.csv", "USPTO_MIT.csv", "USPTO_STEREO.csv", "USPTO_FULL.csv"]:
+        fpath = uspto_dir / fname
+        if not fpath.exists():
+            continue
+        max_scan = 80000 if "FULL" in fname else 60000 if "STEREO" in fname else 100000
+        res: list[dict] = []
+        seen = 0
+        with fpath.open("r", encoding="utf-8", errors="ignore") as f:
+            for ln, line in enumerate(f, 1):
+                if ln > max_scan:
+                    break
+                if ln == 1 and ">" not in line:
+                    continue
+                m = pat.search(line)
+                if not m:
+                    continue
+                rxn = m.group(1)
+                if len(rxn) > 360:
+                    continue
+                seen += 1
+                item = {"source": fname, "lineNo": ln, "rxnSmiles": rxn}
+                if len(res) < per_file:
+                    res.append(item)
+                else:
+                    j = rng.randrange(seen)
+                    if j < per_file:
+                        res[j] = item
+        out.extend(res)
+    return out
+
+
 def sample_rxn_insight(path: Path, rng: random.Random, n_samples: int) -> list[dict]:
     if not path.exists() or n_samples <= 0:
         return []
     pf = pq.ParquetFile(path)
     cols = ["REACTION", "CLASS", "NAME", "SOLVENT"]
-    out: list[dict] = []
+    by_class: dict[str, list[dict]] = {}
     seen = 0
     for batch in pf.iter_batches(batch_size=1024, columns=cols):
         rows = batch.to_pylist()
@@ -114,18 +149,30 @@ def sample_rxn_insight(path: Path, rng: random.Random, n_samples: int) -> list[d
             if not is_valid_smi(rxn) or len(rxn) > 360:
                 continue
             seen += 1
-            item = {
-                "source": f"RxnINSIGHT:{r.get('CLASS') or 'unknown'}",
-                "lineNo": seen,
-                "rxnSmiles": rxn.strip(),
-            }
-            if len(out) < n_samples:
-                out.append(item)
-            else:
-                j = rng.randrange(seen)
-                if j < n_samples:
-                    out[j] = item
-        if seen >= 20000:
+            cls = str(r.get("CLASS") or "unknown").strip()
+            bucket = by_class.setdefault(cls, [])
+            if len(bucket) < 80:
+                bucket.append({
+                    "source": "RxnINSIGHT",
+                    "lineNo": seen,
+                    "rxnSmiles": rxn.strip(),
+                    "rxnClass": cls,
+                    "rxnName": str(r.get("NAME") or "").strip(),
+                    "refSolvent": str(r.get("SOLVENT") or "").strip(),
+                })
+        if seen >= 60000:
+            break
+    out: list[dict] = []
+    cls_keys = sorted(by_class.keys())
+    for c in cls_keys:
+        rng.shuffle(by_class[c])
+    while len(out) < n_samples:
+        added = 0
+        for c in cls_keys:
+            if by_class[c] and len(out) < n_samples:
+                out.append(by_class[c].pop())
+                added += 1
+        if added == 0:
             break
     return out
 
@@ -133,17 +180,29 @@ def sample_rxn_insight(path: Path, rng: random.Random, n_samples: int) -> list[d
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=20270101)
+    ap.add_argument("--wave2", action="store_true", help="Extract stratified 1,000-rxn Wave-2 suite across all 5 datasets")
     ap.add_argument("--flower-min", type=int, default=80)
     ap.add_argument("--flower-full", type=int, default=40)
     ap.add_argument("--orderly-each", type=int, default=40)
     ap.add_argument("--rxn-insight", type=int, default=0)
+    ap.add_argument("--uspto-each", type=int, default=0)
     ap.add_argument("--out", default=".tmp-extra-datasets.jsonl")
     args = ap.parse_args()
 
     rng = random.Random(args.seed)
+    if args.wave2:
+        args.uspto_each = 100
+        args.rxn_insight = 300
+        args.flower_min = 120
+        args.flower_full = 80
+        args.orderly_each = 50
     items = []
-    items.extend(sample_flower(Path(r"D:\Carbene\datasets\flower"), rng, args.flower_min, args.flower_full))
-    items.extend(sample_orderly(Path(r"D:\Carbene\datasets\orderly\ORDerly-main.zip"), rng, args.orderly_each))
+    if args.uspto_each > 0:
+        items.extend(sample_uspto_csv(Path(r"D:\Carbene\datasets\uspto"), rng, args.uspto_each))
+    if args.flower_min > 0 or args.flower_full > 0:
+        items.extend(sample_flower(Path(r"D:\Carbene\datasets\flower"), rng, args.flower_min, args.flower_full))
+    if args.orderly_each > 0:
+        items.extend(sample_orderly(Path(r"D:\Carbene\datasets\orderly\ORDerly-main.zip"), rng, args.orderly_each))
     if args.rxn_insight > 0:
         items.extend(sample_rxn_insight(Path(r"D:\Carbene\datasets\rxn_insight_zenodo\uspto_rxn_insight.gzip"), rng, args.rxn_insight))
 

@@ -957,13 +957,10 @@ function deduceMultiReactantMixture(
     }
   }
 
-  // 优先让纯 Rust 通用多反应物图引擎评估完整反应物池（如 3 组分酸促外层氧化还原滴定、浓脱水酸+高价金属酸盐+还原剂高危组合），
-  // 避免拆分成双分子对时丢失第 3 方酸碱助剂或同锅高危上下文。
-  const multiRustCands = generateGenericGraphCandidates(
-    selectedNodes.map((n) => n.graph),
-    cond.tempK,
-    cond.solvent
-  );
+  // 优先让纯 Rust 通用多反应物图引擎评估完整反应物池（并按单次推演缓存结果，避免同一次反应重复调用 2–3 次）
+  let cachedGenericCands: ReturnType<typeof generateGenericGraphCandidates> | null = null;
+  const getGenericCands = () => (cachedGenericCands ??= generateGenericGraphCandidates(selectedNodes.map((n) => n.graph), cond.tempK, cond.solvent));
+  const multiRustCands = getGenericCands();
   const bestMultiRust = multiRustCands.find(
     (c) =>
       c.productGraphs.length > 0 &&
@@ -986,6 +983,7 @@ function deduceMultiReactantMixture(
       // 化学计量酸促氧化还原（如 K4[Fe(CN)6] + KMnO4 + 稀H2SO4）中酸作为反应物参与配平。
       const isTrueCatalystKind =
         bestMultiRust.kind === 'catalytic_hydrogenation' ||
+        bestMultiRust.kind === 'pd_cross_coupling' ||
         bestMultiRust.kind === 'sear_substitution';
       const participatingRefs = Array.from(
         new Set([
@@ -1497,6 +1495,8 @@ function deduceUniverseSandboxReactionInner(
   rawConditions?: Partial<SandboxReactionConditions>
 ): SandboxDeductionResult {
   const cond: SandboxReactionConditions = normalizeSandboxConditions(rawConditions);
+  let cachedGenericCands: ReturnType<typeof generateGenericGraphCandidates> | null = null;
+  const getGenericCands = () => (cachedGenericCands ??= generateGenericGraphCandidates(selectedNodes.map((n) => n.graph), cond.tempK, cond.solvent));
 
   if (selectedNodes.length < 2) {
     if (selectedNodes.length === 1) {
@@ -1960,11 +1960,7 @@ function deduceUniverseSandboxReactionInner(
 
     // 若 Layer 0 识别出反应通道但未构建产物图（如强氢负离子 + 氧化性自由基/过氧化物），优先委托纯 Rust 通用图变换引擎生成守恒产物
     if (selectedNodes.length >= 2 && primaryPw.reactionClass !== 'kinetically_blocked_gas') {
-      const genericCands = generateGenericGraphCandidates(
-        selectedNodes.map((n) => n.graph),
-        cond.tempK,
-        cond.solvent
-      );
+      const genericCands = getGenericCands();
       const bestGen = genericCands.find(
         (c) =>
           c.productGraphs.length > 0 &&
@@ -2092,11 +2088,7 @@ function deduceUniverseSandboxReactionInner(
   // 通用纯 Rust 图变换引擎（支持多反应物/酸碱助剂/催化剂/高温燃烧/配合物氧化还原/高危酸酐生成，高危反应照常产出并附带红框安全提醒）
   const isNonpolarSolvent = cond.solvent === 'toluene' || cond.solvent === 'ccl4' || cond.solvent === 'dcm';
   if (selectedNodes.length >= 2) {
-    const graphCands = generateGenericGraphCandidates(
-      selectedNodes.map((n) => n.graph),
-      cond.tempK,
-      cond.solvent
-    );
+    const graphCands = getGenericCands();
     const bestGraphCand = graphCands.find(
       (c) =>
         c.productGraphs.length > 0 &&
@@ -2125,6 +2117,9 @@ function deduceUniverseSandboxReactionInner(
           acid_dehydration_redox: '强酸脱水/酸解反应',
           hydride_reduction_quench: '氢负离子还原裂解/淬灭',
           catalytic_hydrogenation: '金属催化加氢',
+          pd_cross_coupling: 'Pd/Ni 催化交叉偶联',
+          carbocation_capture: '碳正离子亲核捕获',
+          tetrahedral_collapse: '四面体氧负离子塌缩消除',
           sear_substitution: '芳香亲电取代',
           ionic_metathesis: '水相离子复分解',
           metal_redox: '金属/卤素氧化还原',

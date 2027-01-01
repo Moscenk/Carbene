@@ -229,12 +229,16 @@ function isCarboxylicAcidGraph(g: ChemGraph): boolean {
   });
 }
 
-function isAlkoxideOrHydroxideBase(g: ChemGraph): { oId: number; metalZ: number | null; isHydroxide: boolean } | null {
+function isAlkoxideOrHydroxideBase(g: ChemGraph): { oId: number; metalZ: number | null; isHydroxide: boolean; isStrongBase: boolean } | null {
   const metal = g.atoms.find((a) => [3, 11, 19].includes(a.atomic_num));
   const oAtom = g.atoms.find((a) => a.atomic_num === 8 && a.formal_charge === -1);
   if (!oAtom) return null;
-  const { adj } = buildAdj(g);
-  return { oId: oAtom.id, metalZ: metal?.atomic_num ?? null, isHydroxide: (adj.get(oAtom.id) ?? []).length === 0 && (oAtom.implicit_h ?? 0) === 1 };
+  const { adj, atomMap } = buildAdj(g);
+  const nbs = adj.get(oAtom.id) ?? [];
+  const isHydroxide = nbs.length === 0 && (oAtom.implicit_h ?? 0) === 1;
+  const nb = nbs.length === 1 ? atomMap.get(nbs[0].to) : undefined;
+  const isStrongBase = isHydroxide || Boolean(nb && nb.atomic_num === 6 && !(adj.get(nb.id) ?? []).some((e) => e.bond.order >= 2 && [7, 8, 16].includes(atomMap.get(e.to)?.atomic_num ?? 0)));
+  return { oId: oAtom.id, metalZ: metal?.atomic_num ?? null, isHydroxide, isStrongBase };
 }
 
 function findPhosphorusYlide(g: ChemGraph) {
@@ -397,7 +401,8 @@ export function tryOrganicGraphReactionRules(
       const c2 = map2.get(bor.cId)!, b2 = map2.get(bor.bId)!;
       merged.bonds = merged.bonds.filter((b) => b.id !== hal.xBondId && !((b.from === c2 && b.to === b2) || (b.from === b2 && b.to === c2)));
       merged.bonds.push({ id: nextBondId, from: hal.cId, to: c2, order: 1, stereo: 'None' });
-      const coupled = splitComponents(merged).find((c) => c.atoms.some((a) => a.atomic_num === 6))!;
+      const coupled = splitComponents(merged).find((c) => c.atoms.some((a) => a.atomic_num === 6));
+      if (!coupled) return null;
       const f = computeSummary(coupled).formula;
       const boric = makeMol('boric_by', [[1, 5, 0, 0, 0], [2, 8, 30, 0, 1], [3, 8, -15, 26, 1], [4, 8, -15, -26, 1]], [[1, 2, 1], [1, 3, 1], [1, 4, 1]]);
       return buildResult({
@@ -590,7 +595,8 @@ export function tryOrganicGraphReactionRules(
       merged.atoms.find((a) => a.id === c2)!.formal_charge = 0;
       merged.bonds.push({ id: nextBondId, from: carb.cId, to: c2, order: 2, stereo: 'None' }, { id: nextBondId + 1, from: p2, to: carb.oId, order: 2, stereo: 'None' });
       const comps = splitComponents(merged);
-      const alkene = comps.find((c) => !c.atoms.some((a) => a.atomic_num === 15))!, pOx = comps.find((c) => c.atoms.some((a) => a.atomic_num === 15))!;
+      const alkene = comps.find((c) => !c.atoms.some((a) => a.atomic_num === 15)), pOx = comps.find((c) => c.atoms.some((a) => a.atomic_num === 15));
+      if (!alkene || !pOx) continue;
       const f = computeSummary(alkene).formula;
       return buildResult({
         reactants: [carbNode, ylNode],
@@ -729,7 +735,7 @@ export function tryOrganicGraphReactionRules(
   // 11. 芳香亲核取代 SNAr
   for (const [arNode, nuNode] of pairs) {
     const ar = findActivatedArylHalideSNAr(arNode.graph), base = isAlkoxideOrHydroxideBase(nuNode.graph);
-    if (ar && base) {
+    if (ar && base?.isStrongBase) {
       const { merged, map2, nextBondId } = mergeTwo(arNode.graph, nuNode.graph);
       merged.bonds = merged.bonds.filter((b) => b.id !== ar.xBondId);
       merged.atoms = merged.atoms.filter((a) => a.id !== ar.xId && !(base.metalZ && a.atomic_num === base.metalZ));
@@ -789,7 +795,7 @@ export function tryOrganicGraphReactionRules(
   // 13. Aldol 羟醛自缩合
   for (const [carbNode, baseNode] of pairs) {
     const carb = findKetoneOrAldehyde(carbNode.graph), base = isAlkoxideOrHydroxideBase(baseNode.graph);
-    if (!carb || !base) continue;
+    if (!carb || !base?.isStrongBase) continue;
     const { atomMap } = buildAdj(carbNode.graph);
     const alphaId = carb.alphaCIds.find((id) => (atomMap.get(id)?.implicit_h ?? 0) >= 1);
     if (alphaId === undefined) continue;
@@ -821,7 +827,7 @@ export function tryOrganicGraphReactionRules(
   // 14. Claisen 酯自缩合（排除氢氧根以免抢夺皂化水解）
   for (const [estNode, baseNode] of pairs) {
     const est = findEsterSite(estNode.graph), base = isAlkoxideOrHydroxideBase(baseNode.graph);
-    if (!est || !base || base.isHydroxide) continue;
+    if (!est || !base?.isStrongBase || base.isHydroxide) continue;
     const { atomMap } = buildAdj(estNode.graph);
     const alphaId = est.alphaCIds.find((id) => (atomMap.get(id)?.implicit_h ?? 0) >= 1);
     if (alphaId === undefined) continue;
@@ -832,7 +838,8 @@ export function tryOrganicGraphReactionRules(
     cAlpha2.implicit_h = Math.max(0, (cAlpha2.implicit_h ?? 1) - 1);
     merged.bonds.push({ id: nextBondId, from: est.cId, to: cAlpha2.id, order: 1, stereo: 'None' });
     const comps = splitComponents(merged);
-    const betaKeto = comps.find((c) => c.atoms.some((a) => a.id === est.cId))!, alcBy = comps.find((c) => c !== betaKeto)!;
+    const betaKeto = comps.find((c) => c.atoms.some((a) => a.id === est.cId)), alcBy = comps.find((c) => c !== betaKeto);
+    if (!betaKeto || !alcBy) continue;
     const f = computeSummary(betaKeto).formula, af = computeSummary(alcBy).formula;
     return buildResult({
       reactants: [estNode], catalysts: [baseNode], reactantCoeffs: [2],

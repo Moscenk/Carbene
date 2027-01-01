@@ -1039,6 +1039,15 @@ fn compute_mulliken_charges_raw(
 }
 
 fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
+    solve_eht_raw_with_cap(graph, MAX_BASIS_SIZE, 120, 15)
+}
+
+fn solve_eht_raw_with_cap(
+    graph: &ChemGraph,
+    max_basis: usize,
+    scc_basis_limit: usize,
+    scc_iters_cap: usize,
+) -> Result<EhtRawSolution, String> {
     if graph.atoms.is_empty() {
         return Err("Empty molecule graph".to_string());
     }
@@ -1100,8 +1109,8 @@ fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
     if n == 0 {
         return Err("Zero basis functions constructed".to_string());
     }
-    if n > MAX_BASIS_SIZE {
-        return Err(format!("Basis size {} exceeds built-in EHT limit {}", n, MAX_BASIS_SIZE));
+    if n > max_basis {
+        return Err(format!("Basis size {} exceeds built-in EHT limit {}", n, max_basis));
     }
 
     // Build overlap S once
@@ -1137,7 +1146,7 @@ fn solve_eht_raw(graph: &ChemGraph) -> Result<EhtRawSolution, String> {
     }
 
     let occs = compute_occupancies(n, total_electrons);
-    let max_scc_iters = if n <= 120 { 15 } else { 1 };
+    let max_scc_iters = if n <= scc_basis_limit { scc_iters_cap } else { 1 };
     let damping = 0.25;
     let mut q_prev: Vec<f64> = vec![0.0; atoms.len()];
     let mut scc_converged = false;
@@ -1289,6 +1298,18 @@ fn build_mo_label(idx: usize, homo: Option<usize>, lumo: Option<usize>) -> Strin
 /// Solve all-valence Extended Hückel molecular orbitals for `graph`.
 pub fn solve_eht_orbitals(graph: &ChemGraph) -> Result<EhtMoReport, String> {
     let sol = solve_eht_raw(graph)?;
+    build_eht_report_from_raw(graph, sol)
+}
+
+/// Fast EHT variant for O(N²) pairwise reaction screening: caps basis size at 110 and SCC iterations
+/// on medium/large ligands so 5–6 component reactions avoid multi-second Jacobi bottlenecks.
+pub fn solve_eht_orbitals_screening(graph: &ChemGraph) -> Result<EhtMoReport, String> {
+    let max_scc = if graph.atoms.len() <= 14 { 8 } else if graph.atoms.len() <= 24 { 2 } else { 1 };
+    let sol = solve_eht_raw_with_cap(graph, 110, 24, max_scc)?;
+    build_eht_report_from_raw(graph, sol)
+}
+
+fn build_eht_report_from_raw(graph: &ChemGraph, sol: EhtRawSolution) -> Result<EhtMoReport, String> {
     let n = sol.basis.len();
     let mut rem = sol.total_electrons;
     let mut occupancies = vec![0u8; n];

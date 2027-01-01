@@ -454,7 +454,8 @@ export interface WasmGraphRxnCandidate {
     | 'epoxidation'
     | 'halide_hydrolysis'
     | 'oxide_acidolysis'
-    | 'amphoteric_redox';
+    | 'amphoteric_redox'
+    | 'pd_cross_coupling' | 'carbocation_capture' | 'tetrahedral_collapse';
   label: string;
   reactantIndices: [number, number];
   catalystIndices?: number[];

@@ -13,12 +13,16 @@ interface SampledRxn {
   lineNo: number;
   rxnSmiles: string;
   reactantCount: number;
+  rxnClass?: string;
+  rxnName?: string;
+  refSolvent?: string;
 }
 
 interface AuditRow {
   idx: number;
   source: string;
   lineNo: number;
+  rxnClass: string;
   reactantCount: number;
   reactants: string;
   expectedProducts: string;
@@ -200,12 +204,12 @@ async function loadJsonlSamples(jsonlPath: string): Promise<SampledRxn[]> {
     const t = line.trim();
     if (!t) continue;
     try {
-      const obj = JSON.parse(t) as { source?: string; lineNo?: number; rxnSmiles?: string };
+      const obj = JSON.parse(t) as { source?: string; lineNo?: number; rxnSmiles?: string; rxnClass?: string; rxnName?: string; refSolvent?: string };
       if (!obj.rxnSmiles) continue;
       const parts = obj.rxnSmiles.split('>');
       if (parts.length !== 3) continue;
       const rCount = [...parts[0].split('.'), ...parts[1].split('.')].map((s) => s.trim()).filter(Boolean).length;
-      out.push({ source: obj.source || path.basename(jsonlPath), lineNo: obj.lineNo ?? ln, rxnSmiles: obj.rxnSmiles, reactantCount: rCount });
+      out.push({ source: obj.source || path.basename(jsonlPath), lineNo: obj.lineNo ?? ln, rxnSmiles: obj.rxnSmiles, reactantCount: rCount, rxnClass: obj.rxnClass, rxnName: obj.rxnName, refSolvent: obj.refSolvent });
     } catch {
       // skip invalid JSONL line
     }
@@ -259,7 +263,7 @@ async function main() {
 
   for (let i = 0; i < sampled.length; i++) {
     const item = sampled[i];
-    if (verbose || i % 10 === 0) {
+    if (verbose || i % 50 === 0) {
       process.stdout.write(`[${i + 1}/${sampled.length}] ${item.source}:${item.lineNo} ${item.rxnSmiles.slice(0, 70)}\n`);
     }
     const tRxn = Date.now();
@@ -417,6 +421,7 @@ async function main() {
       idx: i + 1,
       source: item.source,
       lineNo: item.lineNo,
+      rxnClass: item.rxnClass || '',
       reactantCount: nodes.length,
       reactants: reactantSmis.join(' + '),
       expectedProducts: prodSmis.join(' + '),
@@ -473,6 +478,28 @@ async function main() {
   const p95 = sortedLat.length ? sortedLat[Math.floor(sortedLat.length * 0.95)] : 0;
   const meanMs = sortedLat.length ? Math.round(sortedLat.reduce((a, b) => a + b, 0) / sortedLat.length) : 0;
 
+  const byCls = new Map<string, AuditRow[]>();
+  for (const r of rows) {
+    if (!r.rxnClass) continue;
+    const arr = byCls.get(r.rxnClass) ?? [];
+    arr.push(r);
+    byCls.set(r.rxnClass, arr);
+  }
+  const clsSection = byCls.size > 0
+    ? [
+        '',
+        '## Breakdown by RxnINSIGHT Reaction Class',
+        '',
+        '| Class | N | Matched | Formula Hit | Exact SMILES | Solvent OK |',
+        '| --- | ---: | ---: | ---: | ---: | ---: |',
+        ...Array.from(byCls.entries()).sort((a, b) => b[1].length - a[1].length).map(([cls, arr]) => {
+          const n = arr.length || 1;
+          const p = (fn: (r: AuditRow) => boolean) => `${((arr.filter(fn).length / n) * 100).toFixed(1)}%`;
+          return `| ${cls} | ${arr.length} | ${p((r) => r.matched)} | ${p((r) => r.formulaHit)} | ${p((r) => r.exactSmilesHit)} | ${p((r) => r.solventOk)} |`;
+        }),
+      ]
+    : [];
+
   const md: string[] = [
     `# Carbene Full-Stack Reaction Audit (Seed \`${seed}\`)`,
     '',
@@ -503,6 +530,7 @@ async function main() {
       const p = (fn: (r: AuditRow) => boolean) => `${((arr.filter(fn).length / n) * 100).toFixed(1)}%`;
       return `| \`${src}\` | ${arr.length} | ${p((r) => r.matched)} | ${p((r) => r.formulaHit)} | ${p((r) => r.exactSmilesHit)} | ${p((r) => r.solventOk)} | ${p((r) => r.render2dOk)} |`;
     }),
+    ...clsSection,
     '',
     '## Top Failure Clusters',
     '',

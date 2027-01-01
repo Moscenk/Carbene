@@ -539,4 +539,119 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                 }
             }
 
+            // --- Channel A2: Charged Cationic Acid (N+/O+/S+ bearing H) -> Base Proton Transfer ---
+            if donor_g.atoms.iter().any(|a| matches!(a.atomic_num, 7 | 8 | 16) && a.formal_charge > 0)
+                && acceptor_g.atoms.iter().any(|a| {
+                    matches!(a.atomic_num, 7 | 8 | 16)
+                        && (a.formal_charge < 0 || (a.atomic_num == 7 && a.formal_charge == 0 && !acc_arom.contains(&a.id)))
+                })
+            {
+                let acid_h_atom = donor_g.atoms.iter().find(|a| {
+                    matches!(a.atomic_num, 7 | 8 | 16)
+                        && a.formal_charge > 0
+                        && a.implicit_h >= 1
+                });
+                let base_atom = acceptor_g.atoms.iter().find(|a| {
+                    matches!(a.atomic_num, 7 | 8 | 16) && a.formal_charge < 0
+                }).or_else(|| {
+                    acceptor_g.atoms.iter().find(|a| {
+                        a.atomic_num == 7 && a.formal_charge == 0 && !acc_arom.contains(&a.id) && bond_degree(acceptor_g, a.id) <= 3
+                    })
+                });
+                if let (Some(aa), Some(ba)) = (acid_h_atom, base_atom) {
+                    let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                    if let (Some(&da_id), Some(&ba_id)) = (map0.get(&aa.id), map1.get(&ba.id)) {
+                        if let Some(da_mut) = prod.atoms.iter_mut().find(|a| a.id == da_id) {
+                            da_mut.implicit_h = da_mut.implicit_h.saturating_sub(1);
+                            da_mut.formal_charge = da_mut.formal_charge.saturating_sub(1);
+                        }
+                        if let Some(ba_mut) = prod.atoms.iter_mut().find(|a| a.id == ba_id) {
+                            ba_mut.implicit_h = ba_mut.implicit_h.saturating_add(1);
+                            ba_mut.formal_charge = ba_mut.formal_charge.saturating_add(1);
+                        }
+                        refresh_l1_overlays(&mut prod);
+                        let mut comps = split_connected_components(&prod);
+                        for c in &mut comps {
+                            refresh_l1_overlays(c);
+                        }
+                        if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                            let mut smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                            smis.sort();
+                            if seen_keys.insert(format!("pt2:{}", smis.join("+"))) {
+                                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                out.push(GraphRxnCandidate {
+                                    kind: "proton_transfer".to_string(),
+                                    label: format!("阳离子酸碱质子转移（{} + {}）", compute_summary(donor_g).formula, compute_summary(acceptor_g).formula),
+                                    reactant_indices: [i, j],
+                                    catalyst_indices: Vec::new(),
+                                    hazard_warning: None,
+                                    product_graph: prod,
+                                    product_graphs: comps,
+                                    product_formulas: formulas,
+                                    product_smiles: smis,
+                                    delta_g_kj_mol: Some(-45.0),
+                                    delta_g_dagger_kj_mol: Some(12.0),
+                                    kinetic: Some("instantaneous".to_string()),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Channel B2: Non-aromatic Carbocation + Anionic Nucleophile Capture ---
+            let donor_net_q_b2: i32 = donor_g.atoms.iter().map(|a| a.formal_charge as i32).sum();
+            let acc_net_q_b2: i32 = acceptor_g.atoms.iter().map(|a| a.formal_charge as i32).sum();
+            if donor_net_q_b2 < 0 && acc_net_q_b2 > 0 {
+                let carbocat_opt = acceptor_g.atoms.iter().find(|a| {
+                    a.atomic_num == 6
+                        && a.formal_charge == 1
+                        && !acc_arom.contains(&a.id)
+                        && bond_degree(acceptor_g, a.id) <= 3
+                        && acceptor_g.bonds.iter().filter(|b| b.from == a.id || b.to == a.id).map(|b| b.order).sum::<u8>() <= 3
+                });
+                let nu_opt = donor_g.atoms.iter().find(|a| {
+                    a.formal_charge < 0 && matches!(a.atomic_num, 6 | 7 | 8 | 9 | 16 | 17 | 35 | 53)
+                });
+                if let (Some(c_at), Some(nu_at)) = (carbocat_opt, nu_opt) {
+                    let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                    if let (Some(&nu_id), Some(&c_id)) = (map0.get(&nu_at.id), map1.get(&c_at.id)) {
+                        let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                        prod.bonds.push(BondEdge { id: next_bid, from: c_id, to: nu_id, order: 1, stereo: BondStereo::None });
+                        if let Some(ca) = prod.atoms.iter_mut().find(|a| a.id == c_id) {
+                            ca.formal_charge = ca.formal_charge.saturating_sub(1);
+                        }
+                        if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == nu_id) {
+                            na.formal_charge = na.formal_charge.saturating_add(1);
+                        }
+                        refresh_l1_overlays(&mut prod);
+                        let mut comps = split_connected_components(&prod);
+                        for c in &mut comps {
+                            refresh_l1_overlays(c);
+                        }
+                        if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                            let mut smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                            smis.sort();
+                            if seen_keys.insert(format!("ccap:{}", smis.join("+"))) {
+                                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                out.push(GraphRxnCandidate {
+                                    kind: "carbocation_capture".to_string(),
+                                    label: format!("碳正离子亲核捕获（{} + {}）", compute_summary(acceptor_g).formula, compute_summary(donor_g).formula),
+                                    reactant_indices: [i, j],
+                                    catalyst_indices: Vec::new(),
+                                    hazard_warning: None,
+                                    product_graph: prod,
+                                    product_graphs: comps,
+                                    product_formulas: formulas,
+                                    product_smiles: smis,
+                                    delta_g_kj_mol: Some(-85.0),
+                                    delta_g_dagger_kj_mol: Some(18.0),
+                                    kinetic: Some("instantaneous".to_string()),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
 }

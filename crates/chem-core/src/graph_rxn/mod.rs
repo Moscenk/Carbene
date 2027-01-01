@@ -117,23 +117,25 @@ pub(crate) struct PairCtx<'a> {
 }
 
 impl<'a> PairCtx<'a> {
+    pub(crate) fn cached_eht(&self, idx: usize) -> Option<crate::orbitals::EhtMoReport> {
+        {
+            let cache = self.eht_cache.borrow();
+            if let Some(Some(entry)) = cache.get(idx) {
+                return entry.clone();
+            }
+        }
+        let g = self.reactants.get(idx)?;
+        let solved = crate::orbitals::solve_eht_orbitals_screening(g).ok();
+        let mut cache = self.eht_cache.borrow_mut();
+        if let Some(slot) = cache.get_mut(idx) {
+            *slot = Some(solved.clone());
+        }
+        solved
+    }
+
     pub(crate) fn cached_fmo(&self) -> Option<crate::orbitals::BimolecularFmoReport> {
-        let get_or_solve = |idx: usize, g: &ChemGraph| -> Option<crate::orbitals::EhtMoReport> {
-            {
-                let cache = self.eht_cache.borrow();
-                if let Some(Some(entry)) = cache.get(idx) {
-                    return entry.clone();
-                }
-            }
-            let solved = crate::orbitals::solve_eht_orbitals(g).ok();
-            let mut cache = self.eht_cache.borrow_mut();
-            if let Some(slot) = cache.get_mut(idx) {
-                *slot = Some(solved.clone());
-            }
-            solved
-        };
-        let ra = get_or_solve(self.i, self.donor_g)?;
-        let rb = get_or_solve(self.j, self.acceptor_g)?;
+        let ra = self.cached_eht(self.i)?;
+        let rb = self.cached_eht(self.j)?;
         Some(crate::orbitals::analyze_bimolecular_fmo_from_reports(
             self.donor_g,
             self.acceptor_g,
@@ -207,6 +209,80 @@ pub fn generate_generic_graph_reactions_with_speciation(
                 delta_g_dagger_kj_mol: Some(88.0),
                 kinetic: Some("room_temp_feasible".to_string()),
             });
+        }
+        // Unimolecular tetrahedral oxyanion collapse: R-C([O-])(LG)-R' -> R-C(=O)-R' + LG-
+        for c_atom in &g.atoms {
+            if !matches!(c_atom.atomic_num, 6 | 16) {
+                continue;
+            }
+            let c_bonds: Vec<&crate::graph::BondEdge> = g
+                .bonds
+                .iter()
+                .filter(|b| b.from == c_atom.id || b.to == c_atom.id)
+                .collect();
+            if c_bonds.len() < 3 || c_bonds.iter().any(|b| b.order >= 2) {
+                continue;
+            }
+            let oxy_anion_bond = c_bonds.iter().find_map(|b| {
+                let o_id = if b.from == c_atom.id { b.to } else { b.from };
+                let oa = g.atoms.iter().find(|a| a.id == o_id)?;
+                if oa.atomic_num == 8 && oa.formal_charge == -1 && oa.implicit_h == 0 && bond_degree(g, o_id) == 1 {
+                    Some((b.id, o_id))
+                } else {
+                    None
+                }
+            });
+            let Some((ox_bid, ox_id)) = oxy_anion_bond else { continue; };
+            let lg_bond = c_bonds.iter().find_map(|b| {
+                let l_id = if b.from == c_atom.id { b.to } else { b.from };
+                if l_id == ox_id { return None; }
+                let la = g.atoms.iter().find(|a| a.id == l_id)?;
+                let is_hal = matches!(la.atomic_num, 17 | 35 | 53) && bond_degree(g, l_id) == 1;
+                let is_acyloxy_o = la.atomic_num == 8 && la.implicit_h == 0 && g.bonds.iter().any(|ob| {
+                    ob.id != b.id && (ob.from == l_id || ob.to == l_id) && {
+                        let next_id = if ob.from == l_id { ob.to } else { ob.from };
+                        g.atoms.iter().any(|na| na.id == next_id && matches!(na.atomic_num, 6 | 7))
+                            && g.bonds.iter().any(|nb| nb.order >= 2 && (nb.from == next_id || nb.to == next_id))
+                    }
+                });
+                if is_hal || is_acyloxy_o { Some((b.id, l_id)) } else { None }
+            });
+            let Some((lg_bid, lg_id)) = lg_bond else { continue; };
+            let mut prod = g.clone();
+            if let Some(ob) = prod.bonds.iter_mut().find(|b| b.id == ox_bid) {
+                ob.order = 2;
+            }
+            if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == ox_id) {
+                oa.formal_charge = 0;
+            }
+            prod.bonds.retain(|b| b.id != lg_bid);
+            if let Some(la) = prod.atoms.iter_mut().find(|a| a.id == lg_id) {
+                la.formal_charge = la.formal_charge.saturating_sub(1);
+            }
+            crate::descriptors::refresh_l1_overlays(&mut prod);
+            let mut comps = crate::fukui_enum::split_connected_components(&prod);
+            for comp in &mut comps {
+                crate::descriptors::refresh_l1_overlays(comp);
+            }
+            if check_element_and_charge_conservation(&[g], &comps) {
+                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                uni_out.push(GraphRxnCandidate {
+                    kind: "tetrahedral_collapse".to_string(),
+                    label: format!("四面体氧负离子塌缩消除（{} → {}）", compute_summary(g).formula, formulas.join(" + ")),
+                    reactant_indices: [0, 0],
+                    catalyst_indices: Vec::new(),
+                    hazard_warning: None,
+                    product_graph: prod,
+                    product_graphs: comps,
+                    product_formulas: formulas,
+                    product_smiles: smiles_list,
+                    delta_g_kj_mol: Some(-55.0),
+                    delta_g_dagger_kj_mol: Some(35.0),
+                    kinetic: Some("instantaneous".to_string()),
+                });
+                break;
+            }
         }
         return uni_out;
     }
