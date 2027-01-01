@@ -552,15 +552,21 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
     // 2) Strong hydride protic quench (skip hijacking when NaH acts as base promoter for multi-substrate organic synthesis with aqueous/acid workup)
     let strong_hyds: Vec<_> = profiles.iter().filter(|p| p.is_strong_hydride).collect();
     let has_peroxy_protic = protics.iter().any(|p| find_node(&p.id).map(|n| is_peroxyacid_graph(&n.graph)).unwrap_or(false));
-    let organic_large_count = nodes.iter().filter(|n| {
+    let is_non_acidic_org = |n: &ProfilerNodeInput| -> bool {
         let heavy = n.graph.atoms.iter().filter(|a| a.atomic_num > 1).count();
         let has_c = n.graph.atoms.iter().any(|a| a.atomic_num == 6);
-        heavy >= 4 && has_c
-    }).count();
+        let not_protic_acid = profiles
+            .iter()
+            .find(|p| p.id == n.id)
+            .and_then(|p| p.pka_acid)
+            .map(|pka| pka > 12.0)
+            .unwrap_or(true);
+        heavy >= 4 && has_c && not_protic_acid
+    };
+    let organic_large_count = nodes.iter().filter(|n| is_non_acidic_org(n)).count();
     let has_al_or_b = nodes.iter().any(|n| n.graph.atoms.iter().any(|a| matches!(a.atomic_num, 5 | 13)));
     let has_org_reducible_or_halide = nodes.iter().any(|n| {
-        let heavy = n.graph.atoms.iter().filter(|a| a.atomic_num > 1).count();
-        let has_c = n.graph.atoms.iter().any(|a| a.atomic_num == 6);
+        if !is_non_acidic_org(n) { return false; }
         let has_x = n.graph.atoms.iter().any(|a| matches!(a.atomic_num, 17 | 35 | 53));
         let o_cnt = n.graph.atoms.iter().filter(|a| a.atomic_num == 8).count();
         let n_cnt = n.graph.atoms.iter().filter(|a| a.atomic_num == 7).count();
@@ -570,7 +576,7 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
             let a2 = n.graph.atoms.iter().find(|a| a.id == b.to).map(|a| a.atomic_num).unwrap_or(0);
             (a1 == 6 && matches!(a2, 7 | 8)) || (a2 == 6 && matches!(a1, 7 | 8))
         });
-        heavy >= 4 && has_c && (has_x || o_cnt >= 3 || has_double_co_cn || has_triple || (has_al_or_b && (o_cnt >= 1 || n_cnt >= 1)))
+        has_x || o_cnt >= 3 || has_double_co_cn || has_triple || (has_al_or_b && (o_cnt >= 1 || n_cnt >= 1))
     });
     let has_alkali_counterion = nodes.iter().any(|n| n.graph.atoms.len() == 1 && matches!(n.graph.atoms[0].atomic_num, 3 | 11 | 19));
     let hyd_is_na_or_al_b = strong_hyds.iter().all(|p| p.is_ionic_salt || p.formula == "H" || p.formula == "H-" || p.formula.contains("Al") || p.formula.contains('B')) || has_al_or_b;

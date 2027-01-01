@@ -483,7 +483,7 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
     return invoke<AppUpdateInfo>('check_app_update');
   }
   const currentVersion =
-    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.5';
+    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.7.0';
   const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   });

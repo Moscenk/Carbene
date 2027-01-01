@@ -761,7 +761,7 @@ export interface WorkspaceState {
   favoriteEntries: FavoriteEntry[];
   favoriteSubstances: FavoriteSubstanceItem[];
   showEncyclopediaModal: boolean;
-  encyclopediaModalTab: 'encyclopedia' | 'atlas';
+  encyclopediaModalTab: 'encyclopedia' | 'atlas' | 'reaction_types';
   encyclopediaInitialQuery: string;
   encyclopediaAtlasId: string | null;
   showOcsrModal: boolean;
@@ -1182,7 +1182,7 @@ export interface WorkspaceState {
   importUserConfigJson: (rawJson: string) => { ok: boolean; message: string };
   setShowEncyclopediaModal: (open: boolean) => void;
   openEncyclopediaAtlasModal: (opts?: {
-    tab?: 'encyclopedia' | 'atlas';
+    tab?: 'encyclopedia' | 'atlas' | 'reaction_types';
     query?: string;
     atlasId?: string | null;
   }) => void;

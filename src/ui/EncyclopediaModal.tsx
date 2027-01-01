@@ -21,6 +21,7 @@ import {
 import { SubstanceFilterBar } from './SubstanceFilterBar';
 import { MoleculeSvg, computeViewBoxRenderScale } from '../editor2d/MoleculeSvg';
 import { MechanismVisualViewer } from '../canvas/MechanismVisualViewer';
+import { ReactionTypesViewer } from './ReactionTypesViewer';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
 import { parseV2000MolfileLocal } from '../kernel/dagAndExport';
 import { stripFormulaSuffixFromTitle } from '../kernel/physicalStateEngine';
@@ -55,6 +56,7 @@ function computePreviewViewBox(graph: ChemGraph): string {
 export const EncyclopediaModal: React.FC = () => {
   const uiLocale = useUiLocale();
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
+  const openEncyclopediaAtlasModal = useWorkspaceStore((s) => s.openEncyclopediaAtlasModal);
   const setShowQuickAddModal = useWorkspaceStore((s) => s.setShowQuickAddModal);
   const encyclopediaModalTab = useWorkspaceStore((s) => s.encyclopediaModalTab);
   const encyclopediaInitialQuery = useWorkspaceStore((s) => s.encyclopediaInitialQuery);
@@ -68,7 +70,7 @@ export const EncyclopediaModal: React.FC = () => {
     [doc.nodes, activeNodeId]
   );
 
-  const [modeTab, setModeTab] = useState<'encyclopedia' | 'atlas'>(encyclopediaModalTab || 'encyclopedia');
+  const [modeTab, setModeTab] = useState<'encyclopedia' | 'atlas' | 'reaction_types'>(encyclopediaModalTab || 'encyclopedia');
   const { query, setQuery, inputProps: searchInputProps } = useImeSearchQuery(encyclopediaInitialQuery || '');
 
   useEffect(() => {
@@ -320,6 +322,15 @@ export const EncyclopediaModal: React.FC = () => {
               >
                 机理图谱 (50 + 189)
               </button>
+              <button
+                type="button"
+                onClick={() => setModeTab('reaction_types')}
+                className={`px-2.5 py-0.5 text-[11px] ${
+                  modeTab === 'reaction_types' ? 'cb-seg-active' : 'cb-seg-item'
+                }`}
+              >
+                反应类型表
+              </button>
             </div>
             {modeTab === 'encyclopedia' && (
               <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
@@ -388,6 +399,13 @@ export const EncyclopediaModal: React.FC = () => {
             embedded
             initialAtlasId={encyclopediaAtlasId}
             onClose={() => setShowEncyclopediaModal(false)}
+          />
+        ) : modeTab === 'reaction_types' ? (
+          <ReactionTypesViewer
+            initialQuery={encyclopediaInitialQuery}
+            onOpenAtlas={(atlasId) => {
+              openEncyclopediaAtlasModal({ tab: 'atlas', atlasId });
+            }}
           />
         ) : (
         <>

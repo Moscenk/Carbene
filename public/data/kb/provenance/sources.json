@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0.0",
+  "project_license": "AGPL-3.0-or-later",
+  "sources": [
+    {
+      "id": "rxn-insight",
+      "name": "Rxn-INSIGHT",
+      "role": "primary_taxonomy_and_smirks_backbone",
+      "license": "MIT",
+      "agpl_compatible": true,
+      "url": "https://github.com/mrodobbe/Rxn-INSIGHT",
+      "reference": "Dobbelaere et al., J. Cheminform. 16, 40 (2024), PMC10980627",
+      "notes_zh": "提供 10+1 Ugi BE/R 矩阵反应大类短路分类架构、527 条 SMIRKS 反应模板与反应条件解耦设计。"
+    },
+    {
+      "id": "reaction-classifier-2026",
+      "name": "ReactionClassifier (agentic-reaction-naming)",
+      "role": "topological_priority_ordering",
+      "license": "MIT",
+      "agpl_compatible": true,
+      "url": "https://github.com/schwallergroup/agentic-reaction-naming",
+      "reference": "arXiv:2607.01061v3 (2026)",
+      "notes_zh": "通过假阳性有向图 Tarjan SCC + Kahn 拓扑排序确定 SMIRKS 匹配优先级（order_priority），显著降低通配模板误匹配。"
+    },
+    {
+      "id": "rxno",
+      "name": "RXNO (Name Reaction Ontology)",
+      "role": "ontology_identifiers",
+      "license": "CC-BY-4.0",
+      "agpl_compatible": true,
+      "url": "https://github.com/rsc-ontology/rxno",
+      "reference": "Royal Society of Chemistry RXNO Ontology",
+      "notes_zh": "提供标准人名反应本体编号（RXNO:xxxxxxx），用于跨库唯一标识与语义检索。"
+    },
+    {
+      "id": "rdchiral",
+      "name": "RDChiral",
+      "role": "stereochemistry_policy",
+      "license": "MIT",
+      "agpl_compatible": true,
+      "url": "https://github.com/connorcoley/rdchiral",
+      "reference": "Coley et al., J. Chem. Inf. Model. 59, 2529 (2019)",
+      "notes_zh": "提供手性中心保持/翻转与双键 E/Z 立体化学策略（stereo_policy）建模规范。"
+    },
+    {
+      "id": "rmg-database",
+      "name": "RMG-database",
+      "role": "radical_and_gas_phase_families",
+      "license": "MIT",
+      "agpl_compatible": true,
+      "url": "https://github.com/ReactionMechanismGenerator/RMG-database",
+      "reference": "Liu et al., J. Chem. Inf. Model. 61, 2686 (2021)",
+      "notes_zh": "补充自由基链式反应、热裂解、加氢脱氢等气相/自由基反应家族。"
+    },
+    {
+      "id": "retrorules",
+      "name": "RetroRules v3.1.0",
+      "role": "radius_stratified_templates",
+      "license": "CC-BY-4.0",
+      "agpl_compatible": true,
+      "url": "https://retrorules.org/download",
+      "reference": "Duigou et al., Nucleic Acids Res. 47, D1229 (2019)",
+      "notes_zh": "用于生物催化与多半径模板（R=2/4/6）分级扩展参考。"
+    },
+    {
+      "id": "phreeqc-reaktoro",
+      "name": "PHREEQC / Reaktoro / NIST-JANAF",
+      "role": "inorganic_gem_and_nernst_boundary",
+      "license": "Public-Domain / LGPL-2.1+",
+      "agpl_compatible": true,
+      "url": "https://reaktoro.org",
+      "reference": "USGS PHREEQC & Leal et al. Reaktoro",
+      "notes_zh": "无机水相、酸碱、沉淀、配位与氧化还原反应统一收敛至热力学 GEM + Nernst 求解，不采用单分子硬编码。"
+    }
+  ]
+}

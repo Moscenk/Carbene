@@ -9,6 +9,7 @@ export type ToolboxGroupId = 'reference' | 'reaction' | 'physical_quantum' | 'st
 export type ToolboxToolId =
   | 'periodic'
   | 'encyclopedia'
+  | 'reaction_types'
   | 'ocsr'
   | 'retro'
   | 'adcr'
@@ -63,6 +64,7 @@ export const TOOLBOX_GROUPS: ToolboxGroupSpec[] = [
     tools: [
       { id: 'periodic', label: '元素周期表', labelEn: 'Periodic Table', shortDesc: '118 元素 · 4 电负性 · 放入画布/核素', shortDescEn: '118 elements · 4 electronegativity scales · nuclides', icon: 'Grid3X3', accentClass: 'text-sky-400', canvasLinked: true },
       { id: 'encyclopedia', label: '百科图谱', labelEn: 'Encyclopedia & Atlas', shortDesc: '56.7 万物质百科 + 50 套弯箭头机理图谱', shortDescEn: '567k offline compounds + 50 mechanism atlases', icon: 'BookOpen', accentClass: 'text-sky-400', canvasLinked: true },
+      { id: 'reaction_types', label: '反应类型表', labelEn: 'Reaction Types KB', shortDesc: 'Rxn-INSIGHT 10+1 · SMIRKS · RXNO · 量子验算', shortDescEn: 'Rxn-INSIGHT 10+1 · SMIRKS · RXNO · quantum checks', icon: 'GitBranch', accentClass: 'text-sky-400', canvasLinked: false },
       { id: 'ocsr', label: '图片识图 (OCSR)', labelEn: 'Image OCSR', shortDesc: 'Smart-PNG · 免费 DECIMER · 视觉 AI', shortDescEn: 'Smart-PNG · DECIMER · Vision AI recognition', icon: 'Camera', accentClass: 'text-violet-400', canvasLinked: false },
     ],
   },

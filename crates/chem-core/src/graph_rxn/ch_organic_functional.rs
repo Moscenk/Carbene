@@ -525,21 +525,26 @@ fn run_saponification_acylation_alkylation(ctx: &PairCtx<'_>, out: &mut Vec<Grap
             Some((c.id, oh_id))
         });
         if let (Some((c_id, oh_id)), Some((nu_id, 7))) = (cooh_site, pick_protic_nu(don, false)) {
-            let has_coupling_reagent = ctx.reactants.iter().enumerate().any(|(k, rg)| {
-                k != ctx.i && k != ctx.j && rg.atoms.iter().any(|a| {
-                    a.atomic_num == 6 && neighbor_ids(rg, a.id).iter().filter(|&&(_, nb, ord)| ord == 2 && atom_by(rg, nb).map(|n| n.atomic_num == 7).unwrap_or(false)).count() == 2
-                })
+            let is_hetero_bonded_n = neighbor_ids(don, nu_id).iter().any(|&(_, nb, _)| {
+                atom_by(don, nb).map(|a| matches!(a.atomic_num, 7 | 8 | 16)).unwrap_or(false)
             });
-            let (mut prod, m0, m1) = merge_pair_with_maps(don, acc);
-            if let (Some(&pn), Some(&pc), Some(&poh)) = (m0.get(&nu_id), m1.get(&c_id), m1.get(&oh_id)) {
-                prod.bonds.retain(|b| !((b.from == pc && b.to == poh) || (b.to == pc && b.from == poh)));
-                let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
-                prod.bonds.push(BondEdge { id: next_bid, from: pn, to: pc, order: 1, stereo: BondStereo::None });
-                if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == pn) { na.implicit_h = na.implicit_h.saturating_sub(1); }
-                if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == poh) { oa.implicit_h = oa.implicit_h.saturating_add(1); }
-                let dg = if has_coupling_reagent { -58.0 } else { -44.0 };
-                let lbl = format!("羧酸-胺酰胺缩合（{} + {} → 酰胺 + H₂O）", compute_summary(acc).formula, compute_summary(don).formula);
-                emit_if_conserved(ctx, seen_keys, out, "amide_cond", "acyl_substitution", lbl, find_base_catalyst(ctx), None, prod, Vec::new(), dg, "substitution");
+            if !is_hetero_bonded_n {
+                let has_coupling_reagent = ctx.reactants.iter().enumerate().any(|(k, rg)| {
+                    k != ctx.i && k != ctx.j && rg.atoms.iter().any(|a| {
+                        a.atomic_num == 6 && neighbor_ids(rg, a.id).iter().filter(|&&(_, nb, ord)| ord == 2 && atom_by(rg, nb).map(|n| n.atomic_num == 7).unwrap_or(false)).count() == 2
+                    })
+                });
+                let (mut prod, m0, m1) = merge_pair_with_maps(don, acc);
+                if let (Some(&pn), Some(&pc), Some(&poh)) = (m0.get(&nu_id), m1.get(&c_id), m1.get(&oh_id)) {
+                    prod.bonds.retain(|b| !((b.from == pc && b.to == poh) || (b.to == pc && b.from == poh)));
+                    let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                    prod.bonds.push(BondEdge { id: next_bid, from: pn, to: pc, order: 1, stereo: BondStereo::None });
+                    if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == pn) { na.implicit_h = na.implicit_h.saturating_sub(1); }
+                    if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == poh) { oa.implicit_h = oa.implicit_h.saturating_add(1); }
+                    let dg = if has_coupling_reagent { -58.0 } else { -44.0 };
+                    let lbl = format!("羧酸-胺酰胺缩合（{} + {} → 酰胺 + H₂O）", compute_summary(acc).formula, compute_summary(don).formula);
+                    emit_if_conserved(ctx, seen_keys, out, "amide_cond", "acyl_substitution", lbl, find_base_catalyst(ctx), None, prod, Vec::new(), dg, "substitution");
+                }
             }
         }
         // 6b-3) Reagent-stripped Fischer Esterification: R-COOH + R'-OH -> R-COOR' + H2O
@@ -555,8 +560,10 @@ fn run_saponification_acylation_alkylation(ctx: &PairCtx<'_>, out: &mut Vec<Grap
                     prod.bonds.push(BondEdge { id: next_bid, from: pn, to: pc, order: 1, stereo: BondStereo::None });
                     if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == pn) { na.implicit_h = na.implicit_h.saturating_sub(1); }
                     if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == poh) { oa.implicit_h = oa.implicit_h.saturating_add(1); }
+                    let has_acid_cat = !ctx.strong_acid_indices.is_empty();
+                    let dg = if has_acid_cat { -36.0 } else { -26.0 };
                     let lbl = format!("Fischer 酯化缩合（{} + {} → 酯 + H₂O）", compute_summary(acc).formula, compute_summary(don).formula);
-                    emit_if_conserved(ctx, seen_keys, out, "fischer_est", "fischer_esterification", lbl, Vec::new(), None, prod, Vec::new(), -24.0, "substitution");
+                    emit_if_conserved(ctx, seen_keys, out, "fischer_est", "fischer_esterification", lbl, Vec::new(), None, prod, Vec::new(), dg, "substitution");
                 }
             }
         }
@@ -662,9 +669,21 @@ fn run_saponification_acylation_alkylation(ctx: &PairCtx<'_>, out: &mut Vec<Grap
 fn run_oxidation_and_deprotection(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys: &mut HashSet<String>) {
     let don = ctx.donor_g;
     let acc = ctx.acceptor_g;
-    // 7a) Alcohol oxidation (1°/2° sp3 C(H)-OH -> C=O) with MnO2 / SeO2 / CrO3 / NaOCl / DMP-like I(V)/I(III)
+    // 7a) Alcohol oxidation (1°/2° sp3 C(H)-OH -> C=O) with MnO2 / SeO2 / CrO3 / NaOCl / DMP-like I(V)/I(III), or Cu/Ag-catalyzed O2 oxidation (Δ)
     let ox_f = compute_summary(acc).formula;
-    let is_ox = matches!(ox_f.as_str(), "MnO2" | "O2Mn" | "O2Se" | "SeO2" | "CrO3" | "ClO" | "ClHO" | "ClNaO")
+    let cu_ag_cat_idx = if ctx.acc_prof.is_dioxygen && ctx.temp_k >= 420.0 {
+        ctx.reactants.iter().enumerate().find_map(|(k, rg)| {
+            if k != ctx.i && k != ctx.j && rg.atoms.len() == 1 && matches!(rg.atoms[0].atomic_num, 29 | 47) {
+                Some(k)
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+    let is_ox = cu_ag_cat_idx.is_some()
+        || matches!(ox_f.as_str(), "MnO2" | "O2Mn" | "O2Se" | "SeO2" | "CrO3" | "ClO" | "ClHO" | "ClNaO")
         || acc.atoms.iter().any(|a| a.atomic_num == 53 && neighbor_ids(acc, a.id).iter().filter(|&&(_, o, _)| atom_by(acc, o).map(|x| x.atomic_num == 8).unwrap_or(false)).count() >= 3);
     if is_ox && !has_non_spectator_metal(don) {
         let alc_site = don.atoms.iter().find_map(|a| {
@@ -692,7 +711,7 @@ fn run_oxidation_and_deprotection(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandi
                     kind: "alcohol_oxidation".to_string(),
                     label: format!("醇氧化（{} → {}）", compute_summary(don).formula, formulas[0]),
                     reactant_indices: [ctx.i, ctx.j],
-                    catalyst_indices: Vec::new(),
+                    catalyst_indices: cu_ag_cat_idx.into_iter().collect(),
                     hazard_warning: None,
                     product_graph: prod.clone(),
                     product_graphs: vec![prod, h2o],
@@ -1409,7 +1428,15 @@ fn run_wave5_general_organic(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>
                     });
                 }
             }
-        } else if !(don.atoms.len() <= 4 && ctx.reactants.iter().enumerate().any(|(k, rg)| k != ctx.i && k != ctx.j && rg.atoms.len() >= 6 && rg.atoms.iter().any(|a| a.atomic_num == 6))) {
+        } else if !(don.atoms.len() <= 4 && ctx.reactants.iter().enumerate().any(|(k, rg)| k != ctx.i && k != ctx.j && rg.atoms.len() >= 6 && rg.atoms.iter().any(|a| a.atomic_num == 6)))
+            && !(ctx.temp_k < 420.0 && ctx.reactants.iter().enumerate().any(|(k, rg)| {
+                k != ctx.i && k != ctx.j && rg.atoms.iter().any(|ca| {
+                    ca.atomic_num == 6
+                        && neighbor_ids(rg, ca.id).iter().any(|&(_, o1, ord)| ord == 2 && atom_by(rg, o1).map(|a| a.atomic_num == 8).unwrap_or(false))
+                        && neighbor_ids(rg, ca.id).iter().any(|&(_, o2, ord)| ord == 1 && atom_by(rg, o2).map(|a| a.atomic_num == 8 && a.implicit_h == 1).unwrap_or(false))
+                })
+            }))
+        {
           if let Some((c_oh, oh_id, c_beta)) = don.atoms.iter().find_map(|ca| {
             // 6b) Alcohol acid-catalyzed dehydration: R-CH(OH)-CH(R') -> alkene + H2O
             if ca.atomic_num != 6 || ctx.donor_arom.contains(&ca.id) || neighbor_ids(don, ca.id).iter().any(|&(_, _, ord)| ord >= 2) { return None; }

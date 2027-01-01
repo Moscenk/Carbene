@@ -12,9 +12,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rustSrcDir = path.join(root, 'crates', 'chem-core', 'src');
 const tsKernelDir = path.join(root, 'src', 'kernel');
 
-// 当前棘轮上限（2026-12-30 v1.6.3：五大 TS 反应内核全部下沉纯 Rust，零 3,000+ 行 TS 迁移债）
+// 当前棘轮上限（2027-01-01 v1.7.0：新增 ReactionTypesViewer 声明式反应类型表查询面板）
 const TS_KERNEL_LINE_CEILING = 38000;
-const TSX_TOTAL_LINE_CEILING = 55600;
+const TSX_TOTAL_LINE_CEILING = 56200;
 
 let errors = 0;
 let warnings = 0;

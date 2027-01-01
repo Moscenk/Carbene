@@ -63,6 +63,7 @@ pub mod taxonomy;
 pub mod thermo_group;
 pub mod topology;
 pub mod reactivity;
+pub mod reaction_types_kb;
 pub mod reference_db;
 pub mod workstation;
 

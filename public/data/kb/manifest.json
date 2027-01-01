@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.7.0",
+  "kb_id": "carbene-unified-kb",
+  "updated_at": "2027-01-01",
+  "license": "AGPL-3.0-or-later (code); per-dataset open licenses in provenance/sources.json",
+  "domains": {
+    "substances": {
+      "description_zh": "离线化学物质目录（精选 10k+ 与 55w SQLite 扩展库及 PubChem 补全）",
+      "files": [
+        { "path": "substances_extended.json", "role": "tier0_curated_catalog" },
+        { "path": "pubchem-audit.json", "role": "pubchem_audit_metadata" }
+      ]
+    },
+    "thermochemistry": {
+      "description_zh": "热力学与吉布斯自由能最小化（GEM）物种参数及水相数据",
+      "files": [
+        { "path": "thermo_gem.json", "role": "gem_species_thermo" },
+        { "path": "thermo_aq.json", "role": "aqueous_speciation_thermo" },
+        { "path": "thermo_supplement.json", "role": "supplemental_thermo" }
+      ]
+    },
+    "electrochemistry_and_solubility": {
+      "description_zh": "标准电极电势半反应表、沉淀溶解度规则与催化体系参数（位于 src/data/ 编译内嵌）",
+      "files": [
+        { "path": "../../../src/data/redox_half_reactions.json", "role": "standard_electrode_potentials" },
+        { "path": "../../../src/data/ionic_solubility_rules.json", "role": "ksp_solubility_rules" },
+        { "path": "../../../src/data/catalysts.json", "role": "catalyst_descriptors" }
+      ]
+    },
+    "reactions": {
+      "description_zh": "以 Rxn-INSIGHT 10+1 Ugi BE/R 矩阵为主干的声明式反应类型表（融合 RXNO / ReactionClassifier / RDChiral / RMG）",
+      "files": [
+        { "path": "reactions/reaction_types.json", "role": "declarative_reaction_type_table", "primary": true },
+        { "path": "reactions_extended.json", "role": "legacy_reaction_examples" },
+        { "path": "templates_extended.json", "role": "structural_templates" }
+      ]
+    },
+    "provenance": {
+      "description_zh": "开源数据来源与 AGPL-3.0 许可证兼容审计台账",
+      "files": [
+        { "path": "provenance/sources.json", "role": "license_and_provenance_registry" }
+      ]
+    }
+  }
+}

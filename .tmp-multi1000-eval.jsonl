@@ -1,0 +1,999 @@
+{"source":"USPTO_50K.csv","lineNo":18529,"rxnClass":"","rxnSmiles":"CCn1c(Oc2cccc(N3CCN(C(C)=O)CC3)c2)nnc1[C@@H](C)N.O=S(=O)(Cl)c1ccc(Cl)c(Cl)c1>>CCn1c(Oc2cccc(N3CCN(C(C)=O)CC3)c2)nnc1[C@@H](C)NS(=O)(=O)c1ccc(Cl)c(Cl)c1"}
+{"source":"USPTO_50K.csv","lineNo":16524,"rxnClass":"","rxnSmiles":"COc1cc(-c2ccncc2)ccc1C(=O)O.NC1CCc2ccccc21>>COc1cc(-c2ccncc2)ccc1C(=O)NC1CCc2ccccc21"}
+{"source":"USPTO_50K.csv","lineNo":39002,"rxnClass":"","rxnSmiles":"N[C@H]1CC[C@H](N)CC1.Nc1ncc(-c2cc(F)ncc2Cl)nc1NCC1CCOCC1>>Nc1ncc(-c2cc(N[C@@H]3CC[C@@H](N)CC3)ncc2Cl)nc1NCC1CCOCC1"}
+{"source":"USPTO_50K.csv","lineNo":47103,"rxnClass":"","rxnSmiles":"O=Cc1ccc(-c2ccccc2)c(F)c1>>OCc1ccc(-c2ccccc2)c(F)c1"}
+{"source":"USPTO_50K.csv","lineNo":41042,"rxnClass":"","rxnSmiles":"Nc1nc(-n2nc(Sc3ccccc3F)c3ncccc32)nc(N)c1[N+](=O)[O-]>>Nc1nc(-n2nc(Sc3ccccc3F)c3ncccc32)nc(N)c1N"}
+{"source":"USPTO_50K.csv","lineNo":40643,"rxnClass":"","rxnSmiles":"COc1ccc(F)c(F)c1C(=O)c1cnc(NC2CCN(S(C)(=O)=O)CC2O)nc1N>>COc1ccc(F)c(F)c1C(=O)c1cnc(NC2CCN(S(C)(=O)=O)CC2=O)nc1N"}
+{"source":"USPTO_50K.csv","lineNo":1365,"rxnClass":"","rxnSmiles":"Fc1ccc(I)cc1.O=c1cc(N2CCOCC2)nc2n1CC[C@@H](C(F)(F)F)N2>>O=c1cc(N2CCOCC2)nc2n1CC[C@@H](C(F)(F)F)N2c1ccc(F)cc1"}
+{"source":"USPTO_50K.csv","lineNo":3569,"rxnClass":"","rxnSmiles":"NC(=O)C(N)Cc1ccccc1.O=C(O)c1cc2cc(Cl)ccc2nc1Cl>>NC(=O)C(Cc1ccccc1)Nc1nc2ccc(Cl)cc2cc1C(=O)O"}
+{"source":"USPTO_50K.csv","lineNo":46805,"rxnClass":"","rxnSmiles":"CCC(C)(C)Cc1c[nH]cn1.CN(C)S(=O)(=O)Cl>>CCC(C)(C)Cc1cn(S(=O)(=O)N(C)C)cn1"}
+{"source":"USPTO_50K.csv","lineNo":44573,"rxnClass":"","rxnSmiles":"CCO.O=[N+]([O-])c1cc(C(F)(F)F)c(Cl)c([N+](=O)[O-])c1Nc1ncc(C(F)(F)F)cc1Cl>>CCOc1c(C(F)(F)F)cc([N+](=O)[O-])c(Nc2ncc(C(F)(F)F)cc2Cl)c1[N+](=O)[O-]"}
+{"source":"USPTO_50K.csv","lineNo":45187,"rxnClass":"","rxnSmiles":"CCc1nnc(-c2cc(C(=O)O)c(C)cc2C2CC(F)(F)C2)[nH]1.N#Cc1ccc(C2CCNCC2)cc1>>CCc1nnc(-c2cc(C(=O)N3CCC(c4ccc(C#N)cc4)CC3)c(C)cc2C2CC(F)(F)C2)[nH]1"}
+{"source":"USPTO_50K.csv","lineNo":39376,"rxnClass":"","rxnSmiles":"CNC.CSc1nc(Cl)cc(Cl)n1>>CSc1nc(Cl)cc(N(C)C)n1"}
+{"source":"USPTO_50K.csv","lineNo":10388,"rxnClass":"","rxnSmiles":"CC(C)C[C@H](NC(=O)c1cc2ccccc2s1)C(=O)NCC1CCCNC1.N#Cc1ccccc1S(=O)(=O)Cl>>CC(C)C[C@H](NC(=O)c1cc2ccccc2s1)C(=O)NC[C@@H]1CCCN(S(=O)(=O)c2ccccc2C#N)C1"}
+{"source":"USPTO_50K.csv","lineNo":26157,"rxnClass":"","rxnSmiles":"Cc1c[nH]cn1.N#Cc1cc(F)cc(C(F)(F)F)c1>>Cc1cn(-c2cc(C#N)cc(C(F)(F)F)c2)cn1"}
+{"source":"USPTO_50K.csv","lineNo":45349,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)NC(C(CO[Si](C)(C)C(C)(C)C)O[Si](C)(C)C(C)(C)C)[C@H](F)c1ccccc1>>CC(C)(C)OC(=O)NC(C(CO)O[Si](C)(C)C(C)(C)C)[C@H](F)c1ccccc1"}
+{"source":"USPTO_50K.csv","lineNo":24379,"rxnClass":"","rxnSmiles":"O=[N+]([O-])c1ccc(Cl)c([N+](=O)[O-])c1.OCCO>>O=[N+]([O-])c1ccc(OCCO)c([N+](=O)[O-])c1"}
+{"source":"USPTO_50K.csv","lineNo":42645,"rxnClass":"","rxnSmiles":"CCN1CCNCC1.C[C@@H](Nc1ncnc2[nH]c(-c3ccc(C(=O)O)cc3)cc12)c1ccccc1>>CCN1CCN(C(=O)c2ccc(-c3cc4c(N[C@H](C)c5ccccc5)ncnc4[nH]3)cc2)CC1"}
+{"source":"USPTO_50K.csv","lineNo":19275,"rxnClass":"","rxnSmiles":"C=CCCC[Mg+].N#Cc1ccc([C@@H]2CC[C@@H](CI)CC2)cc1>>C=CCCCC[C@@H]1CC[C@@H](c2ccc(C#N)cc2)CC1"}
+{"source":"USPTO_50K.csv","lineNo":5939,"rxnClass":"","rxnSmiles":"CCOC(=O)c1cccc(O)c1.Cc1cccc(B(O)O)c1>>CCOC(=O)c1cccc(Oc2cccc(C)c2)c1"}
+{"source":"USPTO_50K.csv","lineNo":29513,"rxnClass":"","rxnSmiles":"O=C(Cl)OCc1ccccc1.O=C(O)C1CNC1>>O=C(O)C1CN(C(=O)OCc2ccccc2)C1"}
+{"source":"USPTO_50K.csv","lineNo":14804,"rxnClass":"","rxnSmiles":"COc1cc(C(=O)O)c(Cl)cc1[N+](=O)[O-].Nc1ccccc1>>COc1cc(C(=O)Nc2ccccc2)c(Cl)cc1[N+](=O)[O-]"}
+{"source":"USPTO_50K.csv","lineNo":42783,"rxnClass":"","rxnSmiles":"CI.O=c1cnc2c(Oc3cc(-c4ccc(C(F)(F)F)cc4)ncn3)cccc2[nH]1>>Cn1c(=O)cnc2c(Oc3cc(-c4ccc(C(F)(F)F)cc4)ncn3)cccc21"}
+{"source":"USPTO_50K.csv","lineNo":39972,"rxnClass":"","rxnSmiles":"CN(C(=O)OC(C)(C)C)c1cc(Oc2ccc(Oc3ccccc3)cc2)ccc1[N+](=O)[O-]>>CN(C(=O)OC(C)(C)C)c1cc(Oc2ccc(Oc3ccccc3)cc2)ccc1N"}
+{"source":"USPTO_50K.csv","lineNo":11234,"rxnClass":"","rxnSmiles":"O=C(c1ccc(-c2ccccc2)o1)N1CCN(c2cccc(C(F)(F)F)c2)CC1>>FC(F)(F)c1cccc(N2CCN(Cc3ccc(-c4ccccc4)o3)CC2)c1"}
+{"source":"USPTO_50K.csv","lineNo":3458,"rxnClass":"","rxnSmiles":"CO.O=C(O)C1Oc2ccccc2C2(CC2)c2ccccc2O1>>COC(=O)C1Oc2ccccc2C2(CC2)c2ccccc2O1"}
+{"source":"USPTO_50K.csv","lineNo":44010,"rxnClass":"","rxnSmiles":"CC(C)S(=O)(=O)c1cc(OCc2ccccc2)c2[nH]nc(Nc3nccs3)c2c1>>CC(C)S(=O)(=O)c1cc(O)c2[nH]nc(Nc3nccs3)c2c1"}
+{"source":"USPTO_50K.csv","lineNo":43389,"rxnClass":"","rxnSmiles":"CC(=O)c1ccc(N)cc1.O=Cc1c(O)ccc2c1CCCO2>>CC(=O)c1ccc(NCc2c(O)ccc3c2CCCO3)cc1"}
+{"source":"USPTO_50K.csv","lineNo":11165,"rxnClass":"","rxnSmiles":"CCNCCO.O=S1(=O)C(CCCBr)Oc2ccccc2N1c1ccccc1>>CCN(CCO)CCCC1Oc2ccccc2N(c2ccccc2)S1(=O)=O"}
+{"source":"USPTO_50K.csv","lineNo":22088,"rxnClass":"","rxnSmiles":"COc1ccc(C(CN(C)C)C2(O)CCCCC2)cc1>>CN(C)CC(c1ccc(O)cc1)C1(O)CCCCC1"}
+{"source":"USPTO_50K.csv","lineNo":32282,"rxnClass":"","rxnSmiles":"COC(=O)c1ccc(S)cc1.Fc1ccc(C(Cl)Cn2ccnc2)cc1>>COC(=O)c1ccc(SC(Cn2ccnc2)c2ccc(F)cc2)cc1"}
+{"source":"USPTO_50K.csv","lineNo":14164,"rxnClass":"","rxnSmiles":"Nc1ccc(Cl)c(S(N)(=O)=O)c1O.O=C=NC12CC3CC(CC(C3)C1)C2>>NS(=O)(=O)c1c(Cl)ccc(NC(=O)NC23CC4CC(CC(C4)C2)C3)c1O"}
+{"source":"USPTO_50K.csv","lineNo":36567,"rxnClass":"","rxnSmiles":"Cn1cc(-c2ccc(N3CCC(=O)CC3)nn2)cn1.Fc1ccc2c(c1)CCN2>>Cn1cc(-c2ccc(N3CCC(N4CCc5cc(F)ccc54)CC3)nn2)cn1"}
+{"source":"USPTO_50K.csv","lineNo":17416,"rxnClass":"","rxnSmiles":"Cc1ccc2c(c1)c(N1CCNCC1)c(C#N)c(=O)n2C.O=C(Cl)c1cccs1>>Cc1ccc2c(c1)c(N1CCN(C(=O)c3cccs3)CC1)c(C#N)c(=O)n2C"}
+{"source":"USPTO_50K.csv","lineNo":18733,"rxnClass":"","rxnSmiles":"O=C(O)Cc1cc(OCc2ccccc2)ccc1C(=O)O>>O=C1Cc2cc(OCc3ccccc3)ccc2C(=O)O1"}
+{"source":"USPTO_50K.csv","lineNo":36653,"rxnClass":"","rxnSmiles":"CCO.O=C(Cl)c1ccc(C(=O)Cl)cc1>>CCOC(=O)c1ccc(C(=O)Cl)cc1"}
+{"source":"USPTO_50K.csv","lineNo":31659,"rxnClass":"","rxnSmiles":"O=S(CCCNCCO)CCCC(F)(F)C(F)(F)F.Oc1cccc(C2=C(CCCCCCBr)c3ccc(O)cc3CCC2)c1>>O=S(CCCN(CCO)CCCCCCC1=C(c2cccc(O)c2)CCCc2cc(O)ccc21)CCCC(F)(F)C(F)(F)F"}
+{"source":"USPTO_50K.csv","lineNo":29628,"rxnClass":"","rxnSmiles":"CCCc1nc(Cl)c2cc(OC)c(OC)cc2n1.Cc1ccc2c(c1)c(=O)n(C1CCNCC1)c(=O)n2C>>CCCc1nc(N2CCC(n3c(=O)c4cc(C)ccc4n(C)c3=O)CC2)c2cc(OC)c(OC)cc2n1"}
+{"source":"USPTO_50K.csv","lineNo":31887,"rxnClass":"","rxnSmiles":"CCC#CCO.Fc1c(Cl)ncnc1Cl>>CCC#CCOc1ncnc(Cl)c1F"}
+{"source":"USPTO_50K.csv","lineNo":39154,"rxnClass":"","rxnSmiles":"COC(=O)Cl.NCCc1ccccc1>>COC(=O)NCCc1ccccc1"}
+{"source":"USPTO_50K.csv","lineNo":16849,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCC(O)CC1.O=C(CCl)N1CCCC1>>CC(C)(C)OC(=O)N1CCC(OCC(=O)N2CCCC2)CC1"}
+{"source":"USPTO_50K.csv","lineNo":25155,"rxnClass":"","rxnSmiles":"O=C(NCc1ccc(Cl)cc1Cl)c1ccc(F)nc1.Oc1ccc(F)cc1>>O=C(NCc1ccc(Cl)cc1Cl)c1ccc(Oc2ccc(F)cc2)nc1"}
+{"source":"USPTO_50K.csv","lineNo":36476,"rxnClass":"","rxnSmiles":"COc1cc(C(F)(F)F)ccc1-c1ncnc2cc(S(=O)(=O)Cl)ccc12.Nc1nccs1>>COc1cc(C(F)(F)F)ccc1-c1ncnc2cc(S(=O)(=O)Nc3nccs3)ccc12"}
+{"source":"USPTO_50K.csv","lineNo":37408,"rxnClass":"","rxnSmiles":"CCc1nc(C)ccc1C(=O)OC>>CCc1nc(C)ccc1CO"}
+{"source":"USPTO_50K.csv","lineNo":31985,"rxnClass":"","rxnSmiles":"O=C(c1ccccc1)c1ccc2nccnc2c1>>OC(c1ccccc1)c1ccc2nccnc2c1"}
+{"source":"USPTO_50K.csv","lineNo":13923,"rxnClass":"","rxnSmiles":"Clc1cc(NC2CCOCC2)c2[nH]c(C3=N[C@H](CCN4CCNCC4)CS3)cc2c1.O=C(O)Cn1cnnn1>>O=C(Cn1cnnn1)N1CCN(CC[C@@H]2CSC(c3cc4cc(Cl)cc(NC5CCOCC5)c4[nH]3)=N2)CC1"}
+{"source":"USPTO_50K.csv","lineNo":40759,"rxnClass":"","rxnSmiles":"CN=S(=O)(c1ccc(-c2noc(-c3cc(C)[nH]n3)n2)cc1)C(F)(F)F.ClCc1ccnc(N2CCN(C3CC3)CC2)c1>>CN=S(=O)(c1ccc(-c2noc(-c3cc(C)n(Cc4ccnc(N5CCN(C6CC6)CC5)c4)n3)n2)cc1)C(F)(F)F"}
+{"source":"USPTO_50K.csv","lineNo":40979,"rxnClass":"","rxnSmiles":"CC1CCNCC1.Fc1cc(F)c(-c2c(Cl)nc3ncncc3c2Cl)c(F)c1>>CC1CCN(c2nc3ncncc3c(Cl)c2-c2c(F)cc(F)cc2F)CC1"}
+{"source":"USPTO_50K.csv","lineNo":48094,"rxnClass":"","rxnSmiles":"CCOC(=O)Cc1c[nH]nc1-c1ccccc1.Cc1oc(-c2ccccc2)nc1CCOc1ccc(CCl)cn1>>CCOC(=O)Cc1cn(Cc2ccc(OCCc3nc(-c4ccccc4)oc3C)nc2)nc1-c1ccccc1"}
+{"source":"USPTO_50K.csv","lineNo":29535,"rxnClass":"","rxnSmiles":"CI.Cc1cc2c(=O)[nH]c(Cn3cc(CO)c(C(F)(F)F)n3)nc2s1>>Cc1cc2c(=O)n(C)c(Cn3cc(CO)c(C(F)(F)F)n3)nc2s1"}
+{"source":"USPTO_50K.csv","lineNo":46008,"rxnClass":"","rxnSmiles":"CC[Mg+].CON(C)C(=O)c1ccc(O)nc1>>CCC(=O)c1ccc(O)nc1"}
+{"source":"USPTO_50K.csv","lineNo":18592,"rxnClass":"","rxnSmiles":"CCCC(C(=O)OC)c1c(C)nc(-c2ccccc2)nc1-c1ccc2c(c1)CCCO2>>CCCC(C(=O)O)c1c(C)nc(-c2ccccc2)nc1-c1ccc2c(c1)CCCO2"}
+{"source":"USPTO_50K.csv","lineNo":34351,"rxnClass":"","rxnSmiles":"CC(=O)c1cnc2ccc(Cl)nc2c1Cl.CN(C)C[C@@H]1CC[C@@H](N)CC1>>CC(=O)c1cnc2ccc(Cl)nc2c1N[C@@H]1CC[C@@H](CN(C)C)CC1"}
+{"source":"USPTO_50K.csv","lineNo":24356,"rxnClass":"","rxnSmiles":"Cn1nnc(N(Cc2cc(C(F)(F)F)cc(C(F)(F)F)c2)Cc2cc(C(F)(F)F)ccc2Br)n1.[C-]#N>>Cn1nnc(N(Cc2cc(C(F)(F)F)cc(C(F)(F)F)c2)Cc2cc(C(F)(F)F)ccc2C#N)n1"}
+{"source":"USPTO_50K.csv","lineNo":5121,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCNCC1.Clc1cccc(Cc2cnc3c(Cl)cccc3c2)c1>>CC(C)(C)OC(=O)N1CCN(c2cccc3cc(Cc4cccc(Cl)c4)cnc23)CC1"}
+{"source":"USPTO_50K.csv","lineNo":25182,"rxnClass":"","rxnSmiles":"CCOC(=O)CCN.O=Cc1cccs1>>CCOC(=O)CCNCc1cccs1"}
+{"source":"USPTO_50K.csv","lineNo":7654,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCC(CCc2noc3c(COS(C)(=O)=O)c(OCc4ccc(C#N)cc4)ccc23)CC1.CNC>>CN(C)Cc1c(OCc2ccc(C#N)cc2)ccc2c(CCC3CCN(C(=O)OC(C)(C)C)CC3)noc12"}
+{"source":"USPTO_50K.csv","lineNo":44062,"rxnClass":"","rxnSmiles":"Brc1ccccn1.CC(C)(C)OC(=O)N1CCC(=Cc2cccc(O)c2)CC1>>CC(C)(C)OC(=O)N1CCC(=Cc2cccc(Oc3ccccn3)c2)CC1"}
+{"source":"USPTO_50K.csv","lineNo":28222,"rxnClass":"","rxnSmiles":"COC(=O)Cc1ccc(Cc2cc(-c3cccc(Cl)c3)nc(C(F)(F)F)c2)cc1>>OCCc1ccc(Cc2cc(-c3cccc(Cl)c3)nc(C(F)(F)F)c2)cc1"}
+{"source":"USPTO_50K.csv","lineNo":19922,"rxnClass":"","rxnSmiles":"CCBr.COC(=O)C(C)NS(=O)(=O)c1ccccc1[N+](=O)[O-]>>CCN(C(C)C(=O)OC)S(=O)(=O)c1ccccc1[N+](=O)[O-]"}
+{"source":"USPTO_50K.csv","lineNo":20767,"rxnClass":"","rxnSmiles":"O=C(Cl)c1ccccc1.O=S(=O)(c1cccc2cnccc12)N1CCNCC1>>O=C(c1ccccc1)N1CCN(S(=O)(=O)c2cccc3cnccc23)CC1"}
+{"source":"USPTO_50K.csv","lineNo":5290,"rxnClass":"","rxnSmiles":"O=C1NC(=O)c2ccccc21.OC1CCC(c2cc(F)c(Br)cc2F)C1>>O=C1c2ccccc2C(=O)N1C1CCC(c2cc(F)c(Br)cc2F)C1"}
+{"source":"USPTO_50K.csv","lineNo":42840,"rxnClass":"","rxnSmiles":"C1CNCCN1.Cc1cc([N+](=O)[O-])ccc1F>>Cc1cc([N+](=O)[O-])ccc1N1CCNCC1"}
+{"source":"USPTO_50K.csv","lineNo":3211,"rxnClass":"","rxnSmiles":"COC(=O)Cl.NC(=O)NCC(N)C(=O)O>>COC(=O)N[C@@H](CNC(N)=O)C(=O)O"}
+{"source":"USPTO_50K.csv","lineNo":29109,"rxnClass":"","rxnSmiles":"CCOC(=O)CNC.COc1ccc(N(CC(=O)O)C(=O)c2ccc(Cl)cc2)cc1>>CCOC(=O)CN(C)C(=O)CN(C(=O)c1ccc(Cl)cc1)c1ccc(OC)cc1"}
+{"source":"USPTO_50K.csv","lineNo":24039,"rxnClass":"","rxnSmiles":"O=CC1CC1.O=S(=O)(NCC1(c2ccc(I)cc2)CCNCC1)c1ccc(F)c(Cl)c1>>O=S(=O)(NCC1(c2ccc(I)cc2)CCN(CC2CC2)CC1)c1ccc(F)c(Cl)c1"}
+{"source":"USPTO_50K.csv","lineNo":48803,"rxnClass":"","rxnSmiles":"Cc1cc(NS(=O)(=O)c2ccc(Br)cc2)on1.OB(O)c1ccc2c(c1)OCO2>>Cc1cc(NS(=O)(=O)c2ccc(-c3ccc4c(c3)OCO4)cc2)on1"}
+{"source":"USPTO_50K.csv","lineNo":33995,"rxnClass":"","rxnSmiles":"CCc1cc2c(N3CCN(C(=O)c4ccc(-c5ccccc5)cc4)CC3)nc(N)nc2s1.COC(=O)CCC(=O)Cl>>CCc1cc2c(N3CCN(C(=O)c4ccc(-c5ccccc5)cc4)CC3)nc(NC(=O)CCC(=O)OC)nc2s1"}
+{"source":"USPTO_50K.csv","lineNo":17597,"rxnClass":"","rxnSmiles":"CSc1cc(O)ccc1[N+](=O)[O-]>>CSc1cc(O)ccc1N"}
+{"source":"USPTO_50K.csv","lineNo":33842,"rxnClass":"","rxnSmiles":"N[C@H]1CCCN(Cc2ccccc2)C1.O=C(Nc1ccncc1)c1cnc2c(Nc3ccccn3)cc(Cl)nn12>>O=C(Nc1ccncc1)c1cnc2c(Nc3ccccn3)cc(N[C@H]3CCCN(Cc4ccccc4)C3)nn12"}
+{"source":"USPTO_50K.csv","lineNo":3794,"rxnClass":"","rxnSmiles":"CCCCCS(N)(=O)=O.O=C=Nc1ccc(Cl)cc1>>CCCCCS(=O)(=O)NC(=O)Nc1ccc(Cl)cc1"}
+{"source":"USPTO_50K.csv","lineNo":14231,"rxnClass":"","rxnSmiles":"C#CCN1CCC(=O)N(C)c2cnc(Cl)nc21.COc1cc(C(=O)NC2CCN(C)CC2)ccc1N>>C#CCN1CCC(=O)N(C)c2cnc(Nc3ccc(C(=O)NC4CCN(C)CC4)cc3OC)nc21"}
+{"source":"USPTO_50K.csv","lineNo":11927,"rxnClass":"","rxnSmiles":"CCCC[Sn](CCCC)(CCCC)c1cccs1.CCOP(=O)(OCC)c1ccsc1I>>CCOP(=O)(OCC)c1ccsc1-c1cccs1"}
+{"source":"USPTO_50K.csv","lineNo":37951,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)NC(CN)Cc1ccccc1.O=C(Cl)C1CCN(c2ccncc2)CC1>>CC(C)(C)OC(=O)NC(CNC(=O)C1CCN(c2ccncc2)CC1)Cc1ccccc1"}
+{"source":"USPTO_50K.csv","lineNo":7520,"rxnClass":"","rxnSmiles":"COC(=O)c1sc(-c2ccc(OC)cc2)cc1N>>COc1ccc(-c2cc(N)c(C(=O)O)s2)cc1"}
+{"source":"USPTO_50K.csv","lineNo":39707,"rxnClass":"","rxnSmiles":"O=[N+]([O-])c1ccccc1S(=O)(=O)N1CC=CC1>>Nc1ccccc1S(=O)(=O)N1CC=CC1"}
+{"source":"USPTO_50K.csv","lineNo":39034,"rxnClass":"","rxnSmiles":"CCCC(C)COc1ccc([C@H](CO)NC(=O)OC(C)(C)C)cc1>>CCCC(C)COc1ccc([C@@H](N)CO)cc1"}
+{"source":"USPTO_50K.csv","lineNo":18377,"rxnClass":"","rxnSmiles":"CCCN(CCC)Cc1nc(CN2C(=O)c3ccccc3C2=O)no1>>CCCN(CCC)Cc1nc(CN)no1"}
+{"source":"USPTO_50K.csv","lineNo":16660,"rxnClass":"","rxnSmiles":"Cn1c(C(=O)O)cc2ccccc21.NC1N=C(c2ccccc2F)c2ccccc2NC1=O>>Cn1c(C(=O)NC2N=C(c3ccccc3F)c3ccccc3NC2=O)cc2ccccc21"}
+{"source":"USPTO_50K.csv","lineNo":23257,"rxnClass":"","rxnSmiles":"CC(C)=O.FC(F)(F)c1ccc(-c2n[nH]c(C3CCNCC3)c2-c2ccncc2)cc1>>CC(C)N1CCC(c2[nH]nc(-c3ccc(C(F)(F)F)cc3)c2-c2ccncc2)CC1"}
+{"source":"USPTO_50K.csv","lineNo":4009,"rxnClass":"","rxnSmiles":"COCCO.NC(CC(=O)O)c1ccccc1>>COCCOC(=O)CC(N)c1ccccc1"}
+{"source":"USPTO_50K.csv","lineNo":39755,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)NC1CN(Cc2cccc(F)c2F)CCN(CC(F)(F)F)C1=O>>NC1CN(Cc2cccc(F)c2F)CCN(CC(F)(F)F)C1=O"}
+{"source":"USPTO_50K.csv","lineNo":47395,"rxnClass":"","rxnSmiles":"CCSc1nc(=O)n(C(C)(C)C)c(=O)[nH]1.Clc1ccc(CBr)cc1>>CCSc1nc(=O)n(C(C)(C)C)c(=O)n1Cc1ccc(Cl)cc1"}
+{"source":"USPTO_50K.csv","lineNo":42297,"rxnClass":"","rxnSmiles":"CNC(=O)c1cccc(N)c1.Cc1ccccc1C(=O)c1c[nH]c2ncnc(Cl)c12>>CNC(=O)c1cccc(Nc2ncnc3[nH]cc(C(=O)c4ccccc4C)c23)c1"}
+{"source":"USPTO_50K.csv","lineNo":49041,"rxnClass":"","rxnSmiles":"CCCCC/C=C\\C/C=C\\C/C=C\\CCCCC(=O)O>>CCCCC/C=C\\C/C=C\\C/C=C\\CCCCCO"}
+{"source":"USPTO_50K.csv","lineNo":6557,"rxnClass":"","rxnSmiles":"C=C(C)CCl.Oc1ccc(OCc2ccccc2)cc1>>C=C(C)COc1ccc(OCc2ccccc2)cc1"}
+{"source":"USPTO_50K.csv","lineNo":25480,"rxnClass":"","rxnSmiles":"NC(=O)c1cc(F)cc2cn(-c3ccc(Br)cc3)nc12.OB(O)c1cccnc1>>NC(=O)c1cc(F)cc2cn(-c3ccc(-c4cccnc4)cc3)nc12"}
+{"source":"USPTO_50K.csv","lineNo":8941,"rxnClass":"","rxnSmiles":"CC(=O)NC[C@H]1CN(c2ccc(N3CCC(=O)CC3)c(F)c2)C(=O)O1.Nc1cccc([N+](=O)[O-])c1.[C-]#N>>CC(=O)NC[C@H]1CN(c2ccc(N3CCC(C#N)(Nc4cccc([N+](=O)[O-])c4)CC3)c(F)c2)C(=O)O1"}
+{"source":"USPTO_50K.csv","lineNo":2835,"rxnClass":"","rxnSmiles":"COC(=O)c1ccc(NC(=O)c2ccccc2C)nc1>>Cc1ccccc1C(=O)Nc1ccc(C(=O)O)cn1"}
+{"source":"USPTO_50K.csv","lineNo":14800,"rxnClass":"","rxnSmiles":"CCOC(=O)C(=CC(C)(C)C)C(=O)OCC>>CCOC(=O)C(CC(C)(C)C)C(=O)OCC"}
+{"source":"USPTO_50K.csv","lineNo":22455,"rxnClass":"","rxnSmiles":"C[Si](C)(C)CCOCn1ccnc1CN1C(=O)c2ccccc2C1=O>>C[Si](C)(C)CCOCn1ccnc1CN"}
+{"source":"USPTO_50K.csv","lineNo":48252,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)c1ccc(N2S(=O)(=O)c3ccccc3S2(=O)=O)cc1>>O=C(O)c1ccc(N2S(=O)(=O)c3ccccc3S2(=O)=O)cc1"}
+{"source":"USPTO_50K.csv","lineNo":38999,"rxnClass":"","rxnSmiles":"C#Cc1ccc(C(=O)N[C@@H](CCC(=O)OCC)C(=O)OCC)cc1.CC(C)(C)C(=O)Nc1nc(O)c2cc(Br)cnc2n1>>CCOC(=O)CC[C@H](NC(=O)c1ccc(C#Cc2cnc3nc(NC(=O)C(C)(C)C)nc(O)c3c2)cc1)C(=O)OCC"}
+{"source":"USPTO_50K.csv","lineNo":38864,"rxnClass":"","rxnSmiles":"COC(=O)CN1C(=O)CC1SCc1ccccc1>>O=C(O)CN1C(=O)CC1SCc1ccccc1"}
+{"source":"USPTO_50K.csv","lineNo":40310,"rxnClass":"","rxnSmiles":"C#CCCCO.COC(=O)[C@H](Cc1ccc(OS(=O)(=O)C(F)(F)F)cc1)NC(=O)c1c(Cl)cccc1Cl>>COC(=O)[C@H](Cc1ccc(C#CCCCO)cc1)NC(=O)c1c(Cl)cccc1Cl"}
+{"source":"USPTO_50K.csv","lineNo":30669,"rxnClass":"","rxnSmiles":"CC1(C)OB(c2ccc3c(c2)NC(=O)CO3)OC1(C)C.Cc1nc(N2N=C(Cl)C[C@@H]2C2CCCC2)ccc1C#N>>Cc1nc(N2N=C(c3ccc4c(c3)NC(=O)CO4)C[C@@H]2C2CCCC2)ccc1C#N"}
+{"source":"USPTO_50K.csv","lineNo":37153,"rxnClass":"","rxnSmiles":"C1=COCCC1.O=C1C[C@H]2[C@H](C[C@@H](O)[C@@H]2COCc2ccccc2)O1>>O=C1C[C@H]2[C@H](C[C@@H](OC3CCCCO3)[C@@H]2COCc2ccccc2)O1"}
+{"source":"USPTO_50K.csv","lineNo":738,"rxnClass":"","rxnSmiles":"CCCCCCCc1ccccc1.N#Cc1ccc(C(=O)Cl)cc1>>CCCCCCCc1ccc(C(=O)c2ccc(C#N)cc2)cc1"}
+{"source":"USPTO_50K.csv","lineNo":31571,"rxnClass":"","rxnSmiles":"COC(=O)c1cc(C2CCCN2C(=O)OC(C)(C)C)sc1C>>COC(=O)c1cc(C2CCCN2)sc1C"}
+{"source":"USPTO_50K.csv","lineNo":10624,"rxnClass":"","rxnSmiles":"NCCCNc1ccc2c(NC(=O)CC34CC5CC(CC(C5)C3)C4)cccc2n1.O=Cc1ccccn1>>O=C(CC12CC3CC(CC(C3)C1)C2)Nc1cccc2nc(NCCCNCc3ccccn3)ccc12"}
+{"source":"USPTO_50K.csv","lineNo":19240,"rxnClass":"","rxnSmiles":"COc1cc(F)ccc1[N+](=O)[O-].OCCN1CCCC1>>COc1cc(OCCN2CCCC2)ccc1[N+](=O)[O-]"}
+{"source":"USPTO_MIT.csv","lineNo":15545,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCN(c2cc(N)ncn2)CC1.O=S1(=O)CC(Cl)C1.CCCCO.CCN(CC)CC>>CC(C)(C)OC(=O)N1CCN(C2CS(=O)(=O)C2)CC1"}
+{"source":"USPTO_MIT.csv","lineNo":72690,"rxnClass":"","rxnSmiles":"CCCc1nc(-n2c(C)ccc2C)c(C=CC(=O)OC)n1Cc1ccc(-c2ccccc2-c2nnn[nH]2)cc1.C1CCOC1.C[Si](C)(C)[O-].[K+]>>CCCc1nc(-n2c(C)ccc2C)c(C=CC(=O)O)n1Cc1ccc(-c2ccccc2-c2nnn[nH]2)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":17793,"rxnClass":"","rxnSmiles":"CON(C)C(=O)c1cn(Cc2cccc(Br)n2)c2ccccc2c1=O.Fc1cc([Mg+])ccc1Cl.C1CCOC1.[Br-]>>O=C(c1ccc(Cl)c(F)c1)c1cn(Cc2cccc(Br)n2)c2ccccc2c1=O"}
+{"source":"USPTO_MIT.csv","lineNo":1306,"rxnClass":"","rxnSmiles":"COc1ccc2ncc(C(=O)O)c(O)c2c1.CCCCC.c1ccc(Oc2ccccc2)cc1>>COc1ccc2nccc(O)c2c1"}
+{"source":"USPTO_MIT.csv","lineNo":97664,"rxnClass":"","rxnSmiles":"COc1cc(Br)cc(C)c1N.CC(=O)O.CCOC(C)=O.Cl.O.O=N[O-]>>COc1cc(C)cc(Br)c1"}
+{"source":"USPTO_MIT.csv","lineNo":17858,"rxnClass":"","rxnSmiles":"CC(C)Br.Clc1cc(Cl)c2[nH]cnc2n1.CS(C)=O.O=C([O-])[O-].[K+].[K+]>>CC(C)n1cnc2c(Cl)cc(Cl)nc21"}
+{"source":"USPTO_MIT.csv","lineNo":8294,"rxnClass":"","rxnSmiles":"COC(=O)c1ccc(O)c(OC)c1.ClCCBr.CC#N.O=C([O-])[O-].[K+].[K+]>>COC(=O)c1ccc(OCCCl)c(OC)c1"}
+{"source":"USPTO_MIT.csv","lineNo":13301,"rxnClass":"","rxnSmiles":"COC(=O)c1nc2ccc(C=O)cc2cc1C.O=P([O-])(O)O.CC(C)(C)O.CC=C(C)C.Cl.O>>COC(=O)c1nc2ccc(C(=O)O)cc2cc1C"}
+{"source":"USPTO_MIT.csv","lineNo":62870,"rxnClass":"","rxnSmiles":"Cc1cc(Cl)c(C)c([N+](=O)[O-])c1.Oc1ccc(Cl)c2ccccc12.CS(C)=O.O=C([O-])[O-].[K+].[K+]>>Cc1cc([N+](=O)[O-])c(C)c(Cl)c1Oc1ccc(Cl)c2ccccc12"}
+{"source":"USPTO_MIT.csv","lineNo":70171,"rxnClass":"","rxnSmiles":"CNC(=O)C1(NC)CN(C(=O)OC(C)(C)C)C1.COc1cc2ncnc(Nc3cccc(Cl)c3F)c2cc1CCl.CCN(C(C)C)C(C)C.CN(C)C=O>>CNC(=O)C1(N(C)Cc2cc3c(Nc4cccc(Cl)c4F)ncnc3cc2OC)CN(C(=O)OC(C)(C)C)C1"}
+{"source":"USPTO_MIT.csv","lineNo":44083,"rxnClass":"","rxnSmiles":"CCC(=O)N1Cc2cn[nH]c2-c2cc([N+](=O)[O-])ccc21.CO>>CCC(=O)N1Cc2cn[nH]c2-c2cc(N)ccc21"}
+{"source":"USPTO_MIT.csv","lineNo":26693,"rxnClass":"","rxnSmiles":"O=[N+]([O-])c1csc(S(=O)(=O)N2CCN(c3ccc(C(O)(C(F)(F)F)C(F)(F)F)cc3)CC2)c1.CCO.ClCCl.O=C[O-].[NH4+]>>Nc1csc(S(=O)(=O)N2CCN(c3ccc(C(O)(C(F)(F)F)C(F)(F)F)cc3)CC2)c1"}
+{"source":"USPTO_MIT.csv","lineNo":68173,"rxnClass":"","rxnSmiles":"BrCc1ccccc1-c1ccccc1.O=C1NC(=O)c2ccccc21.CN(C)C=O.O.[K]>>O=C1c2ccccc2C(=O)N1Cc1ccccc1-c1ccccc1"}
+{"source":"USPTO_MIT.csv","lineNo":21054,"rxnClass":"","rxnSmiles":"CCOC=O.NCCCCCC(=O)O.CN(C)C=O>>O=CCCCCCC(=O)O"}
+{"source":"USPTO_MIT.csv","lineNo":25867,"rxnClass":"","rxnSmiles":"CCCCC(=O)Nc1ccccc1C(=O)OC.O=[N+]([O-])O.CC(=O)OC(C)=O.O=S(=O)(O)O>>CCCCC(=O)Nc1c(C(=O)OC)cccc1[N+](=O)[O-]"}
+{"source":"USPTO_MIT.csv","lineNo":27641,"rxnClass":"","rxnSmiles":"O=C(Cl)c1cccc([N+](=O)[O-])c1.OC(c1ccc(CN2CCNCC2)cc1)(C(F)(F)F)C(F)(F)F.CCN(CC)CC.ClCCl>>O=C(c1cccc([N+](=O)[O-])c1)N1CCN(Cc2ccc(C(O)(C(F)(F)F)C(F)(F)F)cc2)CC1"}
+{"source":"USPTO_MIT.csv","lineNo":51563,"rxnClass":"","rxnSmiles":"Cc1ccccc1.O=[N+]([O-])O>>Cc1ccccc1[N+](=O)[O-]"}
+{"source":"USPTO_MIT.csv","lineNo":83687,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)n1cccc1-c1ccc2c(c1)C(C)(c1ccco1)OCC(=O)N2.O=C=NS(=O)(=O)Cl>>CC(C)(C)OC(=O)n1c(C#N)ccc1-c1ccc2c(c1)C(C)(c1ccco1)OCC(=O)N2"}
+{"source":"USPTO_MIT.csv","lineNo":64857,"rxnClass":"","rxnSmiles":"COC(=O)C(CCCO[Si](C)(C)C(C)(C)C)Oc1ncnc2c1cnn2-c1ncccc1Cl.Nc1ccc(Cl)cn1.C[Al](C)C.Cc1ccccc1>>CC(C)(C)[Si](C)(C)OCCCC(Oc1ncnc2c1cnn2-c1ncccc1Cl)C(=O)Nc1ccc(Cl)cn1"}
+{"source":"USPTO_MIT.csv","lineNo":24152,"rxnClass":"","rxnSmiles":"CCc1nc(N)nc(N)c1O.CS(=O)(=O)OCCCOc1ccnc2ccccc12.CN(C)C=O.ClCCl.O.[Li+]>>CCc1nc(N)nc(N)c1OCCCOc1ccnc2ccccc12"}
+{"source":"USPTO_MIT.csv","lineNo":74752,"rxnClass":"","rxnSmiles":"CC(C)(C)C(=O)CN1C(=O)C(N)CN(C2CCCCC2)c2ccccc21.O=C(Cl)Oc1ccccc1.CCOC(C)=O.O=C(O)C(=O)O.O=C([O-])[O-].[K+]>>CC(C)(C)C(=O)CN1C(=O)C(NC(=O)Oc2ccccc2)CN(C2CCCCC2)c2ccccc21"}
+{"source":"USPTO_MIT.csv","lineNo":4676,"rxnClass":"","rxnSmiles":"CN(C)c1ccc(C(=O)O)cc1.NCC(=O)NC1CCN(Cc2ccc(Cl)cc2)C1.CCN(CC)CC.CCN=C=NCCCN(C)C.ClC(Cl)Cl.On1nnc2ccccc21>>CN(C)c1ccc(C(=O)NCC(=O)NC2CCN(Cc3ccc(Cl)cc3)C2)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":55683,"rxnClass":"","rxnSmiles":"COC(=O)c1cc(C)nn1-c1ncc(Cl)cc1Cl.C1CCOC1.O.[Na+].[OH-]>>Cc1cc(C(=O)O)n(-c2ncc(Cl)cc2Cl)n1"}
+{"source":"USPTO_MIT.csv","lineNo":8959,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCC(C(=O)O)CC1.C[Si](C)(C)C=[N+]=[N-].CC(=O)O.CO.c1ccccc1>>COC(=O)C1CCN(C(=O)OC(C)(C)C)CC1"}
+{"source":"USPTO_MIT.csv","lineNo":82093,"rxnClass":"","rxnSmiles":"COc1cc2c(-c3cc4cccnc4n3S(=O)(=O)c3ccc(C)cc3)cn(CCO)c2cc1OC.CO.[K+].[OH-]>>COc1cc2c(-c3cc4cccnc4[nH]3)cn(CCO)c2cc1OC"}
+{"source":"USPTO_MIT.csv","lineNo":40402,"rxnClass":"","rxnSmiles":"COCN(c1cc(C)cnc1Br)S(=O)(=O)c1ccc(Cl)c(C(F)(F)F)c1.O=Cc1cc([N+](=O)[O-])ccc1Cl.C1CCOC1.CC(C)[Mg+].[Cl-]>>COCN(c1cc(C)cnc1C(O)c1cc([N+](=O)[O-])ccc1Cl)S(=O)(=O)c1ccc(Cl)c(C(F)(F)F)c1"}
+{"source":"USPTO_MIT.csv","lineNo":85130,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)Nc1ccc(CCl)cc1.CCOC(=O)c1sc(N2CCNC2=O)cc1C.CC(C)(C)[Si](C)(C)OCCBr>>CCOC(=O)c1sc(N2CCN(Cc3ccc(NC(=O)OC(C)(C)C)cc3)C2=O)cc1C"}
+{"source":"USPTO_MIT.csv","lineNo":82649,"rxnClass":"","rxnSmiles":"BrCCCBr.O=C(c1ccc(O)cc1)c1oc2ccccc2c1-c1ccccc1>>O=C(c1ccc(OCCCBr)cc1)c1oc2ccccc2c1-c1ccccc1"}
+{"source":"USPTO_MIT.csv","lineNo":95156,"rxnClass":"","rxnSmiles":"CCOCCCl.OCCCO.C1CCOC1.CCN(C(C)C)C(C)C>>CCOCOCCCO"}
+{"source":"USPTO_MIT.csv","lineNo":27166,"rxnClass":"","rxnSmiles":"COCCCn1c(=O)oc2ccc(-c3ccc(CC(NC(=O)C4(NC(=O)OC(C)(C)C)CCOCC4)C(N)=O)cc3)cc21.ClCCl>>COCCCn1c(=O)oc2ccc(-c3ccc(CC(C#N)NC(=O)C4(NC(=O)OC(C)(C)C)CCOCC4)cc3)cc21"}
+{"source":"USPTO_MIT.csv","lineNo":16845,"rxnClass":"","rxnSmiles":"OC1(c2ccc(Br)cc2)CCCC1.Brc1ccc(C2CCC2)cc1.CC[SiH](CC)CC>>Brc1ccc(C2CCCC2)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":92710,"rxnClass":"","rxnSmiles":"CC(C)(C)c1cccc(N)c1.O=C(Cl)Oc1ccccc1.C1CCOC1.CCOC(C)=O.CN(C)c1ccccn1.O=C([O-])[O-]>>CC(C)(C)c1cccc(NC(=O)Oc2ccccc2)c1"}
+{"source":"USPTO_MIT.csv","lineNo":32474,"rxnClass":"","rxnSmiles":"BrC1CCCC1.Clc1nc(NC2CCCCC2)c2[nH]cnc2n1.CN(C)C=O.O=C([O-])[O-].[K+].[K+]>>Clc1nc(NC2CCCCC2)c2ncn(C3CCCC3)c2n1"}
+{"source":"USPTO_MIT.csv","lineNo":12631,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCC(c2n[nH]c3c(C(N)=O)cc(Br)cc23)CC1.CC1(C)OB(c2cn[nH]c2)OC1(C)C.C1COCCO1.O.O=C([O-])[O-].[Cs+]>>CC(C)(C)OC(=O)N1CCC(c2n[nH]c3c(C(N)=O)cc(-c4cn[nH]c4)cc23)CC1"}
+{"source":"USPTO_MIT.csv","lineNo":60330,"rxnClass":"","rxnSmiles":"Cc1cc(C)c2c(c1C)OC(C)(COS(C)(=O)=O)C2.c1ccc(C(NC2CCNCC2)c2ccccc2)cc1.CC(=O)N(C)C.O.O=C([O-])[O-].[K+]>>Cc1cc(C)c2c(c1C)OC(C)(CN1CCC(NC(c3ccccc3)c3ccccc3)CC1)C2"}
+{"source":"USPTO_MIT.csv","lineNo":37825,"rxnClass":"","rxnSmiles":"COC(=O)c1cccc([N+](=O)[O-])c1SCc1ccccc1.CC(=O)O.O.[Fe]>>COC(=O)c1cccc(N)c1SCc1ccccc1"}
+{"source":"USPTO_MIT.csv","lineNo":59996,"rxnClass":"","rxnSmiles":"Nc1c(Br)cc(F)cc1C(=O)O.B.C1CCOC1>>Nc1c(Br)cc(F)cc1CO"}
+{"source":"USPTO_MIT.csv","lineNo":1920,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCC(Oc2ccc(N)cc2)CC1.N#Cc1cccc(OCCBr)c1.CN(C)C=O.O=C([O-])[O-].[I-].[K+]>>CC(C)(C)OC(=O)N1CCC(Oc2ccc(NCCOc3cccc(C#N)c3)cc2)CC1"}
+{"source":"USPTO_MIT.csv","lineNo":53133,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCC(n2nc(I)c3c(N)ncnc32)CC1.CC1(C)OB(c2ccc(Nc3noc4ccccc34)cc2)OC1(C)C.COCCOC.O.O=C([O-])[O-].[Na+]>>CC(C)(C)OC(=O)N1CCC(n2nc(-c3ccc(Nc4noc5ccccc45)cc3)c3c(N)ncnc32)CC1"}
+{"source":"USPTO_MIT.csv","lineNo":5813,"rxnClass":"","rxnSmiles":"CCCC[Sn](CCCC)(CCCC)c1ncccc1F.CSc1nncc(-c2ccc(F)c(-c3ncccc3F)c2)n1>>Fc1ccc(-c2cnnc(-c3ncccc3F)n2)cc1-c1ncccc1F"}
+{"source":"USPTO_MIT.csv","lineNo":44453,"rxnClass":"","rxnSmiles":"CCOC(=O)C(=NO)C1(CCl)OCCO1.O=C([O-])[O-].CC(C)=O.COS(=O)(=O)OC.[K+].[K+]>>CCOC(=O)C(=NOC)C1(CCl)OCCO1"}
+{"source":"USPTO_MIT.csv","lineNo":33781,"rxnClass":"","rxnSmiles":"C=CCOC(=O)N1CC(SC(C)=O)CC1C(=O)O.C=CCOC(=O)NCc1ncc2scc(CNC)n12.CCN(CC)CC>>C=CCOC(=O)NCc1ncc2scc(CN(C)C(=O)C3CC(SC(C)=O)CN3C(=O)OCC=C)n12"}
+{"source":"USPTO_MIT.csv","lineNo":40142,"rxnClass":"","rxnSmiles":"COc1c([N+](=O)[O-])ccc(C=O)c1O.BrB(Br)Br.ClCCl.O>>O=Cc1ccc([N+](=O)[O-])c(O)c1O"}
+{"source":"USPTO_MIT.csv","lineNo":62594,"rxnClass":"","rxnSmiles":"CNC.O=C1CCc2cccc(Br)c2C1.CC#N.CC(=O)[O-].Cl.[BH3-]C#N>>CN(C)C1CCc2cccc(Br)c2C1"}
+{"source":"USPTO_MIT.csv","lineNo":91289,"rxnClass":"","rxnSmiles":"Cc1cc(-c2ccc(C(F)(F)F)cc2)cc(-c2cccc(B(O)O)c2)n1.NS(=O)(=O)c1cc(Br)c(F)cc1F>>Cc1cc(-c2ccc(C(F)(F)F)cc2)cc(-c2cccc(-c3cc(S(N)(=O)=O)c(F)cc3F)c2)n1"}
+{"source":"USPTO_MIT.csv","lineNo":86364,"rxnClass":"","rxnSmiles":"C=CCC(CC(=O)O)NC(=O)NCc1ccccc1.CCOC(CN(Cc1ccccc1)C(=O)C(N)Cc1ccc(OC(C)(C)C)cc1)OCC.CCN(C(C)C)C(C)C.CCN=C=NCCCN(C)C.CCOC(C)=O.ClCCl>>C=CCC(CC(=O)NC(Cc1ccc(OC(C)(C)C)cc1)C(=O)N(Cc1ccccc1)CC(OCC)OCC)NC(=O)NCc1ccccc1"}
+{"source":"USPTO_MIT.csv","lineNo":37458,"rxnClass":"","rxnSmiles":"COc1ccc(C2OCCO2)cc1Br.O=C1Nc2ccc(Cl)cc2C1=O>>COc1ccc(C2OCCO2)cc1C1(O)C(=O)Nc2ccc(Cl)cc21"}
+{"source":"USPTO_MIT.csv","lineNo":48559,"rxnClass":"","rxnSmiles":"CC(C)c1cc(C#N)cc2nc(-c3ccc(C(=O)NCC4CCN(C(=O)OC(C)(C)C)C4)cc3)oc12.ClCCl.O=C(O)C(F)(F)F>>CC(C)c1cc(C#N)cc2nc(-c3ccc(C(=O)NCC4CCNC4)cc3)oc12"}
+{"source":"USPTO_MIT.csv","lineNo":69417,"rxnClass":"","rxnSmiles":"C1COCCN1.N#Cc1ccc(F)cc1.O>>N#Cc1ccc(N2CCOCC2)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":31290,"rxnClass":"","rxnSmiles":"CCCCCCCCCCCCCCCCOC(C)C1CO1.Cc1ccc(S(=O)(=O)O)cc1.CC(=O)O>>CCCCCCCCCCCCCCCCOC(C)C(O)CO"}
+{"source":"USPTO_MIT.csv","lineNo":13656,"rxnClass":"","rxnSmiles":"N#CC(O)C(Cc1ccccc1)N(Cc1ccccc1)Cc1ccccc1.CCOC(C)=O.CCOCC.[Al+3].[H-].[H-]>>NCC(O)C(Cc1ccccc1)N(Cc1ccccc1)Cc1ccccc1"}
+{"source":"USPTO_MIT.csv","lineNo":58076,"rxnClass":"","rxnSmiles":"CCOC(=O)CNCC(=O)OCC.O=C(Cl)c1cc([N+](=O)[O-])cc([N+](=O)[O-])c1.CCN(CC)CC.ClCCl>>CCOC(=O)CN(CC(=O)OCC)C(=O)c1cc([N+](=O)[O-])cc([N+](=O)[O-])c1"}
+{"source":"USPTO_MIT.csv","lineNo":18933,"rxnClass":"","rxnSmiles":"CN1OC(C)(C)C(=O)CC1=O.COCc1c(S(C)(=O)=O)ccc(C(=O)O)c1C.CCN(CC)CC.Cl.ClCCl.[Cl-]>>COCc1c(S(C)(=O)=O)ccc(C(=O)OC2=CC(=O)C(C)(C)ON2C)c1C"}
+{"source":"USPTO_MIT.csv","lineNo":85371,"rxnClass":"","rxnSmiles":"C=CC(=O)NC(C)(C)COc1ccc(Cl)cc1.c1c[nH]cn1.C1COCCO1.CO.C[N+](C)(C)Cc1ccccc1.[OH-]>>CC(C)(COc1ccc(Cl)cc1)NC(=O)CCn1ccnc1"}
+{"source":"USPTO_MIT.csv","lineNo":67479,"rxnClass":"","rxnSmiles":"C#CCCCC(=O)OC.COc1cc[nH]c1C=C1C(=O)Nc2cccc(Br)c21.CCN(CC)CC.CN(C)C=O.[Cu]I>>COC(=O)CCCC#Cc1cccc2c1C(=Cc1[nH]ccc1OC)C(=O)N2"}
+{"source":"USPTO_MIT.csv","lineNo":77542,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCc2c(-c3ccccc3)nn(Cc3ccc(Cl)cc3)c2CC1.C1CCOC1.CC(C)(C)OC(=O)N1CCc2c(S(=O)(=O)C(F)(F)F)nn(Cc3ccc(Cl)cc3)c2CC1.O.O=C([O-])[O-].OB(O)c1ccccc1>>Clc1ccc(Cn2nc(-c3ccccc3)c3c2CCNCC3)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":99228,"rxnClass":"","rxnSmiles":"C1CCC2OC2C1.O=c1[nH]nc2c(-c3ccc(Cl)cc3)c(-c3ccc(Cl)cc3)cnn12.CCOC(C)=O.CN(C)C=O.O=C([O-])[O-].[K+]>>O=c1n(C2CCCCC2O)nc2c(-c3ccc(Cl)cc3)c(-c3ccc(Cl)cc3)cnn12"}
+{"source":"USPTO_MIT.csv","lineNo":91944,"rxnClass":"","rxnSmiles":"CNC(=O)c1c(-c2ccc(F)cc2)oc2ccc(-c3cc(C(=O)O)c(OC)cc3C)cc12.NC1(c2ccnnc2)CC1.CN(C)C=O.Cl.O>>CNC(=O)c1c(-c2ccc(F)cc2)oc2ccc(-c3cc(C(=O)NC4(c5ccnnc5)CC4)c(OC)cc3C)cc12"}
+{"source":"USPTO_MIT.csv","lineNo":3233,"rxnClass":"","rxnSmiles":"BrCc1ccccc1.N#CCc1ccc2ccccc2c1.COCCOC.[H-].[Na+]>>N#CC(Cc1ccccc1)c1ccc2ccccc2c1"}
+{"source":"USPTO_MIT.csv","lineNo":72897,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCC2(CC2)C(O)C1.Cl.CCO.COC(C)(C)C>>OC1CNCCC12CC2"}
+{"source":"USPTO_MIT.csv","lineNo":78360,"rxnClass":"","rxnSmiles":"CN1C2CCCC1CC(N)C2.Cc1ccc(-c2nc3c(C(=O)O)cc(Cl)cc3o2)cc1.CCN(CC)CC.CCN=C=NCCCN(C)C.CCOC(C)=O.CN(C)C=O>>Cc1ccc(-c2nc3c(C(=O)NC4CC5CCCC(C4)N5C)cc(Cl)cc3o2)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":6598,"rxnClass":"","rxnSmiles":"COc1cc(NC(=O)C2CC2)ccc1-c1nnc(-c2c(-c3ccccc3)noc2C)o1.C[Si](C)(C)[N-][Si](C)(C)C.CI.CN(C)C=O.[K+]>>COc1cc(N(C)C(=O)C2CC2)ccc1-c1nnc(-c2c(-c3ccccc3)noc2C)o1"}
+{"source":"USPTO_MIT.csv","lineNo":75892,"rxnClass":"","rxnSmiles":"Cc1cccc(C)c1N(CC(C)OS(C)(=O)=O)S(C)(=O)=O.N.CO.O>>Cc1cccc(C)c1N(CC(C)N)S(C)(=O)=O"}
+{"source":"USPTO_MIT.csv","lineNo":99016,"rxnClass":"","rxnSmiles":"Cc1sc2nc(Cl)nc(NCc3ccccc3)c2c1C.c1nc[nH]n1>>Cc1sc2nc(-n3cncn3)nc(NCc3ccccc3)c2c1C"}
+{"source":"USPTO_MIT.csv","lineNo":44950,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)NCC(=O)O.CCOC(=O)C(N)Cc1cccc(OC)c1.CCN(C(C)C)C(C)C.CN(C)C(On1nnc2cccnc21)=[N+](C)C.CN(C)C=O.F[P-](F)(F)(F)(F)F>>CCOC(=O)C(Cc1cccc(OC)c1)NC(=O)CNC(=O)OC(C)(C)C"}
+{"source":"USPTO_MIT.csv","lineNo":37646,"rxnClass":"","rxnSmiles":"CCCCCCCN(CC)CC(=O)Nc1ccc(OC)c(Cl)c1.[Al+3].[H-].[H-].[H-].[H-]>>CCCCCCCN(CC)CCNc1ccc(OC)c(Cl)c1"}
+{"source":"USPTO_MIT.csv","lineNo":39400,"rxnClass":"","rxnSmiles":"CC1CCc2ncnc(Cl)c21.O=C(OO)c1cccc(Cl)c1.ClC(Cl)Cl.O.O=C([O-])[O-].O=S([O-])([O-])=S>>CC1CCc2c1c(Cl)nc[n+]2[O-]"}
+{"source":"USPTO_MIT.csv","lineNo":21927,"rxnClass":"","rxnSmiles":"CCOC(=O)c1cn(-c2cccc(-c3cccnc3F)c2)cn1.CCO.[K+].[OH-]>>O=C(O)c1cn(-c2cccc(-c3cccnc3F)c2)cn1"}
+{"source":"USPTO_MIT.csv","lineNo":80224,"rxnClass":"","rxnSmiles":"Br.Nc1cc(C(=O)O)cc(S(F)(F)(F)(F)F)c1.O=N[O-].[Cu]Br.[Na+]>>O=C(O)c1cc(Br)cc(S(F)(F)(F)(F)F)c1"}
+{"source":"USPTO_MIT.csv","lineNo":34470,"rxnClass":"","rxnSmiles":"CC(C)(C)c1ccc(CNCCc2ccc(Cl)c(C(F)(F)F)c2)cc1.O=C(O)c1cc(Cl)cc2cc[nH]c12.CCN(C(C)C)C(C)C.CN(C)C(On1nnc2ccccc21)=[N+](C)C.CN(C)C=O.F[B-](F)(F)F>>CC(C)(C)c1ccc(CN(CCc2ccc(Cl)c(C(F)(F)F)c2)C(=O)c2cc(Cl)cc3cc[nH]c23)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":54645,"rxnClass":"","rxnSmiles":"COc1cccc(C2CCCN2CCN2C(=O)c3ccccc3C2=O)c1.CCO.ClC(Cl)Cl.NN>>COc1cccc(C2CCCN2CCN)c1"}
+{"source":"USPTO_MIT.csv","lineNo":4647,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCN(c2ccc([N+](=O)[O-])nc2)CC1.CCO.CCOC(C)=O.[H][H]>>CC(C)(C)OC(=O)N1CCN(c2ccc(N)nc2)CC1"}
+{"source":"USPTO_MIT.csv","lineNo":71014,"rxnClass":"","rxnSmiles":"O=C(N1CCc2ccc(Cl)c(OS(=O)(=O)C(F)(F)F)c2CC1)C(F)(F)F.OB(O)c1cccc(-c2ccccc2)c1.COCCOC.[Cs+].[F-].c1ccc(P(c2ccccc2)(c2ccccc2)[Pd](P(c2ccccc2)(c2ccccc2)c2ccccc2)(P(c2ccccc2)(c2ccccc2)c2ccccc2)P(c2ccccc2)(c2ccccc2)c2ccccc2)cc1>>O=C(N1CCc2ccc(Cl)c(-c3cccc(-c4ccccc4)c3)c2CC1)C(F)(F)F"}
+{"source":"USPTO_MIT.csv","lineNo":52931,"rxnClass":"","rxnSmiles":"O=C1CCC(=O)N1Cl.O=c1cc(OCc2ccc(F)cc2F)cc(CO)n1-c1c(F)cccc1F.CC#N>>O=c1c(Cl)c(OCc2ccc(F)cc2F)cc(CO)n1-c1c(F)cccc1F"}
+{"source":"USPTO_MIT.csv","lineNo":68544,"rxnClass":"","rxnSmiles":"C[N+](=O)[O-].O=Cc1cccc(Cl)c1.O=S(=O)([O-])[O-].[Mg+2]>>O=[N+]([O-])CC(O)c1cccc(Cl)c1"}
+{"source":"USPTO_MIT.csv","lineNo":7987,"rxnClass":"","rxnSmiles":"Cc1ccc(S(=O)(=O)n2cc(C(=O)c3cccc([N+](=O)[O-])c3)c3cc(-c4cccnc4)cnc32)cc1.CO.Cl.[H][H]>>Cc1ccc(S(=O)(=O)n2cc(C(=O)c3cccc(N)c3)c3cc(-c4cccnc4)cnc32)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":91900,"rxnClass":"","rxnSmiles":"CC(C)CN.O=C1C(c2ccccc2)=C(c2ccccc2)C(c2ccccc2)=C1c1ccccc1.CCOCC.Cc1ccccc1>>CC(C)CN=C1C(c2ccccc2)=C(c2ccccc2)C(c2ccccc2)=C1c1ccccc1"}
+{"source":"USPTO_MIT.csv","lineNo":29768,"rxnClass":"","rxnSmiles":"NCCCN1CCN(CCCN)CC1.O=C=NC(=O)CCCl>>NC(=O)NC(=O)CCCl"}
+{"source":"USPTO_MIT.csv","lineNo":32446,"rxnClass":"","rxnSmiles":"C1CNCCNC1.CCOC(=O)CCCBr.CC#N.O=C([O-])[O-].[Na+].[Na+]>>CCOC(=O)CCCN1CCCNCC1"}
+{"source":"USPTO_MIT.csv","lineNo":24232,"rxnClass":"","rxnSmiles":"N#CCCCN(Cc1ccccc1)Cc1ccccc1.OO.CCCC[N+](CCCC)(CCCC)CCCC.ClCCl.O.O=S(=O)([O-])O>>NC(=O)CCCN(Cc1ccccc1)Cc1ccccc1"}
+{"source":"USPTO_MIT.csv","lineNo":20493,"rxnClass":"","rxnSmiles":"CCCCCCCCc1ccc2c(c1)CCCC2=O.[Br-].CCOC(C)=O.ClC(Cl)Cl>>CCCCCCCCc1ccc2c(c1)CCC(Br)C2=O"}
+{"source":"USPTO_MIT.csv","lineNo":15282,"rxnClass":"","rxnSmiles":"COc1ccc(N)cc1OC.O=[N+]([O-])c1cc(S(=O)(=O)Cl)cc(F)c1OC(F)(F)F.CO>>COc1ccc(NS(=O)(=O)c2cc(F)c(OC(F)(F)F)c([N+](=O)[O-])c2)cc1OC"}
+{"source":"USPTO_MIT.csv","lineNo":91544,"rxnClass":"","rxnSmiles":"CCOCCn1c(N2CCCN(CCC3(c4ccccc4)CCNC3)CC2)nc2ccccc21.COc1ccc(C#N)cc1C(=O)O.Cl>>CCOCCn1c(N2CCCN(CCC3(c4ccccc4)CCN(C(=O)c4cc(C#N)ccc4OC)C3)CC2)nc2ccccc21"}
+{"source":"USPTO_MIT.csv","lineNo":30229,"rxnClass":"","rxnSmiles":"BrCc1ccc2ccccc2c1.CCOc1cc(OCC)cc(-c2c(C#N)c(N)nc3c2c(=O)n(C)c(=O)n3C)c1.CN(C)C=O.[H-].[Na+]>>CCOc1cc(OCC)cc(-c2c(C#N)c(NCc3ccc4ccccc4c3)nc3c2c(=O)n(C)c(=O)n3C)c1"}
+{"source":"USPTO_MIT.csv","lineNo":85585,"rxnClass":"","rxnSmiles":"C=CCCOc1ccc(C#N)cc1.O=C(OO)c1cccc(Cl)c1.ClCCl>>N#Cc1ccc(OCCC2CO2)cc1"}
+{"source":"USPTO_MIT.csv","lineNo":48977,"rxnClass":"","rxnSmiles":"COC(=O)C(O[SiH](C)C)(c1cccc(Cl)c1)C(C)(C)C.CC(C)C[Al+]CC(C)C.CCCCCC.CCOC(C)=O.Cc1ccccc1.O>>C[SiH](C)OC(C=O)(c1cccc(Cl)c1)C(C)(C)C"}
+{"source":"USPTO_MIT.csv","lineNo":84729,"rxnClass":"","rxnSmiles":"CCC(C)O.Oc1ccc(F)c(Cl)c1.CC(C)OC(=O)N=NC(=O)OC(C)C.Cc1ccccc1.c1ccc(P(c2ccccc2)c2ccccc2)cc1>>CCC(C)Oc1ccc(F)c(Cl)c1"}
+{"source":"USPTO_MIT.csv","lineNo":71942,"rxnClass":"","rxnSmiles":"CN1CCN(c2cc(-c3ccc4c(c3)CNCC4)nc(N)n2)CC1.NC1CCCc2ccccc21.O=C(Cl)Cl.Cl>>CN1CCN(c2cc(-c3ccc4c(c3)CN(C(=O)NC3CCCc5ccccc53)CC4)nc(N)n2)CC1"}
+{"source":"USPTO_MIT.csv","lineNo":9847,"rxnClass":"","rxnSmiles":"CC1(C)SC2C(NC(=O)COc3ccccc3)C(=O)N2C1C(=O)[O-].[N-]=[N+]=C(c1ccccc1)c1ccccc1.ClCCl.O.O=C(O)COc1ccccc1.[K+]>>CC1(C)SC2C(NC(=O)COc3ccccc3)C(=O)N2C1C(=O)OC(c1ccccc1)c1ccccc1"}
+{"source":"USPTO_MIT.csv","lineNo":86242,"rxnClass":"","rxnSmiles":"CC(C)(C)[Si](C)(C)Oc1cccc2c1CN(C(CCC(=O)OCc1ccccc1)C(N)=O)C2=O.CC#N.CN(C)C=O.Cl.O.O=C([O-])[O-]>>NC(=O)C(CCC(=O)OCc1ccccc1)N1Cc2c(O)cccc2C1=O"}
+{"source":"USPTO_MIT.csv","lineNo":29422,"rxnClass":"","rxnSmiles":"CC[Si](CC)(CC)OC(CN(C(=O)OC(C)(C)C)C(C)Cc1c[nH]c2c(OCc3ccccc3)cccc12)c1cccnc1.CO.O=P([O-])([O-])[O-]>>CC[Si](CC)(CC)OC(CN(C(=O)OC(C)(C)C)C(C)Cc1c[nH]c2c(O)cccc12)c1cccnc1"}
+{"source":"USPTO_MIT.csv","lineNo":57556,"rxnClass":"","rxnSmiles":"CSc1nc(Nc2cccc(C)c2)c2c(=O)[nH]ccc2n1.O=C1CCC(=O)N1Br.CN(C)C=O>>CSc1nc(Nc2cccc(C)c2)c2c(=O)[nH]cc(Br)c2n1"}
+{"source":"USPTO_MIT.csv","lineNo":80342,"rxnClass":"","rxnSmiles":"COC(=O)c1ccc(OCCCc2ccc(O)cc2)c(C(=O)NC2CCCC(C(=O)OC)C2)c1.ClCc1ccc(OCC2CC2)cc1>>COC(=O)c1ccc(OCCCc2ccc(OCc3ccc(OCC4CC4)cc3)cc2)c(C(=O)NC2CCCC(C(=O)OC)C2)c1"}
+{"source":"USPTO_MIT.csv","lineNo":94805,"rxnClass":"","rxnSmiles":"CCOC(=O)c1cnc2ccc(F)cc2c1O.O=P(Cl)(Cl)Cl>>CCOC(=O)c1cnc2ccc(F)cc2c1Cl"}
+{"source":"USPTO_MIT.csv","lineNo":5199,"rxnClass":"","rxnSmiles":"CCN(C(C)C)C(C)C.Nc1cccc2c(O)cccc12.CC#N.CO>>COc1cccc2c(N)cccc12"}
+{"source":"USPTO_MIT.csv","lineNo":83209,"rxnClass":"","rxnSmiles":"BrCc1nc(-c2ccccc2)c(-c2ccccc2)o1.NC(=O)C1CNCCN1CC(=O)Nc1c(Cl)cc(N)cc1Cl.CN(C)C=O.O=C(O)C(F)(F)F.O=C([O-])[O-].[K+]>>NC(=O)C1CN(Cc2nc(-c3ccccc3)c(-c3ccccc3)o2)CCN1CC(=O)Nc1c(Cl)cc(N)cc1Cl"}
+{"source":"USPTO_MIT.csv","lineNo":99829,"rxnClass":"","rxnSmiles":"CCOC(=O)CC(=O)c1cc(Oc2ccccc2)c(NS(C)(=O)=O)cc1OCc1ccccc1.C.CCO.[Pd]>>CCOC(=O)CC(=O)c1cc(Oc2ccccc2)c(NS(C)(=O)=O)cc1O"}
+{"source":"USPTO_MIT.csv","lineNo":43485,"rxnClass":"","rxnSmiles":"NCC1CC1(c1ccccc1)c1ccc2c(cnn2-c2ccc(F)cc2)c1.O=S(=O)(Cl)CC(F)(F)F>>O=S(=O)(CC(F)(F)F)NCC1CC1(c1ccccc1)c1ccc2c(cnn2-c2ccc(F)cc2)c1"}
+{"source":"USPTO_MIT.csv","lineNo":7568,"rxnClass":"","rxnSmiles":"CNC(=O)CN1CCc2ccc(N)cc2CC1.CS(=O)(=O)NC1CCCCC1Nc1nc(Cl)ncc1Cl>>CNC(=O)CN1CCc2ccc(Nc3ncc(Cl)c(NC4CCCCC4NS(C)(=O)=O)n3)cc2CC1"}
+{"source":"USPTO_MIT.csv","lineNo":84207,"rxnClass":"","rxnSmiles":"COC(=O)c1cc(O)cc2c1CC(C)O2.CS(=O)(=O)c1ccc(F)cc1.CN(C)C=O.O=C([O-])[O-].[Cs+].[Cs+]>>COC(=O)c1cc(Oc2ccc(S(C)(=O)=O)cc2)cc2c1CC(C)O2"}
+{"source":"USPTO_STEREO.csv","lineNo":9178,"rxnClass":"","rxnSmiles":"Nc1[nH]c2ccccc2c1-c1ccccc1.O=C=Nc1ccccc1>>O=C(Nc1ccccc1)Nc1[nH]c2ccccc2c1-c1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":21170,"rxnClass":"","rxnSmiles":"C=CC(=O)Cl.c1ccc(C2CNc3ccccc32)cc1.CCN(CC)CC.c1ccccc1>>C=CC(=O)N1CC(c2ccccc2)c2ccccc21"}
+{"source":"USPTO_STEREO.csv","lineNo":59140,"rxnClass":"","rxnSmiles":"CC(C)(C)[Si](C)(C)Cl.COC(=O)C(C)CCCCSC1=CC(O)CC1=O.CN(C)P(=O)(N(C)C)N(C)C>>COC(=O)C(C)CCCCSC1=CC(O[Si](C)(C)C(C)(C)C)CC1=O"}
+{"source":"USPTO_STEREO.csv","lineNo":8924,"rxnClass":"","rxnSmiles":"CC1=CC(=O)CC(C)(C)C1=O.[OH-].CO.O.OO.[Na+]>>CC1(C)CC(=O)C2OC2(C)C1=O"}
+{"source":"USPTO_STEREO.csv","lineNo":1877,"rxnClass":"","rxnSmiles":"CC(=O)CCc1cc(C(C)(C)C)c(O)c(C(C)(C)C)c1.CC(=O)O.CCCCCCCCCCCCCCCCCCN.N#C[O-].Cl.O>>CCCCCCCCCCCCCCCCCCN1C(=O)NC(=O)C1(C)CCc1cc(C(C)(C)C)c(O)c(C(C)(C)C)c1"}
+{"source":"USPTO_STEREO.csv","lineNo":58477,"rxnClass":"","rxnSmiles":"Nc1ccccc1Cc1ncc[nH]1.S=C(Cl)Cl.CCN(CC)CC.ClC(Cl)(Cl)Cl.ClCCl>>S=C1Nc2ccccc2Cc2nccn21"}
+{"source":"USPTO_STEREO.csv","lineNo":1525,"rxnClass":"","rxnSmiles":"CCCCCC(O)C=CC1CCC(O)C1CCCCCCC(=O)OC.CN.CCO.CC[O-].[Na+].[Na]>>CCCCCC(O)C=CC1CCC(O)C1CCCCCCC(=O)NC"}
+{"source":"USPTO_STEREO.csv","lineNo":42104,"rxnClass":"","rxnSmiles":"COCCl.O=C(O)C1CCCCC1.C1CCOC1.CC(C)NC(C)C.CC(C)[N-]C(C)C.CCCCCC>>COCC1(C(=O)O)CCCCC1"}
+{"source":"USPTO_STEREO.csv","lineNo":8050,"rxnClass":"","rxnSmiles":"CN=C=O.N#Cc1ccc(C(F)(F)F)cc1N=NNc1cc(C(F)(F)F)ccc1C#N.CCOCC>>CNC(=O)N(N=Nc1cc(C(F)(F)F)ccc1C#N)c1cc(C(F)(F)F)ccc1C#N"}
+{"source":"USPTO_STEREO.csv","lineNo":39651,"rxnClass":"","rxnSmiles":"COC(=O)[C@@H](N)Cc1ccccc1.O=C(O)C(=Cc1ccccc1)NC(=O)[C@@H]1CCCN1C(=O)OCc1ccccc1.CCOC(C)=O.Cl.O=C([O-])[O-].[K+]>>COC(=O)[C@H](Cc1ccccc1)NC(=O)C(=Cc1ccccc1)NC(=O)[C@@H]1CCCN1C(=O)OCc1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":12077,"rxnClass":"","rxnSmiles":"CCOC(=O)c1nnc(C(CCN2CC3CCC2CC3)(c2ccccc2)c2ccccc2)o1.Cl.[K+].[OH-]>>O=C(O)c1nnc(C(CCN2CC3CCC2CC3)(c2ccccc2)c2ccccc2)o1"}
+{"source":"USPTO_STEREO.csv","lineNo":44944,"rxnClass":"","rxnSmiles":"C#CCC(O)(CCC)CCCC.C[Si](C)(C)Cl.CCOCC.CN(C)C=O.O.c1c[nH]cn1>>C#CCC(CCC)(CCCC)O[Si](C)(C)C"}
+{"source":"USPTO_STEREO.csv","lineNo":5523,"rxnClass":"","rxnSmiles":"CC[C@]12CC[C@@H]3[C@H]4CCC(=O)C=C4CC[C@H]3[C@@H]1CC[C@@H]2O.O=C(Cl)CCC1CCCC1.c1ccccc1.c1ccncc1>>CC[C@]12CC[C@@H]3[C@H]4CCC(=O)C=C4CC[C@H]3[C@@H]1CC[C@@H]2OC(=O)CCC1CCCC1"}
+{"source":"USPTO_STEREO.csv","lineNo":17773,"rxnClass":"","rxnSmiles":"CC(=O)OC(C)=O.CCOC(C)=O.CNc1ccc(Br)c2c1C(=O)c1ccccc1C2=O.O.O=S(=O)(O)O.[Na+]>>CC(=O)N(C)c1ccc(Br)c2c1C(=O)c1ccccc1C2=O"}
+{"source":"USPTO_STEREO.csv","lineNo":52886,"rxnClass":"","rxnSmiles":"CN(C)c1ccc(C2(c3ccc(N(C)C)cc3)OC(=O)c3cc(N(C)C)ccc32)cc1.CI.CN(C)c1ccc(C(O)c2ccc(N(C)C)cc2)cc1.CN(C)c1cccc(C(=O)O)c1.Nc1cccc(C(=O)O)c1.O=S(=O)(O)O>>CN(C)c1ccc(C(c2ccc(N(C)C)cc2)c2ccc(N(C)C)cc2C(=O)O)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":44885,"rxnClass":"","rxnSmiles":"CC(=O)c1cccnc1.CCOCC.O>>CCOC(=O)C(C(C)CC)C(C)(O)c1cccnc1"}
+{"source":"USPTO_STEREO.csv","lineNo":25778,"rxnClass":"","rxnSmiles":"Cn1nnnc1SCC1=C(C(=O)OC(c2ccccc2)c2ccccc2)N2C(=O)C(N)C2SC1.C(=NC1CCCCC1)=NC1CCCCC1>>O=C(OC(c1ccccc1)c1ccccc1)C1=CCSC2CC(=O)N12"}
+{"source":"USPTO_STEREO.csv","lineNo":56615,"rxnClass":"","rxnSmiles":"CN(C)C=O.NCCNc1cccc2[nH]ncc12.O.c1ccc(OCC2CO2)cc1.ClCCl>>O=C(OC(CNCCNc1cccc2[nH]ncc12)COc1ccccc1)c1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":59266,"rxnClass":"","rxnSmiles":"CCC(=O)OC(=O)CC.O=[N+]([O-])c1ccc(C(O)C(CO)[N+](=O)[O-])cc1.O=S(=O)(O)O>>CCC(=O)CC(C(C(=O)CC)c1ccc([N+](=O)[O-])cc1)[N+](=O)[O-]"}
+{"source":"USPTO_STEREO.csv","lineNo":45944,"rxnClass":"","rxnSmiles":"CC#N.CCN(CC)CC.COc1ccc(C(=O)Cl)cc1.c1ccc(Cn2ccnc2)cc1>>COc1ccc(C(=O)c2c[nH]c(Cc3ccccc3)n2)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":48782,"rxnClass":"","rxnSmiles":"CN1Cc2c(C(=O)O)ncn2-c2cccc(Cl)c2C1=O.ClC(Cl)Cl.O=C=O>>CN1Cc2cncn2-c2cccc(Cl)c2C1=O"}
+{"source":"USPTO_STEREO.csv","lineNo":1466,"rxnClass":"","rxnSmiles":"CCOC(=O)CC(=N)N.N#Cc1ccccc1C=O.O=C1CCCC(=O)C1.CCO>>CCOC(=O)C1=C(N)NC2=C(C(=O)CCC2)C1c1ccccc1C#N"}
+{"source":"USPTO_STEREO.csv","lineNo":11001,"rxnClass":"","rxnSmiles":"CCOC(=O)c1nc2ccc(F)cc2n(CC)c1=O.CO.O.O=C([O-])[O-].[Na+]>>CCn1c(=O)c(C(=O)O)nc2ccc(F)cc21"}
+{"source":"USPTO_STEREO.csv","lineNo":31159,"rxnClass":"","rxnSmiles":"CS(=O)(=O)Cl.OCCOc1cccc2ccccc12.CCN(CC)CC.ClCCl>>CS(=O)(=O)OCCOc1cccc2ccccc12"}
+{"source":"USPTO_STEREO.csv","lineNo":52365,"rxnClass":"","rxnSmiles":"CON=C(C(=O)O)c1csc(NC=O)n1.O=S(Cl)Cl.CN(C)C=O>>CON=C(C(=O)Cl)c1csc(NC=O)n1"}
+{"source":"USPTO_STEREO.csv","lineNo":47918,"rxnClass":"","rxnSmiles":"Cc1[nH]c2c(c1-c1ccccc1)C(=O)CCC2.CCOCC.[Pd]>>Cc1[nH]c2cccc(O)c2c1-c1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":49288,"rxnClass":"","rxnSmiles":"COc1cccc(C2(C)CN(C)CC(C)O2)c1.Cc1ccccc1.Cl>>CC1CN(C)CC(C)(c2cccc(O)c2)O1"}
+{"source":"USPTO_STEREO.csv","lineNo":14562,"rxnClass":"","rxnSmiles":"CCOC(=O)c1ccc(N)cc1.O=CN(c1ccccc1)c1ccccc1.ClC(Cl)Cl.ClP(Cl)(Cl)(Cl)Cl.O.[NH4+]>>CCOC(=O)c1ccc(N=CN(c2ccccc2)c2ccccc2)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":30190,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N[C@@H](Cc1ccccc1)C(=O)ON1C(=O)CCC1=O.NOCC(=O)O.Br.CCN(CC)CC.CCO.CN(C)C=O>>CC(C)(C)OC(=O)N[C@@H](Cc1ccccc1)C(=O)NOCC(=O)O"}
+{"source":"USPTO_STEREO.csv","lineNo":29365,"rxnClass":"","rxnSmiles":"C=CCc1cccc(N=C=O)c1.COC(COc1ccc(O)cc1)OC.CCN(CC)CC.[N-]=C=O.c1ccccc1>>C=CCc1cccc(NC(=O)Oc2ccc(OCC(OC)OC)cc2)c1"}
+{"source":"USPTO_STEREO.csv","lineNo":17320,"rxnClass":"","rxnSmiles":"S.[C-]#[N+]C(C(=O)OC(C)(C)C)P(=O)(OCC)OCC.C1CCOC1.[Cu]>>CCOP(=O)(OCC)C(NC=S)C(=O)OC(C)(C)C"}
+{"source":"USPTO_STEREO.csv","lineNo":15035,"rxnClass":"","rxnSmiles":"C=CC1OCCCO1.Cc1ccc(S(=O)(=O)O)cc1.C=CC=O.O.OCCCO>>C=CC1OCC(C)CO1"}
+{"source":"USPTO_STEREO.csv","lineNo":23270,"rxnClass":"","rxnSmiles":"CCOC(=O)C(=CNc1ccnc(N2CCN(C(C)=O)CC2)n1)C(=O)OCC.CCCCCC.c1ccc(Oc2ccccc2)cc1>>CCOC(=O)c1c[nH]c2nc(N3CCN(C(C)=O)CC3)ncc2c1=O"}
+{"source":"USPTO_STEREO.csv","lineNo":17526,"rxnClass":"","rxnSmiles":"O=C(O)c1ccc(OCCOc2ccc(C(=O)O)cc2)cc1.C1CCOC1.CC(=O)c1ccc(C(C)=O)cc1.NN.O.[Al+3]>>OCc1ccc(OCCOc2ccc(CO)cc2)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":7879,"rxnClass":"","rxnSmiles":"C=CCBr.CNC(C)(C)C#N.CCC(C)=O.CCOCC.O=C([O-])[O-].[I-]>>C=CCCNC(C)(C)C#N"}
+{"source":"USPTO_STEREO.csv","lineNo":25780,"rxnClass":"","rxnSmiles":"C(=NC1CCCCC1)=NC1CCCCC1.O=C(O)[C@H](O)CO.C=Cc1ccc(N)cc1.CC#N.NC=Cc1ccccc1>>O=C(NC1CCCCC1)NC1CCCCC1"}
+{"source":"USPTO_STEREO.csv","lineNo":50319,"rxnClass":"","rxnSmiles":"CCOP(=O)(CCCCc1ccccc1)CC(=O)O.C1CCOC1.CCCCCC.[Na+].[OH-]>>O=C(O)CP(=O)(O)CCCCc1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":29328,"rxnClass":"","rxnSmiles":"Cc1ccc(N)c(C)c1.Clc1s[s+]c(Cl)c1Cl.CCN(CC)CC.ClCCl.[Cl-]>>Cc1ccc(N=c2ssc(Cl)c2Cl)c(C)c1"}
+{"source":"USPTO_STEREO.csv","lineNo":15535,"rxnClass":"","rxnSmiles":"CCc1ccc(O)cc1.CCc1cccc(O)c1.CCc1ccccc1O.O.Oc1ccccc1.c1ccccc1>>C=Cc1ccc(O)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":48076,"rxnClass":"","rxnSmiles":"C=CC(O)c1ccccc1Cc1ccccc1.CC1(C)C(C=C(Cl)Cl)C1C(=O)Cl.CCOCC.Cc1ccncc1>>C=CC(OC(=O)C1C(C=C(Cl)Cl)C1(C)C)c1ccccc1Cc1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":34310,"rxnClass":"","rxnSmiles":"CCCCC(=O)CCCC.FOC(F)(F)F.CC(=O)c1cccs1.CCCCCCCCCCCCCCCCCC(=O)CCCCCCCCCCCCCCCCC.CC[Si](Cl)(CC)CC>>CCCCC(=O)C(F)CCC"}
+{"source":"USPTO_STEREO.csv","lineNo":33744,"rxnClass":"","rxnSmiles":"CO[C@H]1[C@@H](O)[C@H](N)[C@@H](O[C@H]2CCCC([C@H](C)N)O2)[C@H](O)[C@@H]1N(C)C(=O)CN.N.CC(C)=O.CCO.ClC(Cl)Cl>>CN[C@@H]1[C@@H](OC)[C@@H](O)[C@H](N)[C@@H](O[C@H]2OC([C@H](C)N)=CC[C@H]2N)[C@@H]1O"}
+{"source":"USPTO_STEREO.csv","lineNo":26328,"rxnClass":"","rxnSmiles":"CCC(=O)CC(=O)CC.Nc1cccc(N)n1.O=P(O)(O)O>>CCc1cc(CC)c2ccc(N)nc2n1"}
+{"source":"USPTO_STEREO.csv","lineNo":30525,"rxnClass":"","rxnSmiles":"CC(=O)Nc1ccc2c(c1[N+](=O)[O-])C(=O)NC(=O)C2(C)C.O=C(Cl)c1ccccc1.Cc1ccccc1C>>CC1(C)C(=O)NC(=O)c2c1ccc(NC(=O)c1ccccc1)c2[N+](=O)[O-]"}
+{"source":"USPTO_STEREO.csv","lineNo":54108,"rxnClass":"","rxnSmiles":"CC(=O)Cl.COC(=O)c1cc2ccc(C)cc2[nH]1.CN(C)C=O.O.[H-].[Na+]>>COC(=O)c1cc2ccc(C)cc2n1C(C)=O"}
+{"source":"USPTO_STEREO.csv","lineNo":37841,"rxnClass":"","rxnSmiles":"CCOC(=O)C=COC(=O)c1ccc(NCCCCCCCCCCCCCCCCBr)cc1.C1CCOC1.[H][H].[Pd]>>CCOC(=O)c1ccc(NCCCCCCCCCCCCCCCCBr)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":11172,"rxnClass":"","rxnSmiles":"CC(C)(C)N.O=C[C@H](O)CO.CCO.[Pd]>>CC(C)(C)NC[C@H](O)CO"}
+{"source":"USPTO_STEREO.csv","lineNo":48759,"rxnClass":"","rxnSmiles":"C=CCOCC=C.CS(=O)(=O)c1nc(Cl)c2ccn([C@@H]3O[C@H](COCc4ccccc4)[C@@H](OCc4ccccc4)[C@@H]3OCc3ccccc3)c2n1.CCOC(C)=O.CN(C)C=O.[Na]>>C=CCOc1nc(S(C)(=O)=O)nc2c1ccn2[C@@H]1O[C@H](COCc2ccccc2)[C@@H](OCc2ccccc2)[C@@H]1OCc1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":13120,"rxnClass":"","rxnSmiles":"CI.c1cc(-c2n[nH]c(-c3ccncn3)n2)ncn1.C1CCOC1.[H-]>>Cn1nc(-c2ccncn2)nc1-c1ccncn1"}
+{"source":"USPTO_STEREO.csv","lineNo":35865,"rxnClass":"","rxnSmiles":"COc1ccc(CC(CC(=O)O)CC(=O)O)cc1.CCS.CN(C)C=O.[Na]>>O=C(O)CC(CC(=O)O)Cc1ccc(O)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":24158,"rxnClass":"","rxnSmiles":"C1CCOC1.C=C(C)C#N.N#CC(c1cccc(Cl)c1)N1CCOCC1.CC(=O)O.CO.O>>CC(C#N)CC(=O)c1cccc(Cl)c1"}
+{"source":"USPTO_STEREO.csv","lineNo":32200,"rxnClass":"","rxnSmiles":"C=CC#N.CCCCCCCCCCCCCCCCOCC(O)COCCCCCCCCCCCCCCCC.CCCC[N+](CCCC)(CCCC)CCCC.O.[Na+].[OH-]>>CCCCCCCCCCCCCCCCOCC(COCCCCCCCCCCCCCCCC)OCCC#N"}
+{"source":"USPTO_STEREO.csv","lineNo":39798,"rxnClass":"","rxnSmiles":"CCCCCC(=O)CCNC(CCCCCCC(=O)OCC)C(=O)OCC.CN=C=O>>CCCCCC(=O)CCN1C(=O)N(C)C(=O)C1CCCCCCC(=O)OCC"}
+{"source":"USPTO_STEREO.csv","lineNo":54725,"rxnClass":"","rxnSmiles":"CN(CO)[N+](=O)[O-].CN[N+](=O)[O-]>>CN(CN(C)[N+](=O)[O-])[N+](=O)[O-]"}
+{"source":"USPTO_STEREO.csv","lineNo":49354,"rxnClass":"","rxnSmiles":"C#CC(=O)OC.C/C=C1/CC[C@H]2[C@@H]3CC=C4C[C@@H](OC(C)=O)C[C@H](OC(C)=O)[C@]4(C)[C@H]3CC[C@]12C.ClCCl.[Al+3].[Br-]>>COC(=O)C=C[C@@H](C)C1=CC[C@H]2[C@@H]3CC=C4C[C@@H](OC(C)=O)C[C@H](OC(C)=O)[C@]4(C)[C@H]3CC[C@]12C"}
+{"source":"USPTO_STEREO.csv","lineNo":33757,"rxnClass":"","rxnSmiles":"c1ccc(-c2cnc3nncn3c2)cc1.O=CO>>c1ccc(-c2cnc3ncnn3c2)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":40194,"rxnClass":"","rxnSmiles":"CC(=O)O.Cc1ccccc1S(=O)(=O)O.CS(=O)(=O)O.O=S(=O)(O)O>>c1ccc2c(c1)Cc1ccccc1O2"}
+{"source":"USPTO_STEREO.csv","lineNo":21353,"rxnClass":"","rxnSmiles":"C1CCOC1.CC(O)c1ccco1.BrBr.ClCl.O>>Cc1occc(=O)c1O"}
+{"source":"USPTO_STEREO.csv","lineNo":40293,"rxnClass":"","rxnSmiles":"CC(=O)NCC(=O)O.N#CC1CN1.C(=NC1CCCCC1)=NC1CCCCC1.C1CCOC1>>CC(=O)NCC(=O)N1CC1C#N"}
+{"source":"USPTO_STEREO.csv","lineNo":4870,"rxnClass":"","rxnSmiles":"CC(C)CC(Br)C(=O)OCc1ccccc1.O=C(O)c1ccncc1.CCN(CC)CC.CN(C)C=O>>CC(C)CC(OC(=O)c1ccncc1)C(=O)OCc1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":51839,"rxnClass":"","rxnSmiles":"CC(=O)c1cccc(S(=O)(=O)Cl)c1.CCCCCCCCCCCCCCCCCCN(CCCCCCCCCCCCCCCCCC)C(=O)c1cc(N)c2ccccc2c1OC(=O)c1ccccc1.c1ccncc1.C1CCOC1>>CCCCCCCCCCCCCCCCCCN(CCCCCCCCCCCCCCCCCC)C(=O)c1c(NS(=O)(=O)c2cccc(C(C)=O)c2)cc2ccccc2c1OC(=O)c1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":30718,"rxnClass":"","rxnSmiles":"CC(C)I.N#CCc1ccc(SC(F)(F)F)cc1.[Na+].[OH-].c1ccccc1>>CC(C)C(C#N)c1ccc(SC(F)(F)F)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":35574,"rxnClass":"","rxnSmiles":"CCOC(=O)C1CSCN1.O=C(Cl)c1ccc(NCCCCCCCCC2CCCCC2)cc1.O=C(O)C1CSCN1.CC(C)=O.CCN(CC)CC.Cl>>O=C(O)C1SCCN1C(=O)c1ccc(NCCCCCCCCC2CCCCC2)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":8592,"rxnClass":"","rxnSmiles":"Nc1c([N+](=O)[O-])cc(C(F)(F)F)cc1[N+](=O)[O-].O=C(Cl)C(F)(F)F.CCO.O=C(O)C(F)(F)F.c1ccncc1>>O=C(Nc1c([N+](=O)[O-])cc(C(F)(F)F)cc1[N+](=O)[O-])C(F)(F)F"}
+{"source":"USPTO_STEREO.csv","lineNo":182,"rxnClass":"","rxnSmiles":"CCN1CCCCC1CCc1ccccc1N.O=C(Cl)C=Cc1ccccc1>>CCN1CCCCC1CCc1ccccc1NC(=O)C=Cc1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":50262,"rxnClass":"","rxnSmiles":"CNCc1ccncc1.CNc1ccccc1.O=C(Cl)Cl.CCN(CC)CC.Cc1ccccc1.Cl>>CN(Cc1ccncc1)C(=O)N(C)c1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":48341,"rxnClass":"","rxnSmiles":"CC(C)(O)C(=O)O.O=Cc1ccc(-c2ccc(Cl)cc2)cc1.Cc1ccc(S(=O)(=O)O)cc1.Cc1ccccc1.O>>CC1(C)OC(c2ccc(-c3ccc(Cl)cc3)cc2)OC1=O"}
+{"source":"USPTO_STEREO.csv","lineNo":25731,"rxnClass":"","rxnSmiles":"CC(=O)O.CC(=O)OC(C)=O.Nc1cc(N)cc([N+](=O)[O-])c1.Cc1ccccc1>>CC(=O)Nc1cc(NC(C)=O)cc([N+](=O)[O-])c1"}
+{"source":"USPTO_STEREO.csv","lineNo":50559,"rxnClass":"","rxnSmiles":"Cn1nnnc1Cl.NC(N)=S.O=C(CCCBr)C1CCCCC1.CCO.[Na+].[OH-]>>Cn1nnnc1SCCCC(=O)C1CCCCC1"}
+{"source":"USPTO_STEREO.csv","lineNo":29126,"rxnClass":"","rxnSmiles":"CCOS(=O)(=O)C(F)(F)C(=O)C(F)(F)F.O=C(O)C(F)(F)F>>O=C(C(F)(F)F)C(F)(F)S(=O)(=O)O"}
+{"source":"USPTO_STEREO.csv","lineNo":31311,"rxnClass":"","rxnSmiles":"CC(C)=C[C@H]1[C@H](C(=O)O)C1(C)C.O=S(Cl)Cl.Cc1ccccc1.ClB(Cl)Cl>>CC(C)=CC1C(C(=O)Cl)C1(C)C"}
+{"source":"USPTO_STEREO.csv","lineNo":42261,"rxnClass":"","rxnSmiles":"Nc1ccc2c(c1)C(=O)C1(CC1)O2.[C-]#N.CCOC(C)=O.Cc1ccccc1.Cl.O=C([O-])O>>N#Cc1ccc2c(c1)C(=O)C1(CC1)O2"}
+{"source":"USPTO_STEREO.csv","lineNo":47166,"rxnClass":"","rxnSmiles":"CCOC(=O)c1sc(=O)[nH]c1-c1ccccc1.O=P(Cl)(Cl)Cl>>CCOC(=O)c1sc(Cl)nc1-c1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":3224,"rxnClass":"","rxnSmiles":"O=C(O)C1CCc2c(c3ccccc3n2C(=O)c2ccccc2)C1.O=C(OCCl)c1ccccc1.CN(C)C=O.O=C([O-])O.[K+]>>O=C(OCOC(=O)C1CCc2c(c3ccccc3n2C(=O)c2ccccc2)C1)c1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":39218,"rxnClass":"","rxnSmiles":"CC(CC(=O)O)C(=O)c1ccc2c(c1)CCN2.NN.CCO.Cl.O>>CC1CC(=O)NN=C1c1ccc2c(c1)CCN2"}
+{"source":"USPTO_STEREO.csv","lineNo":7094,"rxnClass":"","rxnSmiles":"CC1CCc2ccc(N)c3c(=O)c(C(=O)O)cn1c23.[C-]#N.CC(=O)O.Cl.O.O=C([O-])[O-]>>CC1CCc2ccc(C#N)c3c(=O)c(C(=O)O)cn1c23"}
+{"source":"USPTO_STEREO.csv","lineNo":2971,"rxnClass":"","rxnSmiles":"CC(CCCc1ccc(F)cc1)c1cc(O)c2c(c1)OC(C)(C)C=C2c1ccncc1.CCO.CCOCC.[Pd]>>CC(CCCc1ccc(F)cc1)c1cc(O)c2c(c1)OC(C)(C)CC2c1ccncc1"}
+{"source":"USPTO_STEREO.csv","lineNo":51075,"rxnClass":"","rxnSmiles":"CCOC=C(C(=O)OCC)C(=O)OCC.Nc1ncnc2ccc(NC(=O)CCC3CCCC3)cc12.CN(C)C=O.O>>CCOC(=O)c1cnc2c3cc(NC(=O)CCC4CCCC4)ccc3ncn2c1=O"}
+{"source":"USPTO_STEREO.csv","lineNo":37222,"rxnClass":"","rxnSmiles":"CCOC(=O)CCl.Oc1ccccc1O.CCCCCCCC[N+](C)(CCCCCCCC)CCCCCCCC.Cl.[Cl-]>>O=C1COc2ccccc2O1"}
+{"source":"USPTO_STEREO.csv","lineNo":41675,"rxnClass":"","rxnSmiles":"CCOC(=O)c1c[nH]nc1N.CN(C)C=CC(=O)c1ccsc1.CC(=O)O>>CCOC(=O)c1cnn2c(-c3ccsc3)ccnc12"}
+{"source":"USPTO_STEREO.csv","lineNo":42508,"rxnClass":"","rxnSmiles":"Brc1ccccn1.COc1ccc(N2CCNCC2)cc1.Br.CN(C)C=O.O.O=C([O-])[O-]>>COc1ccc(N2CCN(c3ccccn3)CC2)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":7651,"rxnClass":"","rxnSmiles":"CCOC(=O)c1nc2nc3cc(OCC)c(OC)cc3cc2c(=O)[nH]1.CCOc1cc([N+](=O)[O-])c(C=O)cc1OC>>COc1cc2cc3c(=O)[nH]c(C(=O)O)nc3nc2cc1OC"}
+{"source":"USPTO_STEREO.csv","lineNo":45661,"rxnClass":"","rxnSmiles":"COc1ccccc1CCC(C)(O)CC1CCCCN1.Br.CC(=O)O>>c1ccc2c(c1)CCCO2"}
+{"source":"USPTO_STEREO.csv","lineNo":12873,"rxnClass":"","rxnSmiles":"CCN(O)CC.ClCc1nnc2n1-c1ccc(Cl)cc1C(c1ccccc1)=NC2.CN(C)C=O.[Cl-].[H-].[Na+]>>CCN(CC)Cc1nnc2n1-c1ccc(Cl)cc1C(c1ccccc1)=NC2"}
+{"source":"USPTO_STEREO.csv","lineNo":5138,"rxnClass":"","rxnSmiles":"O=C(CN1C(=O)c2ccccc2C1=O)NN=CN(C(=O)CN1C(=O)c2ccccc2C1=O)c1ccc(Cl)cc1C(=O)c1ccccc1Cl.O=C(O)C(F)(F)F>>O=C(c1ccccc1Cl)c1cc(Cl)ccc1-n1cnnc1CN1C(=O)c2ccccc2C1=O"}
+{"source":"USPTO_STEREO.csv","lineNo":347,"rxnClass":"","rxnSmiles":"CC1=CC(=O)OC1=O.[Cl-].CC1CC(=O)OC1=O.O.O=O.[K+]>>O=C1CC(CCl)C(=O)O1"}
+{"source":"USPTO_STEREO.csv","lineNo":34628,"rxnClass":"","rxnSmiles":"Cc1cc(C)c(S(=O)(=O)N(C)CCO)c(C)c1.OCCS.CN(C)C=O.Cc1cc(C)c(S(=O)(=O)O)c(C)c1.N.[Na]>>Cc1cc(C)c(S(=O)(=O)N(C)CCSCCO)c(C)c1"}
+{"source":"USPTO_STEREO.csv","lineNo":7099,"rxnClass":"","rxnSmiles":"COc1ccc2c(c1)C(=O)N1CCN=C1N2Cc1ccccc1.Br>>O=C1c2cc(O)ccc2N(Cc2ccccc2)C2=NCCN12"}
+{"source":"USPTO_STEREO.csv","lineNo":28050,"rxnClass":"","rxnSmiles":"CC(C)Cc1ccc(C(C)C(=O)Cl)cc1.Cc1ccc(CO)cc1.C1CCOC1.CN(C)C.O>>Cc1ccc(COC(=O)C(C)c2ccc(CC(C)C)cc2)cc1"}
+{"source":"USPTO_STEREO.csv","lineNo":48383,"rxnClass":"","rxnSmiles":"CC(=O)OC(C)=O.c1ccc2c(c1)NCCN2.CCO.O.[Na+].[OH-]>>CC(=O)N1CCNc2ccccc21"}
+{"source":"USPTO_STEREO.csv","lineNo":55250,"rxnClass":"","rxnSmiles":"CC(O)C1C(=O)N2C(C(=O)OCc3ccccc3)=C(Cl)CC12.CCCN.CCN(CC)CC.CCOC(C)=O.CN(C)C=O>>CCCNC1=C(C(=O)OCc2ccccc2)N2C(=O)C(C(C)O)C2C1"}
+{"source":"USPTO_STEREO.csv","lineNo":14135,"rxnClass":"","rxnSmiles":"CCOCC.CNC.COC1CCCC(=O)C1=Cc1ccccc1.[Al+3].[H-].[Li+]>>COc1cccc(C([C@H]2CCCC[C@H]2O)N(C)C)c1"}
+{"source":"USPTO_STEREO.csv","lineNo":16992,"rxnClass":"","rxnSmiles":"CCC(C)(C)c1cc(N=Nc2ccccc2[N+](=O)[O-])c(O)c(C(C)(C)CC)c1.[Na+].[OH-]>>O=[N+]([O-])c1ccccc1N=Nc1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":13269,"rxnClass":"","rxnSmiles":"C(=C/c1ncon1)\\c1ccccc1.CCO.O.[Hg]>>C(=C\\c1ncon1)\\c1ccccc1"}
+{"source":"USPTO_STEREO.csv","lineNo":29954,"rxnClass":"","rxnSmiles":"COc1cc2c(c(OC)c1)C(=O)C(=CO)CC2.OCCO.Cc1ccc(S(=O)(=O)O)cc1.O.c1ccccc1>>COc1cc2c(c(OC)c1)C(=O)C(C1OCCO1)CC2"}
+{"source":"USPTO_STEREO.csv","lineNo":39354,"rxnClass":"","rxnSmiles":"CS(=O)(=O)Cl.Cc1oc2c(Br)cc(C(CCO)CCO)cc2c1C.Cl.c1ccncc1>>Cc1oc2c(Br)cc(C(CCOS(C)(=O)=O)CCOS(C)(=O)=O)cc2c1C"}
+{"source":"USPTO_STEREO.csv","lineNo":19330,"rxnClass":"","rxnSmiles":"CC(C)(C)c1csc(N2CCNCC2)n1.CN1CCN(C(N)=S)CC1.Cl.NC(=S)N1CCNCC1.[Na+].[OH-]>>CCCCc1csc(N2CCNCC2)n1"}
+{"source":"USPTO_STEREO.csv","lineNo":3484,"rxnClass":"","rxnSmiles":"CN=C=O.NCCSCc1cccnn1>>CNC(=O)NCCSCc1cccnn1"}
+{"source":"USPTO_STEREO.csv","lineNo":7836,"rxnClass":"","rxnSmiles":"C1CNCCN1.CCOc1nc(S(C)=O)nc(N2CCS(=O)CC2)c1[N+](=O)[O-].CCO.O>>CCOc1nc(N2CCNCC2)nc(N2CCS(=O)CC2)c1[N+](=O)[O-]"}
+{"source":"USPTO_STEREO.csv","lineNo":24343,"rxnClass":"","rxnSmiles":"BrCC1CO1.CN1Cc2cc(O)ccc2C(c2ccccc2)C1.C1CCOC1.O.Oc1ccccc1.[H-]>>CN1Cc2cc(OCC3CO3)ccc2C(c2ccccc2)C1"}
+{"source":"USPTO_FULL.csv","lineNo":12032,"rxnClass":"","rxnSmiles":"CC(C)C(=O)Cl.Nc1cc([N+](=O)[O-])cc([N+](=O)[O-])c1.O.c1ccncc1.CN(C)C=O>>CC(C)C(=O)Nc1cc([N+](=O)[O-])cc([N+](=O)[O-])c1"}
+{"source":"USPTO_FULL.csv","lineNo":50784,"rxnClass":"","rxnSmiles":"CC1C2C=CC(C2)C1C=O.CN(C)C=O.N#CCC(=O)O.[NH4+].[OH-].C1C=CC=CC=1>>CC1C(=CCC#N)C2C=CC1C2"}
+{"source":"USPTO_FULL.csv","lineNo":63646,"rxnClass":"","rxnSmiles":"O.O.O=C(O)c1[nH]c(=O)[nH]c(=O)c1F.O=C=O.COCCOCCOCCOC>>O=c1[nH]cc(F)c(=O)[nH]1"}
+{"source":"USPTO_FULL.csv","lineNo":15179,"rxnClass":"","rxnSmiles":"CCC(=O)Cl.CC[Mg]Br.Cc1cscn1>>CCC(=O)c1nc(C)cs1"}
+{"source":"USPTO_FULL.csv","lineNo":75993,"rxnClass":"","rxnSmiles":"CCC(=O)Cl.Cc1ccc(Cc2ccccc2C2(O)CCN(CCc3ccccc3)CC2)c(F)c1.[Li]CCCC.O1CCCC1.O>>CCC(=O)OC1(c2ccccc2Cc2ccc(C)cc2F)CCN(CCc2ccccc2)CC1.Cl"}
+{"source":"USPTO_FULL.csv","lineNo":27425,"rxnClass":"","rxnSmiles":"O=C(CCCN1CCC(NS(=O)(=O)c2ccccc2)CC1)c1ccccc1.[BH4-].[Na+]>>O=S(=O)(NC1CCN(CCCC(O)c2ccccc2)CC1)c1ccccc1"}
+{"source":"USPTO_FULL.csv","lineNo":68464,"rxnClass":"","rxnSmiles":"CCC(=O)c1ccccc1.CCO.O=C([O-])[O-].[C-]#N.[K+].[NH4+]>>CCC1(c2ccccc2)NC(=O)NC1=O"}
+{"source":"USPTO_FULL.csv","lineNo":75296,"rxnClass":"","rxnSmiles":"C1CN2CCN1CC2.CC1(C)[C@@H](C(=O)O)[C@@H]1C=C(Cl)C(F)(F)Cl.Clc1ccc(-c2ccccc2)c(Cl)c1CBr.[K+].[OH-].CCCCCCC>>CC1(C)[C@H](C=C(Cl)C(F)(F)Cl)[C@@H]1C(=O)OCc1c(Cl)ccc(-c2ccccc2)c1Cl"}
+{"source":"USPTO_FULL.csv","lineNo":3553,"rxnClass":"","rxnSmiles":"CCOC(=O)C(Cc1ccc(Cl)cc1Cl)=NNc1ccc(Cl)c(Cl)c1.N#[N+]c1ccc(Cl)c(Cl)c1.Nc1ccc(Cl)c(Cl)c1.O=N[O-].[Cl-].[K+]>>CCOC(=O)c1[nH]c2cc(Cl)c(Cl)cc2c1-c1ccc(Cl)cc1Cl"}
+{"source":"USPTO_FULL.csv","lineNo":77156,"rxnClass":"","rxnSmiles":"COC(=O)[C@H](COC(C)(C)C)NC(=O)[C@@H](NC(=O)[C@H](Cc1ccccc1)NC(=O)[C@@H](NC(=O)[C@H](CCCCNC(=O)OC(C)(C)C)NC(=O)OCc1ccccc1)[C@@H](C)OC(C)(C)C)[C@@H](C)OC(C)(C)C.[H][H].[Pd].C(O)(=O)C>>COC(=O)[C@H](COC(C)(C)C)NC(=O)[C@@H](NC(=O)[C@H](Cc1ccccc1)NC(=O)[C@@H](NC(=O)[C@@H](N)CCCCNC(=O)OC(C)(C)C)[C@@H](C)OC(C)(C)C)[C@@H](C)OC(C)(C)C"}
+{"source":"USPTO_FULL.csv","lineNo":1177,"rxnClass":"","rxnSmiles":"CC(C)COC(=O)Cl.CCCCC[C@H](O)/C=C/[C@H]1C=CC(=O)[C@@H]1C/C=C\\CCCC(=O)O.C(N(CC)CC)C>>Oc1ccc(-c2ccccc2)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":64394,"rxnClass":"","rxnSmiles":"CCOc1cc(C(Cl)(Cl)Cl)cc(Cl)n1.CO.[Na]>>CCOc1cc(C(Cl)(Cl)Cl)cc(OC)n1"}
+{"source":"USPTO_FULL.csv","lineNo":11816,"rxnClass":"","rxnSmiles":"N#C[S-].Nc1c(Cl)cccc1Cl.O.O=C(Cl)c1ccccc1.[NH4+].CC(C)=O>>O=C(NC(=S)Nc1c(Cl)cccc1Cl)c1ccccc1"}
+{"source":"USPTO_FULL.csv","lineNo":9959,"rxnClass":"","rxnSmiles":"CC(=O)O.CC(Oc1ccc(COc2ccccc2)cc1)C(N)=O.Cl.O>>CC(Oc1ccc(COc2ccccc2)cc1)C(=O)O"}
+{"source":"USPTO_FULL.csv","lineNo":941,"rxnClass":"","rxnSmiles":"CCCCc1ccc2nc(C(=O)O)cc(Cl)c2c1.O=C(Cl)c1cc(Cl)c2ccc(Cl)cc2n1.O=C(O)c1cc(Cl)c2ccc(Cl)cc2n1>>CCCCc1c(C(=O)Cl)nc2ccccc2c1Cl"}
+{"source":"USPTO_FULL.csv","lineNo":56921,"rxnClass":"","rxnSmiles":"CCN(CC)CCC[C@@H]1Cc2ccccc2C[C@H]1O.CCO.N.CCOCC>>CN(C)CCC[C@@H]1CC2=C(CC=CC2)C[C@H]1O"}
+{"source":"USPTO_FULL.csv","lineNo":23304,"rxnClass":"","rxnSmiles":"COC1(C)CCc2c(C)c(O)c(C)c(C)c2O1.CS(C)=O.ClCc1ccccc1.O=C([O-])[O-].[K+].[K+]>>COC1(C)CCc2c(C)c(OCc3ccccc3)c(C)c(C)c2O1"}
+{"source":"USPTO_FULL.csv","lineNo":73481,"rxnClass":"","rxnSmiles":"NCCCNc1nccs1.Nc1nccs1.O=C(N=C=S)c1ccccc1>>O=C(NC(=S)NCCCNc1nccs1)c1ccccc1"}
+{"source":"USPTO_FULL.csv","lineNo":37303,"rxnClass":"","rxnSmiles":"CO.Cc1ncc(CCC(=O)O)s1.O=S(=O)(O)O>>COC(=O)CCc1cnc(C)s1"}
+{"source":"USPTO_FULL.csv","lineNo":71047,"rxnClass":"","rxnSmiles":"B.C[C@]12CC[C@H]3[C@@H](CCC4=CCCC[C@@]43C)[C@@H]1CC[C@@H]2OC1CCCCO1.OO.[Na+].[OH-].O1CCCC1>>C[C@]12CC[C@H]3[C@@H](CC[C@H]4[C@@H](O)CCC[C@@]43C)[C@@H]1CC[C@@H]2OC1CCCCO1"}
+{"source":"USPTO_FULL.csv","lineNo":28053,"rxnClass":"","rxnSmiles":"NC(=O)NC1CCC(=O)c2sccc21.[BH4-].[Na+].CO>>NC(=O)NC1CCC(O)c2sccc21"}
+{"source":"USPTO_FULL.csv","lineNo":33909,"rxnClass":"","rxnSmiles":"CCC(C)NC(=S)NC(C)CC.CCOCC.NS(=O)(=O)c1cc(C(=O)CCl)ccc1Cl.C(OCC)(=O)C>>CCC(C)N=C1SCC(O)(c2ccc(Cl)c(S(N)(=O)=O)c2)N1C(C)CC.Cl"}
+{"source":"USPTO_FULL.csv","lineNo":41126,"rxnClass":"","rxnSmiles":"O=Cc1cc([N+](=O)[O-])ccc1Cl.Oc1ccc(F)cc1.[Na+].[OH-].O>>O=Cc1cc([N+](=O)[O-])ccc1Oc1ccc(F)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":65325,"rxnClass":"","rxnSmiles":"CCCCCCCCCCCCCCCCNc1ccc(C(=O)[O-])cc1.CCOC(C)Cl.CN(C)P(=O)(N(C)C)N(C)C.[Na+].O>>CCCCCCCCCCCCCCCCNc1ccc(C(=O)OC(C)OCC)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":1117,"rxnClass":"","rxnSmiles":"CCCCCC(CCI)OC(C)(C)C.CCOC(=O)CCCCCCC1=CCCC1=O.[Cl-].[Mg].[NH4+].C(OCC)C>>CCCCCC(CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)OCC)OC(C)(C)C"}
+{"source":"USPTO_FULL.csv","lineNo":77082,"rxnClass":"","rxnSmiles":"CC(Sc1nnn[nH]1)C1=C(C(=O)O)N2C(=O)C(N)[C@H]2SC1.O=C(O)CCCS(=O)c1ccc(O)cc1>>CC(Sc1nnn[nH]1)C1=C(C(=O)O)N2C(=O)C(NC(=O)CCCS(=O)c3ccc(O)cc3)[C@H]2SC1"}
+{"source":"USPTO_FULL.csv","lineNo":12687,"rxnClass":"","rxnSmiles":"N#CC1(c2cccc3ccccc23)CCC(=O)CC1.OCCO.[K+].[OH-].O>>O=C1CCC(C(=O)O)(c2cccc3ccccc23)CC1"}
+{"source":"USPTO_FULL.csv","lineNo":13784,"rxnClass":"","rxnSmiles":"CCCCC(=N)NC(=O)Nc1ccccc1OCc1ccccc1.CCCCCCC(=N)NC(=S)Nc1ccc(OCc2ccccc2)cc1.Cl.Cl>>CCCCCCC(=N)NC(=S)Nc1ccc(O)cc1.Cl"}
+{"source":"USPTO_FULL.csv","lineNo":60107,"rxnClass":"","rxnSmiles":"COc1cc2nc(N3CCNCC3)nc(N)c2cc1OC.O=C(Cl)c1csnn1>>COc1cc2nc(N3CCN(C(=O)c4csnn4)CC3)nc(N)c2cc1OC.Cl"}
+{"source":"USPTO_FULL.csv","lineNo":27720,"rxnClass":"","rxnSmiles":"CC(C)NC1CCc2c(ccc(OCc3ccccc3)c2C=O)C1=O.CCO.Cl.[BH4-].[Cl-].[Na+]>>CC(C)N[C@@H]1CCc2c(ccc(OCc3ccccc3)c2CO)[C@H]1O"}
+{"source":"USPTO_FULL.csv","lineNo":22724,"rxnClass":"","rxnSmiles":"CCN(CC)CC.CN1CCN(C(=O)Cl)CC1.Cl.O=C1c2cc(C(F)(F)F)ccc2C(O)N1c1ccc2ccc(Cl)nc2n1.c1ccncc1.C(Cl)Cl>>CN1CCN(C(=O)OC2c3ccc(C(F)(F)F)cc3C(=O)N2c2ccc3ccc(Cl)nc3n2)CC1"}
+{"source":"USPTO_FULL.csv","lineNo":42243,"rxnClass":"","rxnSmiles":"OCC(O)c1ccc(C2CCCCC2)c(Cl)c1.[O-][I+3]([O-])([O-])O.O1CCCC1.CCOCC>>O=Cc1ccc(C2CCCCC2)c(Cl)c1"}
+{"source":"USPTO_FULL.csv","lineNo":60317,"rxnClass":"","rxnSmiles":"CCO.Cl.Nc1c(Cl)cc(Cl)cc1C(=O)O.O=N[O-].[Na+].O>>O=C(O)c1cc(Cl)cc(Cl)c1"}
+{"source":"USPTO_FULL.csv","lineNo":51102,"rxnClass":"","rxnSmiles":"ClCC1CO1.[Na+].[OH-]>>C(OCC1CO1)C1CO1"}
+{"source":"USPTO_FULL.csv","lineNo":70201,"rxnClass":"","rxnSmiles":"CC(=O)CC(=S)Cl.CC(=O)SCC(C)C(=O)Cl.CC(C)(C)OC(=O)[C@@H]1CCCN1.CCOC1CN[C@H](C(=O)O)C1.CCOC1CN[C@H](C(=O)OC(C)(C)C)C1.O=C(O)[C@@H]1CCCN1>>CCOC1C=C(C(=O)O)N(C(=O)C(C)S)C1"}
+{"source":"USPTO_FULL.csv","lineNo":8328,"rxnClass":"","rxnSmiles":"CC(C)(C)C(C(=O)Cl)(C(=O)Cl)c1ccccc1.CC(C)(C)C(C(=O)Cl)(C(=O)Cl)c1cccs1.CC(C)(C)OC(=O)C1=C(Cl)CS[C@@H]2C(N)C(=O)N12.O=C([O-])O.[Na+].CC(C)=O>>O=C(O)C1=C(Cl)CS[C@@H]2C(NC(=O)C(C(=O)O)c3ccccc3)C(=O)N12"}
+{"source":"USPTO_FULL.csv","lineNo":3496,"rxnClass":"","rxnSmiles":"CC(C(=O)O)c1ccc(C2=CCCCC2)cc1.O=S(Cl)Cl.C1C=CC=CC=1>>CC(C(=O)Cl)c1ccc(C2=CCCCC2)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":46532,"rxnClass":"","rxnSmiles":"COc1ccc(Br)cc1.II.O=C1CCCCCCC1.[Cl-].[Mg].[NH4+]>>COc1ccc(C2=CCCCCCC2)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":42688,"rxnClass":"","rxnSmiles":"CCCCN(CC(=O)OC(C)(C)C)C(=O)[C@H](CCCNC(=N)N)NS(=O)(=O)c1ccc2cc(OC)c(OC)cc2c1.CCOC(C)=O.Cl.N#N.C(Cl)(Cl)Cl>>CCCCN(CC(=O)O)C(=O)[C@H](CCCNC(=N)N)NS(=O)(=O)c1ccc2cc(OC)c(OC)cc2c1.N#N"}
+{"source":"USPTO_FULL.csv","lineNo":43008,"rxnClass":"","rxnSmiles":"Nc1nc(N)nc(N)n1.O=C(OC(=O)c1cccnc1)c1cccnc1.N1C=CC=CC=1>>Nc1nc(N)nc(NC(=O)c2cccnc2)n1.Nc1nc(NC(=O)c2cccnc2)nc(NC(=O)c2cccnc2)n1"}
+{"source":"USPTO_FULL.csv","lineNo":79124,"rxnClass":"","rxnSmiles":"CC(=O)CC(=O)OC(C=C(C)C)C(Cl)(Cl)Cl.CCN(CC)CC.Cc1ccc(S(=O)(=O)N=[N+]=[N-])cc1.[Na+].[OH-].C(#N)C>>CC(C)=CC(OC(=O)C=[N+]=[N-])C(Cl)(Cl)Cl"}
+{"source":"USPTO_FULL.csv","lineNo":74548,"rxnClass":"","rxnSmiles":"CCN(C=Cc1cccc(C(F)(F)F)c1)CC.CCOCC(=O)Cl.N1C=CC=CC=1>>CCOCC(=O)C(=CN(CC)CC)c1cccc(C(F)(F)F)c1"}
+{"source":"USPTO_FULL.csv","lineNo":56500,"rxnClass":"","rxnSmiles":"COc1ccc(CSC[C@@H](NC(=O)OC(C)(C)C)C(=O)N2CCC[C@H]2C(=O)OC(C)(C)C)cc1.COc1ccccc1.O=S(=O)(O)C(F)(F)F.ClCCl>>CC(=O)O.N[C@H](CS)C(=O)N1CCC[C@H]1C(=O)O"}
+{"source":"USPTO_FULL.csv","lineNo":36057,"rxnClass":"","rxnSmiles":"CCOC(C)=O.COc1cc2ccc(S(=O)(=O)N[C@@H](CCCNC(=N)N)C(=O)N(CC(=O)OC(C)(C)C)Cc3ccccc3)cc2cc1OC.Cl.N#N.O=S(O)S(=O)O.C(Cl)(Cl)Cl>>COc1cc2ccc(S(=O)(=O)N[C@@H](CCCNC(=N)N)C(=O)N(CC(=O)O)Cc3ccccc3)cc2cc1OC.N#N"}
+{"source":"USPTO_FULL.csv","lineNo":10640,"rxnClass":"","rxnSmiles":"O=C(O)CNC(=O)Cc1ccc(Cl)cc1SC(=O)c1ccccc1.N>>O=C(O)CNC(=O)Cc1ccc(Cl)cc1S"}
+{"source":"USPTO_FULL.csv","lineNo":37029,"rxnClass":"","rxnSmiles":"CSCOc1ccc(NC(C)=O)c([N+](=O)[O-])c1.[Na+].[OH-].CO.O>>CSCOc1ccc(N)c([N+](=O)[O-])c1"}
+{"source":"USPTO_FULL.csv","lineNo":36038,"rxnClass":"","rxnSmiles":"CC(CN1CCCCC1CC1CCCCC1)c1cccc(Br)c1.CCOCC.[Li]CCCC>>Cc1ccc(C=O)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":45895,"rxnClass":"","rxnSmiles":"Br[Mg]c1ccccc1.CC(=O)c1cc2c3ccccc3[nH]c(=O)n2n1.CC(C)=O.CCOCC.[Cl-].[NH4+]>>CC(O)(c1ccccc1)c1cc2c3ccccc3[nH]c(=O)n2n1"}
+{"source":"USPTO_FULL.csv","lineNo":44035,"rxnClass":"","rxnSmiles":"O.O=C(O)CC1Cc2ccccc2O1.[Al+3].[H-].[H-].[H-]>>OCCC1Cc2ccccc2O1"}
+{"source":"USPTO_FULL.csv","lineNo":69009,"rxnClass":"","rxnSmiles":"CCN(CC)CC.CN1CCCC1=O.N=C(Nc1ccccc1)N1CCCC1.O=C(Cl)Cl.O=C(O)[C@H](O)[C@@H](O)C(=O)O.[Na+]>>CN1CCCC1=NC(=Nc1ccccc1)N1CCCC1.O=C(O)[C@H](O)[C@@H](O)C(=O)O"}
+{"source":"USPTO_FULL.csv","lineNo":22147,"rxnClass":"","rxnSmiles":"CCOC(=O)CBr.Oc1ccc(C23CC4CC(CC(C4)C2)C3)cc1>>CCOC(=O)COc1ccc(C23CC4CC(CC(C4)C2)C3)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":63051,"rxnClass":"","rxnSmiles":"Cl.ClP(Cl)(Cl)(Cl)Cl.NC(=O)Cc1ccccc1.O=CO.C(Cl)(Cl)(Cl)Cl>>O=C(Cc1ccccc1)NP(=O)(Cl)Cl"}
+{"source":"USPTO_FULL.csv","lineNo":48126,"rxnClass":"","rxnSmiles":"Cc1ccc(S(=O)(=O)O)cc1.O=C([O-])O.SCc1ccccc1.[N-]=[N+]=N[C@H]1C(=O)N[C@H]1CC=O.[Na+].c1ccccc1>>[N-]=[N+]=N[C@H]1C(=O)N[C@H]1CC(SCc1ccccc1)SCc1ccccc1"}
+{"source":"USPTO_FULL.csv","lineNo":29402,"rxnClass":"","rxnSmiles":"C=CCc1cc(-c2ccc(F)cc2)cc(C(=O)OC)c1O.[Na+].[OH-].CO>>C=CCc1cc(-c2ccc(F)cc2)cc(C(=O)O)c1O"}
+{"source":"USPTO_FULL.csv","lineNo":77760,"rxnClass":"","rxnSmiles":"CN1CCCC1CN.CNS(=O)(=O)c1cc2c(c(C(=O)Cl)c1)OCCO2>>CNS(=O)(=O)c1cc2c(c(C(=O)NCC3CCCN3C)c1)OCCO2"}
+{"source":"USPTO_FULL.csv","lineNo":74431,"rxnClass":"","rxnSmiles":"CN.CSC(=NC#N)NCCCCCc1csc(NC(=N)N)n1.C(O)C>>CNC(=NC#N)NCCCCCc1csc(NC(=N)N)n1"}
+{"source":"USPTO_FULL.csv","lineNo":1474,"rxnClass":"","rxnSmiles":"CC(=O)O[C@]1(C(=O)CO)[C@@H](C)C[C@H]2[C@@H]3CCC4=CC(=O)C=C[C@]4(C)[C@H]3[C@@H](Cl)C[C@@]21C.CC(C)C(=O)OC(=O)C(C)C.O.N1C=CC=CC=1.Cl>>CC(=O)O[C@]1(C(=O)COC(=O)C(C)C)[C@@H](C)C[C@H]2[C@@H]3CCC4=CC(=O)C=C[C@]4(C)[C@H]3[C@@H](Cl)C[C@@]21C"}
+{"source":"USPTO_FULL.csv","lineNo":31245,"rxnClass":"","rxnSmiles":"N=C(N)c1ccccc1.O=[N+]([O-])c1ccc(C=CS(=O)(=O)Cl)cc1>>N=C(NS(=O)(=O)C=Cc1ccc([N+](=O)[O-])cc1)c1ccccc1"}
+{"source":"USPTO_FULL.csv","lineNo":54280,"rxnClass":"","rxnSmiles":"CCCCOCCO.Cl.O=C([O-])O.OCc1ccco1.[Na+]>>CCCCOCCOOC(=O)CCC(C)=O"}
+{"source":"USPTO_FULL.csv","lineNo":51908,"rxnClass":"","rxnSmiles":"O=C([O-])/C=C/C(=O)[O-].[Cl-].[Cl-].[Mg+2].[NH4+].[NH4+]>>N[C@@H](CC(=O)O)C(=O)O"}
+{"source":"USPTO_FULL.csv","lineNo":35036,"rxnClass":"","rxnSmiles":"Cn1c([N+](=O)[O-])cnc1C1=CNN(Cl)S1.NC1CCCCC1.O1CCOCC1>>Cn1c([N+](=O)[O-])cnc1C1=CNN(NC2CCCCC2)S1"}
+{"source":"USPTO_FULL.csv","lineNo":29110,"rxnClass":"","rxnSmiles":"CO.COc1ccc(C(=O)O)c(I)c1.O=S(=O)(O)O>>COC(=O)c1ccc(OC)cc1I"}
+{"source":"USPTO_FULL.csv","lineNo":13559,"rxnClass":"","rxnSmiles":"C=CC#N.CC(C)(C)S.C[O-].[Na+]>>CC(C)(C)SCCC#N"}
+{"source":"USPTO_FULL.csv","lineNo":40180,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)NCC(=O)O.CC(C)COC(=O)Cl.CCN(CC)CC.C(Cl)Cl>>CC(C)COC(=O)OC(=O)CNC(=O)OC(C)(C)C"}
+{"source":"USPTO_FULL.csv","lineNo":48712,"rxnClass":"","rxnSmiles":"O=C(O)c1cc(S(=O)(=O)Cl)ccc1Br.c1ccc(COC2CCCNC2)cc1>>O=C(O)c1cc(S(=O)(=O)N2CCCC(OCc3ccccc3)C2)ccc1Br"}
+{"source":"USPTO_FULL.csv","lineNo":46048,"rxnClass":"","rxnSmiles":"CC(=O)OC(C)=O.Nc1ccc2ccn3cccc3c(=O)c2c1.N1C=CC=CC=1>>CC(=O)Nc1ccc2ccn3cccc3c(=O)c2c1"}
+{"source":"USPTO_FULL.csv","lineNo":79663,"rxnClass":"","rxnSmiles":"CC(CO)CCCC1(C)OCC2(CCC1OCc1ccccc1)OCCO2.c1ccncc1.C(Cl)Cl.[O-2].[O-2].[O-2]>>CC(C=O)CCCC1(C)OCC2(CCC1OCc1ccccc1)OCCO2"}
+{"source":"USPTO_FULL.csv","lineNo":17869,"rxnClass":"","rxnSmiles":"COC(=O)C1C(NC(=O)OC(C)(C)C)C(=O)N1Cc1ccc(OC)cc1OC.O=P([O-])([O-])O.O=S(=O)([O-])OOS(=O)(=O)[O-].[K+].[K+].[Na+]>>COC(=O)[C@@H]1NC(=O)[C@@H]1NC(=O)OC(C)(C)C"}
+{"source":"USPTO_FULL.csv","lineNo":28810,"rxnClass":"","rxnSmiles":"Cl.NNc1ccc(Cl)cc1F.[Na+].[OH-].C(Cl)Cl>>NNc1ccc(Cl)cc1F"}
+{"source":"USPTO_FULL.csv","lineNo":66170,"rxnClass":"","rxnSmiles":"CCOC(=O)c1sc(N)nc1CC.Cl.O=N[O-].[Na+].O>>CCOC(=O)c1sc(Cl)nc1CC"}
+{"source":"USPTO_FULL.csv","lineNo":3874,"rxnClass":"","rxnSmiles":"CC1CC(C)(C)CC(N)(OO)C1.CCCC=O.O=S(=O)([O-])[O-].[Mg+2].S(=O)(=O)(O)O>>CC1CC(=O)CC(C)(C)C1.CCCC=O"}
+{"source":"USPTO_FULL.csv","lineNo":3122,"rxnClass":"","rxnSmiles":"CCOC(=O)N=NC(=O)OCC.O=C(c1ccccc1Cl)c1ccccc1-n1ccnc1CO.O=C1NC(=O)c2ccccc21.c1ccc(P(c2ccccc2)c2ccccc2)cc1>>O=C(c1ccccc1Cl)c1ccccc1-n1ccnc1CN1C(=O)c2ccccc2C1=O"}
+{"source":"USPTO_FULL.csv","lineNo":68330,"rxnClass":"","rxnSmiles":"CCO.CN1Oc2cc(-c3ccccc3)[nH]c(=O)c2C1c1ccccc1.[H][H].[Pd]>>Cn1c(-c2ccccc2)cc(O)c(C(=N)c2ccccc2)c1=O"}
+{"source":"USPTO_FULL.csv","lineNo":77835,"rxnClass":"","rxnSmiles":"CCI.[Li]CC>>CCCCCCCC/C=C\\CCCCCCCCCCCCCC"}
+{"source":"USPTO_FULL.csv","lineNo":21890,"rxnClass":"","rxnSmiles":"CN1CCC(=O)CC1.Cc1ccc2c(c1)OCCN2N.Cl>>Cc1cc2c3c(c1)c1c(n3CCO2)CCN(C)C1.Cl"}
+{"source":"USPTO_FULL.csv","lineNo":70196,"rxnClass":"","rxnSmiles":"C1CCOC1.CC(=O)CC1OCC(CC2OC2C(C)C(C)O)C(O)C1O.C[Si](C)(C)C(C(N)=O)[Si](C)(C)C.O=C([O-])O.[Cl-].[H-]>>CCOC(=O)/C=C(/C)CC1OCC(CC2OC2C(C)C(C)O)C(O)C1O"}
+{"source":"USPTO_FULL.csv","lineNo":46910,"rxnClass":"","rxnSmiles":"CCO.NC1=Nc2ccccc2C(c2ccccc2)=NC1.NN.O.C(O)(=O)C>>NNC1=Nc2ccccc2C(c2ccccc2)=NC1"}
+{"source":"USPTO_FULL.csv","lineNo":10787,"rxnClass":"","rxnSmiles":"Cl.NC1CCCc2sccc21.O=C(Cl)Cl.C1(C)C=CC=CC=1>>O=C=NC1CCCc2sccc21"}
+{"source":"USPTO_FULL.csv","lineNo":74535,"rxnClass":"","rxnSmiles":"O=[Cr](=O)([O-])Cl.O[C@@H]1CCC[C@H]1Oc1cccc(C(F)(F)F)c1.c1cc[nH+]cc1.C(Cl)Cl.CCOCC>>O=C1CCCC1Oc1cccc(C(F)(F)F)c1"}
+{"source":"USPTO_FULL.csv","lineNo":50781,"rxnClass":"","rxnSmiles":"CSCCC(NC(C)=O)C(=O)O.O>>CSCC[C@H](N)C(=O)O"}
+{"source":"USPTO_FULL.csv","lineNo":51941,"rxnClass":"","rxnSmiles":"CCCCC(=NO)C(C)=O.CCCCCC(C)=O.N=C=O.O=NCl.[Zn].C(O)(=O)C>>CCCCc1nc(C)c(CCCC)nc1C"}
+{"source":"USPTO_FULL.csv","lineNo":50208,"rxnClass":"","rxnSmiles":"Cc1ccccn1.Cc1ccncc1.O=C(Cl)Cl.O=C(Cl)c1ccc(C(=O)Cl)cc1.O=C(O)c1ccc(C(=O)O)cc1.ClCCl>>COC(=O)c1ccc(C(=O)OC)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":69975,"rxnClass":"","rxnSmiles":"BrBr.Cc1cccnc1C.OS(O)(=O)=O.O=S(=O)=O>>Cc1cc(Br)cnc1C"}
+{"source":"USPTO_FULL.csv","lineNo":49869,"rxnClass":"","rxnSmiles":"CCCCCCCCCC(=O)O.O.O=[N+]([O-])[O-].[Ag+].C(OCCCC)(=O)C>>CCCCCCCCCC(=O)[O-].[Ag+]"}
+{"source":"USPTO_FULL.csv","lineNo":76940,"rxnClass":"","rxnSmiles":"CO.COc1c(CC2CO2)cccc1Oc1cccc(CC2CO2)c1OC.O=C1NCC2(CCNCC2)O1.C1(C)C=CC=CC=1>>COc1ccccc1OCC(O)CN1CCC2(CC1)CNC(=O)O2"}
+{"source":"USPTO_FULL.csv","lineNo":46134,"rxnClass":"","rxnSmiles":"C(=NC1CCCCC1)=NC1CCCCC1.CC(C)[C@@H](NC(=O)OC(C)(C)C)C(=O)O.O=[N+]([O-])c1ccc(O)cc1.CN(C)C=O>>CC(C)[C@@H](NC(=O)OC(C)(C)C)C(=O)Oc1ccc([N+](=O)[O-])cc1"}
+{"source":"USPTO_FULL.csv","lineNo":49733,"rxnClass":"","rxnSmiles":"C[C@H](NC(=O)OCc1ccccc1)C(=O)N[C@@H](C)P(=O)(O)O.NCc1ccccc1>>C[C@H](N)C(=O)N[C@@H](C)P(=O)(O)O"}
+{"source":"USPTO_FULL.csv","lineNo":3920,"rxnClass":"","rxnSmiles":"C1CNCCN1.C1CNCCN1.O.O.O.O>>C1CNCCN1.C1CNCCN1.O=S(=O)(O)C1C=C(O)C=CC1(O)S(=O)(=O)O"}
+{"source":"USPTO_FULL.csv","lineNo":57436,"rxnClass":"","rxnSmiles":"CCCOc1cc(F)cc(NC(=O)N2CCNCC2)c1.O=[N+]([O-])c1ccc(S(=O)(=O)Cl)cc1.C(N(CC)CC)C>>CCCOc1cc(F)cc(NC(=O)N2CCN(S(=O)(=O)c3ccc([N+](=O)[O-])cc3)CC2)c1"}
+{"source":"USPTO_FULL.csv","lineNo":18961,"rxnClass":"","rxnSmiles":"CC(=O)O.CC[C@]12CCC3=C(CCc4cc(OC)ccc43)[C@@H]1CCC2=O.[BH4-].[Na+].CO>>CC[C@]12CCC3=C(CCc4cc(OC)ccc43)[C@@H]1CC[C@@H]2O"}
+{"source":"USPTO_FULL.csv","lineNo":68154,"rxnClass":"","rxnSmiles":"O=C(O)Cc1cccc(-c2c(Br)oc3ccc(Cl)cc23)c1.O=[N+]([O-])[N+](=O)[O-].C(Cl)(Cl)Cl>>O=C(O)Cc1cccc(-c2c([N+](=O)[O-])oc3ccc(Cl)cc23)c1"}
+{"source":"USPTO_FULL.csv","lineNo":32863,"rxnClass":"","rxnSmiles":"Clc1ccccc1Cl.NCCCCN.O=C(O)c1ccccc1C(=O)c1ccccc1.O>>O=C1c2ccccc2C2(c3ccccc3)NCCCCN12"}
+{"source":"USPTO_FULL.csv","lineNo":20063,"rxnClass":"","rxnSmiles":"ClCc1ccccc1.[BH4-].[Na+].[Na].[SeH2].[Se]>>c1ccc(C[Se]Cc2ccccc2)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":23692,"rxnClass":"","rxnSmiles":"CC1(C)S[C@@H]2[C@H](NC=O)C(=O)N2[C@H]1C(=O)[O-].O=[N+]([O-])c1ccc(CBr)cc1.[Na+].CN(C)C=O>>CC1(C)S[C@@H]2[C@H](NC=O)C(=O)N2[C@H]1C(=O)OCc1ccc([N+](=O)[O-])cc1"}
+{"source":"USPTO_FULL.csv","lineNo":42311,"rxnClass":"","rxnSmiles":"CS(=O)(=O)Cl.NNC(=O)NN.O=C([O-])O.[Cl-].[Na+].[Na+]>>CS(=O)(=O)NNC(=O)NNS(C)(=O)=O"}
+{"source":"USPTO_FULL.csv","lineNo":71349,"rxnClass":"","rxnSmiles":"CC(C)=O.O=S([O-])S(=O)[O-].O=[N+]([O-])c1c(Oc2ccc(Cl)c(-c3ccc(Cl)cc3)c2[N+](=O)[O-])ccc(Cl)c1-c1ccc(Cl)cc1.[Na+].[Na+].O>>Nc1cc(Cl)ccc1Oc1ccc(Cl)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":25033,"rxnClass":"","rxnSmiles":"CN.CSC(=NCCSCc1ccsn1)NC#N>>CN=C(NC#N)NCCSCc1ccsn1"}
+{"source":"USPTO_FULL.csv","lineNo":52086,"rxnClass":"","rxnSmiles":"CCOC(=O)CC(=O)[O-].CNc1ccccc1[N+](=O)[O-].ClP(Cl)(Cl)(Cl)Cl.C1C=CC=CC=1>>CCOC(=O)CC(=O)N(C)c1ccccc1[N+](=O)[O-]"}
+{"source":"USPTO_FULL.csv","lineNo":26719,"rxnClass":"","rxnSmiles":"CCO.CCOC(=O)N1CCCCC1.Cl.[K+].[OH-].CCOCC>>Cl.Clc1ccc(OC2CCNCC2)cc1"}
+{"source":"USPTO_FULL.csv","lineNo":16375,"rxnClass":"","rxnSmiles":"Br.CCC(C(=O)c1ccc(O)c2c1CCC(=O)N2)N1CCOCC1.[H][H].O.[Pd]>>CCC(C(O)c1ccc(O)c2c1CCC(=O)N2)N1CCOCC1"}
+{"source":"FlowER_min","lineNo":259055,"rxnClass":"","rxnSmiles":"COC1=CC=C(CNC2(Cl)[CH-]C(C#N)=CC=N2)C=C1>>COC1=CC=C(CNC2=CC(C#N)=CC=N2)C=C1.[Cl-]"}
+{"source":"FlowER_min","lineNo":258308,"rxnClass":"","rxnSmiles":"CC(=O)O.CCOC(=O)C1=CC2=CC(C([O-])NO)=CC=C2OC1C(F)(F)F.O>>CC(=O)[O-].CCOC(=O)C1=CC2=CC(C(O)NO)=CC=C2OC1C(F)(F)F.O"}
+{"source":"FlowER_min","lineNo":259645,"rxnClass":"","rxnSmiles":"CCC1=NC2=C(C3=CC=C(O)C=C3N=C2)N1CC(C)C.O=C(CBr)N1CCOCC1>>CCC1=NC2=C(C3=CC=C([OH+]CC(=O)N4CCOCC4)C=C3N=C2)N1CC(C)C.[Br-]"}
+{"source":"FlowER_min","lineNo":258945,"rxnClass":"","rxnSmiles":"CC(C)(C)O.CC1=C(C(F)(F)F)N(CC2=CC=CC=C2)C(C(=O)N2CCOC(=[OH+])C2)=C1C1=CC=C(Cl)C=C1>>CC(C)(C)[OH2+].CC1=C(C(F)(F)F)N(CC2=CC=CC=C2)C(C(=O)N2CCOC(=O)C2)=C1C1=CC=C(Cl)C=C1"}
+{"source":"FlowER_min","lineNo":260052,"rxnClass":"","rxnSmiles":"COC1=C(C(C)(C)C)C=C(N2C=CC(=O)NC2=O)C=C1C1=CC2=CC=C(OS(=O)(=O)C(F)(F)F)C=C2C=C1.CS(N)(=O)=O>>COC1=C(C(C)(C)C)C=C(N2C=CC(=O)NC2=O)C=C1C1=CC2=C(C=C1)[CH-]C([NH2+]S(C)(=O)=O)(OS(=O)(=O)C(F)(F)F)C=C2"}
+{"source":"FlowER_min","lineNo":258046,"rxnClass":"","rxnSmiles":"C1=CC=NC=C1.CCOC(=O)C1C2C([OH+]C(C)([O-])OC(C)=O)CC(NC(=O)OC(C)(C)C)(C(=O)OCC)C12>>C1=CC=[NH+]C=C1.CCOC(=O)C1C2C(OC(C)([O-])OC(C)=O)CC(NC(=O)OC(C)(C)C)(C(=O)OCC)C12"}
+{"source":"FlowER_min","lineNo":259265,"rxnClass":"","rxnSmiles":"COC(=O)C(C)(C)N1CCC(NCC2=CC=C(C3=CC=C(C(F)(F)F)C=C3)C=C2)CC1.O=C(CN1C(CCC2=C(F)C(F)=CC=C2)=CC(=O)C2=C1N=CC=C2)N1C=CN=C1>>COC(=O)C(C)(C)N1CCC([NH+](CC2=CC=C(C3=CC=C(C(F)(F)F)C=C3)C=C2)C([O-])(CN2C(CCC3=C(F)C(F)=CC=C3)=CC(=O)C3=C2N=CC=C3)N2C=CN=C2)CC1"}
+{"source":"FlowER_min","lineNo":258122,"rxnClass":"","rxnSmiles":"CCOC(=O)C(CC(=O)C1=CC=CC=C1)C(C)(O)NC1=CC(C(F)(F)F)=CC=C1.[NH3+]C1=CC(C(F)(F)F)=CC=C1>>CCOC(=O)C(CC(=[OH+])C1=CC=CC=C1)C(C)(O)NC1=CC(C(F)(F)F)=CC=C1.NC1=CC(C(F)(F)F)=CC=C1"}
+{"source":"FlowER_min","lineNo":257929,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)NC1CCC(NC2=NC3=C(N=CN3C(=O)OC(C)(C)C)C(N3CCC4=CC([NH2+]C([O-])(Cl)CCC5=CC=CC=C5)=CC=C43)=N2)CC1>>CC(C)(C)OC(=O)NC1CCC(NC2=NC3=C(N=CN3C(=O)OC(C)(C)C)C(N3CCC4=CC([NH2+]C(=O)CCC5=CC=CC=C5)=CC=C43)=N2)CC1.[Cl-]"}
+{"source":"FlowER_min","lineNo":258961,"rxnClass":"","rxnSmiles":"CC(N)C1=NC2=CC=C(F)C(Br)=C2N1C.N#CC1=C(N)N=CN=C1Cl>>CC([NH2+]C1(Cl)[N-]C=NC(N)=C1C#N)C1=NC2=CC=C(F)C(Br)=C2N1C"}
+{"source":"FlowER_min","lineNo":258900,"rxnClass":"","rxnSmiles":"COC(=O)C1=CC=C(C)C=C1C1CCC1.O=C1CCC(=[OH+])N1I>>COC(=O)C1=C(C2CCC2)C=C(C)C(I)[CH+]1.O=C1CCC(O)=N1"}
+{"source":"FlowER_min","lineNo":257453,"rxnClass":"","rxnSmiles":"O=S(Cl)OC(O)(Cl)C1CN=CNC1>>O=S=O.[Cl-].[OH+]=C(Cl)C1CN=CNC1"}
+{"source":"FlowER_min","lineNo":257968,"rxnClass":"","rxnSmiles":"COC(=O)C=CC1=CC2=C(C=C1)OC1(CCCN(C3CCCC3)C1)CC2=O.[OH-]>>COC([O-])(O)C=CC1=CC2=C(C=C1)OC1(CCCN(C3CCCC3)C1)CC2=O"}
+{"source":"FlowER_min","lineNo":259930,"rxnClass":"","rxnSmiles":"[O-]C(ON1N=NC2=CC=CN=C21)(C1=CN=C(Cl)C(Cl)=C1)[NH+]1CCC1>>O=C(C1=CN=C(Cl)C(Cl)=C1)[NH+]1CCC1.[O-]N1N=NC2=CC=CN=C21"}
+{"source":"FlowER_min","lineNo":258889,"rxnClass":"","rxnSmiles":"CCN(CC)CC.CCN(CCN(CCN(CCCCCC[OH+]S(=O)(=O)C1=CC=C(C)C=C1)C(=O)OC(C)(C)C)C(=O)OC(C)(C)C)C(=O)OC(C)(C)C>>CCN(CCN(CCN(CCCCCCOS(=O)(=O)C1=CC=C(C)C=C1)C(=O)OC(C)(C)C)C(=O)OC(C)(C)C)C(=O)OC(C)(C)C.CC[NH+](CC)CC"}
+{"source":"FlowER_min","lineNo":257236,"rxnClass":"","rxnSmiles":"C1=CC=C(P(C2=CC=CC=C2)C2=CC=CC=C2)C=C1.CCOC(=O)N=NC(=O)OCC>>CCOC(=O)[N-]N(C(=O)OCC)[P+](C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1"}
+{"source":"FlowER_min","lineNo":257285,"rxnClass":"","rxnSmiles":"C1=CC=NC=C1.CCCCCCC1=CC2=C(C=C1[OH+]S(=O)(=O)C(F)(F)F)C(=O)CC2>>C1=CC=[NH+]C=C1.CCCCCCC1=CC2=C(C=C1OS(=O)(=O)C(F)(F)F)C(=O)CC2"}
+{"source":"FlowER_min","lineNo":258309,"rxnClass":"","rxnSmiles":"BrBr.NC1=CC=C([N+](=O)[O-])C=C1O>>NC1=C(O)C=C([N+](=O)[O-])[CH+]C1Br.[Br-]"}
+{"source":"FlowER_min","lineNo":259744,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)OC([O-])([NH2+]C1CCC(O)CC1)OC(C)(C)C>>CC(C)(C)OC(=O)[NH2+]C1CCC(O)CC1.CC(C)(C)OC(=O)[O-]"}
+{"source":"FlowER_min","lineNo":259860,"rxnClass":"","rxnSmiles":"C=C([O-])CCC1(CC2=CC=CC=C2)CN(CC2=CC=CC=C2)CCC1=O>>O=C1CCC2(CC3=CC=CC=C3)CN(CC3=CC=CC=C3)CCC2([O-])C1"}
+{"source":"FlowER_min","lineNo":257907,"rxnClass":"","rxnSmiles":"CCCC1=C(CC2=CC=C(C3=C(C#N)C=CC=C3)C=C2)C(=O)N(C2CCC(OCCO)CC2)C2=NC=NN12.CS(=O)(=O)Cl>>CCCC1=C(CC2=CC=C(C3=C(C#N)C=CC=C3)C=C2)C(=O)N(C2CCC(OCC[OH+]S(C)(=O)([O-])Cl)CC2)C2=NC=NN12"}
+{"source":"FlowER_min","lineNo":257217,"rxnClass":"","rxnSmiles":"CC(=O)C1CCNCC1.ClC1=C(OC2CN(C3=CC=C4C=CC=CC4=N3)C2)N=CC=N1>>CC(=O)C1CC[NH+](C2(Cl)[N-]C=CN=C2OC2CN(C3=CC=C4C=CC=CC4=N3)C2)CC1"}
+{"source":"FlowER_min","lineNo":259099,"rxnClass":"","rxnSmiles":"CC(C(=O)[O-])N(C)C(=O)OC(C)(C)C.CN(C)C(ON1N=NC2=CC=C[NH+]=C21)=[N+](C)C>>CC(C(=O)OC(ON1N=NC2=CC=C[NH+]=C21)(N(C)C)N(C)C)N(C)C(=O)OC(C)(C)C"}
+{"source":"FlowER_min","lineNo":257708,"rxnClass":"","rxnSmiles":"CN(C)C(ON1N=NC2=CC=C[NH+]=C21)=[N+](C)C.O=C([O-])C1=NN=C(N2CCC(OC3=CC=CC=C3C(F)(F)F)CC2)C=C1>>CN(C)C(OC(=O)C1=NN=C(N2CCC(OC3=CC=CC=C3C(F)(F)F)CC2)C=C1)(ON1N=NC2=CC=C[NH+]=C21)N(C)C"}
+{"source":"FlowER_min","lineNo":258879,"rxnClass":"","rxnSmiles":"CCCC1=CC(C(=O)CC)=CC=C1C1=CC(CCC2=CC=C(CO)C(CO)=C2)=CC=C1C.C[CH2][Mg][Br]>>CCCC1=CC(C([O-])(CC)CC)=CC=C1C1=CC(CCC2=CC=C(CO)C(CO)=C2)=CC=C1C.[Mg+][Br]"}
+{"source":"FlowER_min","lineNo":258214,"rxnClass":"","rxnSmiles":"CN1CCCC1CC1=CNC2=C1C=C([NH2+]C1(Cl)C=CC(C(F)(F)F)=C[C-]1[N+](=O)[O-])C=C2>>CN1CCCC1CC1=C[NH2+]C2=C1C=C(NC1(Cl)C=CC(C(F)(F)F)=C[C-]1[N+](=O)[O-])C=C2"}
+{"source":"FlowER_min","lineNo":258770,"rxnClass":"","rxnSmiles":"CC(=O)NC1=CC(N(C(=O)O)C2=NC(C(F)(F)F)=CC=N2)=CC(C2=CN=C(N3CCCNC(=O)C3)S2)=C1.O=C([O-])C(F)(F)F>>CC(=O)NC1=CC(N(C(=O)[O-])C2=NC(C(F)(F)F)=CC=N2)=CC(C2=CN=C(N3CCCNC(=O)C3)S2)=C1.O=C(O)C(F)(F)F"}
+{"source":"FlowER_min","lineNo":259817,"rxnClass":"","rxnSmiles":"Cl.N#CC1=CC=C(CN2C=NC=C2C(O)NCC2=CC=CC=C2C2=CC=CC(O)=C2)C=C1F>>N#CC1=CC=C(CN2C=NC=C2C([OH2+])NCC2=CC=CC=C2C2=CC=CC(O)=C2)C=C1F.[Cl-]"}
+{"source":"FlowER_min","lineNo":259743,"rxnClass":"","rxnSmiles":"COC1=CC(Cl)=C(C2=CC=CC=C2Cl)C=C1NCC(=O)N1CCN(C(=[OH+])OC(C)(C)C)CC1>>COC1=CC(Cl)=C(C2=CC=CC=C2Cl)C=C1NCC(=O)N1CCN(C(=O)O)CC1.C[C+](C)C"}
+{"source":"FlowER_min","lineNo":258988,"rxnClass":"","rxnSmiles":"CCCCN.CCNC(=NCCCN(C)C)OC(=O)C1=C(OC)C(OC)=CC=C1>>CCCC[NH2+]C([O-])(OC(=NCCCN(C)C)NCC)C1=C(OC)C(OC)=CC=C1"}
+{"source":"FlowER_min","lineNo":257360,"rxnClass":"","rxnSmiles":"CCC(=O)[NH2+]C1CCCC2=C(C3=CC=C(C#N)C=C3)C=NC=C21.CCN=C([O-])NCCCN(C)C>>CCC(=O)NC1CCCC2=C(C3=CC=C(C#N)C=C3)C=NC=C21.CCNC(=O)NCCCN(C)C"}
+{"source":"FlowER_min","lineNo":259682,"rxnClass":"","rxnSmiles":"NC1=CC=C(C(=O)ON2N=NC3=CC=CN=C32)C=N1.NC1=CC=C(N2CCN(C3=NC(NC4=CC=CC(Cl)=C4)=C4C(=N3)CCS4=O)CC2)C=C1>>NC1=CC=C(C([O-])([NH2+]C2=CC=C(N3CCN(C4=NC(NC5=CC=CC(Cl)=C5)=C5C(=N4)CCS5=O)CC3)C=C2)ON2N=NC3=CC=CN=C32)C=N1"}
+{"source":"FlowER_min","lineNo":259913,"rxnClass":"","rxnSmiles":"O=C(O)N1CCCN2C(=NC3=C2C2=C(C=C(OCC4=CC=CC=C4)C=C2)N=C3)C1.[Cl-]>>Cl.O=C([O-])N1CCCN2C(=NC3=C2C2=C(C=C(OCC4=CC=CC=C4)C=C2)N=C3)C1"}
+{"source":"FlowER_min","lineNo":258725,"rxnClass":"","rxnSmiles":"CCN=C=[NH+]CCCN(C)C.CSC1=CC=C(C(=O)CCC(=O)[O-])C=C1>>CCN=C(NCCCN(C)C)OC(=O)CCC(=O)C1=CC=C(SC)C=C1"}
+{"source":"FlowER_min","lineNo":257217,"rxnClass":"","rxnSmiles":"CC(=O)C1CCN(C2(Cl)N=CC=N[C-]2OC2CN(C3=CC=C4C=CC=CC4=N3)C2)CC1>>CC(=O)C1CCN(C2=NC=CN=C2OC2CN(C3=CC=C4C=CC=CC4=N3)C2)CC1.[Cl-]"}
+{"source":"FlowER_min","lineNo":259086,"rxnClass":"","rxnSmiles":"Cl.O=S(=O)(NCCNCC[N-]C1=CC=C(Br)C=C1)C1=CC=CC2=CN=CC=C12>>O=S(=O)(NCCNCCNC1=CC=C(Br)C=C1)C1=CC=CC2=CN=CC=C12.[Cl-]"}
+{"source":"FlowER_min","lineNo":258821,"rxnClass":"","rxnSmiles":"CCOC1=NN=C(C(C)[OH+]C2=CC=C(OC3=CC=C(C)C=C3)C=C2)S1.O=C([O-])[O-]>>CCOC1=NN=C(C(C)OC2=CC=C(OC3=CC=C(C)C=C3)C=C2)S1.O=C([O-])O"}
+{"source":"FlowER_min","lineNo":258416,"rxnClass":"","rxnSmiles":"CC1=CC=C(CSCC([NH-])C(=O)NC(CO)C(C)O)C=C1>>CC1=CC=C(CSCC(N)C(=O)NC(CO)C(C)[O-])C=C1"}
+{"source":"FlowER_min","lineNo":258416,"rxnClass":"","rxnSmiles":"CC1=CC=C(CSCC(NC(=[OH+])OC(C)(C)C)C(=O)NC(CO)C(C)O)C=C1>>CC1=CC=C(CSCC(NC(=O)O)C(=O)NC(CO)C(C)O)C=C1.C[C+](C)C"}
+{"source":"FlowER_min","lineNo":257825,"rxnClass":"","rxnSmiles":"CNC(C)CO.ClC1=CC(Cl)=NC(Cl)=N1>>CC(CO)[NH+](C)C1(Cl)[CH-]C(Cl)=NC(Cl)=N1"}
+{"source":"FlowER_min","lineNo":257902,"rxnClass":"","rxnSmiles":"CCC1=C(CNC(=O)C2=CC(C(=O)NCC3=CC=C(F)C(C4=CC=CC(CN5CC6CC5CN6C(=O)[O-])=C4)=C3)=CC=C2)C(NC2CCOCC2)=C2C=NN(CC)C2=N1>>CCC1=C(CNC(=O)C2=CC(C(=O)NCC3=CC=C(F)C(C4=CC=CC(CN5CC6CC5C[N-]6)=C4)=C3)=CC=C2)C(NC2CCOCC2)=C2C=NN(CC)C2=N1.O=C=O"}
+{"source":"FlowER_min","lineNo":258266,"rxnClass":"","rxnSmiles":"CCCCP(CCCC)(CCCC)(OCC1=C2[NH2+]C(C3=NC=CS3)=CC2=CC=C1)N(NC(=O)N1CCCCC1)C(=O)N1CCCCC1>>CCCCP(CCCC)(CCCC)(OCC1=C2NC(C3=NC=CS3)=CC2=CC=C1)[NH+](NC(=O)N1CCCCC1)C(=O)N1CCCCC1"}
+{"source":"FlowER_min","lineNo":257839,"rxnClass":"","rxnSmiles":"CCCCP(CCCC)(CCCC)(OCCCCC1=C(C2=CC=C(F)C=C2)N=C(N2C=C[NH+]=C2C)O1)[NH+](NC(=O)N1CCCCC1)C(=O)N1CCCCC1>>CCCC[P+](CCCC)(CCCC)OCCCCC1=C(C2=CC=C(F)C=C2)N=C(N2C=C[NH+]=C2C)O1.O=C(NNC(=O)N1CCCCC1)N1CCCCC1"}
+{"source":"FlowER_min","lineNo":258610,"rxnClass":"","rxnSmiles":"CCCCCCCCCCCCCCCCCCOC1=CC(OCCCOC2=CC=CC([N+](=O)[O-])=C2)=CC(C([O-])(Cl)[NH+](CC(=O)OCC)CC(=O)OCC)=C1>>CCCCCCCCCCCCCCCCCCOC1=CC(OCCCOC2=CC=CC([N+](=O)[O-])=C2)=CC(C(=O)[NH+](CC(=O)OCC)CC(=O)OCC)=C1.[Cl-]"}
+{"source":"FlowER_min","lineNo":258725,"rxnClass":"","rxnSmiles":"CSC1=CC=C(C(=O)CCC(=O)[NH2+]CC2CN(C3=CC(F)=C(N4CCOCC4)C=C3)C(=O)O2)C=C1.[O-]N1N=NC2=CC=CC=C21>>CSC1=CC=C(C(=O)CCC(=O)NCC2CN(C3=CC(F)=C(N4CCOCC4)C=C3)C(=O)O2)C=C1.ON1N=NC2=CC=CC=C21"}
+{"source":"FlowER_min","lineNo":259209,"rxnClass":"","rxnSmiles":"CC#[NH+].O=C(CCl)OC([O-])(CCl)NC1=C(Br)N=C(Br)C=N1>>CC#N.O=C(CCl)OC(O)(CCl)NC1=C(Br)N=C(Br)C=N1"}
+{"source":"FlowER_min","lineNo":258339,"rxnClass":"","rxnSmiles":"CC(C)(NC(=O)[O-])C(=O)NC1=NC(C2=CC=C(F)C=C2)=C(N2CCOCC2)S1>>CC(C)([NH-])C(=O)NC1=NC(C2=CC=C(F)C=C2)=C(N2CCOCC2)S1.O=C=O"}
+{"source":"FlowER_min","lineNo":257463,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)[NH+]1CCC1C(=O)O.CC(C)(C)[O-]>>CC(C)(C)O.CC(C)(C)OC(=O)N1CCC1C(=O)O"}
+{"source":"FlowER_min","lineNo":257799,"rxnClass":"","rxnSmiles":"CC([NH2+]C(=O)C(Br)CCBr)C1=CC=C(F)C=C1.CCN(CC)CC>>CC(NC(=O)C(Br)CCBr)C1=CC=C(F)C=C1.CC[NH+](CC)CC"}
+{"source":"FlowER_min","lineNo":259008,"rxnClass":"","rxnSmiles":"C[C+](C)C.[Cl-]>>CC(C)(C)Cl"}
+{"source":"FlowER_min","lineNo":259307,"rxnClass":"","rxnSmiles":"COC1=CC=C(C2=C(C3=CC=C(C#N)C(F)=C3)[NH+]=C(N3CCC(NC(=O)[O-])CC3)N(CC(=O)O)C2=O)C=C1>>COC1=CC=C(C2=C(C3=CC=C(C#N)C(F)=C3)[NH+]=C(N3CCC([NH-])CC3)N(CC(=O)O)C2=O)C=C1.O=C=O"}
+{"source":"FlowER_min","lineNo":258330,"rxnClass":"","rxnSmiles":"CC(C)C(C(=O)N1CC2CCC([NH+]=CC3=CC=CC=C3)C2C1)C1=CC=CC=C1.[BH3-]C#N>>BC#N.CC(C)C(C(=O)N1CC2CCC(NCC3=CC=CC=C3)C2C1)C1=CC=CC=C1"}
+{"source":"FlowER_min","lineNo":258526,"rxnClass":"","rxnSmiles":"COC1=CC(OC)=NC(NC2CCN(C(=O)O)CC2)=N1.[Cl-]>>COC1=CC(OC)=NC(NC2CCN(C(=O)[O-])CC2)=N1.Cl"}
+{"source":"FlowER_min","lineNo":257366,"rxnClass":"","rxnSmiles":"CC[O-].O=C(O)CCCCCCCCCCBr>>CCOCCCCCCCCCCC(=O)O.[Br-]"}
+{"source":"FlowER_min","lineNo":257276,"rxnClass":"","rxnSmiles":"CC(C)OC(=O)NN(C(=O)OC(C)C)P(OC1CCN(C(=O)OC(C)(C)C)C1)(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.O=C([O-])C([OH2+])(C1=CC=CC=C1)C1CCCC1>>CC(C)OC(=O)N[NH+](C(=O)OC(C)C)P(OC1CCN(C(=O)OC(C)(C)C)C1)(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.O=C([O-])C(O)(C1=CC=CC=C1)C1CCCC1"}
+{"source":"FlowER_min","lineNo":259204,"rxnClass":"","rxnSmiles":"C1=CC=NC=C1.N#CC1=C(C2=CC=CC=C2)C2=C(C=C(OCCCC3=CC=CC=C3)C=C2)C1([O-])[NH2+]O>>C1=CC=[NH+]C=C1.N#CC1=C(C2=CC=CC=C2)C2=C(C=C(OCCCC3=CC=CC=C3)C=C2)C1([O-])NO"}
+{"source":"FlowER_min","lineNo":259187,"rxnClass":"","rxnSmiles":"CCC1=C2N=C3C(C)=CC(N4CCOCC4)=CC3=[S+]C2=CC(N2CC[N-]CC2)=C1.I>>CCC1=C2N=C3C(C)=CC(N4CCOCC4)=CC3=[S+]C2=CC(N2CCNCC2)=C1.[I-]"}
+{"source":"FlowER_min","lineNo":258978,"rxnClass":"","rxnSmiles":"COC(O)([OH2+])C1=CC=C(C2=CNC(=O)C=N2)C=C1>>COC(=[OH+])C1=CC=C(C2=CNC(=O)C=N2)C=C1.O"}
+{"source":"FlowER_min","lineNo":257895,"rxnClass":"","rxnSmiles":"COC(=O)C(CC1=CC=C(C2=CN(C)C(=O)N(C)C2=O)C(C)=C1)NC(=O)C1=C(Cl)C=CC=C1Cl.[OH-]>>COC([O-])(O)C(CC1=CC=C(C2=CN(C)C(=O)N(C)C2=O)C(C)=C1)NC(=O)C1=C(Cl)C=CC=C1Cl"}
+{"source":"FlowER_min","lineNo":258233,"rxnClass":"","rxnSmiles":"CC(C1=CC=C(Cl)C=C1Cl)N1N=CC2=CC=C(N3CCN(C(=O)C4CCCN4C(=O)[O-])C(CO)C3)C=C21>>CC(C1=CC=C(Cl)C=C1Cl)N1N=CC2=CC=C(N3CCN(C(=O)C4CCC[N-]4)C(CO)C3)C=C21.O=C=O"}
+{"source":"FlowER_min","lineNo":258817,"rxnClass":"","rxnSmiles":"CC(C)(C)CN(CCC(=O)N1CCC(=C2C3=CC=CC=C3C=CC3=C2C=CC=C3)CC1)C(=O)[O-]>>CC(C)(C)C[N-]CCC(=O)N1CCC(=C2C3=CC=CC=C3C=CC3=C2C=CC=C3)CC1.O=C=O"}
+{"source":"FlowER_min","lineNo":257447,"rxnClass":"","rxnSmiles":"CN1CCN(CC(=O)NC2CCC(NC(=O)O)CC2)CC1.[Cl-]>>CN1CCN(CC(=O)NC2CCC(NC(=O)[O-])CC2)CC1.Cl"}
+{"source":"FlowER_min","lineNo":259536,"rxnClass":"","rxnSmiles":"CCN=C(NCCCN(C)C)OC(=O)C1=C(C)NC(C=C2C(=O)NC3=C2C=CC=C3)=C1C.NCCNC1=CC=C(C(=O)NC2=CC=CC=C2N)C=N1>>CCN=C(NCCCN(C)C)OC([O-])([NH2+]CCNC1=CC=C(C(=O)NC2=CC=CC=C2N)C=N1)C1=C(C)NC(C=C2C(=O)NC3=C2C=CC=C3)=C1C"}
+{"source":"FlowER_min","lineNo":258353,"rxnClass":"","rxnSmiles":"BrBr.COC(=O)CC1=C(C)C=CC=C1C>>COC(=O)CC1=C(C)C=CC(Br)[C+]1C.[Br-]"}
+{"source":"FlowER_min","lineNo":257301,"rxnClass":"","rxnSmiles":"CN(C)C(ON1N=NC2=CC=CN=C21)=[N+](C)C.O=C([O-])C1=CC=C(C(F)(F)F)C=C1>>CN(C)C(OC(=O)C1=CC=C(C(F)(F)F)C=C1)(ON1N=NC2=CC=CN=C21)N(C)C"}
+{"source":"FlowER_min","lineNo":260048,"rxnClass":"","rxnSmiles":"O=C(O)NC1CCN(C(=O)C2=CC=NC=C2NC2=CC=C(I)C=C2F)CC1.[Cl-]>>Cl.O=C([O-])NC1CCN(C(=O)C2=CC=NC=C2NC2=CC=C(I)C=C2F)CC1"}
+{"source":"FlowER_min","lineNo":258597,"rxnClass":"","rxnSmiles":"CCCCP(CCCC)(CCCC)([OH+]CC1=C(C)N=C(C2=CC=C(C(F)(F)F)C=C2)C=C1C(F)(F)F)N(NC(=O)N(C)C)C(=O)N(C)C>>CCCCP(CCCC)(CCCC)(OCC1=C(C)N=C(C2=CC=C(C(F)(F)F)C=C2)C=C1C(F)(F)F)N(NC(=O)N(C)C)C(=O)[NH+](C)C"}
+{"source":"FlowER_min","lineNo":259552,"rxnClass":"","rxnSmiles":"ClC1=C2N=C(N=C1)NC1=CC(=CC=C1)CC[OH+]C1=CC(=CC=C1)CCCN2.O>>ClC1=C2N=C(N=C1)NC1=CC(=CC=C1)CCOC1=CC(=CC=C1)CCCN2.[OH3+]"}
+{"source":"FlowER_min","lineNo":257583,"rxnClass":"","rxnSmiles":"COC(=O)COC1=CC(C=CC(=O)C2=C([OH+]C)C3=C(C=CC=C3)N(C)C2=O)=CC=C1.[H-]>>COC(=O)COC1=CC(C=CC(=O)C2=C(OC)C3=C(C=CC=C3)N(C)C2=O)=CC=C1.[H][H]"}
+{"source":"FlowER_min","lineNo":259282,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N(CC1CCC2=C(C=CC(SC3=CC(C(=O)O)=CC=C3)=C2)O1)CC(O)C1=CN=CC=C1.O=C(O)C(F)(F)F>>CC(C)(C)OC(=[OH+])N(CC1CCC2=C(C=CC(SC3=CC(C(=O)O)=CC=C3)=C2)O1)CC(O)C1=CN=CC=C1.O=C([O-])C(F)(F)F"}
+{"source":"FlowER_min","lineNo":257592,"rxnClass":"","rxnSmiles":"COC1=NC(N)=NC(N(C)C)=C1.O=C=NS(=O)(=O)C1=CC=CC=C1Cl>>COC1=NC([NH2+]C(=O)[N-]S(=O)(=O)C2=CC=CC=C2Cl)=NC(N(C)C)=C1"}
+{"source":"FlowER_min","lineNo":258478,"rxnClass":"","rxnSmiles":"O=C(O)C(C[O-])N(CC1=CC=CC=C1)C(=O)CCl>>O=C(O)C1COCC(=O)N1CC1=CC=CC=C1.[Cl-]"}
+{"source":"FlowER_min","lineNo":259528,"rxnClass":"","rxnSmiles":"C1CCOC1.CCOC(=O)NN(C(=O)OCC)P([OH+]C1CCN(C2=NC=C(C(=O)OC)S2)C1)(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1>>C1CC[OH+]C1.CCOC(=O)NN(C(=O)OCC)P(OC1CCN(C2=NC=C(C(=O)OC)S2)C1)(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1"}
+{"source":"FlowER_min","lineNo":258305,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)OC([O-])(OC(C)(C)C)[NH+](CCC(=O)O)CCC(=O)OCC1=CC=CC=C1>>CC(C)(C)OC(=O)[NH+](CCC(=O)O)CCC(=O)OCC1=CC=CC=C1.CC(C)(C)OC(=O)[O-]"}
+{"source":"FlowER_min","lineNo":257943,"rxnClass":"","rxnSmiles":"CCOC(=O)CCC1CC(=O)C1.[OH-]>>CCOC([O-])(O)CCC1CC(=O)C1"}
+{"source":"FlowER_min","lineNo":258546,"rxnClass":"","rxnSmiles":"CCOC(C)OC(C)(C)C(F)(F)CCC(C[OH+]S(=O)([O-])(Cl)C1=CC=C(C)C=C1)C1CCC2C3CC=C4CC(OC5CCCCO5)CC(OC5CCCCO5)C4(C)C3CCC12C>>CCOC(C)OC(C)(C)C(F)(F)CCC(C[OH+]S(=O)(=O)C1=CC=C(C)C=C1)C1CCC2C3CC=C4CC(OC5CCCCO5)CC(OC5CCCCO5)C4(C)C3CCC12C.[Cl-]"}
+{"source":"FlowER_min","lineNo":258746,"rxnClass":"","rxnSmiles":"CCNC(=O)[N-]CCCN(C)C.O=C([OH+]N1N=NC2=CC=CC=C21)C1=C(NC2=CC=C(I)C=C2F)N2C=NC=C2C=C1>>CCNC(=O)NCCCN(C)C.O=C(ON1N=NC2=CC=CC=C21)C1=C(NC2=CC=C(I)C=C2F)N2C=NC=C2C=C1"}
+{"source":"FlowER_min","lineNo":259290,"rxnClass":"","rxnSmiles":"C[C+](C)C.O=C([O-])C(F)(F)F>>C=C(C)C.O=C(O)C(F)(F)F"}
+{"source":"FlowER_min","lineNo":259632,"rxnClass":"","rxnSmiles":"CCOC(=O)CC(C)C1=CC=C(N)C=C1.COC1=C2N=C(NC3=CC=CC=C3C)OC2=CC(CC(=O)ON2N=NC3=CC=CN=C32)=C1>>CCOC(=O)CC(C)C1=CC=C([NH2+]C([O-])(CC2=CC(OC)=C3N=C(NC4=CC=CC=C4C)OC3=C2)ON2N=NC3=CC=CN=C32)C=C1"}
+{"source":"FlowER_min","lineNo":259018,"rxnClass":"","rxnSmiles":"CCOC1=CC=C(CNC(=O)C([NH-])CCCNC(N)=N[N+](=O)O)C=C1>>CCOC1=CC=C(CNC(=O)C(N)CCCNC(N)=N[N+](=O)[O-])C=C1"}
+{"source":"FlowER_min","lineNo":257839,"rxnClass":"","rxnSmiles":"CC1=CC=CC=C1[O-].CCCC[P+](CCCC)(CCCC)OCCCCC1=C(C2=CC=C(F)C=C2)[NH+]=C(N2C=CN=C2C)O1>>CC1=CC=CC=C1O.CCCC[P+](CCCC)(CCCC)OCCCCC1=C(C2=CC=C(F)C=C2)N=C(N2C=CN=C2C)O1"}
+{"source":"FlowER_min","lineNo":258622,"rxnClass":"","rxnSmiles":"CC(=O)OC(C)([O-])[OH+]CC(=O)CN(C1=C(C)C=CC=C1C)S(C)(=O)=O.O>>CC(=O)OC(C)([O-])OCC(=O)CN(C1=C(C)C=CC=C1C)S(C)(=O)=O.[OH3+]"}
+{"source":"FlowER_min","lineNo":257460,"rxnClass":"","rxnSmiles":"CC(C)COC(=O)Cl.CCCCCCNC(=O)N1C=C(Br)C(=O)NC1=O>>CCCCCCNC(=O)N1C=C(Br)C(=O)[NH+](C([O-])(Cl)OCC(C)C)C1=O"}
+{"source":"FlowER_min","lineNo":258801,"rxnClass":"","rxnSmiles":"COC1=CC=CC=C1COCCCOC1=CC=C(C2CCN(C(=[OH+])OC(C)(C)C)CC2OCC2=CC3=C(C=C2)CCCN3CCN(C)C)C=C1>>COC1=CC=CC=C1COCCCOC1=CC=C(C2CCN(C(=O)O)CC2OCC2=CC3=C(C=C2)CCCN3CCN(C)C)C=C1.C[C+](C)C"}
+{"source":"FlowER_min","lineNo":258725,"rxnClass":"","rxnSmiles":"CC[NH+]=C=NCCCN(C)C.CSC1=CC=C(C(=O)CCC(=O)[O-])C=C1>>CCNC(=NCCCN(C)C)OC(=O)CCC(=O)C1=CC=C(SC)C=C1"}
+{"source":"FlowER_min","lineNo":257831,"rxnClass":"","rxnSmiles":"CN(C)C(ON1N=NC2=CC=C[NH+]=C21)=[N+](C)C.O=C([O-])C1=CC(OC(F)(F)F)=CC=C1F>>CN(C)C(OC(=O)C1=CC(OC(F)(F)F)=CC=C1F)(ON1N=NC2=CC=C[NH+]=C21)N(C)C"}
+{"source":"FlowER_min","lineNo":257846,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCCC1COC1=CC=C(C(F)(F)F)C=C1C(=O)N=C1SC(C(C)(C)C)=CN1CC1CCCO1.O=C(O)C(F)(F)F>>CC(C)(C)OC(=[OH+])N1CCCC1COC1=CC=C(C(F)(F)F)C=C1C(=O)N=C1SC(C(C)(C)C)=CN1CC1CCCO1.O=C([O-])C(F)(F)F"}
+{"source":"FlowER_min","lineNo":259548,"rxnClass":"","rxnSmiles":"COC(=O)C1=CN(C2=CC=CC3=C2C=CC=N3)C=C1C.[OH-]>>COC([O-])(O)C1=CN(C2=CC=CC3=C2C=CC=N3)C=C1C"}
+{"source":"FlowER_min","lineNo":258694,"rxnClass":"","rxnSmiles":"COC1=CC=C(NC2=NC(NC3CCCCCC3)=NC(Cl)(NCCNC(=O)OC(C)(C)C)[N-]2)C=C1Cl>>COC1=CC=C(NC2=NC(NC3CCCCCC3)=NC(NCCNC(=O)OC(C)(C)C)=N2)C=C1Cl.[Cl-]"}
+{"source":"FlowER_min","lineNo":258401,"rxnClass":"","rxnSmiles":"CCN=C=NCCCN(C)C.O=C(O)CNC(=O)C1=NNC(C2=CC=CC=C2)=C1>>CC[NH+]=C=NCCCN(C)C.O=C([O-])CNC(=O)C1=NNC(C2=CC=CC=C2)=C1"}
+{"source":"FlowER_min","lineNo":259018,"rxnClass":"","rxnSmiles":"CCOC1=CC=C(CNC(=O)C(CCCNC(N)=N[N+](=O)[O-])NC(=O)[O-])C=C1>>CCOC1=CC=C(CNC(=O)C([NH-])CCCNC(N)=N[N+](=O)[O-])C=C1.O=C=O"}
+{"source":"FlowER_min","lineNo":259629,"rxnClass":"","rxnSmiles":"CCC(C)C(NC(=O)O)C(=O)N1CCCC1C(=O)OCC1=CC=CC=C1>>CCC(C)C(NC(=O)[O-])C(=O)[NH+]1CCCC1C(=O)OCC1=CC=CC=C1"}
+{"source":"FlowER_min","lineNo":258241,"rxnClass":"","rxnSmiles":"ClC1=C2C3=C(CC[N-]CC3)[NH+](CCOC3=CC=CC=C3)C2=C(Cl)C=C1>>ClC1=C2C3=C(CCNCC3)N(CCOC3=CC=CC=C3)C2=C(Cl)C=C1"}
+{"source":"FlowER_min","lineNo":257564,"rxnClass":"","rxnSmiles":"O=[N+]([O-])C1=CC=C(S(=O)(=[OH+])C2=CC=C(Cl)C=C2)C=C1.[OH-].[OH3+]>>O.O=[N+]([O-])C1=CC=C(S(=O)(=O)C2=CC=C(Cl)C=C2)C=C1.[OH3+]"}
+{"source":"FlowER_min","lineNo":257401,"rxnClass":"","rxnSmiles":"CC1=C(C2=CC=CC3=C2CC(C[NH2+]C(=O)OCC2=CC=CC=C2)O3)C=CC=C1.CCN(C(C)C)C(C)C>>CC1=C(C2=CC=CC3=C2CC(CNC(=O)OCC2=CC=CC=C2)O3)C=CC=C1.CC[NH+](C(C)C)C(C)C"}
+{"source":"FlowER_min","lineNo":258639,"rxnClass":"","rxnSmiles":"CC[NH+]=C=NCCCN(C)C.O=C1COC2=CC=C(C(=O)[O-])C=C2N1>>CCNC(=NCCCN(C)C)OC(=O)C1=CC=C2OCC(=O)NC2=C1"}
+{"source":"FlowER_min","lineNo":259702,"rxnClass":"","rxnSmiles":"COC([O-])(O)C1=CC(CO[Si](C)(C)C(C)(C)C)N(C(=O)OC(C)(C)C)CC1O>>CC(C)(C)OC(=O)N1CC(O)C(C(=O)O)=CC1CO[Si](C)(C)C(C)(C)C.C[O-]"}
+{"source":"FlowER_min","lineNo":259360,"rxnClass":"","rxnSmiles":"C1CC[OH+]C1.CON(C)C(=O)C(CC(=O)OC(C)(C)C)NS(=O)(=O)C1=CC=C([N-]C(C)=O)C=C1[O-]>>C1CCOC1.CON(C)C(=O)C(CC(=O)OC(C)(C)C)NS(=O)(=O)C1=CC=C(NC(C)=O)C=C1[O-]"}
+{"source":"FlowER_min","lineNo":258716,"rxnClass":"","rxnSmiles":"CCOC(=O)CC1CC2=CC=C([OH+]S(=O)(=O)C(F)(F)F)C=C2CC2=C1C=CC=C2.CCOCC>>CCOC(=O)CC1CC2=CC=C(OS(=O)(=O)C(F)(F)F)C=C2CC2=C1C=CC=C2.CC[OH+]CC"}
+{"source":"FlowER_min","lineNo":260006,"rxnClass":"","rxnSmiles":"COC(=O)C1=CC=C(C)C(N2C=NC3=C(C=C(N4CCN(C)CC4)C=C3C#N)C2=O)=C1.[OH-]>>COC([O-])(O)C1=CC=C(C)C(N2C=NC3=C(C=C(N4CCN(C)CC4)C=C3C#N)C2=O)=C1"}
+{"source":"FlowER_min","lineNo":259247,"rxnClass":"","rxnSmiles":"C#CCC(C)OP(C1=CC=CC=C1)(C1=CC=CC=C1)(C1=CC=CC=C1)[NH+](NC(=O)OC(C)C)C(=O)OC(C)C>>C#CCC(C)O[P+](C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.CC(C)OC(=O)NNC(=O)OC(C)C"}
+{"source":"FlowER_min","lineNo":257826,"rxnClass":"","rxnSmiles":"CS(=O)(=O)C1=CC=C(OCC2=NN(C3CC[N-]CC3)C=N2)C(F)=C1.Cl>>CS(=O)(=O)C1=CC=C(OCC2=NN(C3CCNCC3)C=N2)C(F)=C1.[Cl-]"}
+{"source":"FlowER_min","lineNo":258005,"rxnClass":"","rxnSmiles":"O=C([O-])NC1CC[NH+](C2=CC3=C(C=C2C(=O)NC2=CC4=C(C=C2)C=NN4)N=C(NC2=CC=CC=C2C(F)(F)F)N3)CC1>>O=C=O.[NH-]C1CC[NH+](C2=CC3=C(C=C2C(=O)NC2=CC4=C(C=C2)C=NN4)N=C(NC2=CC=CC=C2C(F)(F)F)N3)CC1"}
+{"source":"FlowER_min","lineNo":257898,"rxnClass":"","rxnSmiles":"CO.O=C(O)NCC1=CC=CC(C2=CN=CC(OCC3CCN3C(=O)OCC3=CC=CC=C3)=C2)=C1>>C[OH2+].O=C([O-])NCC1=CC=CC(C2=CN=CC(OCC3CCN3C(=O)OCC3=CC=CC=C3)=C2)=C1"}
+{"source":"FlowER_min","lineNo":257544,"rxnClass":"","rxnSmiles":"C1COCCO1.O=C(O)NC1(C2=NC=C(Br)C=N2)CC1>>C1C[OH+]CCO1.O=C([O-])NC1(C2=NC=C(Br)C=N2)CC1"}
+{"source":"FlowER_min","lineNo":257848,"rxnClass":"","rxnSmiles":"CI.COC(=O)C1=NC2=C(C=CC=C2)[N-]1>>COC(=O)C1=NC2=C(C=CC=C2)N1C.[I-]"}
+{"source":"FlowER_min","lineNo":257766,"rxnClass":"","rxnSmiles":"CC(O)(OOC(=O)C1=CC=CC(Cl)=C1)C1=CC=C(CCCC2=CC=CC=C2)C=C1>>CC(=[OH+])OC1=CC=C(CCCC2=CC=CC=C2)C=C1.O=C([O-])C1=CC=CC(Cl)=C1"}
+{"source":"FlowER_min","lineNo":258264,"rxnClass":"","rxnSmiles":"CN(C)C(ON1N=NC2=CC=C[NH+]=C21)=[N+](C)C.CSC1=NC(NC(C)C)=C(C(=O)[O-])C=N1>>CSC1=NC(NC(C)C)=C(C(=O)OC(ON2N=NC3=CC=C[NH+]=C32)(N(C)C)N(C)C)C=N1"}
+{"source":"FlowER_min","lineNo":259360,"rxnClass":"","rxnSmiles":"CCOC(=O)NN(C(=O)OCC)P(OCCC1=CC=CC2=NC=CC=C12)(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.CO[NH+](C)C(=O)C(CC(=O)OC(C)(C)C)NS(=O)(=O)C1=CC=C([N-]C(C)=O)C=C1O>>CCOC(=O)N[NH+](C(=O)OCC)P(OCCC1=CC=CC2=NC=CC=C12)(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.CO[NH+](C)C(=O)C(CC(=O)OC(C)(C)C)NS(=O)(=O)C1=CC=C([N-]C(C)=O)C=C1[O-]"}
+{"source":"FlowER_min","lineNo":259428,"rxnClass":"","rxnSmiles":"CNC(=O)C1=CC=CC=C1N.O=[N+]([O-])C1=CN=C(Cl)N=C1Cl>>CNC(=O)C1=CC=CC=C1[NH2+]C1(Cl)[N-]C(Cl)=NC=C1[N+](=O)[O-]"}
+{"source":"FlowER_min","lineNo":258265,"rxnClass":"","rxnSmiles":"COC(=O)C1=CC=C(C2(NC(=O)C3CC4(CCN3CC3=CC=CC(C(F)(F)F)=C3)CC4)CC2)C=C1.[Li][OH]>>COC([O-])(O)C1=CC=C(C2(NC(=O)C3CC4(CCN3CC3=CC=CC(C(F)(F)F)=C3)CC4)CC2)C=C1.[Li+]"}
+{"source":"FlowER_min","lineNo":257462,"rxnClass":"","rxnSmiles":"C1CCC2=NCCCN2CC1.CCOC(=O)C1=C(F)[C-](C)C(F)([NH+]2CC(C)C(NC(=O)OC(C)(C)C)C2)C(F)=C1>>C1CCC2=[NH+]CCCN2CC1.CCOC(=O)C1=C(F)[C-](C)C(F)(N2CC(C)C(NC(=O)OC(C)(C)C)C2)C(F)=C1"}
+{"source":"FlowER_min","lineNo":258274,"rxnClass":"","rxnSmiles":"CCCCCCCCC=CCCCCCCCCN(CC(=O)[NH2+]C1=C(OC)C=C(OC)C=C1OC)C(=O)[N-]CCC1=CC=CC=C1>>CCCCCCCCC=CCCCCCCCCN(CC(=O)NC1=C(OC)C=C(OC)C=C1OC)C(=O)NCCC1=CC=CC=C1"}
+{"source":"FlowER_min","lineNo":258961,"rxnClass":"","rxnSmiles":"CC(N)C1=NC2=CC=C(F)C(Br)=C2N1C.N#CC1=C(N)N=CN=C1Cl>>CC([NH2+]C1(Cl)N=CN=C(N)[C-]1C#N)C1=NC2=CC=C(F)C(Br)=C2N1C"}
+{"source":"FlowER_min","lineNo":259499,"rxnClass":"","rxnSmiles":"CC(C)(C)C1=CC(NC(=O)C2CCC3=C(C=C(OC4=CC=NC(C5=NN=NN5)=C4)C=C3)C2)=CC=C1.CI>>C[NH+]1N=NN=C1C1=CC(OC2=CC3=C(C=C2)CCC(C(=O)NC2=CC=CC(C(C)(C)C)=C2)C3)=CC=N1.[I-]"}
+{"source":"FlowER_min","lineNo":257408,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CC([O-])(C2=CC=CC(F)=C2F)C1.CI>>COC1(C2=CC=CC(F)=C2F)CN(C(=O)OC(C)(C)C)C1.[I-]"}
+{"source":"FlowER_min","lineNo":259870,"rxnClass":"","rxnSmiles":"COC([O-])(O)C1=CC2=C(C)N(C)N=C2C(F)=C1NC1=CC=C(I)C=C1F>>CC1=C2C=C(C(=O)O)C(NC3=CC=C(I)C=C3F)=C(F)C2=NN1C.C[O-]"}
+{"source":"FlowER_min","lineNo":257994,"rxnClass":"","rxnSmiles":"C=CC([O-])(Cl)[NH+]1CCN(CC2=CC=CC=C2)CC1>>C=CC(=O)[NH+]1CCN(CC2=CC=CC=C2)CC1.[Cl-]"}
+{"source":"FlowER_min","lineNo":260053,"rxnClass":"","rxnSmiles":"COC1=C(C(C)(C)C)C=C(N2C=CC(=O)NC2=O)C=C1C1=CC2=C(C=C1)[CH-]C([NH2+]S(C)(=O)=O)(OS(=O)(=O)C(F)(F)F)C=C2>>COC1=C(C(C)(C)C)C=C([NH+]2C=CC(=O)NC2=O)C=C1C1=CC2=C(C=C1)[CH-]C(NS(C)(=O)=O)(OS(=O)(=O)C(F)(F)F)C=C2"}
+{"source":"FlowER_full","lineNo":259281,"rxnClass":"","rxnSmiles":"CC1=C(Cl)C(C#N)=CC=C1N1C(=O)C(CNC(=O)O)N(C)C1=O.C[C+](C)C.ClCCl.O=C([O-])C(F)(F)F>>CC1=C(Cl)C(C#N)=CC=C1N1C(=O)C(CN)N(C)C1=O.C[C+](C)C.ClCCl.O=C([O-])C(F)(F)F.O=C=O"}
+{"source":"FlowER_full","lineNo":258900,"rxnClass":"","rxnSmiles":"CO.COC(=O)C1=CC(I)[C+](C)C=C1C1CCC1.O=C1CCC(O)=N1.O=S(=O)([O-])O>>CO.COC(=O)C1=CC(I)[C+](C)C=C1C1CCC1.O=C1CCC(O)=N1.O=S(=O)([O-])O"}
+{"source":"FlowER_full","lineNo":257669,"rxnClass":"","rxnSmiles":"COC1=CC(C(=O)O)=CC=C1N.COC1=CC(C(=O)O)=CC=C1N.Cl.O=C1CCN(C2CCCCC2)C2=NC(Cl)=NC=C2N1>>COC1=CC(C(=O)O)=CC=C1NC1=NC=C2NC(=O)CCN(C3CCCCC3)C2=N1.COC1=CC(C(=O)O)=CC=C1[NH3+].Cl.[Cl-]"}
+{"source":"FlowER_full","lineNo":257420,"rxnClass":"","rxnSmiles":"C1COCCO1.COC1=CC=CC=C1NCC(N)C1=CC=CC=C1.C[C+](C)C.O=C=O.[Cl-]>>C1COCCO1.CC(C)(C)Cl.COC1=CC=CC=C1NCC(N)C1=CC=CC=C1.O=C=O"}
+{"source":"FlowER_full","lineNo":259529,"rxnClass":"","rxnSmiles":"C1CCOC1.CCOC(=O)NNC(=O)OCC.COC(=O)C1=C[NH+]=C(N2CCC(O[P+](C3=CC=CC=C3)(C3=CC=CC=C3)C3=CC=CC=C3)C2)S1.[O-]C1=CC=CC=C1C(F)(F)F.[O-]C1=CC=CC=C1C(F)(F)F>>C1CC[OH+]C1.CCOC(=O)NNC(=O)OCC.COC(=O)C1=CN=C(N2CCC(OC3=CC=CC=C3C(F)(F)F)C2)S1.O=P(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.[O-]C1=CC=CC=C1C(F)(F)F"}
+{"source":"FlowER_full","lineNo":258965,"rxnClass":"","rxnSmiles":"CCN(CC)CC.CCN=C=[NH+]CCCN(C)C.CN(C)C=O.Cl.NC1=CC=CC=C1N.O>>CCN(CC)CC.CCN=C(NCCCN(C)C)OC([O-])(CNC(=O)C=C1C2=CC=CC=C2C2=C1C=CC=C2)[NH2+]C1=CC=CC=C1N.CN(C)C=O.Cl.O.OC1=C2N=NNC2=CC=C1.[Cl-].[Na+]"}
+{"source":"FlowER_full","lineNo":258526,"rxnClass":"","rxnSmiles":"C1COCCO1.CCO.COC1=CC(OC)=NC(NC2CCN(C(=[OH+])OC(C)(C)C)CC2)=N1.[Cl-]>>C1C[OH+]CC[OH+]1.C=C(C)C.CC[O-].COC1=CC(OC)=NC(NC2CCNCC2)=N1.O=C=O.[Cl-]"}
+{"source":"FlowER_full","lineNo":257769,"rxnClass":"","rxnSmiles":"CC(=O)C1(C2=CC=CC=C2)CCN(CCCC2=NOC3=C2C=CC(F)=C3)CC1.CC(C)O.CO.Cl.[BH4-].[Na+]>>B.CC(C)[O-].CC(O)C1(C2=CC=CC=C2)CCN(CCCC2=NOC3=C2C=CC(F)=C3)CC1.CO.Cl.[Na+]"}
+{"source":"FlowER_full","lineNo":258309,"rxnClass":"","rxnSmiles":"CC#N.NC1=C(O)C=C([N+](=O)[O-])[CH+]C1Br.[Br-]>>CC#[NH+].NC1=C(Br)C=C([N+](=O)[O-])C=C1O.[Br-]"}
+{"source":"FlowER_full","lineNo":258173,"rxnClass":"","rxnSmiles":"CC(=O)C1=CC=CC(C2=NC(Cl)([NH+]3CCOCC3)[CH-]C(NC3=CC=C(OC(F)(F)F)C=C3)=N2)=C1.CC(=O)C1=CC=CC(C2=NC(Cl)=CC(NC3=CC=C(OC(F)(F)F)C=C3)=N2)=C1.CCCCO>>CC(=O)C1=CC=CC(C2=NC(Cl)=CC(NC3=CC=C(OC(F)(F)F)C=C3)=N2)=C1.CC(=O)C1=CC=CC(C2=NC([NH2+]C3=CC=C(OC(F)(F)F)C=C3)=CC(Cl)(N3CCOCC3)[N-]2)=C1.CCCCO"}
+{"source":"FlowER_full","lineNo":259641,"rxnClass":"","rxnSmiles":"C1=CC=NC=C1.CC(=O)OC(C)([O-])[OH+]CC1(C2=CC=C(F)C=C2)CCC(=O)CC1.O>>C1=CC=NC=C1.CC(=O)OCC1(C2=CC=C(F)C=C2)CCC(=O)CC1.CC(=O)[O-].[OH3+]"}
+{"source":"FlowER_full","lineNo":257906,"rxnClass":"","rxnSmiles":"C.C1COCCO1.CC#N.CCN(CC)CC.Cl.[O-]C(Cl)([NH2+]C1=CC(OC2=NC=CC=C2)=CC=C1)C1=C2CSC(C3=CN=CC=C3)N2C=C1>>C.C1COCCO1.CC#N.CC[NH+](CC)CC.Cl.O=C(NC1=CC(OC2=NC=CC=C2)=CC=C1)C1=C2CSC(C3=CN=CC=C3)N2C=C1.[Cl-]"}
+{"source":"FlowER_full","lineNo":259606,"rxnClass":"","rxnSmiles":"C1=CC=C2C(=C1)N=NN2O[P+](N1CCCC1)(N1CCCC1)N1CCCC1.CC(C(=O)[O-])C(=O)OC(C)(C)C.CC(C)(C)OC(=O)N1N=CC2=C1C=CC(NC1=C3C=CC=CC3=NC(C3=CC=CC(N)=C3)=N1)=C2.CC[NH+](C(C)C)C(C)C.ClCCl.F[P-](F)(F)(F)(F)F>>CC(C(=O)NC1=CC(C2=NC(NC3=CC4=C(C=C3)N(C(=O)OC(C)(C)C)N=C4)=C3C=CC=CC3=N2)=CC=C1)C(=O)OC(C)(C)C.CC[NH+](C(C)C)C(C)C.ClCCl.F[P-](F)(F)(F)(F)F.O=P(N1CCCC1)(N1CCCC1)N1CCCC1.ON1N=NC2=CC=CC=C21"}
+{"source":"FlowER_full","lineNo":259360,"rxnClass":"","rxnSmiles":"C1CCOC1.CCOC(=O)NN(C(=O)OCC)P([OH+]CCC1=CC=CC2=NC=CC=C12)(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.CON(C)C(=O)C(CC(=O)OC(C)(C)C)NS(=O)(=O)C1=CC=C([N-]C(C)=O)C=C1O>>C1=CC=C([P+](OCCC2=CC=CC3=NC=CC=C23)(C2=CC=CC=C2)C2=CC=CC=C2)C=C1.C1CCOC1.CCOC(=O)NNC(=O)OCC.CON(C)C(=O)C(CC(=O)OC(C)(C)C)NS(=O)(=O)C1=CC=C(NC(C)=O)C=C1[O-]"}
+{"source":"FlowER_full","lineNo":257688,"rxnClass":"","rxnSmiles":"CCNC.CN(C)C(ON1N=NC2=CC=CN=C21)=[N+](C)C.CN(C)C=O.CN1CCOCC1.F[P-](F)(F)(F)(F)F.O=C(O)C(O)C1=CC=C(C2=NOC(C3=C(C(F)(F)F)C(C4=CC=CC=C4)=NO3)=N2)C=C1>>CCNC.CN(C)C(OC(=O)C(O)C1=CC=C(C2=NOC(C3=C(C(F)(F)F)C(C4=CC=CC=C4)=NO3)=N2)C=C1)=[N+](C)C.CN(C)C=O.CN1CCOCC1.F[P-](F)(F)(F)(F)F.[O-]N1N=NC2=CC=C[NH+]=C21"}
+{"source":"FlowER_full","lineNo":258727,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)OC([O-])(OC(C)(C)C)[NH+]1CCN=C1C1=C(C2=C(Cl)C=C(Cl)C=C2)C(C#N)=C(I)S1.CCN(CC)CC.ClCCl.O>>CC(C)(C)O.CC(C)(C)OC(=O)N1CCN=C1C1=C(C2=C(Cl)C=C(Cl)C=C2)C(C#N)=C(I)S1.CCN(CC)CC.ClCCl.O.O=C=O"}
+{"source":"FlowER_full","lineNo":258183,"rxnClass":"","rxnSmiles":"C1CCOC1.CC(=O)OC(C)([O-])[OH+]C(CF)C1=C(SCC2=CC=CC=C2)N=CC=C1.O.O=S(=O)(O)O>>C1CC[OH+]C1.CC(=O)OC(CF)C1=C(SCC2=CC=CC=C2)N=CC=C1.CC(=O)[O-].O.O=S(=O)(O)O"}
+{"source":"FlowER_full","lineNo":258396,"rxnClass":"","rxnSmiles":"CS(C)=O.O=C1C2=CC=CC=C2C(=O)N1CCCBr.OCC1=CC=CC(O)=C1.[H-].[Na+]>>CS(C)=O.O=C1C2=CC=CC=C2C(=O)N1CCCOC1=CC(CO)=CC=C1.[Br-].[H][H].[Na+]"}
+{"source":"FlowER_full","lineNo":260033,"rxnClass":"","rxnSmiles":"C1=CC=C(P(C2=CC=CC=C2)C2=CC=CC=C2)C=C1.C1=CC=CC=C1.CC1=CC=C(O)C=C1.CCOC(=O)N1CCC(O)C(C2=CC=CC=C2)C1.CCOC(=O)N1CCC(O)C(C2=CC=CC=C2)C1.CCOC(=O)N=NC(=O)OCC>>C1=CC=CC=C1.CCOC(=O)N1CCC(O)C(C2=CC=CC=C2)C1.CCOC(=O)N1CCC(OC2=CC=C(C)C=C2)C(C2=CC=CC=C2)C1.CCOC(=O)NNC(=O)OCC.O=P(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1"}
+{"source":"FlowER_full","lineNo":259262,"rxnClass":"","rxnSmiles":"CC[NH+](C(C)C)C(C)C.CN(C)C(=O)N(C)C.CN(C)C=O.F[P-](F)(F)(F)(F)F.O=C([NH2+]C1=CC(C2=CC(F)=CC(F)=C2)=CC=C1)C1=CC2=CC=CC(O)=C2OC1=O.[O-]N1N=NC2=CC=CN=C21>>CCN(C(C)C)C(C)C.CN(C)C(=O)N(C)C.CN(C)C=O.F[P-](F)(F)(F)(F)F.NC1=CC(C2=CC(F)=CC(F)=C2)=CC=C1.O=C(ON1N=NC2=CC=C[NH+]=C21)C1=CC2=CC=CC(O)=C2OC1=O"}
+{"source":"FlowER_full","lineNo":259725,"rxnClass":"","rxnSmiles":"C1COCCO1.CC(C)(C)OC(=O)OC(=O)OC(C)(C)C.CSCC(N)C(=O)O.Cl.O.O=C([O-])O>>C1COCCO1.CC(C)(C)O.CSCC(NC(=O)OC(C)(C)C)C(=O)O.Cl.O.O=C([O-])O.O=C=O.[Na+]"}
+{"source":"FlowER_full","lineNo":258509,"rxnClass":"","rxnSmiles":"ClCCl.O=S(=O)([O-])O.O=[N+]([O-])[OH2+].OC1=CC=C(Cl)C(Cl)=C1>>ClCCl.O.O=S(=O)([O-])O.O=[N+]([O-])C1C=C(Cl)C(Cl)=C[C+]1O"}
+{"source":"FlowER_full","lineNo":258495,"rxnClass":"","rxnSmiles":"C1CCOC1.CO.COC(=O)C1=CC2=C(OC(N3CCOCC3)=CC2=O)C(C(C)N(C)C2=CC(F)=CC(F)=C2)=C1.Cl.O.[Na+]>>C1CCOC1.CC(C1=CC(C(=O)O)=CC2=C1OC(N1CCOCC1)=CC2=O)N(C)C1=CC(F)=CC(F)=C1.CO.C[O-].Cl.O.[Na+]"}
+{"source":"FlowER_full","lineNo":257899,"rxnClass":"","rxnSmiles":"C1COCCO1.CCN(C(C)C)C(C)C.CCN(C(C)C)C(C)C.FC(F)C[NH2+]C1(Cl)N=C2C=CN=CC2=N[C-]1Cl>>C1COCCO1.CCN(C(C)C)C(C)C.CC[NH+](C(C)C)C(C)C.FC(F)CNC1(Cl)N=C2C=CN=CC2=N[C-]1Cl"}
+{"source":"FlowER_full","lineNo":257323,"rxnClass":"","rxnSmiles":"CC1=CC=C(S(=O)(=O)N2C=CC3=C(Cl)N=CN=C32)C=C1.CC1CCN(C(=O)CNC2=CC(Cl)=CC(Cl)=C2)CC1N.CCN(C(C)C)C(C)C.CCN(C(C)C)C(C)C.CCOC(C)=O.CN(C)C=O>>CC1=CC=C(S(=O)(=O)N2C=C[C-]3C2=NC=NC3(Cl)NC2CN(C(=O)CNC3=CC(Cl)=CC(Cl)=C3)CCC2C)C=C1.CCN(C(C)C)C(C)C.CCOC(C)=O.CC[NH+](C(C)C)C(C)C.CN(C)C=O.O"}
+{"source":"FlowER_full","lineNo":257334,"rxnClass":"","rxnSmiles":"CC1=NOC(C2=CC(C(=[OH+])OS([O-])(Cl)Cl)=CN=C2)=N1.CCOC(C)=O.CO.O>>CCOC(C)=O.COC(=O)C1=CN=CC(C2=NC(C)=NO2)=C1.Cl.Cl.O.O=S=O"}
+{"source":"FlowER_full","lineNo":257338,"rxnClass":"","rxnSmiles":"CC1=CN=C(C(=O)OC(ON2N=NC3=CC=CN=C32)(N(C)C)N(C)C)C(=O)N1C1=CC=CC(C(F)(F)F)=C1.CC[NH+](CC)CC.CN(C)C=O.CNC.Cl.F[P-](F)(F)(F)(F)F>>CC1=CN=C(C(=O)ON2N=NC3=CC=C[NH+]=C32)C(=O)N1C1=CC=CC(C(F)(F)F)=C1.CCN(CC)CC.CN(C)C(=O)N(C)C.CN(C)C=O.CNC.Cl.F[P-](F)(F)(F)(F)F.O"}
+{"source":"FlowER_full","lineNo":259580,"rxnClass":"","rxnSmiles":"COC1=C(C([O-])CC(C)=O)C=CC=C1.O.O.[Na+]>>COC1=C(C=CC(C)=O)C=CC=C1.O.O.[Na+].[OH-]"}
+{"source":"FlowER_full","lineNo":259816,"rxnClass":"","rxnSmiles":"CN(C)C=O.C[NH+]1C(=O)C(F)(F)CN(C2CCC2)C2=NC(Cl)=NC=C21.O.O=C([O-])[O-].[Cs+].[Cs+]>>CN(C)C=O.CN1C(=O)C(F)(F)CN(C2CCC2)C2=NC(Cl)=NC=C21.O.O=C([O-])O.[Cs+].[Cs+].[I-]"}
+{"source":"FlowER_full","lineNo":259948,"rxnClass":"","rxnSmiles":"C1CCOC1.CC1=C(CN2N=C(N[NH2+]C([O-])(O)C(C)OCC3=CC=CC=C3)C(C3=CC=C(Cl)C=C3)=C(C3=CC=C(C#N)C=C3)C2=O)C=CC(C(F)(F)F)=N1.CCN(C(C)C)C(C)C.CCN=C=NCCCN(C)C.CCOC(C)=O.ON1N=NC2=CC=CC=C21>>C1CCOC1.CC1=C(CN2N=C(NNC(=O)C(C)OCC3=CC=CC=C3)C(C3=CC=C(Cl)C=C3)=C(C3=CC=C(C#N)C=C3)C2=O)C=CC(C(F)(F)F)=N1.CCN(C(C)C)C(C)C.CCN=C=NCCCN(C)C.CCOC(C)=O.O.ON1N=NC2=CC=CC=C21"}
+{"source":"FlowER_full","lineNo":257476,"rxnClass":"","rxnSmiles":"C1COCCO1.CC1=CN2N=C(C3=CC=C(C4(NC(=O)O)CCC4)C=C3)C(C3=CC=CC=C3)=CC2=N1.C[C+](C)C.[Cl-]>>C1COCCO1.CC(C)(C)Cl.CC1=CN2N=C(C3=CC=C(C4(N)CCC4)C=C3)C(C3=CC=CC=C3)=CC2=N1.O=C=O"}
+{"source":"FlowER_full","lineNo":257340,"rxnClass":"","rxnSmiles":"COC1=CC(C)=C(C(C)=O)C=C1NC(=O)OC1=CC=CC=C1.COC1=CC(OC)=CC(N2CCNCC2)=C1>>COC1=CC(OC)=CC(N2CCN(C(=O)NC3=CC(C(C)=O)=C(C)C=C3OC)CC2)=C1.OC1=CC=CC=C1"}
+{"source":"FlowER_full","lineNo":258582,"rxnClass":"","rxnSmiles":"CCOC(=O)C[NH+](CC1=C(C(=O)OCC)SC(C2=CC=C(Cl)C=C2)=N1)C(=O)OC(C)(C)C.CN(C)C=O.[Br-].[H-].[Na+]>>CCOC(=O)CN(CC1=C(C(=O)OCC)SC(C2=CC=C(Cl)C=C2)=N1)C(=O)OC(C)(C)C.CN(C)C=O.[Br-].[H][H].[Na+]"}
+{"source":"FlowER_full","lineNo":258756,"rxnClass":"","rxnSmiles":"CN(C)C=O.C[OH+]C1=C(C=O)C=C(I)C=C1.O=C([O-])[O-].[I-].[K+].[K+]>>COC1=C(C=O)C=C(I)C=C1.C[NH+](C)C=O.O=C([O-])[O-].[I-].[K+].[K+]"}
+{"source":"FlowER_full","lineNo":259015,"rxnClass":"","rxnSmiles":"COC1=CC=CC=C1[NH+](CN1C(=O)CSC1=O)C([O-])(Cl)CCl.ClC(Cl)Cl.O=C([O-])[O-].[K+].[K+]>>COC1=CC=CC=C1N(CN1C(=O)CSC1=O)C(=O)CCl.ClC(Cl)Cl.O=C([O-])O.[Cl-].[K+].[K+]"}
+{"source":"FlowER_full","lineNo":257661,"rxnClass":"","rxnSmiles":"C[C+](C)C.ClCCl.FC1=CC=C(C2=CC=C(C3=CC(N4CCNCC4)=NN=C3C(F)(F)F)C=C2)C=C1.O=C([O-])C(F)(F)F.O=C=O>>C=C(C)C.ClCCl.FC1=CC=C(C2=CC=C(C3=CC(N4CCNCC4)=NN=C3C(F)(F)F)C=C2)C=C1.O=C(O)C(F)(F)F.O=C=O"}
+{"source":"FlowER_full","lineNo":258059,"rxnClass":"","rxnSmiles":"CC(C)C1=C(N)C=NN1C1=CC=C(Cl)C=C1.CC1=NC(C(F)(F)F)=NN1C(C)C(=O)OC(ON1N=NC2=CC=CN=C21)(N(C)C)N(C)C.CC[NH+](C(C)C)C(C)C.CN(C)C=O.F[P-](F)(F)(F)(F)F.O>>CC(C)C1=C(N)C=NN1C1=CC=C(Cl)C=C1.CC1=NC(C(F)(F)F)=NN1C(C)C(=O)OC(N(C)C)=[N+](C)C.CCN(C(C)C)C(C)C.CN(C)C=O.F[P-](F)(F)(F)(F)F.O.[O-]N1N=NC2=CC=C[NH+]=C21"}
+{"source":"FlowER_full","lineNo":258563,"rxnClass":"","rxnSmiles":"CCN(C(C)C)C(C)C.CCNC(=NCCCN(C)C)OC([O-])(CNC(=O)OC(C)(C)C)[OH+]N1N=NC2=C1C=CC=C2.CN(C)C=O.COC(=O)CN.Cl.Cl>>CC(C)(C)OC(=O)NCC(=O)ON1N=NC2=C1C=CC=C2.CCN(C(C)C)C(C)C.CCNC(=O)NCCCN(C)C.CN(C)C=O.COC(=O)CN.Cl.Cl.O"}
+{"source":"FlowER_full","lineNo":257812,"rxnClass":"","rxnSmiles":"C1=CC=NC=C1.CC(C)(C)C(=O)Cl.CC1=NN(C)C(N)=C1>>C1=CC=[NH+]C=C1.CC1=NN(C)C(NC(=O)C(C)(C)C)=C1.[Cl-]"}
+{"source":"FlowER_full","lineNo":259436,"rxnClass":"","rxnSmiles":"CN(C)C=O.COC1=CC=C(S(=O)(=O)[NH+]2C(=O)C(O)(C3=CC=CC=C3OC)C3=CC(Cl)=CC=C32)C(OC(F)(F)F)=C1.ClC(Cl)Cl.O=C([O-])[O-].[Cl-].[H-]>>CN(C)C=O.COC1=CC=C(S(=O)(=O)N2C(=O)C(O)(C3=CC=CC=C3OC)C3=CC(Cl)=CC=C32)C(OC(F)(F)F)=C1.ClC(Cl)Cl.O=C([O-])O.[Cl-].[H-].[K+].[K+].[Na+]"}
+{"source":"FlowER_full","lineNo":257814,"rxnClass":"","rxnSmiles":"C1COCCO1.C[C+](C)C.Cl.N#N.NC(=O)CCC(NC(=O)[O-])C(=O)NCCCC1=CC=CC=C1.O>>C1C[OH+]CC[OH+]1.C=C(C)C.N#N.NC(=O)CCC(N)C(=O)NCCCC1=CC=CC=C1.O=C=O.[Cl-].[OH-]"}
+{"source":"FlowER_full","lineNo":258192,"rxnClass":"","rxnSmiles":"C[C+](C)C.ClCCl.O=C(O)NC1=NC=C(F)C2=NN(C3=C(Cl)C=CC=C3Cl)C=C12.O=C([O-])C(F)(F)F>>C=C(C)C.ClCCl.NC1=NC=C(F)C2=NN(C3=C(Cl)C=CC=C3Cl)C=C12.O=C(O)C(F)(F)F.O=C=O"}
+{"source":"FlowER_full","lineNo":257888,"rxnClass":"","rxnSmiles":"CN(C)C=O.CO.CO.COC1=CC(OC)=C(C(O)C=C([O-])C2=CC=C(S(=O)(=O)NCCCN3C=CN=C3)C=C2)C=C1C#CC1=C(N)C=CC=C1.[Li+]>>CN(C)C=O.CO.COC1=CC(OC)=C(C(O)CC(=O)C2=CC=C(S(=O)(=O)NCCCN3C=CN=C3)C=C2)C=C1C#CC1=C(N)C=CC=C1.C[O-].[Li+]"}
+{"source":"FlowER_full","lineNo":259549,"rxnClass":"","rxnSmiles":"BrCC1=C2C=CC=CC2=CC=C1.CN(C)C=O.COC(=O)C1=CC(N2CCOCC2)=NC2=C1N=C(C)N2.O.O=C([O-])[O-].[Na+]>>CN(C)C=O.COC(=O)C1=CC(N2CCOCC2)=NC2=C1N=C(C)N2CC1=CC=CC2=CC=CC=C12.O.O=C([O-])O.[Br-].[Na+].[Na+]"}
+{"source":"FlowER_full","lineNo":257957,"rxnClass":"","rxnSmiles":"C1COCCO1.CC(=O)NC1CCN(C2=CC=C(C(=O)NC3=CC(C4=CC=C(F)C=C4)=CC=C3N)C=C2)C1.CCOC(C)=O.C[C+](C)C.ClCCl.O=C=O>>C1COCCO1.CC(=O)NC1CCN(C2=CC=C(C(=O)NC3=CC(C4=CC=C(F)C=C4)=CC=C3N)C=C2)C1.CC(C)(C)Cl.CCOC(C)=O.ClCCl.O=C=O"}
+{"source":"FlowER_full","lineNo":258005,"rxnClass":"","rxnSmiles":"C1COCCO1.CCOCC.CO.C[C+](C)C.O=C=O.[Cl-]>>C1COCCO1.CC(C)(C)Cl.CCOCC.CO.NC1CCN(C2=CC3=C(C=C2C(=O)NC2=CC4=C(C=C2)C=NN4)N=C(NC2=CC=CC=C2C(F)(F)F)N3)CC1.O=C=O"}
+{"source":"FlowER_full","lineNo":257409,"rxnClass":"","rxnSmiles":"COC1=CC=C(C[NH+](CC2=C(Br)C=C([N+](=O)[O-])C=C2Br)C(=O)[N-]C2=C(Cl)C=CC=C2Cl)C=C1.ClCCl>>COC1=CC=C(CN(CC2=C(Br)C=C([N+](=O)[O-])C=C2Br)C(=O)NC2=C(Cl)C=CC=C2Cl)C=C1.ClCCl"}
+{"source":"FlowER_full","lineNo":258092,"rxnClass":"","rxnSmiles":"C1COCCO1.CC1=CC(CN2N=C(C)C(C3=CNC4=C3C=C(C3=CC=C([NH+]5CCN(C(=O)[O-])CC5)C=C3)C=N4)=C2C)=CC=C1.CO.C[C+](C)C.[Cl-]>>C1C[OH+]CC[OH+]1.C=C(C)C.CC1=CC(CN2N=C(C)C(C3=CNC4=C3C=C(C3=CC=C(N5CCNCC5)C=C3)C=N4)=C2C)=CC=C1.C[O-].O=C=O.[Cl-]"}
+{"source":"FlowER_full","lineNo":259500,"rxnClass":"","rxnSmiles":"C#CCNC1=NC(=O)SC1=CC1CCNCC1.CC[NH+](C(C)C)C(C)C.CN(C)C(OC(=O)C1=CC2=CC(Cl)=CC=C2O1)(ON1N=NC2=CC=CN=C21)N(C)C.CN(C)C=O.Cl.Cl>>C#CCNC1=NC(=O)SC1=CC1CCNCC1.CCN(C(C)C)C(C)C.CN(C)C(OC(=O)C1=CC2=CC(Cl)=CC=C2O1)=[N+](C)C.CN(C)C=O.Cl.Cl.F[P-](F)(F)(F)(F)F.O.[O-]N1N=NC2=CC=C[NH+]=C21"}
+{"source":"FlowER_full","lineNo":258772,"rxnClass":"","rxnSmiles":"CCN(CC)CC.C[NH+](C)C=O.O[NH+]=C1CCCC(C2=C(O)C=C(O)C=C2)C1.[Cl-].[OH-]>>CCN(CC)CC.CN(C)C=O.Cl.O.ON=C1CCCC(C2=C(O)C=C(O)C=C2)C1"}
+{"source":"FlowER_full","lineNo":259465,"rxnClass":"","rxnSmiles":"CCN(C(C)C)C(C)C.CN(C)C(=O)N(C)C.Cl.ClCCl.FC1=CC=C(C(=C2CCNCC2)C2=CC=C(F)C=C2)C=C1.F[P-](F)(F)(F)(F)F>>CCN(C(C)C)C(C)C.CN(C)C(=O)N(C)C.Cl.ClCCl.FC1=CC=C(C(=C2CCNCC2)C2=CC=C(F)C=C2)C=C1.F[P-](F)(F)(F)(F)F.O=C(CN1CCCC(C2=CC=CC=C2)(C2=CC=CC=C2)C1=O)ON1N=NC2=CC=C[NH+]=C21"}
+{"source":"FlowER_full","lineNo":258161,"rxnClass":"","rxnSmiles":"B.CC(C)N1CCC2=CC=C(C([O-])CCC(=O)N3CCC(C4=CC=C(Cl)C=C4)CC3)C=C2CC1.CO.[Na+]>>B.CC(C)N1CCC2=CC=C(C(O)CCC(=O)N3CCC(C4=CC=C(Cl)C=C4)CC3)C=C2CC1.C[O-].[Na+]"}
+{"source":"FlowER_full","lineNo":257435,"rxnClass":"","rxnSmiles":"CN(C)C(=O)N(C)C.F[P-](F)(F)(F)(F)F.[O-]C(ON1N=NC2=CC=C[NH+]=C21)(C1=CC2=C(C=C1)NC=C2)[NH+]1CCCC2C3=CC=CC=C3CC21>>CN(C)C(=O)N(C)C.F[P-](F)(F)(F)(F)F.O=C(C1=CC2=C(C=C1)NC=C2)N1CCCC2C3=CC=CC=C3CC21.ON1N=NC2=CC=C[NH+]=C21"}
+{"source":"FlowER_full","lineNo":258024,"rxnClass":"","rxnSmiles":"CC(NC(=[OH+])OC(C)(C)C)C(=O)NC(CC1=CC=CC=N1)C(=O)NC(CC1=CC=CC=C1)C(=O)C1(C)CO1.ClCCl.O=C([O-])C(F)(F)F>>CC(N)C(=O)NC(CC1=CC=CC=N1)C(=O)NC(CC1=CC=CC=C1)C(=O)C1(C)CO1.C[C+](C)C.ClCCl.O=C([O-])C(F)(F)F.O=C=O"}
+{"source":"FlowER_full","lineNo":258894,"rxnClass":"","rxnSmiles":"CC(=O)[O-].CCCCC([O-])(NO)C1=CC=C(OC)C(OC)=C1.CCCCCC.CCO.CCOC(C)=O.Cl>>CC(=O)O.CCCCC(=NO)C1=CC=C(OC)C(OC)=C1.CCCCCC.CCOC(C)=O.CC[O-].Cl.O.O.[Na+]"}
+{"source":"FlowER_full","lineNo":258459,"rxnClass":"","rxnSmiles":"C1C[OH+]CCO1.CCO.CCOC(=O)C1(CC2=CC=CC(NC3=CC=NN3C(C)(C)C)=N2)CCN(C(=O)[O-])CC1.C[C+](C)C.[Cl-]>>C1C[OH+]CC[OH+]1.C=C(C)C.CCOC(=O)C1(CC2=CC=CC(NC3=CC=NN3C(C)(C)C)=N2)CCNCC1.CC[O-].O=C=O.[Cl-]"}
+{"source":"FlowER_full","lineNo":257924,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)OC([O-])([NH2+]CCO)OC(C)(C)C.CCN(CC)CC.CN(C)C1=CC=NC=C1.ClCCl>>CC(C)(C)O.CC(C)(C)OC(=O)NCCO.CCN(CC)CC.CN(C)C1=CC=NC=C1.ClCCl.O=C=O"}
+{"source":"FlowER_full","lineNo":259779,"rxnClass":"","rxnSmiles":"C1C[OH+]CCO1.C[C+](C)C.O=C([O-])NC(COCC1=CC=CC=C1)C(=O)NC1=CC2=C3C(=CNC3=C1)C=NNC2=O.[Cl-]>>C1COCCO1.CC(C)(C)Cl.NC(COCC1=CC=CC=C1)C(=O)NC1=CC2=C3C(=CNC3=C1)C=NNC2=O.O=C=O"}
+{"source":"FlowER_full","lineNo":257739,"rxnClass":"","rxnSmiles":"CCN(C(C)C)C(C)C.COC(=O)C(C)(C[NH2+]S(=O)([O-])(Cl)C1=CC=C(Cl)C=C1Cl)NC(=O)OCC1=CC=CC=C1.ClCCl>>CC[NH+](C(C)C)C(C)C.COC(=O)C(C)(CNS(=O)(=O)C1=CC=C(Cl)C=C1Cl)NC(=O)OCC1=CC=CC=C1.ClCCl.[Cl-]"}
+{"source":"FlowER_full","lineNo":259599,"rxnClass":"","rxnSmiles":"CC(C)[OH+]C(=O)C(C(=O)O)C1=CC=CC=C1.CCOCC.CN(C)C=O.Cl.O=S=O.[Cl-]>>CC(C)OC(=O)C(C(=O)O)C1=CC=CC=C1.CCOCC.CN(C)C=O.Cl.Cl.O=S=O"}
+{"source":"FlowER_full","lineNo":259557,"rxnClass":"","rxnSmiles":"CN(C)C=O.COC1=CC2=C(C=C1[OH+]CCN1CCCC1)N=CN=C2OC1=CC=CC=C1.Cl.O=C([O-])[O-].[Cl-].[K+]>>COC1=CC2=C(C=C1OCCN1CCCC1)N=CN=C2OC1=CC=CC=C1.C[NH+](C)C=O.Cl.O=C([O-])[O-].[Cl-].[K+].[K+]"}
+{"source":"FlowER_full","lineNo":257575,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)C[OH+]C1=CC=C(C=O)C=C1Br.CN(C)C=O.O=C([O-])[O-].[Br-].[Cs+].[Cs+]>>CC(C)(C)OC(=O)COC1=CC=C(C=O)C=C1Br.C[NH+](C)C=O.O=C([O-])[O-].[Br-].[Cs+].[Cs+]"}
+{"source":"FlowER_full","lineNo":257324,"rxnClass":"","rxnSmiles":"CC1=CC=C(S(=O)(=O)N2C=C[C-]3C2=NC=NC3(Cl)NC2CN(C(=O)C[NH2+]C3=CC(Cl)=CC(Cl)=C3)CCC2C)C=C1.CCN(C(C)C)C(C)C.CCOC(C)=O.CN(C)C=O.O>>CC1=CC=C(S(=O)(=O)N2C=C[C-]3C2=NC=NC3(Cl)NC2CN(C(=O)C[NH2+]C3=CC(Cl)=CC(Cl)=C3)CCC2C)C=C1.CCN(C(C)C)C(C)C.CCOC(C)=O.CN(C)C=O.O"}
+{"source":"FlowER_full","lineNo":257773,"rxnClass":"","rxnSmiles":"CC1CCCCC1N.CCNC(=NCCCN(C)C)OC([O-])([OH+]N1N=NC2=CC=CC=C21)C1=C(F)C(F)=C(C)C(F)=C1F.CN(C)C=O.ClCCl>>CC1=C(F)C(F)=C(C(=O)ON2N=NC3=CC=CC=C32)C(F)=C1F.CC1CCCCC1N.CCNC(=O)NCCCN(C)C.CN(C)C=O.ClCCl"}
+{"source":"FlowER_full","lineNo":259659,"rxnClass":"","rxnSmiles":"BrC1(NN=C(C2=CC=CC=C2)C2=CC=CC=C2)[CH-]C=CC2=CC=CC=C21.C1=CC=C(P(C2=CC=CC=C2)C2=CC=C3C=CC=CC3=C2C2=C3C=CC=CC3=CC=C2P(C2=CC=CC=C2)C2=CC=CC=C2)C=C1.CC(=O)[O-].CC(=O)[O-].CC(C)(C)O.CC(C)(C)[O-]>>C1=CC=C(C(=NNC2=CC=CC3=CC=CC=C23)C2=CC=CC=C2)C=C1.C1=CC=C(P(C2=CC=CC=C2)C2=CC=C3C=CC=CC3=C2C2=C3C=CC=CC3=CC=C2P(C2=CC=CC=C2)C2=CC=CC=C2)C=C1.CC(=O)[O-].CC(=O)[O-].CC(C)(C)O.CC(C)(C)[O-].CC1=CC=CC=C1.[Br-].[Na+].[Pd+2]"}
+{"source":"FlowER_full","lineNo":258210,"rxnClass":"","rxnSmiles":"CC1=CC(C)=C(CN2CCC3=C(C(=O)OC(N(C)C)=[N+](C)C)C=C(OC(C)C)C(Cl)=C3C2=O)C(OCC2=CC=CC=C2)=N1.CC[NH+](CC)CC.CN(C)C=O.CNC.Cl.F[P-](F)(F)(F)(F)F>>CC1=CC(C)=C(CN2CCC3=C(C(=O)OC(N(C)C)=[N+](C)C)C=C(OC(C)C)C(Cl)=C3C2=O)C(OCC2=CC=CC=C2)=N1.CCN(CC)CC.CN(C)C=O.CNC.Cl.F[P-](F)(F)(F)(F)F.O.[O-]N1N=NC2=CC=C[NH+]=C21"}
+{"source":"FlowER_full","lineNo":257682,"rxnClass":"","rxnSmiles":"CC(=O)O.ON=C1CCCCCCC1.[BH3-]C#N.[Na+].[Na+].[OH-]>>BC#N.CC(=O)[O-].ONC1CCCCCCC1.[Na+].[Na+].[OH-]"}
+{"source":"FlowER_full","lineNo":257417,"rxnClass":"","rxnSmiles":"C1=CC=NC=C1.CCCCCCCCC(Br)C(=O)O.COC1=CC(OC)=C(N)C(OC)=C1.O=S(Cl)Cl.[Cl-].[NH4+]>>C1=CC=NC=C1.CCCCCCCCC(Br)C(=O)NC1=C(OC)C=C(OC)C=C1OC.Cl.Cl.O=S=O.[Cl-].[NH4+]"}
+{"source":"FlowER_full","lineNo":258601,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCC(CO)(C2=CC=C(Cl)C=C2)CC1.CI.CN(C)C=O.[H-].[Na+]>>COCC1(C2=CC=C(Cl)C=C2)CCN(C(=O)OC(C)(C)C)CC1.C[NH+](C)C=O.[H-].[I-].[Na+]"}
+{"source":"FlowER_full","lineNo":258829,"rxnClass":"","rxnSmiles":"CCO.COCCCN1C(C2CCCN(C(=O)O)C2)=NC2=C1N=C(OC)C=C2.C[C+](C)C.[Cl-]>>CC(C)(C)Cl.CCO.COCCCN1C(C2CCCNC2)=NC2=C1N=C(OC)C=C2.O=C=O"}
+{"source":"FlowER_full","lineNo":257625,"rxnClass":"","rxnSmiles":"C1CCOC1.CC(C)OC(=O)N[NH+](C(=O)OC(C)C)P(OC1CCC2(CC1)OCCO2)(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.CCOCC.C[NH+](C)C=O.ClCCl.O=C(NC1=CC=C(F)C=C1C(=O)[N-]C1=CC=C(Cl)C=N1)C1=CC=C(F)C=C1[O-]>>C1=CC=C([P+](OC2CCC3(CC2)OCCO3)(C2=CC=CC=C2)C2=CC=CC=C2)C=C1.C1CCOC1.CC(C)OC(=O)NNC(=O)OC(C)C.CC[OH+]CC.CN(C)C=O.ClCCl.O=C([N-]C1=CC=C(F)C=C1C(=O)NC1=CC=C(Cl)C=N1)C1=CC=C(F)C=C1[O-]"}
+{"source":"FlowER_full","lineNo":258594,"rxnClass":"","rxnSmiles":"CC(C)=O.CC1=NC2=CC(OCC(O)CN3CCN(C(=O)[O-])CC3)=CC=C2S1.C[C+](C)C.ClCCl.O=C(O)C(F)(F)F.O=C([O-])[O-]>>C=C(C)C.CC(C)=O.CC1=NC2=CC(OCC(O)CN3CCNCC3)=CC=C2S1.ClCCl.O=C(O)C(F)(F)F.O=C([O-])[O-].O=C=O.[K+].[K+]"}
+{"source":"FlowER_full","lineNo":258170,"rxnClass":"","rxnSmiles":"CCOC(=[OH+])C1=C(Cl)C(N)=NC(C2CC2)=N1.CO.C[O-].Cl.[Cl-].[Cl-]>>CCO.CO.COC(=O)C1=C(Cl)C(N)=NC(C2CC2)=N1.Cl.[Cl-].[Cl-].[NH4+].[Na+]"}
+{"source":"FlowER_full","lineNo":258623,"rxnClass":"","rxnSmiles":"CC(C)O.CCN(C(C)C)C(C)C.CCN(C(C)C)C(C)C.CCOC(C)=O.ClC1=CC=NC(Cl)=N1.NC1=CN=C2C=CC=CC2=C1>>CC(C)O.CCN(C(C)C)C(C)C.CCOC(C)=O.CC[NH+](C(C)C)C(C)C.ClC1=NC=CC(Cl)(NC2=CN=C3C=CC=CC3=C2)[N-]1"}
+{"source":"FlowER_full","lineNo":258147,"rxnClass":"","rxnSmiles":"CCCCO.CCN(C(C)C)C(C)C.CCN(C(C)C)C(C)C.CCOC(C)=O.ClC1=NC=NC2=C1N=CN2.NC1(C(=O)NC(CCO)C2=CC=C(Cl)C=C2)CCNCC1>>CCCCO.CCN(C(C)C)C(C)C.CCN(C(C)C)C(C)C.CCOC(C)=O.NC1(C(=O)NC(CCO)C2=CC=C(Cl)C=C2)CC[NH+](C2(Cl)N=CN=C3NC=N[C-]32)CC1"}
+{"source":"FlowER_full","lineNo":259192,"rxnClass":"","rxnSmiles":"C1=CC=NC=C1.CCC(O)(C1=CN(CC2=CC=C3C(C4=CC=C(F)C=C4)=CC(C(C)=O)=NC3=C2)N=N1)C(F)(F)F.Cl.NO>>C1=CC=NC=C1.CCC(O)(C1=CN(CC2=CC=C3C(C4=CC=C(F)C=C4)=CC(C(C)(O)NO)=NC3=C2)N=N1)C(F)(F)F.Cl"}
+{"source":"FlowER_full","lineNo":259271,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)C1=CC=C(NC(=O)C2CC(N3CCN(S(C)(=O)=O)CC3)CN2)C=C1.CC(C)(C)OC(=O)N=C(NC(=O)OC(C)(C)C)N1CCC(C(=O)ON2N=NC3=CC=CN=C32)CC1.CC[NH+](C(C)C)C(C)C.CN(C)C(=O)N(C)C.CN(C)C=O.F[P-](F)(F)(F)(F)F>>CC(C)(C)OC(=O)C1=CC=C(NC(=O)C2CC(N3CCN(S(C)(=O)=O)CC3)CN2)C=C1.CCN(C(C)C)C(C)C.CN(C)C(OC(=O)C1CCN(C(=NC(=O)OC(C)(C)C)NC(=O)OC(C)(C)C)CC1)(ON1N=NC2=CC=C[NH+]=C21)N(C)C.CN(C)C=O.F[P-](F)(F)(F)(F)F"}
+{"source":"FlowER_full","lineNo":259330,"rxnClass":"","rxnSmiles":"C1C[OH+]CCO1.C[C+](C)C.O=C=O.OC1(C2=NN=CC=C2)CC2CCC(C1)[N-]2.[Cl-]>>C1COCCO1.CC(C)(C)Cl.O=C=O.OC1(C2=NN=CC=C2)CC2CCC(C1)N2"}
+{"source":"FlowER_full","lineNo":258982,"rxnClass":"","rxnSmiles":"C1CCOC1.CCN(C(C)C)C(C)C.CN(C)C(=O)N(C)C.COC1=CC=C(C2COCCO2)C2=C1N=C([NH2+]C([O-])(CCCN(C)C)ON1N=NC3=CC=C[NH+]=C31)S2.Cl.ClC(Cl)Cl>>C1CCOC1.CCN(C(C)C)C(C)C.CN(C)CCCC(=O)OC(N(C)C)=[N+](C)C.COC1=C2N=C(N)SC2=C(C2COCCO2)C=C1.Cl.ClC(Cl)Cl.F[P-](F)(F)(F)(F)F.[O-]N1N=NC2=CC=C[NH+]=C21"}
+{"source":"FlowER_full","lineNo":257479,"rxnClass":"","rxnSmiles":"C1=CC=NC=C1.CC(C)N1C(C2=NC(NC3=CC=CC=C3)=NC=C2)=CN=C1C(O)[NH2+]O.CCO.O.[Cl-]>>C1=CC=[NH+]C=C1.CC(C)N1C(C2=NC(NC3=CC=CC=C3)=NC=C2)=CN=C1C=NO.CC[O-].Cl.O.O"}
+{"source":"ORDerly_AZ_ELN","lineNo":94,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCNCC1.CS(=O)(=O)c1ccc(COc2ncc(Br)cn2)cc1.[Pd].CC(C)(C)[O-].O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.[Na+]>>CC(C)(C)OC(=O)N1CCN(c2cnc(OCc3ccc(S(C)(=O)=O)cc3)nc2)CC1"}
+{"source":"ORDerly_AZ_ELN","lineNo":327,"rxnClass":"","rxnSmiles":"Brc1cncc(Br)c1.CO[C@@H]1CCNC1.[Pd].CC(C)(C)[O-].O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.[Na+]>>CO[C@@H]1CCN(c2cncc(Br)c2)C1"}
+{"source":"ORDerly_AZ_ELN","lineNo":421,"rxnClass":"","rxnSmiles":"CN(C)C(=O)Cc1ccc(Br)cc1.Nc1nc2n(n1)CCC[C@@H]2c1ccc(F)cc1.[Pd].O=C([O-])[O-].[Cs+].c1ccc(-c2ccccc2P(C2CCCCC2)C2CCCCC2)cc1>>CN(C)C(=O)Cc1ccc(Nc2nc3n(n2)CCCC3c2ccc(F)cc2)cc1"}
+{"source":"ORDerly_AZ_ELN","lineNo":604,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)NC1CCNCC1.O=[N+]([O-])c1cccc(Br)c1.[Pd].O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-].[Cs+]>>CC(C)(C)OC(=O)NC1CCN(c2cccc([N+](=O)[O-])c2)CC1"}
+{"source":"ORDerly_AZ_ELN","lineNo":342,"rxnClass":"","rxnSmiles":"Fc1ccc(Br)cc1.O=C1CNCCN1.[Pd].CC(C)(C)[O-].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.[Na+]>>O=C1CN(c2ccc(F)cc2)CCN1"}
+{"source":"ORDerly_AZ_ELN","lineNo":428,"rxnClass":"","rxnSmiles":"CC(C)CN.Clc1ccnc(Cl)c1.[Fe].[Pd].CC(C)(C)[O-].CC(C1CCCC1P(C1CCCCC1)C1CCCCC1)P(C(C)(C)C)C(C)(C)C>>CC(C)CNc1cc(Cl)ccn1"}
+{"source":"ORDerly_AZ_ELN","lineNo":121,"rxnClass":"","rxnSmiles":"CN1CCC(CN)CC1.Cl.FC(F)(F)Oc1cccc(-c2cnc3ccc(Cl)nn23)c1.[Pd].CC(C)(C)[O-].CN(C)c1ccccc1-c1ccccc1P(C1CCCCC1)C1CCCCC1>>CN1CCC(CNc2ccc3ncc(-c4cccc(OC(F)(F)F)c4)n3n2)CC1"}
+{"source":"ORDerly_AZ_ELN","lineNo":237,"rxnClass":"","rxnSmiles":"Clc1ccnc(Cl)n1.Nc1cccc(S(N)(=O)=O)c1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C([O-])[O-].[Cs+]>>NS(=O)(=O)c1cccc(Nc2nccc(Cl)n2)c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":208,"rxnClass":"","rxnSmiles":"C1COCCN1.Cc1cc(Br)cc(C)c1NC(=O)CC1CCCC1.[Pd].CC(C)(C)[O-].CN(C)c1ccccc1-c1ccccc1P(C1CCCCC1)C1CCCCC1.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1>>Cc1cc(N2CCOCC2)cc(C)c1NC(=O)CC1CCCC1"}
+{"source":"ORDerly_AZ_ELN","lineNo":490,"rxnClass":"","rxnSmiles":"CCOC(=O)c1cnc(N)o1.O=[N+]([O-])c1ccc(Cl)nc1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>CCOC(=O)c1cnc(Nc2ccc([N+](=O)[O-])cn2)o1"}
+{"source":"ORDerly_AZ_ELN","lineNo":622,"rxnClass":"","rxnSmiles":"COc1nc(N)ccc1-n1cnc(C)c1.Cc1cnc(C2CN(C)Cc3ccc(Cl)nc3O2)s1.[Pd].O=C([O-])[O-].[Cs+].c1ccc(-c2ccccc2P(C2CCCCC2)C2CCCCC2)cc1>>COc1nc(Nc2ccc3c(n2)OC(c2ncc(C)s2)CN(C)C3)ccc1-n1cnc(C)c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":673,"rxnClass":"","rxnSmiles":"CC(=O)Nc1cccc(N)c1.N#Cc1cnn2c(NC3CC3)cc(Cl)nc12.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>CC(=O)Nc1cccc(Nc2cc(NC3CC3)n3ncc(C#N)c3n2)c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":229,"rxnClass":"","rxnSmiles":"CN1Cc2ccc(Cl)nc2O[C@H](c2ccccc2)C1.COc1cc(N)ccc1-n1cnc(C)n1.[Pd].O=C([O-])[O-].[Cs+].c1ccc(-c2ccccc2P(C2CCCCC2)C2CCCCC2)cc1>>COc1cc(Nc2ccc3c(n2)O[C@H](c2ccccc2)CN(C)C3)ccc1-n1cnc(C)n1"}
+{"source":"ORDerly_AZ_ELN","lineNo":643,"rxnClass":"","rxnSmiles":"COc1ccc(CN)cc1.Clc1ccnc(Nc2ccccc2)c1.[Fe].[Pd].CC(C)(C)[O-].CC(C1CCCC1P(C1CCCCC1)C1CCCCC1)P(C(C)(C)C)C(C)(C)C>>COc1ccc(CNc2ccnc(Nc3ccccc3)c2)cc1"}
+{"source":"ORDerly_AZ_ELN","lineNo":699,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(=O)N1CCNCC1.FC(F)(F)c1cccc(Cl)n1.[Pd].CC(C)(C)[O-].O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.[Na+]>>CC(C)(C)OC(=O)N1CCN(c2cccc(C(F)(F)F)n2)CC1"}
+{"source":"ORDerly_AZ_ELN","lineNo":119,"rxnClass":"","rxnSmiles":"CC(Nc1nc(Cl)nc(N2CCOCC2)c1F)c1ncc(F)cc1F.Cc1cc(N)nn1C(=O)OC(C)(C)C.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>Cc1cc(Nc2nc(NC(C)c3ncc(F)cc3F)c(F)c(N3CCOCC3)n2)n[nH]1"}
+{"source":"ORDerly_AZ_ELN","lineNo":271,"rxnClass":"","rxnSmiles":"CN1Cc2cnc(Cl)nc2O[C@H](c2ccccc2)C1.COc1cc(N)ccc1-n1cnc(C)c1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C([O-])[O-].[Cs+]>>COc1cc(Nc2ncc3c(n2)O[C@H](c2ccccc2)CN(C)C3)ccc1-n1cnc(C)c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":241,"rxnClass":"","rxnSmiles":"Brc1ccc2cn[nH]c2c1.Nc1ccccc1Cl.[Pd].O=C([O-])[O-].[Cs+].c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1>>Clc1ccccc1Nc1ccc2cn[nH]c2c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":472,"rxnClass":"","rxnSmiles":"COc1ccc(I)cc1Br.NCC1CCOCC1.[Pd].CC(C)(C)[O-].[Na+].c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1>>COc1ccc(NCC2CCOCC2)cc1Br"}
+{"source":"ORDerly_AZ_ELN","lineNo":151,"rxnClass":"","rxnSmiles":"Clc1ccnc(Cl)c1.Cn1nccc1N.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>Cn1nccc1Nc1cc(Cl)ccn1"}
+{"source":"ORDerly_AZ_ELN","lineNo":223,"rxnClass":"","rxnSmiles":"Brc1ccccc1.CC(C)(C)OC(=O)NCCC1CCNCC1.[Pd].CC(C)(C)[O-].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.[Na+]>>CC(C)(C)OC(=O)NCCC1CCN(c2ccccc2)CC1"}
+{"source":"ORDerly_AZ_ELN","lineNo":691,"rxnClass":"","rxnSmiles":"CS(=O)(=O)c1ccc(Br)cc1.C[C@@H]1CNCCN1C(=O)OC(C)(C)C.[Pd].CC(C)(C)P(C(C)(C)C)C(C)(C)C.CC(C)(C)[O-].[K+]>>C[C@@H]1CN(c2ccc(S(C)(=O)=O)cc2)CCN1C(=O)OC(C)(C)C"}
+{"source":"ORDerly_AZ_ELN","lineNo":133,"rxnClass":"","rxnSmiles":"Clc1ccc(I)c(Cl)c1.OCC1CCNCC1.[Pd].O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-].[Cs+]>>OCC1CCN(c2ccc(Cl)cc2Cl)CC1"}
+{"source":"ORDerly_AZ_ELN","lineNo":154,"rxnClass":"","rxnSmiles":"Clc1ccnc(Cl)c1.Cn1nccc1N.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>Cn1nccc1Nc1cc(Cl)ccn1"}
+{"source":"ORDerly_AZ_ELN","lineNo":340,"rxnClass":"","rxnSmiles":"Clc1ccnc(Cl)c1.Nc1nc(C(F)(F)F)co1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>FC(F)(F)c1coc(Nc2cc(Cl)ccn2)n1"}
+{"source":"ORDerly_AZ_ELN","lineNo":510,"rxnClass":"","rxnSmiles":"CCOC(=O)c1ccc(I)cc1.Nc1ccccc1Br.[Pd].O=C([O-])[O-].[Cs+].c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1>>CCOC(=O)c1ccc(Nc2ccccc2Br)cc1"}
+{"source":"ORDerly_AZ_ELN","lineNo":139,"rxnClass":"","rxnSmiles":"CNC(=O)c1ccccc1N.Cc1nn(C)cc1Nc1cc(I)c(C(F)(F)F)cn1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C([O-])[O-].[Cs+]>>CNC(=O)c1ccccc1Nc1cc(Nc2cn(C)nc2C)ncc1C(F)(F)F"}
+{"source":"ORDerly_AZ_ELN","lineNo":295,"rxnClass":"","rxnSmiles":"COc1cccc(Br)c1.N#CC1CCNCC1.[Pd].CC(C)CN1CCN2CCN(CC(C)C)P1N(CC(C)C)CC2.C[Si](C)(C)[N-][Si](C)(C)C.[Li+]>>COc1cccc(N2CCC(C#N)CC2)c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":548,"rxnClass":"","rxnSmiles":"Clc1ccnc(Nc2ccccc2)c1.NCc1ccccc1.[Fe].[Pd].CC(C)(C)[O-].CC(C1CCCC1P(C1CCCCC1)C1CCCCC1)P(C(C)(C)C)C(C)(C)C>>c1ccc(CNc2ccnc(Nc3ccccc3)c2)cc1"}
+{"source":"ORDerly_AZ_ELN","lineNo":251,"rxnClass":"","rxnSmiles":"COc1cc2c(cc1N)N(C(C)=O)CC2.Cc1cnc(Cl)nc1-c1cnn2ccccc12.[Pd].O=C([O-])[O-].[Cs+].c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1>>COc1cc2c(cc1Nc1ncc(C)c(-c3cnn4ccccc34)n1)N(C(C)=O)CC2"}
+{"source":"ORDerly_AZ_ELN","lineNo":13,"rxnClass":"","rxnSmiles":"CC(C)(C)OC(N)=O.Fc1ccnc(Cl)c1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>CC(C)(C)OC(=O)Nc1cc(F)ccn1"}
+{"source":"ORDerly_AZ_ELN","lineNo":402,"rxnClass":"","rxnSmiles":"Nc1ccccc1.O=[N+]([O-])c1ccccc1Br.[Pd].O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-].[Cs+]>>O=[N+]([O-])c1ccccc1Nc1ccccc1"}
+{"source":"ORDerly_AZ_ELN","lineNo":205,"rxnClass":"","rxnSmiles":"COc1nc(N)ccc1-c1cnn(C)c1.Cc1cc(Cl)nc2c1CN(C)CC(C1CCCO1)O2.[Pd].CC(C)(C)[O-].O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.[Na+]>>COc1nc(Nc2cc(C)c3c(n2)OC(C2CCCO2)CN(C)C3)ccc1-c1cnn(C)c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":619,"rxnClass":"","rxnSmiles":"Cc1csc(Cl)n1.NCc1ccccc1.[Fe].[Pd].CC(C)(C)[O-].CC(C1CCCC1P(C1CCCCC1)C1CCCCC1)P(C(C)(C)C)C(C)(C)C>>Cc1csc(NCc2ccccc2)n1"}
+{"source":"ORDerly_AZ_ELN","lineNo":706,"rxnClass":"","rxnSmiles":"C1CNCCN1.FC1(F)Oc2ccc(Br)cc2O1.[Pd].CC(C)(C)P(C(C)(C)C)C(C)(C)C.CC(C)(C)[O-].[K+]>>FC1(F)Oc2ccc(N3CCNCC3)cc2O1"}
+{"source":"ORDerly_AZ_ELN","lineNo":38,"rxnClass":"","rxnSmiles":"CN1CCc2cccc(Nc3cc(Cl)ncc3C#N)c2C1=O.Cc1nn(C)cc1N.[Fe].[Pd].CC(C1CCCC1P(C1CCCCC1)C1CCCCC1)P(C(C)(C)C)C(C)(C)C.O=C([O-])[O-]>>Cc1nn(C)cc1Nc1cc(Nc2cccc3c2C(=O)N(C)CC3)c(C#N)cn1"}
+{"source":"ORDerly_AZ_ELN","lineNo":546,"rxnClass":"","rxnSmiles":"Clc1ccnc(Nc2ccccc2)c1.NCc1ccccc1.[Fe].[Pd].CC(C)(C)[O-].CC(C1CCCC1P(C1CCCCC1)C1CCCCC1)P(C(C)(C)C)C(C)(C)C>>c1ccc(CNc2ccnc(Nc3ccccc3)c2)cc1"}
+{"source":"ORDerly_AZ_ELN","lineNo":450,"rxnClass":"","rxnSmiles":"Clc1cnccn1.Nc1cccc(S(N)(=O)=O)c1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C([O-])[O-].[Cs+]>>NS(=O)(=O)c1cccc(Nc2cnccn2)c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":544,"rxnClass":"","rxnSmiles":"Clc1ccnc(Nc2ccccc2)c1.NCc1ccccc1.[Fe].[Pd].CC(C)(C)[O-].CC(C1CCCC1P(C1CCCCC1)C1CCCCC1)P(C(C)(C)C)C(C)(C)C>>c1ccc(CNc2ccnc(Nc3ccccc3)c2)cc1"}
+{"source":"ORDerly_AZ_ELN","lineNo":65,"rxnClass":"","rxnSmiles":"Clc1ccnc(Cl)c1.Nc1ccccc1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C([O-])[O-].[Cs+]>>Clc1ccnc(Nc2ccccc2)c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":328,"rxnClass":"","rxnSmiles":"C[C@H](CN)O[Si](C)(C)C(C)(C)C.Fc1cc(Br)ccc1OCc1ccccc1.[Pd].CC(C)c1cc(C(C)C)c(-c2ccccc2P(C2CCCCC2)C2CCCCC2)c(C(C)C)c1.O=C([O-])[O-].[Cs+]>>C[C@H](CNc1ccc(OCc2ccccc2)c(F)c1)O[Si](C)(C)C(C)(C)C"}
+{"source":"ORDerly_AZ_ELN","lineNo":196,"rxnClass":"","rxnSmiles":"CNC(=O)c1c(N)cccc1OC.Cc1cc(Nc2cc(I)c(C(F)(F)F)cn2)n(C)n1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C([O-])[O-].[Cs+]>>CNC(=O)c1c(Nc2cc(Nc3cc(C)nn3C)ncc2C(F)(F)F)cccc1OC"}
+{"source":"ORDerly_AZ_ELN","lineNo":750,"rxnClass":"","rxnSmiles":"CC(=O)Nc1cc(N)ccc1N(C)CCCN(C)C.N#Cc1cnn2c(NC3CC3)cc(Cl)nc12.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>CC(=O)Nc1cc(Nc2cc(NC3CC3)n3ncc(C#N)c3n2)ccc1N(C)CCCN(C)C"}
+{"source":"ORDerly_AZ_ELN","lineNo":596,"rxnClass":"","rxnSmiles":"CN(C)C(=O)c1cc(C2CCCN2)c2oc(N3CCOCC3)cc(=O)c2c1.Fc1cc(F)cc(Br)c1.Br[Pd+].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.CC1(C)c2cccc([PH+](c3ccccc3)c3ccccc3)c2Oc2c([PH+](c3ccccc3)c3ccccc3)cccc21.Fc1c[c-]cc(F)c1>>CN(C)C(=O)c1cc(C2CCCN2c2cc(F)cc(F)c2)c2oc(N3CCOCC3)cc(=O)c2c1"}
+{"source":"ORDerly_AZ_ELN","lineNo":76,"rxnClass":"","rxnSmiles":"CNC(=O)c1ccccc1Nc1cc(Cl)ncc1C(F)(F)F.Cc1nn(C)cc1N.[Fe].[Pd].CC(C)(C)[O-].CC(C1CCCC1P(C1CCCCC1)C1CCCCC1)P(C(C)(C)C)C(C)(C)C>>CNC(=O)c1ccccc1Nc1cc(Nc2cn(C)nc2C)ncc1C(F)(F)F"}
+{"source":"ORDerly_AZ_ELN","lineNo":708,"rxnClass":"","rxnSmiles":"CC(N)c1cc(C(=O)N(C)C)cc2c(=O)cc(N3CCOCC3)oc12.N#Cc1cc(F)cc(Br)c1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>CC(Nc1cc(F)cc(C#N)c1)c1cc(C(=O)N(C)C)cc2c(=O)cc(N3CCOCC3)oc12"}
+{"source":"ORDerly_AZ_ELN","lineNo":213,"rxnClass":"","rxnSmiles":"CN1Cc2ccc(Cl)nc2O[C@H](c2ccccc2)C1.Cc1ncn(-c2ccc(N)cc2)n1.[Pd].O=C([O-])[O-].[Cs+].c1ccc(-c2ccccc2P(C2CCCCC2)C2CCCCC2)cc1>>Cc1ncn(-c2ccc(Nc3ccc4c(n3)O[C@H](c3ccccc3)CN(C)C4)cc2)n1"}
+{"source":"ORDerly_AZ_ELN","lineNo":488,"rxnClass":"","rxnSmiles":"CCOC(=O)c1cnc(N)o1.N#Cc1ccnc(Cl)c1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>CCOC(=O)c1cnc(Nc2cc(C#N)ccn2)o1"}
+{"source":"ORDerly_AZ_ELN","lineNo":244,"rxnClass":"","rxnSmiles":"Nc1c(Cl)cnc2c1OCO2.O=C(Nc1cc(Cl)ccn1)C1CC1.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C([O-])[O-].[Cs+]>>O=C(Nc1cc(Nc2c(Cl)cnc3c2OCO3)ccn1)C1CC1"}
+{"source":"ORDerly_AZ_ELN","lineNo":190,"rxnClass":"","rxnSmiles":"CNC(=O)OC(C)(C)C.O=c1cc(N2CCOCC2)oc2c(-c3cccc4c3sc3ccc(OS(=O)(=O)C(F)(F)F)cc34)cccc12.[Pd].CC1(C)c2cccc(P(c3ccccc3)c3ccccc3)c2Oc2c(P(c3ccccc3)c3ccccc3)cccc21.O=C(/C=C/c1ccccc1)/C=C/c1ccccc1.O=C([O-])[O-]>>CN(C(=O)OC(C)(C)C)c1ccc2sc3c(-c4cccc5c(=O)cc(N6CCOCC6)oc45)cccc3c2c1"}
+{"source":"ORDerly_USPTO1976","lineNo":174,"rxnClass":"","rxnSmiles":"COC(=O)CCC(=O)c1cc(NC(C)=O)ccc1OCC(O)CNC(C)(C)C.NN>>CC(C)(C)NCC(O)COc1ccc(N)cc1C1=NNC(=O)CC1"}
+{"source":"ORDerly_USPTO1976","lineNo":1269,"rxnClass":"","rxnSmiles":"BrCCBr.CCCCCC(=O)Br.C#C.[Al+3].[Br-].[Cl-]>>CCCCCC(=O)/C=C/Br"}
+{"source":"ORDerly_USPTO1976","lineNo":262,"rxnClass":"","rxnSmiles":"CC(=O)c1ccc(Oc2ncccc2C(=O)Cl)cc1.[Al+3].[Cl-]>>CC(=O)c1ccc2oc3ncccc3c(=O)c2c1"}
+{"source":"ORDerly_USPTO1976","lineNo":755,"rxnClass":"","rxnSmiles":"CCO.O=C(O)c1cc(-n2c(-c3ccccc3)cc3c2CCc2ccccc2-3)ccc1O.Cl>>CCOC(=O)c1cc(-n2c(-c3ccccc3)cc3c2CCc2ccccc2-3)ccc1O"}
+{"source":"ORDerly_USPTO1976","lineNo":172,"rxnClass":"","rxnSmiles":"Nc1ccc(C(=O)CCC(=O)O)cc1OCc1ccccc1.O=N[O-].[C-]#N.Cl.[K+].[Na+]>>N#Cc1ccc(C(=O)CCC(=O)O)cc1OC(=O)c1ccccc1"}
+{"source":"ORDerly_USPTO1976","lineNo":1209,"rxnClass":"","rxnSmiles":"CCCS.CCOC(=O)CCCCCCC1=CCCC1=O>>CCCSC1CCC(=O)C1CCCCCCC(=O)OCC"}
+{"source":"ORDerly_USPTO1976","lineNo":1237,"rxnClass":"","rxnSmiles":"CC(C)=O.O=C(O)CCCCCCC1=CC(Br)CC1=O.[Ag+].F[B-](F)(F)F>>O=C(O)CCCCCCC1=CC(O)CC1=O"}
+{"source":"ORDerly_USPTO1976","lineNo":1562,"rxnClass":"","rxnSmiles":"NC1CCN(C2CCCCC2)CC1.O=S(=O)(Cl)c1ccc(Nc2ccnc3cc(Cl)ccc23)cc1.Cl.O=C([O-])[O-].[Na+]>>O=S(=O)(NC1CCN(C2CCCCC2)CC1)c1ccc(Nc2ccnc3cc(Cl)ccc23)cc1"}
+{"source":"ORDerly_USPTO1976","lineNo":1835,"rxnClass":"","rxnSmiles":"Nc1cc(Sc2ncccn2)ccc1[N+](=O)[O-].Cl.O=C([O-])O.[K+]>>Nc1ccc(Sc2ncccn2)cc1N"}
+{"source":"ORDerly_USPTO1976","lineNo":1371,"rxnClass":"","rxnSmiles":"CC(=O)OCC1=C(C(=O)O)N2C(=O)[C@@H](NC=O)[C@H]2SC1.CC(=O)OCC1=CS[C@@H]2[C@H](NC=O)C(=O)N2C1C(=O)O>>O=CN[C@@H]1C(=O)N2C(C(=O)O)C(Cc3cccs3)=CS[C@H]12"}
+{"source":"ORDerly_USPTO1976","lineNo":22,"rxnClass":"","rxnSmiles":"CCOC(N)=O.Cc1ccc(N=C=O)cc1N=C=O>>O=C=NC1CCC(CC2CCC(N=C=O)CC2)CC1"}
+{"source":"ORDerly_USPTO1976","lineNo":914,"rxnClass":"","rxnSmiles":"COc1ccc(N2CCN(CCCCl)CC2)cc1.O=C1CCCc2c(O)cccc21.Cl>>COc1ccc(N2CCN(CCCOc3cccc4c3CCCC4=O)CC2)cc1"}
+{"source":"ORDerly_USPTO1976","lineNo":986,"rxnClass":"","rxnSmiles":"CCN(CC)c1ccc(C=O)c(O)c1.NC(=O)CCl.O=C([O-])[O-].[K+].[OH-]>>CCN(CC)c1ccc2cc(C(N)=O)oc2c1"}
+{"source":"ORDerly_USPTO1976","lineNo":480,"rxnClass":"","rxnSmiles":"Cc1cc(O)c(SC23CC4CC(CC(C4)C2)C3)c(=O)o1.OO>>Cc1cc(O)c(S(=O)C23CC4CC(CC(C4)C2)C3)c(=O)o1"}
+{"source":"ORDerly_USPTO1976","lineNo":820,"rxnClass":"","rxnSmiles":"CCN(CC)CC.NCC(=O)O.O.O=C(O)CNC(=O)OC(c1ccccc1)c1ccccc1>>O=C(O)CNC(=O)C(c1ccccc1)c1ccccc1"}
+{"source":"ORDerly_USPTO1976","lineNo":464,"rxnClass":"","rxnSmiles":"CCCCCCSc1c(O)cc(C)oc1=O.OO>>CCCCCCS(=O)c1c(O)cc(C)oc1=O"}
+{"source":"ORDerly_USPTO1976","lineNo":747,"rxnClass":"","rxnSmiles":"COc1ccc(C(=O)CC2CCCCC2=O)cc1.Nc1ccc(O)c(C(=O)O)c1>>COc1ccc(-c2cc3c(n2-c2ccc(O)c(C(=O)O)c2)CCCC3)cc1"}
+{"source":"ORDerly_USPTO1976","lineNo":593,"rxnClass":"","rxnSmiles":"O.O=C(O)c1ccccc1.OO.[Na+].[OH-]>>O=C(O)c1ccc(O)cc1.O=C(O)c1cccc(O)c1.O=C(O)c1ccccc1O"}
+{"source":"ORDerly_USPTO1976","lineNo":1535,"rxnClass":"","rxnSmiles":"C[Si](C)(C)Cl.S=C1NCCN1>>C[Si](C)(C)N1CCNC1=S"}
+{"source":"ORDerly_USPTO1976","lineNo":735,"rxnClass":"","rxnSmiles":"Nc1ccc(O)c(C(=O)O)c1.O=C(CC1CCc2ccccc2C1=O)c1ccccc1>>O=C(O)c1cc(-n2c(-c3ccccc3)cc3c2-c2ccccc2CC3)ccc1O"}
+{"source":"ORDerly_USPTO1976","lineNo":1507,"rxnClass":"","rxnSmiles":"CC(C)N=C=NC(C)C.N=c1ccccn1CCc1ccccc1Br>>CC(C)N=C(N=c1ccccn1CCc1ccccc1Br)NC(C)C"}
+{"source":"ORDerly_USPTO1976","lineNo":1687,"rxnClass":"","rxnSmiles":"CC(C(N)=O)c1ccc2c(c1)CCc1ccccc1C2=O.O=S(=O)(O)O>>CC(C(=O)O)c1ccc2c(c1)CCc1ccccc1C2=O"}
+{"source":"ORDerly_USPTO1976","lineNo":1068,"rxnClass":"","rxnSmiles":"O=C1c2ccccc2C(=O)c2ccccc21.O=[N+]([O-])O.F>>O=C1c2ccccc2C(=O)c2c1cccc2[N+](=O)[O-]"}
+{"source":"ORDerly_USPTO1976","lineNo":897,"rxnClass":"","rxnSmiles":"C=CCCN.O=CCCBr.[Na+].[OH-]>>C=CCCNCCC=O"}
+{"source":"ORDerly_USPTO1976","lineNo":1520,"rxnClass":"","rxnSmiles":"O=C1CN=C(c2ccccn2)c2cc(Br)ccc2N1.S=P12SP3(=S)SP(=S)(S1)SP(=S)(S2)S3>>S=C1CN=C(c2ccccn2)c2cc(Br)ccc2N1"}
+{"source":"ORDerly_USPTO1976","lineNo":1949,"rxnClass":"","rxnSmiles":"O=C1CCc2c(O)cccc2C1.[BH4-].[Na+]>>Oc1cccc2c1CCC(O)C2"}
+{"source":"ORDerly_USPTO1976","lineNo":1899,"rxnClass":"","rxnSmiles":"NC1CCCC1.O=C1C(Cl)=C(Cl)C(=O)c2ccccc21>>O=C1C(Cl)=C(NC2CCCC2)C(=O)c2ccccc21"}
+{"source":"ORDerly_USPTO1976","lineNo":2005,"rxnClass":"","rxnSmiles":"COc1ccc(C(=O)Cl)cc1.Cc1ncc(CO)cc1O.Cl>>COc1ccc(C(=O)Oc2cc(CO)cnc2C)cc1"}
+{"source":"ORDerly_USPTO1976","lineNo":354,"rxnClass":"","rxnSmiles":"CNN.CSc1nnc(N=C=O)s1.NN>>CSc1nnc(NC(=O)N(C)N)s1"}
+{"source":"ORDerly_USPTO1976","lineNo":1904,"rxnClass":"","rxnSmiles":"CC=O.CCOC(=O)CC(=N)N.O=C1CCCC(=O)C1>>CCOC(=O)C1=C(N)NC2=C(C(=O)CCC2)C1C"}
+{"source":"ORDerly_USPTO1976","lineNo":1685,"rxnClass":"","rxnSmiles":"CCC#N.O=C(O)c1ccccc1CCc1ccc(Cl)cc1.N.[NH2-].[Na+]>>CC(C#N)c1ccc(CCc2ccccc2C(=O)O)cc1"}
+{"source":"ORDerly_USPTO1976","lineNo":925,"rxnClass":"","rxnSmiles":"OC(CBr)c1cc(-c2ccccc2)on1.OC1CCNCC1.O=C([O-])O.[Na+]>>OC1CCN(CC(O)c2cc(-c3ccccc3)on2)CC1"}
+{"source":"ORDerly_USPTO1976","lineNo":268,"rxnClass":"","rxnSmiles":"CC(C)C(O)c1ccc2c(c1)Cc1cccnc1O2.O=[Mn](=O)(=O)[O-].[K+]>>CC(C)C(=O)c1ccc2oc3ncccc3c(=O)c2c1"}
+{"source":"ORDerly_USPTO1976","lineNo":1862,"rxnClass":"","rxnSmiles":"OC1(c2ccc(Cl)cc2)c2ccccc2C2=NCCN21.Cl>>O=C(c1ccc(Cl)cc1)c1ccccc1C1=NCCN1"}
+{"source":"ORDerly_USPTO1976","lineNo":437,"rxnClass":"","rxnSmiles":"CC(=O)C1CCC(C)CC1=O.CCCCCC(CC)C(CC)c1cc(O)cc(O)c1>>CCCCCC(CC)C(CC)c1cc(O)c2c(c1)OC1=C(CCC(C)C1)C2C"}
+{"source":"ORDerly_USPTO1976","lineNo":1626,"rxnClass":"","rxnSmiles":"CC[C@]12CC[C@@H]3c4ccc(OC)cc4CC[C@H]3[C@@H]1CC[C@@H]2OC(C)(C)C.Cc1ccc(S(=O)(=O)O)cc1.O=C([O-])O.[Na+]>>CC[C@]12CC[C@@H]3c4ccc(OC)cc4CC[C@H]3[C@@H]1CC[C@@H]2O"}
+{"source":"ORDerly_USPTO1976","lineNo":1414,"rxnClass":"","rxnSmiles":"CCCCOCCOC(C)O.c1ccc(OP(Oc2ccccc2)Oc2ccccc2)cc1.[Na+].[OH-]>>CCCCOCCOCCOP(Oc1ccccc1)Oc1ccccc1"}
+{"source":"ORDerly_USPTO1976","lineNo":1161,"rxnClass":"","rxnSmiles":"CCOC(=O)C(C)(C(=O)[O-])c1ccc(-c2ccc(F)cc2F)cc1.[Na+].[OH-]>>CC(C(=O)O)c1ccc(-c2ccc(F)cc2F)cc1"}
+{"source":"ORDerly_USPTO1976","lineNo":98,"rxnClass":"","rxnSmiles":"COC(=O)c1c(CSC)[n+]([O-])c2ccccc2[n+]1[O-].O=C(OO)c1cccc(Cl)c1>>COC(=O)c1c(CS(C)=O)[n+]([O-])c2ccccc2[n+]1[O-]"}
+{"source":"ORDerly_USPTO1976","lineNo":1701,"rxnClass":"","rxnSmiles":"CC(=O)Nc1ccc(Nc2c([N+](=O)[O-])cc(C(=O)O)cc2S(N)(=O)=O)cc1.CC(=O)OC(C)=O>>CC(=O)Nc1ccc(Nc2c([N+](=O)[O-])cc(C(=O)O)cc2S(=O)(=O)NC(C)=O)cc1"}
+{"source":"ORDerly_USPTO1976","lineNo":1999,"rxnClass":"","rxnSmiles":"ClCCC(c1ccccc1)c1ccccc1.NCCC(c1ccccc1)c1ccccc1>>Cl.c1ccc(C(CCNCCC(c2ccccc2)c2ccccc2)c2ccccc2)cc1"}
+{"source":"ORDerly_USPTO1976","lineNo":1196,"rxnClass":"","rxnSmiles":"CCOC(=O)N(C)S(=O)(=O)c1ccccc1.NC1CCC(Cl)CC1.CC(=O)[O-]>>NC(=O)NC1CCC(Cl)CC1"}
+{"source":"ORDerly_USPTO1976","lineNo":1387,"rxnClass":"","rxnSmiles":"O=C(Cc1ccccc1)N[C@@H]1C(=O)N2C(C(=O)O)=C(Cc3ccc(C(=O)O)o3)CS(=O)[C@H]12>>O=C(Cc1ccccc1)N[C@@H]1C(=O)N2C(C(=O)O)=C(Cc3ccc(C(=O)O)o3)CS[C@H]12"}
+{"source":"ORDerly_USPTO1976","lineNo":1913,"rxnClass":"","rxnSmiles":"CC(C)O.CC(C)OC(=O)CC(=N)N.CCO.CCOC(=O)CC(=O)C=Cc1ccccc1C#N>>CCOC(=O)C1=C(C)NC(N)=C(C(=O)OC(C)C)C1c1ccccc1C#N"}
+{"source":"ORDerly_USPTO1976","lineNo":305,"rxnClass":"","rxnSmiles":"CC(=O)O[C@]1(C(C)=O)CC[C@H]2[C@@H]3[C@@H](OS(C)(=O)=O)[C@@H](OS(C)(=O)=O)C4=CC(=O)C=C[C@]4(C)[C@H]3CC[C@@]21C.[N-]=[N+]=[N-].[Na+]>>CC(=O)O[C@]1(C(C)=O)CC[C@H]2[C@@H]3C=C(N=[N+]=[N-])C4=CC(=O)C=C[C@]4(C)[C@H]3CC[C@@]21C"}
+{"source":"ORDerly_USPTO1976","lineNo":1545,"rxnClass":"","rxnSmiles":"CCCNCC=O.CSc1nnc(N=C=O)s1>>CCCN(CC=O)C(=O)Nc1nnc(SC)s1"}
+{"source":"ORDerly_USPTO1976","lineNo":120,"rxnClass":"","rxnSmiles":"CCN(CC)c1nc(O)cc(O)n1.COS(=O)(=O)OC.[Na+].[OH-]>>CCN(CC)c1nc(O)cc(OC)n1"}
+{"source":"ORDerly_USPTO1976","lineNo":1524,"rxnClass":"","rxnSmiles":"CC#CCNC1=Nc2ccc(Cl)cc2C(c2c(F)cccc2F)=NC1.CC(=O)O.O=CO>>Cc1nc2n(c1C=O)-c1ccc(Cl)cc1C(c1ccccc1)=NC2C"}
+{"source":"ORDerly_USPTO1976","lineNo":1094,"rxnClass":"","rxnSmiles":"Cc1ccc(S(=O)(=O)O)cc1.O=C(O)CCCC1CCCC1=O>>CCOC(=O)CCCC1CCCC1=O"}
+{"source":"ORDerly_USPTO1976","lineNo":1806,"rxnClass":"","rxnSmiles":"CCN(CC[N+](C)(C)CCCNC=O)c1ccccc1.Cl.[Cl-]>>CCN(CC[N+](C)(C)CCCN)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":78,"rxnClass":"Acylation","rxnSmiles":"Cc1ccc(C=CC(=O)O)cc1Cl.NN1CC(=O)NC1=O.O=S(Cl)Cl.Cl>>Cc1ccc(C=CC(=O)NN2CC(=O)NC2=O)cc1Cl"}
+{"source":"RxnINSIGHT","lineNo":533,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCCC(=NO)C(C)=O.CCCCC(C)=O.N=C=O.[Zn].O=NCl>>CCCc1nc(C)c(CCC)nc1C"}
+{"source":"RxnINSIGHT","lineNo":42,"rxnClass":"C-C Coupling","rxnSmiles":"CC(C)(C)NNC(C)(C#N)C1CC1.O=C1CCCCCCC1.CC(=O)C1CC1>>CC(C)(C)NNC1(C#N)CCCCCCC1"}
+{"source":"RxnINSIGHT","lineNo":2485,"rxnClass":"Deprotection","rxnSmiles":"CNc1nnc(-c2ncc([N+](=O)[O-])n2C)o1.CNC(=O)NNC(=O)c1ncc([N+](=O)[O-])n1C>>Cn1c([N+](=O)[O-])cnc1-c1nnc(N)o1"}
+{"source":"RxnINSIGHT","lineNo":624,"rxnClass":"Functional Group Addition","rxnSmiles":"O=C(O)CCc1cccc(C(=O)c2ccc(Cl)cc2)c1.O=S(Cl)Cl>>O=C(Cl)CCc1cccc(C(=O)c2ccc(Cl)cc2)c1"}
+{"source":"RxnINSIGHT","lineNo":399,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCN(CC(C)NS(=O)(=O)c1ccc(C)cc1)C(=O)c1ccccc1C(=O)c1ccc(Cl)cc1.O=S(=O)(O)O>>CCN1CC(C)N=C1c1ccccc1C(=O)c1ccc(Cl)cc1.Cl"}
+{"source":"RxnINSIGHT","lineNo":138,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)N.COC(=O)CCC(=O)c1ccccc1OCC1CO1>>COC(=O)CCC(=O)c1ccccc1OCC(O)CNC(C)C"}
+{"source":"RxnINSIGHT","lineNo":841,"rxnClass":"Miscellaneous","rxnSmiles":"Cc1nnc(N)s1.O=C(Cl)Cl>>Cc1nnc(N=C=O)s1"}
+{"source":"RxnINSIGHT","lineNo":6842,"rxnClass":"Oxidation","rxnSmiles":"c1ccc2c(c1)CCc1c-2n[nH]c1-c1ccncc1.C1COCCO1.CCO.[Pd]>>c1ccc2c(c1)ccc1c(-c3ccncc3)[nH]nc12"}
+{"source":"RxnINSIGHT","lineNo":1032,"rxnClass":"Protection","rxnSmiles":"CCO.O=C(O)CCCCC1CCCC1=O.Cc1ccc(S(=O)(=O)O)cc1.O>>CCOC(=O)CCCCC1CCCC1=O"}
+{"source":"RxnINSIGHT","lineNo":475,"rxnClass":"Reduction","rxnSmiles":"O=C(CCl)c1ccc(-c2ccc([N+](=O)[O-])cc2)o1.[Na+].Cl.[BH4-].O>>O=[N+]([O-])c1ccc(-c2ccc(C(O)CCl)o2)cc1"}
+{"source":"RxnINSIGHT","lineNo":56,"rxnClass":"Acylation","rxnSmiles":"Nc1ccc(C(=O)O)cc1.O=C(Cl)CCC1CCCC1>>O=C(CCC1CCCC1)Nc1ccc(C(=O)O)cc1"}
+{"source":"RxnINSIGHT","lineNo":512,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCCCCC(=NO)C(C)=O.CCCCCCC(C)=O.N=C=O.[Zn].O=NCl>>CCCCCc1nc(C)c(CCCCC)nc1C"}
+{"source":"RxnINSIGHT","lineNo":353,"rxnClass":"C-C Coupling","rxnSmiles":"CCOC(=O)COc1cccnc1.COP(C)(=O)OC.Cl.[Li]CCCC>>COP(=O)(CC(=O)COc1cccnc1)OC"}
+{"source":"RxnINSIGHT","lineNo":990,"rxnClass":"Deprotection","rxnSmiles":"COc1cccc(C23CCCC(C2)NC3C)c1.[BrH].Cl>>CC1NC2CCCC1(c1cccc(O)c1)C2"}
+{"source":"RxnINSIGHT","lineNo":1262,"rxnClass":"Functional Group Addition","rxnSmiles":"CC(C)n1cnc(O)n1.ClCl>>CC(C)n1nc(O)nc1Cl"}
+{"source":"RxnINSIGHT","lineNo":1171,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCOC(=O)CCCCCCC1(C(=O)OCC)CCCC1=O.BrBr>>CCOC(=O)CCCCCCC1=CCCC1=O"}
+{"source":"RxnINSIGHT","lineNo":294,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)Nc1nc(Cl)nc2cscc12.CCO.[Na+].CC[O-]>>CCOc1nc(NC(C)C)c2cscc2n1"}
+{"source":"RxnINSIGHT","lineNo":606,"rxnClass":"Miscellaneous","rxnSmiles":"CC1=C(c2cc(C)no2)C(C)(C)CCC1.[Cl-].[NH4+].[Na].N>>CC=CC(=O)C1=C(C)CCCC1(C)C"}
+{"source":"RxnINSIGHT","lineNo":375,"rxnClass":"Oxidation","rxnSmiles":"OCc1ccc(Cl)cc1C(O)c1ccccc1.O=[Se]=O>>O=Cc1ccc(Cl)cc1C(=O)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":272,"rxnClass":"Protection","rxnSmiles":"O=C=Nc1ccc([N+](=O)[O-])cc1.OCc1cccnc1>>O=C(Nc1ccc([N+](=O)[O-])cc1)OCc1cccnc1"}
+{"source":"RxnINSIGHT","lineNo":474,"rxnClass":"Reduction","rxnSmiles":"CC(=O)c1ccc(-c2ccc(C#N)cc2)o1.[Na+].[BH4-]>>CC(O)c1ccc(-c2ccc(C#N)cc2)o1"}
+{"source":"RxnINSIGHT","lineNo":212,"rxnClass":"Acylation","rxnSmiles":"CCc1ccc(CCc2ccccc2N)nc1.O=CO.Nc1ccccc1CCc1ccccn1.CC(=O)OC(C)=O>>CCc1ccc(CCc2ccccc2NC=O)nc1"}
+{"source":"RxnINSIGHT","lineNo":519,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"COS(=O)(=O)OC.Cc1ccc(CS)o1>>CSCc1ccc(C)o1.Cc1ccc(CS)o1"}
+{"source":"RxnINSIGHT","lineNo":518,"rxnClass":"C-C Coupling","rxnSmiles":"CCC(=O)Cl.Cc1cscn1.CC[Mg]Br>>CCC(=O)c1nc(C)cs1"}
+{"source":"RxnINSIGHT","lineNo":1583,"rxnClass":"Deprotection","rxnSmiles":"CCCCCC(O)CCC1C(CCCCCCC(=O)OCC)CC(O)C1O.[Na+].[OH-]>>CCCCCC(O)CCC1C(CCCCCCC(=O)O)CC(O)C1O"}
+{"source":"RxnINSIGHT","lineNo":88,"rxnClass":"Functional Group Addition","rxnSmiles":"C1COCCN1.Cc1cc2c(cc1Cl)c(-c1ccccc1)o[n+]2C(C)(C)C.F[B-](F)(F)F>>Cc1cc2c(cc1Cl)C(c1ccccc1)(N1CCOCC1)ON2C(C)(C)C"}
+{"source":"RxnINSIGHT","lineNo":586,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCCCC[C@H](O)/C=C/[C@H]1[C@H](O)CC(=O)[C@@H]1CCCCCCC(=O)O>>CCCCC[C@H](O)/C=C/[C@H]1C=CC(=O)[C@@H]1CCCCCCC(=O)O"}
+{"source":"RxnINSIGHT","lineNo":90,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)(C)O.Cc1cc2noc(-c3ccccc3)c2cc1Cl.[H+].[F][B-]([F])([F])[F].C[N+](=O)[O-]>>Cc1cc2c(cc1Cl)c(-c1ccccc1)o[n+]2C(C)(C)C"}
+{"source":"RxnINSIGHT","lineNo":109,"rxnClass":"Miscellaneous","rxnSmiles":"Cc1cccc2ccoc12.O=Cc1cc2ccccc2o1>>Cc1cccc2cc(C=O)oc12"}
+{"source":"RxnINSIGHT","lineNo":1506,"rxnClass":"Oxidation","rxnSmiles":"CC(C)CCOc1cccc2c1C(=O)CC(c1nnn[nH]1)O2.CCCCCO.O=[Se]=O>>CC(C)CCOc1cccc2oc(-c3nnn[nH]3)cc(=O)c12"}
+{"source":"RxnINSIGHT","lineNo":2065,"rxnClass":"Protection","rxnSmiles":"O=C(O)CNC(=O)OCc1ccccc1.OCc1ccccc1.c1ccc(SSc2ccccn2)nc1.c1ccc(P(c2ccccc2)c2ccccc2)cc1>>O=C(CNC(=O)OCc1ccccc1)OCc1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":309,"rxnClass":"Reduction","rxnSmiles":"CC(C(=O)O)c1ccc2oc3ncccc3c(=O)c2c1.Cl.[BH4-].Cc1ccccc1>>CC(C(=O)O)c1ccc2c(c1)Cc1cccnc1O2"}
+{"source":"RxnINSIGHT","lineNo":4,"rxnClass":"Acylation","rxnSmiles":"CCS(=O)(=O)Cl.OCCBr.CCOCC>>CCS(=O)(=O)OCCBr"}
+{"source":"RxnINSIGHT","lineNo":709,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1cccc(C(=O)O)c1.O=C(CC1CCc2ccccc2C1=O)c1ccccc1>>O=C(O)c1cccc(-n2c(-c3ccccc3)cc3c2-c2ccccc2CC3)c1"}
+{"source":"RxnINSIGHT","lineNo":401,"rxnClass":"C-C Coupling","rxnSmiles":"CC(=O)Cl.CN(C)C=Cc1ccccc1[N+](=O)[O-].c1ccncc1>>CC(=O)C(=CN(C)C)c1ccccc1[N+](=O)[O-]"}
+{"source":"RxnINSIGHT","lineNo":308,"rxnClass":"Deprotection","rxnSmiles":"CCOC(=O)C(C)(C#N)c1ccc2oc3ncccc3c(=O)c2c1.Cl>>CC(C(=O)O)c1ccc2oc3ncccc3c(=O)c2c1"}
+{"source":"RxnINSIGHT","lineNo":959,"rxnClass":"Functional Group Addition","rxnSmiles":"Cc1c([N+](=O)[O-])c(Cl)nn1CO.O=S(Cl)Cl>>Cc1c([N+](=O)[O-])c(Cl)nn1CCl"}
+{"source":"RxnINSIGHT","lineNo":468,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CC(=O)c1ccc(-c2ccc([N+](=O)[O-])cc2)o1.[Ni]>>CC(=O)c1ccc(-c2ccc(N)cc2)o1"}
+{"source":"RxnINSIGHT","lineNo":115,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"BrCCBr.COC(=O)c1ccc(O)c(O)c1.[Na+].C[O-]>>COC(=O)c1ccc2c(c1)OCCO2"}
+{"source":"RxnINSIGHT","lineNo":396,"rxnClass":"Miscellaneous","rxnSmiles":"CCNCCN.Cc1ccc(S(=O)(=O)Cl)cc1>>CCNCCNS(=O)(=O)c1ccc(C)cc1"}
+{"source":"RxnINSIGHT","lineNo":179,"rxnClass":"Oxidation","rxnSmiles":"C=CP1(=O)CCCc2ccccc21.CO.O=P1(Cl)CCCc2ccccc21.ClC(Cl)Cl>>C=CP1(=O)CC=Cc2ccccc21"}
+{"source":"RxnINSIGHT","lineNo":159,"rxnClass":"Protection","rxnSmiles":"CC(=O)Nc1ccc(O)c(C(=O)CCC(=O)O)c1.CO.Cl.ClC(Cl)Cl>>COC(=O)CCC(=O)c1cc(NC(C)=O)ccc1O"}
+{"source":"RxnINSIGHT","lineNo":310,"rxnClass":"Reduction","rxnSmiles":"CC(C(=O)O)c1ccc2sc3ncccc3c(=O)c2c1.Cl>>CC(C(=O)O)c1ccc2c(c1)Cc1cccnc1S2"}
+{"source":"RxnINSIGHT","lineNo":59,"rxnClass":"Acylation","rxnSmiles":"Nc1ccc(C(=O)O)cc1.O=C(Cl)C1CC=CCC1>>O=C(O)c1ccc(NC(=O)C2CC=CCC2)cc1"}
+{"source":"RxnINSIGHT","lineNo":727,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1ccc(O)c(C(=O)O)c1.O=C(CC1CCCC1=O)c1ccccc1>>O=C(O)c1cc(-n2c(-c3ccccc3)cc3c2CCC3)ccc1O"}
+{"source":"RxnINSIGHT","lineNo":194,"rxnClass":"C-C Coupling","rxnSmiles":"CCOC(=O)CC#N.COC(=O)c1c(OC)cc(C=O)cc1OC.C1CCNCC1.N1CCCCC1>>CCOC(=O)C(C#N)=Cc1cc(OC)c(C(=O)OC)c(OC)c1"}
+{"source":"RxnINSIGHT","lineNo":1049,"rxnClass":"Deprotection","rxnSmiles":"CCOC(=O)CCCCC1CCCC1=O.Cl.CC(=O)O>>O=C(O)CCCCC1CCCC1=O"}
+{"source":"RxnINSIGHT","lineNo":571,"rxnClass":"Functional Group Addition","rxnSmiles":"Cc1c(CC(=O)O)cccc1C(=O)c1ccc(Cl)cc1.O=S(Cl)Cl>>Cc1c(CC(=O)Cl)cccc1C(=O)c1ccc(Cl)cc1"}
+{"source":"RxnINSIGHT","lineNo":1186,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CC(=O)OCCCCCC1=C(OC(C)=O)CCC1.[Ca+2].BrBr.O=C([O-])[O-].O>>CC(=O)OCCCCCC1=CCCC1=O"}
+{"source":"RxnINSIGHT","lineNo":160,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"BrCC1CO1.COC(=O)CCC(=O)c1cc(NC(C)=O)ccc1O>>COC(=O)CCC(=O)c1cc(NC(C)=O)ccc1OCC1CO1"}
+{"source":"RxnINSIGHT","lineNo":787,"rxnClass":"Miscellaneous","rxnSmiles":"ClP(c1ccccc1)c1ccccc1.Oc1ccccc1.c1ccncc1>>OP(c1ccccc1)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":6101,"rxnClass":"Oxidation","rxnSmiles":"Cc1cccc2c3c([nH]c12)C(C(=O)O)CCC3.[C].[Pd]>>Cc1cccc2c1[nH]c1c(C(=O)O)cccc12"}
+{"source":"RxnINSIGHT","lineNo":2036,"rxnClass":"Protection","rxnSmiles":"CC1(C)c2cc(OS(C)(=O)=O)ccc2OC1O.CN=C=O.CCN(CC)CC>>CNC(=O)OC1Oc2ccc(OS(C)(=O)=O)cc2C1(C)C"}
+{"source":"RxnINSIGHT","lineNo":527,"rxnClass":"Reduction","rxnSmiles":"O=C1C=CC(=NO)c2c1cccc2[N+](=O)[O-].Cl[Fe]Cl.Cl.O.[Fe](Cl)Cl>>O=C1C=CC(=O)c2c1cccc2[N+](=O)[O-]"}
+{"source":"RxnINSIGHT","lineNo":52,"rxnClass":"Acylation","rxnSmiles":"Nc1ccc(C(=O)O)cc1[N+](=O)[O-].O=C(Cl)C1CC1>>O=C(O)c1ccc(NC(=O)C2CC2)c([N+](=O)[O-])c1"}
+{"source":"RxnINSIGHT","lineNo":818,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCO.N#Cc1ccccc1.O=S(=O)(O)C(F)(F)F>>c1ccc(-c2nc(-c3ccccc3)nc(-c3ccccc3)n2)cc1"}
+{"source":"RxnINSIGHT","lineNo":108,"rxnClass":"C-C Coupling","rxnSmiles":"CC(C)CC=O.Cc1cscn1.[Li]CCCC.[Li]>>Cc1csc(C(O)CC(C)C)n1"}
+{"source":"RxnINSIGHT","lineNo":992,"rxnClass":"Deprotection","rxnSmiles":"COc1cccc(C23CCCC(C2)N(C)C3C)c1>>CC1N(C)C2CCCC1(c1cccc(O)c1)C2"}
+{"source":"RxnINSIGHT","lineNo":1265,"rxnClass":"Functional Group Addition","rxnSmiles":"CCn1cnc(O)n1.ClCl.CCN(CC)CC>>CCn1nc(O)nc1Cl"}
+{"source":"RxnINSIGHT","lineNo":808,"rxnClass":"Functional Group Interconversion","rxnSmiles":"ClCCCl.c1ccncc1>>ClCC[n+]1ccccc1.[Cl-]"}
+{"source":"RxnINSIGHT","lineNo":287,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)N.Clc1nc(Cl)c2cscc2n1>>CC(C)Nc1nc(Cl)nc2cscc12"}
+{"source":"RxnINSIGHT","lineNo":46,"rxnClass":"Miscellaneous","rxnSmiles":"CC(CC(C)C)=NNC(C)(C)C.ClCl.CCN(CC)CC>>CC(C)CC(C)(Cl)N=NC(C)(C)C"}
+{"source":"RxnINSIGHT","lineNo":6100,"rxnClass":"Oxidation","rxnSmiles":"COc1ccc2[nH]c3c(c2c1)CCCC3C(=O)O.[C].[Pd]>>COc1ccc2[nH]c3c(C(=O)O)cccc3c2c1"}
+{"source":"RxnINSIGHT","lineNo":2068,"rxnClass":"Protection","rxnSmiles":"CC(C)(C)O.O=C(O)c1ccccc1.c1ccc2sc(SSc3nc4ccccc4s3)nc2c1.c1ccc(P(c2ccccc2)c2ccccc2)cc1>>CC(C)(C)OC(=O)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":626,"rxnClass":"Reduction","rxnSmiles":"O=C(CCl)Cc1cccc(C(=O)c2ccccc2)c1.[Al+3].CC(C)[O-].CC(C)=O>>OC(CCl)Cc1cccc(C(O)c2ccccc2)c1"}
+{"source":"RxnINSIGHT","lineNo":175,"rxnClass":"Acylation","rxnSmiles":"CNc1ccc(OCC(O)CNC(C)(C)C)c(C(=O)CCC(=O)O)c1.NN.O>>CNc1ccc(OCC(O)CNC(C)(C)C)c(C2=NNC(=O)CC2)c1"}
+{"source":"RxnINSIGHT","lineNo":745,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CC1CCC(=O)C(CC(=O)c2ccccc2)C1.Nc1ccc(O)c(C(=O)O)c1>>CC1CCc2c(cc(-c3ccccc3)n2-c2ccc(O)c(C(=O)O)c2)C1"}
+{"source":"RxnINSIGHT","lineNo":400,"rxnClass":"C-C Coupling","rxnSmiles":"CCOC(OCC)N(C)C.Cc1ccccc1[N+](=O)[O-]>>CN(C)/C=C/c1ccccc1[N+](=O)[O-]"}
+{"source":"RxnINSIGHT","lineNo":415,"rxnClass":"Deprotection","rxnSmiles":"CCCCCCCCC(C)C(C)c1cc(OC)cc(OC)c1.CC(=O)O.Br>>CCCCCCCCC(C)C(C)c1cc(O)cc(O)c1"}
+{"source":"RxnINSIGHT","lineNo":1872,"rxnClass":"Functional Group Addition","rxnSmiles":"CCN=C=O.Cc1ncc(CO)cc1O.c1ccncc1.Cl>>CCNC(=O)OCc1cnc(C)c(OC(=O)NCC)c1"}
+{"source":"RxnINSIGHT","lineNo":286,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CN(C)C(=O)Nc1ccc(O)cc1.[O-][n+]1c(Cl)cccc1Cl.[Na+].[OH-]>>C[N+](C)([O-])C(=O)Nc1ccc(Oc2cccc(Cl)n2)cc1"}
+{"source":"RxnINSIGHT","lineNo":122,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CCOS(=O)(=O)OCC.COc1nc(O)cc(O)n1>>CCOc1cc(O)nc(OC)n1"}
+{"source":"RxnINSIGHT","lineNo":338,"rxnClass":"Miscellaneous","rxnSmiles":"CSc1nnc(N)s1.O=C(Cl)Cl>>CSc1nnc(N=C=O)s1"}
+{"source":"RxnINSIGHT","lineNo":651,"rxnClass":"Oxidation","rxnSmiles":"CC=CC(O)C1C(C)=CCCC1(C)C.CC=CC(O)C1=C(C)CCCC1(C)C>>C/C=C\\C(=O)C1C(C)=CCCC1(C)C"}
+{"source":"RxnINSIGHT","lineNo":1052,"rxnClass":"Protection","rxnSmiles":"CCO.O=C(O)CCCC1CCCC1=O.Cc1ccc(S(=O)(=O)O)cc1.O>>CCOC(=O)CCCC1CCCC1=O"}
+{"source":"RxnINSIGHT","lineNo":1068,"rxnClass":"Reduction","rxnSmiles":"CCCCCC(CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)OCC)SC(C)=O.[Na+].C[O-]>>CCCCCC(S)CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)OCC"}
+{"source":"RxnINSIGHT","lineNo":141,"rxnClass":"Acylation","rxnSmiles":"C=CCc1ccc(C(=O)CCC(=O)OC)cc1O.NN.O>>C=CCc1ccc(C2=NNC(=O)CC2)cc1O"}
+{"source":"RxnINSIGHT","lineNo":537,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCCCCC(=NO)C(C)=O.CCCCCCC(C)=O.N=C=O.[Zn].O=NCl>>CCCCCc1nc(C)c(CCCCC)nc1C"}
+{"source":"RxnINSIGHT","lineNo":487,"rxnClass":"C-C Coupling","rxnSmiles":"COc1cccc(Cl)c1Cl.O=C(Cl)CCCCCBr.[Cl-].[Al+3].Cl>>COc1ccc(C(=O)CCCCCBr)c(Cl)c1Cl"}
+{"source":"RxnINSIGHT","lineNo":643,"rxnClass":"Deprotection","rxnSmiles":"CCOC(=O)C(Cc1cccc(C(=O)c2ccc(Cl)cc2)c1OC)C(=O)[O-].[Na+].[OH-]>>COc1c(CC(C(=O)O)C(=O)O)cccc1C(=O)c1ccc(Cl)cc1"}
+{"source":"RxnINSIGHT","lineNo":1243,"rxnClass":"Functional Group Addition","rxnSmiles":"C#CC(CCCCC)OC.II.C[N+](C)(C)[O-].[OH-].CC(C)C(C)BC(C)C(C)C.[Na+]>>CCCCCC(/C=C/I)OC"}
+{"source":"RxnINSIGHT","lineNo":170,"rxnClass":"Functional Group Interconversion","rxnSmiles":"O=C(O)CCC(=O)c1ccc([N+](=O)[O-])c(OCc2ccccc2)c1>>Nc1ccc(C(=O)CCC(=O)O)cc1OCc1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":291,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CCO.CCOC(=O)c1c(NC(N)=O)csc1C.Cc1scc2nc(O)nc(O)c12.Cl>>CCCNc1nc(NC(C)C)c2c(C)scc2n1"}
+{"source":"RxnINSIGHT","lineNo":784,"rxnClass":"Miscellaneous","rxnSmiles":"O=CC(Cl)(Cl)Cl.[O]=[C]=[N][c]1[cH][cH][cH][cH][cH]1.[Li+].CC(C)(C)[O-].O>>O=CC(Cl)(Cl)Cl"}
+{"source":"RxnINSIGHT","lineNo":1546,"rxnClass":"Oxidation","rxnSmiles":"COc1ccc2c3c(ccc2c1)[C@@H]1CC[C@H](O)[C@@]1(C)CC3.O=S(=O)(O)O.CC(C)O.O=[Cr](=O)=O>>COc1ccc2c3c(ccc2c1)C1CCC(=O)C1(C)CC3"}
+{"source":"RxnINSIGHT","lineNo":706,"rxnClass":"Protection","rxnSmiles":"CC=O.CCC(=O)OC(=O)CC.[Na+].O=C([O-])O>>CCC(=O)OC(C)OC(=O)CC"}
+{"source":"RxnINSIGHT","lineNo":99,"rxnClass":"Reduction","rxnSmiles":"CCS(=O)(=O)Cc1c(C(=O)OC)[n+]([O-])c2ccccc2[n+]1[O-]>>CCS(=O)(=O)Cc1c[n+]([O-])c2ccccc2[n+]1[O-]"}
+{"source":"RxnINSIGHT","lineNo":1,"rxnClass":"Acylation","rxnSmiles":"CCS(=O)(=O)Cl.OCCBr.CCOCC>>CCS(=O)(=O)OCCBr"}
+{"source":"RxnINSIGHT","lineNo":326,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCOC(C)=O.Nc1nnc(C(F)(F)F)s1.O=C(Cl)Cl>>O=C=Nc1nnc(C(F)(F)F)s1.O=C=Nc1nnc(C(F)(F)F)s1"}
+{"source":"RxnINSIGHT","lineNo":481,"rxnClass":"C-C Coupling","rxnSmiles":"C=O.Cc1c(C(=O)CC(C)C)cc2cc(C(=O)O)oc2c1C.CNC.Cl>>C=C(C(=O)c1cc2cc(C(=O)O)oc2c(C)c1C)C(C)C"}
+{"source":"RxnINSIGHT","lineNo":163,"rxnClass":"Deprotection","rxnSmiles":"CCOC(=O)CCC(=O)c1ccc(OC)c(OC)c1.BrB(Br)Br>>CCOC(=O)CCC(=O)c1ccc(O)c(O)c1"}
+{"source":"RxnINSIGHT","lineNo":20,"rxnClass":"Functional Group Addition","rxnSmiles":"COc1cc2ccccc2cc1C(=O)O.O=S(Cl)Cl>>COc1cc2ccccc2cc1C(=O)Cl"}
+{"source":"RxnINSIGHT","lineNo":833,"rxnClass":"Functional Group Interconversion","rxnSmiles":"O=C1CN2Cc3cc([N+](=O)[O-])ccc3N=C2N1.Cl.[Pd].[H][H]>>Nc1ccc2c(c1)CN1CC(=O)NC1=N2"}
+{"source":"RxnINSIGHT","lineNo":156,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"ClCc1ccccc1.Oc1ccc(Br)cc1N1CCOCC1.[K+].CC(C)=O.O=C([O-])[O-]>>Brc1ccc(OCc2ccccc2)c(N2CCOCC2)c1.Cl"}
+{"source":"RxnINSIGHT","lineNo":765,"rxnClass":"Miscellaneous","rxnSmiles":"Brc1ccnc2cc3c(cc12)OCO3.[Li]CCCC.C1CCOC1.CCOCC>>[Li]c1ccnc2cc3c(cc12)OCO3"}
+{"source":"RxnINSIGHT","lineNo":6760,"rxnClass":"Oxidation","rxnSmiles":"CCCCCCCCO.CCN(CC)CC.ClCl.C=Cc1ccc(SC)cc1>>CCCCCCCC=O"}
+{"source":"RxnINSIGHT","lineNo":1176,"rxnClass":"Protection","rxnSmiles":"CCO.O=C(O)CCCC1CCCC1=O.Cc1ccc(S(=O)(=O)O)cc1.O>>CCOC(=O)CCCC1CCCC1=O"}
+{"source":"RxnINSIGHT","lineNo":189,"rxnClass":"Reduction","rxnSmiles":"COC(=O)c1cc(OC)c(C#N)c(OC)c1.Cl.[Pd].[H][H]>>COC(=O)c1cc(OC)c(CN)c(OC)c1"}
+{"source":"RxnINSIGHT","lineNo":336,"rxnClass":"Acylation","rxnSmiles":"CCCNN.COc1nnc(N=C=O)s1.NN>>CCCN(N)C(=O)Nc1nnc(OC)s1"}
+{"source":"RxnINSIGHT","lineNo":750,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"COC1CCC(=O)C(CC(=O)c2ccccc2)C1.Nc1ccc(O)c(C(=O)O)c1>>COC1CCc2c(cc(-c3ccccc3)n2-c2ccc(O)c(C(=O)O)c2)C1"}
+{"source":"RxnINSIGHT","lineNo":325,"rxnClass":"C-C Coupling","rxnSmiles":"CCOC(=O)C(=O)C(C#N)c1ccccc1.N#CCc1ccc(Cl)cc1.[Na+].[H-]>>N#CC(C(=O)C(=O)C(C#N)c1ccc(Cl)cc1)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":1009,"rxnClass":"Deprotection","rxnSmiles":"COc1cc(OC)cc(C(C)CCCc2ccc(F)cc2)c1.CC(=O)O.Br.[H][H]>>CC(CCCc1ccc(F)cc1)c1cc(O)cc(O)c1"}
+{"source":"RxnINSIGHT","lineNo":241,"rxnClass":"Functional Group Addition","rxnSmiles":"Cc1ccc2oc3ncccc3c(=O)c2c1.O=C1CCC(=O)N1Br.O=C(OOC(=O)c1ccccc1)c1ccccc1.C(C1=CC=CC=C1)(=O)OOC(C1=CC=CC=C1)=O>>O=c1c2cc(CBr)ccc2oc2ncccc12"}
+{"source":"RxnINSIGHT","lineNo":630,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCOC(=O)CC(O)Cc1cccc(C(=O)c2ccccc2)c1.O=P12OP3(=O)OP(=O)(O1)OP(=O)(O2)O3>>CCOC(=O)CC=Cc1cccc(C(=O)c2ccccc2)c1"}
+{"source":"RxnINSIGHT","lineNo":75,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"C1COCCN1.C=O.NC(=S)C(Cc1ccccc1)c1ccccn1>>S=C(NCN1CCOCC1)C(Cc1ccccc1)c1ccccn1"}
+{"source":"RxnINSIGHT","lineNo":767,"rxnClass":"Miscellaneous","rxnSmiles":"CCc1cnccc1CC(O)C(Cl)(Cl)Cl.[O]=[C]([OH])[C@@H]([OH])[C@H]([OH])[C](=[O])[OH]>>CCc1cnccc1C[C@@H](O)C(Cl)(Cl)Cl"}
+{"source":"RxnINSIGHT","lineNo":2714,"rxnClass":"Oxidation","rxnSmiles":"CC1=C(CO)C(C)(C)CC2(C1)OCCO2>>CC1=C(C=O)C(C)(C)CC2(C1)OCCO2"}
+{"source":"RxnINSIGHT","lineNo":705,"rxnClass":"Protection","rxnSmiles":"CCC(=O)OC(=O)CC.O=Cc1ccccc1.[O-][Cl+3]([O-])([O-])O>>CCC(=O)OC(OC(=O)CC)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":654,"rxnClass":"Reduction","rxnSmiles":"CC#CC(=O)C1C(C)=CCCC1(C)C>>CC#CC(O)C1C(C)=CCCC1(C)C"}
+{"source":"RxnINSIGHT","lineNo":284,"rxnClass":"Acylation","rxnSmiles":"CC1CCC(C)N1.O.S=C=Nc1ccc(Oc2cccc(Cl)n2)cc1.c1ccncc1>>CC1CCC(C)N1C(=O)Nc1ccc(Oc2cccc(Cl)n2)cc1"}
+{"source":"RxnINSIGHT","lineNo":744,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1ccc(O)c(C(=O)O)c1.O=C(CC1CCCCC1=O)c1ccc(O)cc1>>O=C(O)c1cc(-n2c(-c3ccc(O)cc3)cc3c2CCCC3)ccc1O"}
+{"source":"RxnINSIGHT","lineNo":492,"rxnClass":"C-C Coupling","rxnSmiles":"CCC(=Cc1ccccc1)C(=O)c1ccc(OC)c(Cl)c1Cl>>CCC1C(=O)c2c(cc(OC)c(Cl)c2Cl)C1c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":629,"rxnClass":"Deprotection","rxnSmiles":"CCOC(=O)CC(O)Cc1cccc(C(=O)c2ccccc2)c1.[OH-].[K+].O>>O=C(O)CC(O)Cc1cccc(C(=O)c2ccccc2)c1"}
+{"source":"RxnINSIGHT","lineNo":147,"rxnClass":"Functional Group Addition","rxnSmiles":"CC(C)(C)N.O=C1CCC(c2ccc(OCC3CO3)c(Cl)c2)=NN1>>CC(C)(C)NCC(O)COc1ccc(C2=NNC(=O)CC2)cc1Cl.Cl"}
+{"source":"RxnINSIGHT","lineNo":235,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CI.COc1ccc(C(=O)Nc2ccccc2Cc2ccccn2)cc1>>COc1ccc(C(=O)Nc2ccccc2Cc2cccc[n+]2C)cc1.[I-]"}
+{"source":"RxnINSIGHT","lineNo":92,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(=O)OCC1=C(C(=O)O)N2C(=O)[C@@H](N)[C@H]2SC1.Cc1nnc(S)s1.[Na+].[OH-].Cl>>Cc1nnc(SCC2=C(C(=O)O)N3C(=O)C(N)C3SC2)s1"}
+{"source":"RxnINSIGHT","lineNo":14,"rxnClass":"Miscellaneous","rxnSmiles":"Nc1cccc2cnccc12.O=[N+]([O-])c1cccc2cnccc12.[IH].Br>>I.Nc1cccc2cnccc12"}
+{"source":"RxnINSIGHT","lineNo":4097,"rxnClass":"Oxidation","rxnSmiles":"CSC(C)(C)CCCC(C)CCO.CCN(CC)CC.CCCCCC.O>>CSC(C)(C)CCCC(C)CC=O"}
+{"source":"RxnINSIGHT","lineNo":1523,"rxnClass":"Protection","rxnSmiles":"N[C@@H](Cc1ccc(O)c(O)c1)C(=O)O.O=C(Cl)OCc1ccccc1.OB(O)O.[OH-].C[C@H](N)C(=O)O.[Na+]>>O=C(N[C@@H](Cc1ccc(O)c(O)c1)C(=O)O)OCc1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":190,"rxnClass":"Reduction","rxnSmiles":"CCOc1cc(Cc2cnc(N)nc2N)cc(OCC)c1C(=O)CS(C)(=O)=O.Cl.[Al]>>CCOc1cc(Cc2cnc(N)nc2N)cc(OCC)c1C(C)=O"}
+{"source":"RxnINSIGHT","lineNo":5,"rxnClass":"Acylation","rxnSmiles":"CS(=O)(=O)Cl.OCCCBr.CCOCC>>CS(=O)(=O)OCCCBr"}
+{"source":"RxnINSIGHT","lineNo":716,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1ccccc1C(=O)O.O=C(CC1CCc2ccccc2C1=O)c1ccccc1>>O=C(O)c1ccccc1-n1c(-c2ccccc2)cc2c1-c1ccccc1CC2"}
+{"source":"RxnINSIGHT","lineNo":302,"rxnClass":"C-C Coupling","rxnSmiles":"ClCc1ccc2c(c1)Cc1cccnc1O2.[C-]#N.CN(C)C=O.[K+]>>N#CCc1ccc2c(c1)Cc1cccnc1O2"}
+{"source":"RxnINSIGHT","lineNo":2509,"rxnClass":"Deprotection","rxnSmiles":"CCOC(=O)c1snnc1-c1ccccc1O.CCO.[Na+].[OH-]>>O=C(O)c1snnc1-c1ccccc1O"}
+{"source":"RxnINSIGHT","lineNo":1017,"rxnClass":"Functional Group Addition","rxnSmiles":"CC(=O)Oc1ccc(Cl)cc1C(=O)O.ClP(Cl)(Cl)(Cl)Cl>>CC(=O)Oc1ccc(Cl)cc1C(=O)Cl"}
+{"source":"RxnINSIGHT","lineNo":809,"rxnClass":"Functional Group Interconversion","rxnSmiles":"BrCCBr.c1ccc2ncccc2c1>>BrCC[n+]1cccc2ccccc21.[Br-]"}
+{"source":"RxnINSIGHT","lineNo":328,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"C=O.CN(N)C(=O)Nc1nnc(C(F)(F)F)s1.[OH-].[K+]>>CN1NCN(c2nnc(C(F)(F)F)s2)C1=O"}
+{"source":"RxnINSIGHT","lineNo":279,"rxnClass":"Miscellaneous","rxnSmiles":"O=C(NCc1cccnc1)Nc1ccc([N+](=O)[O-])cc1.CCOCC.[BrH].OCCO>>O=C(NCc1cccnc1)Nc1ccc([N+](=O)[O-])cc1"}
+{"source":"RxnINSIGHT","lineNo":2037,"rxnClass":"Oxidation","rxnSmiles":"CC1(C)c2cc(OS(C)(=O)=O)ccc2OC1O.O>>CC1(C)C(=O)Oc2ccc(OS(C)(=O)=O)cc21"}
+{"source":"RxnINSIGHT","lineNo":174,"rxnClass":"Protection","rxnSmiles":"CC(C)(C)NCC(O)COc1ccc(N)cc1C(=O)CCC(=O)O.CO.[Na+].Cl.O=C([O-])[O-]>>COC(=O)CCC(=O)c1cc(N)ccc1OCC(O)CNC(C)(C)C"}
+{"source":"RxnINSIGHT","lineNo":472,"rxnClass":"Reduction","rxnSmiles":"CS(=O)(=O)c1ccc(-c2ccc(C(=O)c3ccc(-c4ccc(S(C)(=O)=O)cc4)o3)o2)cc1.[Na+].[BH4-]>>CC(O)c1ccc(-c2ccc(S(C)(=O)=O)cc2)o1"}
+{"source":"RxnINSIGHT","lineNo":61,"rxnClass":"Acylation","rxnSmiles":"Nc1ccc(C(=O)O)cc1.O=C(Cl)C1CCC=CCC1>>O=C(O)c1ccc(NC(=O)C2CCC=CCC2)cc1"}
+{"source":"RxnINSIGHT","lineNo":754,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1ccc(O)c(C(=O)O)c1.O=C(CC1CCCC1=O)c1ccc(Br)cc1>>O=C(O)c1cc(-n2c(-c3ccc(Br)cc3)cc3c2CCC3)ccc1O"}
+{"source":"RxnINSIGHT","lineNo":381,"rxnClass":"C-C Coupling","rxnSmiles":"C1CCOC1.CCOCC.O=C(O)c1ccccc1C(=O)c1ccccc1Cl.[Li+].[Al+3].[H-]>>CC(C)OC(C)C.OCc1ccccc1C(O)c1ccccc1Cl"}
+{"source":"RxnINSIGHT","lineNo":2150,"rxnClass":"Deprotection","rxnSmiles":"COC(=O)c1c(C)oc2ccccc2c1=O.Cl>>Cc1oc2ccccc2c(=O)c1C(=O)O"}
+{"source":"RxnINSIGHT","lineNo":1254,"rxnClass":"Functional Group Addition","rxnSmiles":"Cc1cc(=O)nc(N)[nH]1.O=C1CCC(=O)N1I>>Cc1nc(N)nc(O)c1I"}
+{"source":"RxnINSIGHT","lineNo":424,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CC1CC(=O)OC1=O.[Cl-].CC1=CC(=O)OC1=O.O=O.[K+]>>O=C1CC(CCl)C(=O)O1"}
+{"source":"RxnINSIGHT","lineNo":296,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"C[C@]12CC[C@H]3[C@@H](C=CC4=CC(=O)C=C[C@@]43C)[C@@H]1CCC2=O.O=[Os](=O)(=O)=O.C1COCCO1.[Os](=O)(=O)(=O)=O>>C[C@]12CC[C@H]3[C@@H]([C@@H](O)[C@@H](O)C4=CC(=O)C=C[C@@]43C)[C@@H]1CCC2=O"}
+{"source":"RxnINSIGHT","lineNo":782,"rxnClass":"Miscellaneous","rxnSmiles":"O=CC(Cl)(Cl)Cl.[O]=[C]=[N][c]1[cH][cH][cH][cH][cH]1.[Li+].CC(C)(C)[O-]>>O=CC(Cl)(Cl)Cl"}
+{"source":"RxnINSIGHT","lineNo":5028,"rxnClass":"Oxidation","rxnSmiles":"CCCc1ccc(OCCC(C)C)c2c(=O)cc(C(=O)O)sc12.[Na+].O=C([O-])O>>CCCc1ccc(OCCC(C)C)c2c(=O)cc(C(=O)[O-])sc12"}
+{"source":"RxnINSIGHT","lineNo":1740,"rxnClass":"Protection","rxnSmiles":"Clc1ccc(C2NCCNCc3ccccc32)cc1.O.Cl.[K+].O=[Mn](=O)(=O)[O-]>>OC1(c2ccc(Cl)cc2)c2ccccc2C2=NCCN21"}
+{"source":"RxnINSIGHT","lineNo":1090,"rxnClass":"Reduction","rxnSmiles":"O=C1CCC2(CC1)Cc1ccccc1C2.[Na+].[BH4-]>>OC1CCC2(CC1)Cc1ccccc1C2"}
+{"source":"RxnINSIGHT","lineNo":128,"rxnClass":"Acylation","rxnSmiles":"CCC(O)CNN.O=C(O)[C@@H]1CC[C@H]1C(=O)c1ccc(Cl)cc1.Cc1ccccc1>>CCC(O)CN1N=C(c2ccc(Cl)cc2)C2CCC2C1=O"}
+{"source":"RxnINSIGHT","lineNo":724,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1ccc(O)c(C(=O)O)c1.O=C(CC1CCCCC1=O)c1cccc(C(F)(F)F)c1>>O=C(O)c1cc(-n2c(-c3cccc(C(F)(F)F)c3)cc3c2CCCC3)ccc1O"}
+{"source":"RxnINSIGHT","lineNo":473,"rxnClass":"C-C Coupling","rxnSmiles":"CC(=O)c1ccco1.N#Cc1ccc(N)cc1.O=N[O-].[Na+].Cl>>CC(=O)c1ccc(-c2ccc(C#N)cc2)o1"}
+{"source":"RxnINSIGHT","lineNo":1663,"rxnClass":"Deprotection","rxnSmiles":"CCOC(=O)CNC(=O)[C@H](CC(C)C)NC(=O)[C@H](CCSC)NC(=O)OC(C)(C)C.[Na+].[OH-].Cl>>CSCC[C@H](NC(=O)OC(C)(C)C)C(=O)N[C@@H](CC(C)C)C(=O)NCC(=O)O"}
+{"source":"RxnINSIGHT","lineNo":834,"rxnClass":"Functional Group Addition","rxnSmiles":"BrBr.O=C1CN2Cc3c(Cl)cccc3N=C2N1>>O=C1CN2Cc3c(ccc(Br)c3Cl)N=C2N1"}
+{"source":"RxnINSIGHT","lineNo":315,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CC(C(=O)O)c1ccc2c(c1)Cc1cccnc1O2.CN(C)CCO.Cc1ccc(S(=O)(=O)Cl)cc1>>CC(C(=O)OCCN(C)C)c1ccc2c(c1)Cc1cccnc1O2.Cl"}
+{"source":"RxnINSIGHT","lineNo":67,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"C1COCCN1.C=O.CC(C)C(C(N)=S)c1ccccn1>>CC(C)C(C(=S)NCN1CCOCC1)c1ccccn1"}
+{"source":"RxnINSIGHT","lineNo":667,"rxnClass":"Miscellaneous","rxnSmiles":"COc1ccc2c(c1)C1(C)CCCCC(C2)C1=O.COc1cccc2c1CCC(=O)C2(C)CCCCCl>>COc1cccc2c1CC1CCCCC2(C)C1=O"}
+{"source":"RxnINSIGHT","lineNo":2183,"rxnClass":"Oxidation","rxnSmiles":"C[C@]12CC[C@@H]3[C@H]4CCC(=O)C=C4CC[C@H]3[C@@H]1CCC21CC(O)CO1.O=S(=O)(O)O.Cl.O=[Cr](=O)=O>>C[C@]12CC[C@@H]3[C@H]4CCC(=O)C=C4CC[C@H]3[C@@H]1CCC21CC(=O)CO1"}
+{"source":"RxnINSIGHT","lineNo":1912,"rxnClass":"Protection","rxnSmiles":"CC1(C)S[C@@H]2[C@H](N[Si](C)(C)C)C(=O)N2[C@H]1C(=O)O[Si](C)(C)C.O=C(Cl)C(=NOC(=O)C(Cl)Cl)c1cccs1.CS(C)=O.CC1CO1>>CC1(C)S[C@@H]2[C@H](NC(=O)C(=NO)c3cccs3)C(=O)N2[C@H]1C(=O)O"}
+{"source":"RxnINSIGHT","lineNo":658,"rxnClass":"Reduction","rxnSmiles":"CC#CC(=O)C1=C(C)C=CCC1(C)C.CC(C)=CCCC(C)=CC=O.O=[Mn]=O.C#CC.CC#CC(O)C1=C(C)C=CCC1(C)C>>C/C=C\\C(=O)C1=C(C)C=CCC1(C)C"}
+{"source":"RxnINSIGHT","lineNo":79,"rxnClass":"Acylation","rxnSmiles":"NN1CC(=O)NC1=O.O=C(O)C=Cc1ccc(Cl)cc1.O=S(Cl)Cl.Cl>>O=C(C=Cc1ccc(Cl)cc1)NN1CC(=O)NC1=O"}
+{"source":"RxnINSIGHT","lineNo":260,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"O=C(O)c1ccc(Oc2ncccc2C(=O)O)cc1.O=S(=O)(O)O>>O=C(O)c1ccc2oc3ncccc3c(=O)c2c1"}
+{"source":"RxnINSIGHT","lineNo":368,"rxnClass":"C-C Coupling","rxnSmiles":"C1=NCCC1.CC(=O)c1ccc2c(c1)Cc1ccccc1-2.C1=NCCCC1.CC(=O)c1ccc2oc3ccccc3c2c1>>O=C(CC1CCCN1)c1ccc2c(c1)Cc1ccccc1-2"}
+{"source":"RxnINSIGHT","lineNo":2377,"rxnClass":"Deprotection","rxnSmiles":"CC(C)C1=C(C(=O)OC(C)(C)C)N2C(=O)C(NC(c3ccccc3)(c3ccccc3)c3ccccc3)[C@H]2SC1.Cl>>CC(C)C1=C(C(=O)O)N2C(=O)[C@H](N)[C@H]2SC1"}
+{"source":"RxnINSIGHT","lineNo":1263,"rxnClass":"Functional Group Addition","rxnSmiles":"ClCl.Oc1ncn(-c2ccccc2)n1>>Oc1nc(Cl)n(-c2ccccc2)n1"}
+{"source":"RxnINSIGHT","lineNo":636,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCOC(=O)CC(O)C(C)c1cccc(C(=O)c2ccccc2)c1.Cl.O=P(Cl)(Cl)Cl>>CCOC(=O)CC=C(C)c1cccc(C(=O)c2ccccc2)c1"}
+{"source":"RxnINSIGHT","lineNo":149,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)(C)N.COc1cc(C2=NNC(=O)CC2)ccc1OCC1CO1>>COc1cc(C2=NNC(=O)CC2)ccc1OCC(O)CNC(C)(C)C"}
+{"source":"RxnINSIGHT","lineNo":380,"rxnClass":"Miscellaneous","rxnSmiles":"Cl.Nc1ccccc1C(=O)c1ccccc1C(=O)O.O=N[O-].[Cl-].[Na+].O=S(=O)(O)O>>O=C(O)c1ccccc1C(=O)c1ccccc1Cl"}
+{"source":"RxnINSIGHT","lineNo":6258,"rxnClass":"Oxidation","rxnSmiles":"CC1=C(CC(=O)O)c2cc(C#N)ccc2C1=Cc1ccc(S(C)=O)cc1.[Na+].C[O-]>>CC1=C(CC(=O)[O-])c2cc(C#N)ccc2C1=Cc1ccc(S(C)=O)cc1"}
+{"source":"RxnINSIGHT","lineNo":732,"rxnClass":"Protection","rxnSmiles":"CO.O=C(O)c1cc(-n2c(-c3ccccc3)cc3c2CCc2ccccc2-3)ccc1O>>COC(=O)c1cc(-n2c(-c3ccccc3)cc3c2CCc2ccccc2-3)ccc1O"}
+{"source":"RxnINSIGHT","lineNo":1010,"rxnClass":"Reduction","rxnSmiles":"COc1cc(OC)cc(C(C)(O)C(C)CCc2ccc(F)cc2)c1.O=S(=O)(O)O.[Cl-].C[Mg]Br.COc1cc(OC)cc(C(=O)C(C)CCc2ccc(F)cc2)c1.[NH4+]>>COc1cc(OC)cc(C(C)C(C)CCc2ccc(F)cc2)c1"}
+{"source":"RxnINSIGHT","lineNo":32,"rxnClass":"Acylation","rxnSmiles":"CCSc1ccc2c(c1)C(CCN(C)C)=Cc1ccccc1N2C.OO.[Na+].[OH-].Cl.O>>CCS(=O)(=O)c1ccc2c(c1)C(CCN(C)C)=Cc1ccccc1N2C"}
+{"source":"RxnINSIGHT","lineNo":935,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCOC(N)=S.COC(=O)C1CCCC(Br)C1=O>>COC(=O)C1CCCc2sc(=O)[nH]c21"}
+{"source":"RxnINSIGHT","lineNo":442,"rxnClass":"C-C Coupling","rxnSmiles":"Cc1cc(O)c(S)c(=O)o1.ClCc1ccc(CCl)cc1.c1ccncc1.Cl>>Cc1cc(O)c(SCc2ccc(CSc3c(O)cc(C)oc3=O)cc2)c(=O)o1"}
+{"source":"RxnINSIGHT","lineNo":2240,"rxnClass":"Deprotection","rxnSmiles":"COC(=O)CC1(C)SCCc2c1[nH]c1ccccc21.[OH-].[K+]>>CC1(CC(=O)O)SCCc2c1[nH]c1ccccc21"}
+{"source":"RxnINSIGHT","lineNo":1264,"rxnClass":"Functional Group Addition","rxnSmiles":"ClCl.Oc1ncn(-c2ccccc2)n1.CCN(CC)CC>>Oc1nc(Cl)n(-c2ccccc2)n1"}
+{"source":"RxnINSIGHT","lineNo":187,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCOC(=O)c1c(OCC)cc(C(=O)Cl)cc1OCC.c1ccc2ncccc2c1.[S].[Pd].[H][H]>>CCOC(=O)c1c(OCC)cc(C=O)cc1OCC"}
+{"source":"RxnINSIGHT","lineNo":153,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)N.O=C1CCC(c2ccc(OCC(O)CCl)c([N+](=O)[O-])c2)=NN1.O=C1CCC(c2ccc(OCC3CO3)c([N+](=O)[O-])c2)=NN1>>CC(C)NCC(O)COc1ccc(C2=NNC(=O)CC2)cc1[N+](=O)[O-].Cl"}
+{"source":"RxnINSIGHT","lineNo":277,"rxnClass":"Miscellaneous","rxnSmiles":"CC(C)(C)Sc1ccc(N)cc1.O=C(Cl)Cl.O.[Fe].CC(C)(C)Sc1ccc([N+](=O)[O-])cc1>>O=C=Nc1ccc(S)cc1"}
+{"source":"RxnINSIGHT","lineNo":5242,"rxnClass":"Oxidation","rxnSmiles":"CCOC(=O)C1CC(=O)c2cc(C(C)(C)C)cc(C(C)(C)C)c2O1.[Na+].[O-][Cl+3]([O-])([O-])OC(c1ccccc1)(c1ccccc1)c1ccccc1.O=C([O-])O.CC(=O)OC(C)=O>>CCOC(=O)c1cc(=O)c2cc(C(C)(C)C)cc(C(C)(C)C)c2o1"}
+{"source":"RxnINSIGHT","lineNo":1391,"rxnClass":"Protection","rxnSmiles":"CC(C)(Cl)C(COc1ccccc1)N=O.N>>CC(C)(N)C(COc1ccccc1)=NO.Cl"}
+{"source":"RxnINSIGHT","lineNo":685,"rxnClass":"Reduction","rxnSmiles":"CCOC(=O)C(O)(Cl)c1ccc2cc(OC)ccc2c1.O=S(Cl)Cl>>CCOC(=O)C(Cl)c1ccc2cc(OC)ccc2c1"}
+{"source":"RxnINSIGHT","lineNo":227,"rxnClass":"Acylation","rxnSmiles":"CN1CCCCC1CCc1ccccc1N.O=C(Cl)c1ccc(Br)cc1>>CN1CCCCC1CCc1ccccc1NC(=O)c1ccc(Br)cc1"}
+{"source":"RxnINSIGHT","lineNo":771,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"COC(=O)C(F)(F)F.N=C(N)NC(=N)NCc1ccccc1.[Na+].Cl.C[O-]>>Nc1nc(NCc2ccccc2)nc(C(F)(F)F)n1"}
+{"source":"RxnINSIGHT","lineNo":478,"rxnClass":"C-C Coupling","rxnSmiles":"C=O.Cc1c(C(=O)CC(C)C)cc2c(c1C)OC(C(=O)O)C2.CNC.Cl>>C=C(C(=O)c1cc2c(c(C)c1C)OC(C(=O)O)C2)C(C)C"}
+{"source":"RxnINSIGHT","lineNo":2171,"rxnClass":"Deprotection","rxnSmiles":"COC(=O)CCCCCC[C@@H]1C(=O)CC[C@H]1C=CC(O)CC1CCCCC1.[Na+].[OH-].Cl>>O=C(O)CCCCCC[C@@H]1C(=O)CC[C@H]1C=CC(O)CC1CCCCC1"}
+{"source":"RxnINSIGHT","lineNo":836,"rxnClass":"Functional Group Addition","rxnSmiles":"Cc1c(Br)cccc1[N+](=O)[O-].O=C1CCC(=O)N1Br.O=C(OOC(=O)c1ccccc1)c1ccccc1.C(C1=CC=CC=C1)(=O)OOC(C1=CC=CC=C1)=O>>O=[N+]([O-])c1cccc(Br)c1CBr"}
+{"source":"RxnINSIGHT","lineNo":169,"rxnClass":"Functional Group Interconversion","rxnSmiles":"N#Cc1ccc(C(=O)CCC(=O)O)cc1[N+](=O)[O-]>>N#Cc1ccc(C(=O)CCC(=O)O)cc1N"}
+{"source":"RxnINSIGHT","lineNo":120,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CCN(CC)c1nc(O)cc(O)n1.COS(=O)(=O)OC>>CCN(CC)c1nc(O)cc(OC)n1"}
+{"source":"RxnINSIGHT","lineNo":34,"rxnClass":"Miscellaneous","rxnSmiles":"Cl.Nc1ccc2nc3n(c2c1)CCC3.O=N[O-].[Na+]>>Clc1ccc2nc3n(c2c1)CCC3"}
+{"source":"RxnINSIGHT","lineNo":6770,"rxnClass":"Oxidation","rxnSmiles":"O=C(O)[C@H](O)[C@@H](O)C(=O)O.CCO.[OH2]>>O=C([O-])C(O)C(O)C(=O)[O-]"}
+{"source":"RxnINSIGHT","lineNo":1396,"rxnClass":"Protection","rxnSmiles":"CC(C)(Cl)C(COc1ccccc1)N=O.N>>CC(C)(N)C(COc1ccccc1)=NO.Cl"}
+{"source":"RxnINSIGHT","lineNo":465,"rxnClass":"Reduction","rxnSmiles":"CC(=O)c1ccc(-c2ccc(Cl)c(Cl)c2)o1.[Na+].[BH4-]>>CC(O)c1ccc(-c2ccc(Cl)c(Cl)c2)o1"}
+{"source":"RxnINSIGHT","lineNo":217,"rxnClass":"Acylation","rxnSmiles":"CC(=O)Oc1ccc(C(=O)Cl)cc1.CN1CCCCC1CCc1ccccc1N>>CC(=O)Oc1ccc(C(=O)Nc2ccccc2CCC2CCCCN2C)cc1"}
+{"source":"RxnINSIGHT","lineNo":823,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"COC(=O)C(C#N)=NC(C)=C(N)c1ccccc1.[Na+].BrBr.ClCCl.C[O-]>>COC(=O)c1nc(C)c(-c2ccccc2)nc1N"}
+{"source":"RxnINSIGHT","lineNo":319,"rxnClass":"C-C Coupling","rxnSmiles":"CCOC(=O)C(=O)OCC.N#CCc1ccc(Cl)cc1.[Na].[Na+].CC[O-]>>CCOC(=O)C(=O)C(C#N)c1ccc(Cl)cc1"}
+{"source":"RxnINSIGHT","lineNo":773,"rxnClass":"Deprotection","rxnSmiles":"CNc1nc(NCc2ccccc2)nc(C(Cl)(Cl)Cl)n1.CN.N>>Nc1nc(NCc2ccccc2)nc(C(Cl)(Cl)Cl)n1"}
+{"source":"RxnINSIGHT","lineNo":1237,"rxnClass":"Functional Group Addition","rxnSmiles":"C#CC(CCCCCCC)OC(c1ccccc1)(c1ccccc1)c1ccccc1.[Br-].CC(C)C(C)BC(C)C(C)C>>CCCCCCCC(/C=C/Br)OC(c1ccccc1)(c1ccccc1)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":182,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCP1(=O)CCCc2ccccc21>>CCP1(=O)C=Cc2ccccc21"}
+{"source":"RxnINSIGHT","lineNo":257,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(=O)c1ccc2c(c1)Cc1cccnc1O2.O=[Mn](=O)(=O)[O-].[K+]>>CC(=O)c1ccc2oc3ncccc3c(=O)c2c1"}
+{"source":"RxnINSIGHT","lineNo":282,"rxnClass":"Miscellaneous","rxnSmiles":"Nc1ccc(Oc2cccc(Cl)n2)cc1.O=C(Cl)Cl>>O=C=Nc1ccc(Oc2cccc(Cl)n2)cc1"}
+{"source":"RxnINSIGHT","lineNo":647,"rxnClass":"Oxidation","rxnSmiles":"C=C(C)CC(O)C1=C(C)CCCC1(C)C.C=CCC(O)C1=C(C)CCCC1(C)C>>C=C(C)CC(=O)C1=C(C)CCCC1(C)C"}
+{"source":"RxnINSIGHT","lineNo":2121,"rxnClass":"Protection","rxnSmiles":"CN=C=O.CONC(=O)CCl.CCCCCCCCCCCC(=O)[O-].CCCC[Sn+2]CCCC.C(CCCCCCCCCCC)(=O)[O-].C(CCC)[Sn+2]CCCC>>CNC(=O)OC(CCl)=NOC"}
+{"source":"RxnINSIGHT","lineNo":530,"rxnClass":"Reduction","rxnSmiles":"O=C1C=CC(=NO)c2c1cccc2[N+](=O)[O-].O=S(=O)([O-])[O-].Cl.[Fe+2].O.S(=O)(=O)([O-])[O-]>>O=C1C=CC(=O)c2c1cccc2[N+](=O)[O-]"}
+{"source":"RxnINSIGHT","lineNo":232,"rxnClass":"Acylation","rxnSmiles":"COc1ccc(C(=O)Cl)cc1.O=[N+]([O-])c1cc2c(cc1C=Cc1ccccn1)OCO2.[Pd]>>COc1ccc(C(=O)Nc2cc3c(cc2CCc2ccccn2)OCO3)cc1"}
+{"source":"RxnINSIGHT","lineNo":609,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CC1=CCCC(C)(C)C1C1OC1C(C)=NO.Cc1ccc(S(=O)(=O)O)cc1.O>>CC1=CCCC(C)(C)C1c1cc(C)no1"}
+{"source":"RxnINSIGHT","lineNo":255,"rxnClass":"C-C Coupling","rxnSmiles":"CC(=O)Cl.CC1(C)c2ccccc2Oc2ncccc21.[Cl-].[Al+3]>>CC(=O)c1ccc2c(c1)C(C)(C)c1cccnc1O2"}
+{"source":"RxnINSIGHT","lineNo":1048,"rxnClass":"Deprotection","rxnSmiles":"CCCCCC(C)(O)CC[C@H]1CCC2(OCCO2)[C@@H]1CCCCCCC(=O)OC.[OH-].[K+]>>CCCCCC(C)(O)CC[C@H]1CCC2(OCCO2)[C@@H]1CCCCCCC(=O)O"}
+{"source":"RxnINSIGHT","lineNo":800,"rxnClass":"Functional Group Addition","rxnSmiles":"COC(=O)C1N2C(=O)C(N3C(=O)c4ccccc4C3=O)[C@H]2S(=O)C1(C)C.O=S(Cl)Cl>>COC(=O)C1N2C(=O)C(N3C(=O)c4ccccc4C3=O)[C@H]2SC[C@@]1(C)O"}
+{"source":"RxnINSIGHT","lineNo":495,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCCC1(Br)Cc2c(c(C)c(C)c3oc(C(=O)O)cc23)C1=O.[Br-].[Li+].O>>CCC=C1Cc2c(c(C)c(C)c3oc(C(=O)O)cc23)C1=O"}
+{"source":"RxnINSIGHT","lineNo":143,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"C=CCBr.O=C1CCC(c2ccc(O)cc2)=NN1.[K+].O=C([O-])[O-]>>C=CCOc1ccc(C2=NNC(=O)CC2)cc1"}
+{"source":"RxnINSIGHT","lineNo":177,"rxnClass":"Miscellaneous","rxnSmiles":"O=[PH]1CCCc2ccccc21.OO>>O=P1(O)CCCc2ccccc21"}
+{"source":"RxnINSIGHT","lineNo":3359,"rxnClass":"Oxidation","rxnSmiles":"[O-][Cl+3]([O-])([O-])O.[CH3][CH2][O][CH]([O][CH2][CH3])[c]1[n][n][c]2[n]1-[c]1[cH][cH][c]([Cl])[cH][c]1[C]([c]1[cH][cH][cH][cH][cH]1)=[N][CH2]2>>[O-][Cl+3]([O-])([O-])[O-]"}
+{"source":"RxnINSIGHT","lineNo":136,"rxnClass":"Protection","rxnSmiles":"CO.O=C(O)CCC(=O)c1ccccc1O.Cl>>COC(=O)CCC(=O)c1ccccc1O"}
+{"source":"RxnINSIGHT","lineNo":193,"rxnClass":"Reduction","rxnSmiles":"COc1cc(Cc2cnc(N)nc2NC(C)=O)cc(OC)c1C(C)(C)O.[OH-].[K+]>>COc1cc(Cc2cnc(N)nc2N)cc(OC)c1C(C)(C)O"}
+{"source":"RxnINSIGHT","lineNo":298,"rxnClass":"Acylation","rxnSmiles":"CS(=O)(=O)Cl.C[C@]12CCC(=O)C=C1[C@H](O)[C@@H](O)[C@@H]1[C@@H]2CC[C@]2(C)C(=O)CC[C@@H]12.c1ccncc1>>C[C@]12CCC(=O)C=C1[C@H](OS(C)(=O)=O)[C@@H](OS(C)(=O)=O)[C@@H]1[C@@H]2CC[C@]2(C)C(=O)CC[C@@H]12"}
+{"source":"RxnINSIGHT","lineNo":728,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1ccc(O)c(C(=O)O)c1.O=C(CC1CCCCC1=O)c1ccc(Br)cc1>>O=C(O)c1cc(-n2c(-c3ccc(Br)cc3)cc3c2CCCC3)ccc1O"}
+{"source":"RxnINSIGHT","lineNo":129,"rxnClass":"C-C Coupling","rxnSmiles":"CC#N.O=C1CCCc2ccccc21.Cl.[Li]CCCC>>NCCC1=CCCc2ccccc21"}
+{"source":"RxnINSIGHT","lineNo":1552,"rxnClass":"Deprotection","rxnSmiles":"CCOC(=O)CCCOc1cc(C)ccc1C12CC3CC(CC(C3)C1)C2>>Cc1ccc(C23CC4CC(CC(C4)C2)C3)c(OCCCC(=O)O)c1"}
+{"source":"RxnINSIGHT","lineNo":1133,"rxnClass":"Functional Group Addition","rxnSmiles":"CSc1ccccc1OCCO.O=S(Cl)Cl>>CSc1ccccc1OCCCl"}
+{"source":"RxnINSIGHT","lineNo":249,"rxnClass":"Functional Group Interconversion","rxnSmiles":"O=c1c2cc(C=NO)ccc2oc2ncccc12>>N#Cc1ccc2oc3ncccc3c(=O)c2c1"}
+{"source":"RxnINSIGHT","lineNo":247,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)C(O)c1ccc2c(c1)Cc1cccnc1O2.O=[Mn](=O)(=O)[O-].[K+]>>CC(C)C(O)c1ccc2oc3ncccc3c(=O)c2c1"}
+{"source":"RxnINSIGHT","lineNo":605,"rxnClass":"Miscellaneous","rxnSmiles":"C=C(N)CC(=O)C1=C(C)CCCC1(C)C.[Cl-].[NH4+].[Na].N>>CC=CC(=O)C1=C(C)CCCC1(C)C"}
+{"source":"RxnINSIGHT","lineNo":6713,"rxnClass":"Oxidation","rxnSmiles":"CCCC(CCC)(CCC)C(=O)O.[OH-].[Na+].Cc1ccccc1>>CCCC(CCC)(CCC)C(=O)[O-]"}
+{"source":"RxnINSIGHT","lineNo":1366,"rxnClass":"Protection","rxnSmiles":"CN(C)C(=N)S.NCC(=O)O.I>>CN=C(N)NCC(=O)O"}
+{"source":"RxnINSIGHT","lineNo":496,"rxnClass":"Reduction","rxnSmiles":"CCCC1Cc2c(c(C)c(C)c3oc(C(=O)O)cc23)C1=O.[Hg].[Na]>>CCCC1Cc2c3c(c(C)c(C)c2C1O)OC(C(=O)O)C3"}
+{"source":"RxnINSIGHT","lineNo":27,"rxnClass":"Acylation","rxnSmiles":"CCO.CN1c2ccccc2CC(=O)c2cc(Br)ccc21.CCOC([O-])[O-].Cc1ccc(S(=O)(=O)O)cc1>>CCOC1=Cc2ccccc2N(C)c2ccc(Br)cc21"}
+{"source":"RxnINSIGHT","lineNo":725,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"COc1ccc(C(=O)CC2CCCCC2=O)cc1.Nc1ccc(O)c(C(=O)O)c1>>COc1ccc(-c2cc3c(n2-c2ccc(O)c(C(=O)O)c2)CCCC3)cc1"}
+{"source":"RxnINSIGHT","lineNo":322,"rxnClass":"C-C Coupling","rxnSmiles":"CCOC(=O)C(=O)[O-].N#CCc1ccccc1.[Na].[Na+].CC[O-]>>CCOC(=O)C(=O)C(C#N)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":1042,"rxnClass":"Deprotection","rxnSmiles":"CCCCCC(O)CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)OCC.[Na+].[K+].[Cl-].[OH-].Cl>>CCCCCC(O)CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)O"}
+{"source":"RxnINSIGHT","lineNo":484,"rxnClass":"Functional Group Addition","rxnSmiles":"BrBr.Cc1c2c(c3cc(C(=O)O)oc3c1C)CC(C(C)C)C2=O.[Na+].O=S([O-])O.Br>>Cc1c2c(c3cc(C(=O)O)oc3c1C)CC(Br)(C(C)C)C2=O"}
+{"source":"RxnINSIGHT","lineNo":1064,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCCCCC(CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)OCC)OS(C)(=O)=O.[Cl-].[Li+].CN(C)C=O>>CCCCCC(Cl)CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)OCC"}
+{"source":"RxnINSIGHT","lineNo":49,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)(C)N=NC(C)(C#N)CCC(=O)O.O=S(=O)(O)O>>CC(C)(C)N=NC(C)(CCC(=O)O)C(N)=O"}
+{"source":"RxnINSIGHT","lineNo":382,"rxnClass":"Miscellaneous","rxnSmiles":"O=C(c1ccccc1Cl)c1ccccc1C1=NCCN1.CO.[ClH]>>O=C(c1ccccc1Cl)c1ccccc1C1=NCCN1"}
+{"source":"RxnINSIGHT","lineNo":6103,"rxnClass":"Oxidation","rxnSmiles":"Cc1ccc2c3c([nH]c2c1C)C(C(=O)O)CCC3.O=C1C(Cl)=C(Cl)C(=O)C(Cl)=C1Cl>>Cc1ccc2c([nH]c3c(C(=O)O)cccc32)c1C"}
+{"source":"RxnINSIGHT","lineNo":2125,"rxnClass":"Protection","rxnSmiles":"CCONC(=O)CCl.O=C=NC1CC1.CCCCCCCCCCCC(=O)[O-].CCCC[Sn+2]CCCC.C(CCCCCCCCCCC)(=O)[O-].C(CCC)[Sn+2]CCCC>>CCON=C(CCl)OC(=O)NC1CC1"}
+{"source":"RxnINSIGHT","lineNo":16,"rxnClass":"Reduction","rxnSmiles":"CC(=O)OCC1=C(C(=O)O)N2C(=O)[C@@H](NC(=O)C(OC(C)=O)c3ccccc3)[C@H]2SC1>>CC1=C(C(=O)O)N2C(=O)[C@@H](N)[C@H]2SC1"}
+{"source":"RxnINSIGHT","lineNo":327,"rxnClass":"Acylation","rxnSmiles":"CNN.O=C=Nc1nnc(C(F)(F)F)s1.NN>>CN(N)C(=O)Nc1nnc(C(F)(F)F)s1"}
+{"source":"RxnINSIGHT","lineNo":538,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCCCCCC(=NO)C(C)=O.CCCCCCCC(C)=O.N=C=O.[Zn].O=NCl>>CCCCCCc1nc(C)c(CCCCCC)nc1C"}
+{"source":"RxnINSIGHT","lineNo":323,"rxnClass":"C-C Coupling","rxnSmiles":"CCOC(=O)C(=O)OCC.N#CCc1ccc(F)cc1>>CCOC(=O)C(=O)C(C#N)c1ccc(F)cc1"}
+{"source":"RxnINSIGHT","lineNo":1510,"rxnClass":"Deprotection","rxnSmiles":"CCCc1ccc(OCCC(C)C)c2c(=O)cc(-c3nnnn3Cc3ccccc3)oc12.[Pd].[H][H]>>CCCc1ccc(OCCC(C)C)c2c(=O)cc(-c3nnn[nH]3)oc12"}
+{"source":"RxnINSIGHT","lineNo":1233,"rxnClass":"Functional Group Addition","rxnSmiles":"C#CC(CC(C)(C)CCC)OC1CCCCO1.[Br-].CC(C)C(C)BC(C)C(C)C>>CCCC(C)(C)CC(/C=C/Br)OC1CCCCO1"}
+{"source":"RxnINSIGHT","lineNo":525,"rxnClass":"Functional Group Interconversion","rxnSmiles":"O=C1c2ccccc2C(=O)c2c1cccc2[N+](=O)[O-].[Pd].O=C1c2ccccc2C(=O)c2c(NO)cccc21.COc1ccccc1.[H][H]>>Nc1cccc2c1C(=O)c1ccccc1C2=O"}
+{"source":"RxnINSIGHT","lineNo":248,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"NO.O=Cc1ccc2oc3ncccc3c(=O)c2c1.Cl>>O=c1c2cc(C=NO)ccc2oc2ncccc12"}
+{"source":"RxnINSIGHT","lineNo":408,"rxnClass":"Miscellaneous","rxnSmiles":"CCCCCC(C)C(C)c1cc(O)c2c(c1)OC1=C(CCC(C)C1)C2C.[Pd].Cc1ccc(C(C)C)cc1>>CCCCCC(C)C(C)c1cc(O)c2c(c1)Oc1cc(C)ccc1C2C"}
+{"source":"RxnINSIGHT","lineNo":4352,"rxnClass":"Oxidation","rxnSmiles":"O=C(Cc1ccccc1)NC1C(=O)N2C(C(=O)OCC(Cl)(Cl)Cl)=C(CO)CS(=O)[C@H]12.CCOC(C)=O>>O=CC1=C(C(=O)OCC(Cl)(Cl)Cl)N2C(=O)C(NC(=O)Cc3ccccc3)[C@H]2S(=O)C1"}
+{"source":"RxnINSIGHT","lineNo":1911,"rxnClass":"Protection","rxnSmiles":"CC1(C)S[C@@H]2[C@H](N)C(=O)N2[C@H]1C(=O)O.C[Si](C)(C)N[Si](C)(C)C>>CC1(C)S[C@@H]2[C@H](N[Si](C)(C)C)C(=O)N2[C@H]1C(=O)O[Si](C)(C)C"}
+{"source":"RxnINSIGHT","lineNo":211,"rxnClass":"Reduction","rxnSmiles":"CCc1ccc(C=Cc2ccccc2[N+](=O)[O-])nc1.O=[N+]([O-])c1ccccc1C=Cc1ccccn1>>CCc1ccc(CCc2ccccc2N)nc1"}
+{"source":"RxnINSIGHT","lineNo":91,"rxnClass":"Acylation","rxnSmiles":"CN=C=O.O=C(O)C(S)c1ccccc1.CCN(CC)CC.Cl>>CNC(=O)SC(C(=O)O)c1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":711,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1cccc(C(=O)O)c1.O=C(CC1CCCCC1=O)c1ccccc1>>O=C(O)c1cccc(-n2c(-c3ccccc3)cc3c2CCCC3)c1"}
+{"source":"RxnINSIGHT","lineNo":464,"rxnClass":"C-C Coupling","rxnSmiles":"CC(=O)c1ccco1.Nc1ccc(Cl)c(Cl)c1.O=N[O-].[Na+].Cl>>CC(=O)c1ccc(-c2ccc(Cl)c(Cl)c2)o1"}
+{"source":"RxnINSIGHT","lineNo":1069,"rxnClass":"Deprotection","rxnSmiles":"CCCCCC(CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)OCC)N=[N+]=[N-].[K+].[OH-].CO.Cl.O>>CCCCCC(CC[C@H]1CCC(=O)[C@@H]1CCCCCCC(=O)O)N=[N+]=[N-]"}
+{"source":"RxnINSIGHT","lineNo":2160,"rxnClass":"Functional Group Addition","rxnSmiles":"O=C(O)c1cc(OCc2ccccc2)cc(OCc2ccccc2)c1.O=S(Cl)Cl>>O=C(Cl)c1cc(OCc2ccccc2)cc(OCc2ccccc2)c1"}
+{"source":"RxnINSIGHT","lineNo":183,"rxnClass":"Functional Group Interconversion","rxnSmiles":"C=CP1(=O)C=C(Br)c2ccccc21.[Hg].CCN(CC)CC.O=C1CCC(=O)N1Br>>C=CP1(=O)C=Cc2ccccc21"}
+{"source":"RxnINSIGHT","lineNo":135,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"CC(C)N.O=C1CCC(c2ccc(OCC3CO3)cc2)=NN1>>CC(C)NCC(O)COc1ccc(C2=NNC(=O)CC2)cc1"}
+{"source":"RxnINSIGHT","lineNo":18,"rxnClass":"Miscellaneous","rxnSmiles":"ClC(Cl)(Cl)CC1(c2ccc(Br)cc2)CO1.Clc1cccc(C2(CC(Cl)(Cl)Cl)CO2)c1.ClC(Cl)(Cl)CC1(c2cccc(OCc3ccccc3)c2)CO1.Clc1ccc(C2(CC(Cl)(Cl)Cl)CO2)cc1.COc1cccc(C2(CC(Cl)(Cl)Cl)CO2)c1.Fc1cccc(C2(CC(Cl)(Cl)Cl)CO2)c1>>ClC(Cl)(Cl)CC1(c2cccc(Br)c2)CO1"}
+{"source":"RxnINSIGHT","lineNo":6959,"rxnClass":"Oxidation","rxnSmiles":"CCC[C@]12CC[C@@H]3C4=C(CC[C@H]3[C@@H]1CC[C@@H]2O)CC(OC)=CC4.[Al+3].CC(C)[O-]>>CCC[C@]12CC[C@@H]3C4=C(CC[C@H]3[C@@H]1CCC2=O)CC(OC)=CC4"}
+{"source":"RxnINSIGHT","lineNo":1400,"rxnClass":"Protection","rxnSmiles":"CC(C)(Cl)C(COc1ccccc1)N=O.N>>CC(C)(N)C(COc1ccccc1)=NO.Cl"}
+{"source":"RxnINSIGHT","lineNo":411,"rxnClass":"Reduction","rxnSmiles":"CCCCCC(C)C(C)c1cc(OC(C)=O)c2c(c1)OC1=C(CCCC1)C2C.CO.[K+].O=C([O-])[O-]>>CCCCCC(C)C(C)c1cc(O)c2c(c1)OC1=C(CCCC1)C2C"}
+{"source":"RxnINSIGHT","lineNo":339,"rxnClass":"Acylation","rxnSmiles":"CNN.CSc1nnc(N=C=O)s1.NN>>CSc1nnc(NC(=O)N(C)N)s1"}
+{"source":"RxnINSIGHT","lineNo":535,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCCCC(=NO)C(C)=O.CCCCCC(C)=O.N=C=O.[Zn].O=NCl>>CCCCc1nc(C)c(CCCC)nc1C"}
+{"source":"RxnINSIGHT","lineNo":483,"rxnClass":"C-C Coupling","rxnSmiles":"CI.Cc1c(C)c2c(c3c1OC(C(=O)O)C3)CC(C(C)C)C2=O.[OH-].[Na+].[H-].Cl>>Cc1c(C)c2c(c3c1OC(C(=O)O)C3)CC(C)(C(C)C)C2=O"}
+{"source":"RxnINSIGHT","lineNo":2349,"rxnClass":"Deprotection","rxnSmiles":"CC(C)(C)OC(=O)C1=C(CCc2ccccc2)CS[C@@H]2C(NC(c3ccccc3)(c3ccccc3)c3ccccc3)C(=O)N12.Cc1ccc(S(=O)(=O)O)cc1.O>>CC(C)(C)OC(=O)C1=C(CCc2ccccc2)CS[C@@H]2C(N)C(=O)N12"}
+{"source":"RxnINSIGHT","lineNo":2105,"rxnClass":"Functional Group Addition","rxnSmiles":"CCC(C)(C)N=NC(C)(C#N)CCC(=O)O.ClP(Cl)(Cl)(Cl)Cl>>CCC(C)(C)N=NC(C)(C#N)CCC(=O)Cl"}
+{"source":"RxnINSIGHT","lineNo":911,"rxnClass":"Functional Group Interconversion","rxnSmiles":"COc1cc(C(=O)Nc2nnn[nH]2)nc2c(N)cccc12.COc1cc(C(=O)Nc2nnn[nH]2)nc2c([N+](=O)[O-])cccc12>>COc1cc(C(=O)Nc2nnn[nH]2)nc2ccc(N)cc12"}
+{"source":"RxnINSIGHT","lineNo":116,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"COC(=O)c1ccc2c(c1)OCCO2.O=[N+]([O-])O>>COC(=O)c1cc2c(cc1[N+](=O)[O-])OCCO2"}
+{"source":"RxnINSIGHT","lineNo":635,"rxnClass":"Miscellaneous","rxnSmiles":"CCOC(=O)C(C)C(=O)Cc1cccc(C(=O)c2ccccc2)c1.Cl.O>>CC(=O)CCc1cccc(C(=O)c2ccccc2)c1"}
+{"source":"RxnINSIGHT","lineNo":5018,"rxnClass":"Oxidation","rxnSmiles":"CCOc1ccc2sc(C(=O)O)cc(=O)c2c1.O=C([O-])O.[Na+]>>CCOc1ccc2sc(C(=O)[O-])cc(=O)c2c1"}
+{"source":"RxnINSIGHT","lineNo":2122,"rxnClass":"Protection","rxnSmiles":"CC(C)N=C=O.CCONC(=O)CCl.CCCCCCCCCCCC(=O)[O-].CCCC[Sn+2]CCCC.C(CCCCCCCCCCC)(=O)[O-].C(CCC)[Sn+2]CCCC>>CCON=C(CCl)OC(=O)NC(C)C"}
+{"source":"RxnINSIGHT","lineNo":701,"rxnClass":"Reduction","rxnSmiles":"O=C(O)CCCCCCC1C(=O)CC(=O)C1=O.O=S(=O)(O)O.[Pd].[H][H]>>O=C(O)CCCCCCC1C(=O)CCC1=O"}
+{"source":"RxnINSIGHT","lineNo":2,"rxnClass":"Acylation","rxnSmiles":"CS(=O)(=O)Cl.OCCCBr.CCOCC>>CS(=O)(=O)OCCCBr"}
+{"source":"RxnINSIGHT","lineNo":717,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1ccc(O)c(C(=O)O)c1.O=C(CC1CCCCC1=O)c1ccccc1>>O=C(O)c1cc(-n2c(-c3ccccc3)cc3c2CCCC3)ccc1O"}
+{"source":"RxnINSIGHT","lineNo":412,"rxnClass":"C-C Coupling","rxnSmiles":"CC(=O)Cl.CCC1CCCC(=O)C1.CCNCC.C1CCNC1>>CCC1CCC(C(C)=O)C(=O)C1"}
+{"source":"RxnINSIGHT","lineNo":1945,"rxnClass":"Deprotection","rxnSmiles":"OC1(c2ccc(C(F)(F)F)cc2)CCN(Cc2ccccc2)CC1.[Na+].[OH-].CCO.CC(=O)O.[Pd]>>OC1(c2ccc(C(F)(F)F)cc2)CCNCC1"}
+{"source":"RxnINSIGHT","lineNo":498,"rxnClass":"Functional Group Addition","rxnSmiles":"BrBr.CCCC1Cc2c3c(c(C)c(C)c2C1=O)OC(C(=O)O)C3.O=S(=O)([O-])O.[Na+].O>>CCCC1(Br)Cc2c3c(c(C)c(C)c2C1=O)OC(C(=O)O)C3"}
+{"source":"RxnINSIGHT","lineNo":216,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CN1CCCCC1CCc1ccccc1NC(=O)c1ccc([N+](=O)[O-])cc1.[Pd]>>CN1CCCCC1CCc1ccccc1NC(=O)c1ccc(N)cc1"}
+{"source":"RxnINSIGHT","lineNo":94,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"Cc1ccc(O)c(Cc2cc(C)ccc2O)c1.O=C(O)C(Cl)Cl.[K+].O=C([O-])[O-]>>Cc1ccc2c(c1)Cc1cc(C)ccc1OC(C(=O)O)O2"}
+{"source":"RxnINSIGHT","lineNo":186,"rxnClass":"Miscellaneous","rxnSmiles":"COC(=O)c1cc(OC)c(Cc2cnc(N)nc2N)c(OC)c1.C1COCCO1.[H-].CO.CC(C)C[Al+]CC(C)C.O>>COc1cc(Cc2cnc(N)nc2N)cc(OC)c1CO"}
+{"source":"RxnINSIGHT","lineNo":45,"rxnClass":"Oxidation","rxnSmiles":"CC(C)(C)NNC1(C#N)CCCCCC1.CC(C)(C)NNC(C)(C#N)C1CC1.BrBr>>CC(C)(C)N=NC1(C#N)CCCCCC1"}
+{"source":"RxnINSIGHT","lineNo":1124,"rxnClass":"Protection","rxnSmiles":"CC(C(=O)O)c1ccc(-c2ccc(F)cc2)c(F)c1.CCO.O=S(=O)(O)O>>CCOC(=O)C(C)c1ccc(-c2ccc(F)cc2)c(F)c1"}
+{"source":"RxnINSIGHT","lineNo":31,"rxnClass":"Reduction","rxnSmiles":"CCSc1ccc2c(c1)C(CC(=O)N(C)C)=Cc1ccccc1N2C.[Na+].CCOC(C)=O.[H-].[OH-].[Li+]>>CCSc1ccc2c(c1)C(CCN(C)C)=Cc1ccccc1N2C"}
+{"source":"RxnINSIGHT","lineNo":55,"rxnClass":"Acylation","rxnSmiles":"CCN(CC)CC.Nc1ccc(C(=O)O)cc1.O=C(Cl)C1CC1>>O=C(O)c1ccc(NC(=O)C2CCCC2)cc1"}
+{"source":"RxnINSIGHT","lineNo":112,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"COS(=O)(=O)OC.Cc1ccc(CS)o1>>CSCc1ccc(C)o1.Cc1ccc(CS)o1"}
+{"source":"RxnINSIGHT","lineNo":367,"rxnClass":"C-C Coupling","rxnSmiles":"C1=NCCCC1.CC(=O)c1ccc2oc3ccccc3c2c1.O=C=O.Cl.[Mg+2].COC(=O)[O-]>>O=C(CC1CCCCN1)c1ccc2oc3ccccc3c2c1"}
+{"source":"RxnINSIGHT","lineNo":2358,"rxnClass":"Deprotection","rxnSmiles":"CC(C)(C)OC(=O)C1=C(CC2CCCCO2)CS[C@@H]2C(NC(=O)Cc3cccs3)C(=O)N12>>O=C(Cc1cccs1)NC1C(=O)N2C(C(=O)O)=C(CC3CCCCO3)CS[C@H]12"}
+{"source":"RxnINSIGHT","lineNo":10,"rxnClass":"Functional Group Addition","rxnSmiles":"Clc1nccc2ccccc12.Cc1cc2c([N+](=O)[O-])cccc2cn1>>Cl.Clc1nccc2ccccc12"}
+{"source":"RxnINSIGHT","lineNo":673,"rxnClass":"Functional Group Interconversion","rxnSmiles":"CCOC(=O)C1(CCCBr)C(=O)Cc2ccccc21.[Na+].[H-].c1ccccc1>>CCOC(=O)C12CCCC(C1=O)c1ccccc12"}
+{"source":"RxnINSIGHT","lineNo":242,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"O.O=c1c2cc(CBr)ccc2oc2ncccc12.C1N2CN3CN1CN(C2)C3.Cl.CC(=O)O>>O=Cc1ccc2oc3ncccc3c(=O)c2c1"}
+{"source":"RxnINSIGHT","lineNo":377,"rxnClass":"Miscellaneous","rxnSmiles":"OOC1(c2ccccc2)c2ccccc2C2=NCCN21.[Na+].CN(C)C=O.O=S([O-])[O-]>>O=C(c1ccccc1)c1ccccc1C1=NCCN1"}
+{"source":"RxnINSIGHT","lineNo":41,"rxnClass":"Oxidation","rxnSmiles":"CC(C)(C)NNC(C)(C#N)C1CC1.BrBr.ClCCl>>CC(C)(C)N=NC(C)(C#N)C1CC1"}
+{"source":"RxnINSIGHT","lineNo":695,"rxnClass":"Protection","rxnSmiles":"COc1ccc2cc(C(Cl)C(=O)O)ccc2c1.O=S([O-])[O-].[Na+].[Na]>>COc1ccc2cc(C(C(=O)O)S(=O)(=O)O)ccc2c1.[Na][Na]"}
+{"source":"RxnINSIGHT","lineNo":24,"rxnClass":"Reduction","rxnSmiles":"CCCCCCN.CCOC(=O)Cl.[O]=[C]([OH])[C@@H]1[CH2][CH2][CH2][N]1[C](=[O])[O][CH2][c]1[cH][cH][cH][cH][cH]1>>CCCCCC[NH-]"}
+{"source":"RxnINSIGHT","lineNo":214,"rxnClass":"Acylation","rxnSmiles":"CN1CCCCC1CCc1ccccc1N.O=C(Cl)C=Cc1ccccc1>>CN1CCCCC1CCc1ccccc1NC(=O)C=Cc1ccccc1"}
+{"source":"RxnINSIGHT","lineNo":713,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"Nc1ccc(C(=O)O)cc1.O=C(CC1CCCCC1=O)c1ccccc1>>O=C(O)c1ccc(-n2c(-c3ccccc3)cc3c2CCCC3)cc1"}
+{"source":"RxnINSIGHT","lineNo":354,"rxnClass":"C-C Coupling","rxnSmiles":"CCOC(=O)CCc1ccncc1.COP(=O)(CC(=O)COc1cccnc1)OC>>COP(=O)(CC(=O)CCc1ccncc1)OC"}
+{"source":"RxnINSIGHT","lineNo":989,"rxnClass":"Deprotection","rxnSmiles":"COc1cccc(C23CCCC(C2)N(Cc2ccccc2)C3C)c1.[Pd].[H][H]>>COc1cccc(C23CCCC(C2)NC3C)c1"}
+{"source":"RxnINSIGHT","lineNo":645,"rxnClass":"Functional Group Addition","rxnSmiles":"COc1c(CCC(=O)O)cccc1C(=O)c1ccc(Cl)cc1.O=S(Cl)Cl>>COc1c(CCC(=O)Cl)cccc1C(=O)c1ccc(Cl)cc1"}
+{"source":"RxnINSIGHT","lineNo":146,"rxnClass":"Functional Group Interconversion","rxnSmiles":"Cl.ClC(Cl)C(Cl)Cl.O=C1CCC(=O)O1.Oc1ccccc1Cl.[Cl-].[Al+3]>>COC(=O)CCC(=O)c1ccc(O)c(Cl)c1.COC(=O)CCC(=O)c1cccc(Cl)c1O"}
+{"source":"RxnINSIGHT","lineNo":123,"rxnClass":"Heteroatom Alkylation and Arylation","rxnSmiles":"COS(=O)(=O)OC.COc1nc(O)cc(O)n1.[Na+].[OH-]>>COc1cc(O)nc(OC)n1"}
+{"source":"RxnINSIGHT","lineNo":335,"rxnClass":"Miscellaneous","rxnSmiles":"COc1nnc(N)s1.O=C(Cl)Cl>>COc1nnc(N=C=O)s1"}
+{"source":"RxnINSIGHT","lineNo":1229,"rxnClass":"Oxidation","rxnSmiles":"O=C(O)CCCC/C=C\\C1C=CCC1O.O=[Cr](=O)(O)O.CC(C)=O>>O=C(O)CCCC/C=C\\C1C=CCC1=O"}
+{"source":"RxnINSIGHT","lineNo":1109,"rxnClass":"Protection","rxnSmiles":"CCOC(=O)Cl.NC1CCC2(CCc3ccccc3C2)CC1.Cl>>CCOC(=O)NC1CCC2(CCc3ccccc3C2)CC1"}
+{"source":"RxnINSIGHT","lineNo":476,"rxnClass":"Reduction","rxnSmiles":"CCC(=O)c1ccc(-c2ccc(Cl)cc2)o1.[Na+].[BH4-]>>CCC(O)c1ccc(-c2ccc(Cl)cc2)o1"}
+{"source":"RxnINSIGHT","lineNo":134,"rxnClass":"Acylation","rxnSmiles":"CNC(=O)CCC(=O)c1ccc(OCC(O)CNC(C)C)cc1.NN.O>>CC(C)NCC(O)COc1ccc(C2=NNC(=O)CC2)cc1"}
+{"source":"RxnINSIGHT","lineNo":21,"rxnClass":"Aromatic Heterocycle Formation","rxnSmiles":"CCN(CC)CC.ClCCl.O=C(Cl)Oc1ccccc1.[OH-].[Na+].O>>Oc1ccccc1Cc1ccccc1O"}
+{"source":"RxnINSIGHT","lineNo":70,"rxnClass":"C-C Coupling","rxnSmiles":"C[Mg]Cl.N#Cc1ccncn1.O=C([O-])[O-].O=S(=O)(O)O.[Na+]>>CC(=O)c1ccncn1"}

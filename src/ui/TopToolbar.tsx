@@ -1321,6 +1321,7 @@ export const TopToolbar: React.FC = () => {
                     switch (id) {
                       case 'periodic': setShowPeriodicModal(true); break;
                       case 'encyclopedia': openEncyclopediaAtlasModal({ tab: 'encyclopedia' }); break;
+                      case 'reaction_types': openEncyclopediaAtlasModal({ tab: 'reaction_types' }); break;
                       case 'ocsr': setShowOcsrModal(true); break;
                       case 'retro': setShowRetroModal(true); break;
                       case 'adcr': setShowAdcrModal(true); break;

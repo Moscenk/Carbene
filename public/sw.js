@@ -7,7 +7,7 @@
  *  - 网络请求（PubChem / LLM API）：不缓存，直接放行
  */
 
-const VERSION = 'carbene-v1.6.5';
+const VERSION = 'carbene-v1.7.0';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 

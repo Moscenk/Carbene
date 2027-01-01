@@ -13,10 +13,10 @@
 <!-- version-table:zh:start -->
 | 版本 | 支持状态 |
 | --- | --- |
-| `1.6.x` | 当前主力维护与安全修复（当前推荐 `v1.6.5`） |
-| `1.5.x` | 仅关键安全修复，建议升级至 `1.6.5`+ |
-| `1.4.x` | 仅关键安全修复，建议升级至 `1.6.5`+ |
-| `< 1.4.0` | 已停止支持，请升级至最新版 |
+| `1.7.x` | 当前主力维护与安全修复（当前推荐 `v1.7.0`） |
+| `1.6.x` | 仅关键安全修复，建议升级至 `1.7.0`+ |
+| `1.5.x` | 仅关键安全修复，建议升级至 `1.7.0`+ |
+| `< 1.5.0` | 已停止支持，请升级至最新版 |
 <!-- version-table:zh:end -->
 
 ### 2. 安全边界与设计原则
@@ -61,10 +61,10 @@
 <!-- version-table:en:start -->
 | Version | Supported |
 | --- | --- |
-| `1.6.x` | Actively supported (recommended: `v1.6.5`) |
-| `1.5.x` | Critical security fixes only — upgrade to `1.6.5`+ recommended |
-| `1.4.x` | Critical security fixes only — upgrade to `1.6.5`+ recommended |
-| `< 1.4.0` | End of life — please upgrade to latest |
+| `1.7.x` | Actively supported (recommended: `v1.7.0`) |
+| `1.6.x` | Critical security fixes only — upgrade to `1.7.0`+ recommended |
+| `1.5.x` | Critical security fixes only — upgrade to `1.7.0`+ recommended |
+| `< 1.5.0` | End of life — please upgrade to latest |
 <!-- version-table:en:end -->
 
 ### Security Model
