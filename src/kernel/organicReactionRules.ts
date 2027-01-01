@@ -742,7 +742,7 @@ export function tryOrganicGraphReactionRules(
       merged.atoms.find((a) => a.id === map2.get(base.oId)!)!.formal_charge = 0;
       merged.bonds.push({ id: nextBondId, from: ar.cId, to: map2.get(base.oId)!, order: 1, stereo: 'None' });
       const prod = finalizeGraph(merged);
-      const salt = base.metalZ ? makeMol('salt_snar', [[1, base.metalZ, 0, 0, 0, 1], [2, ar.xZ, 38, 0, 0, -1]], []) : makeMol('hx_snar', [[1, ar.xZ, 0, 0, 1]], []);
+      const salt = base.metalZ ? makeMol('salt_snar', [[1, base.metalZ, 0, 0, 0, 1], [2, ar.xZ, 38, 0, 0, -1]], []) : makeMol('x_snar', [[1, ar.xZ, 0, 0, 0, -1]], []);
       const f = computeSummary(prod).formula, sf = computeSummary(salt).formula;
       return buildResult({
         reactants: [arNode, nuNode],

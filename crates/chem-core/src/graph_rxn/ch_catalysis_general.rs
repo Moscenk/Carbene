@@ -798,6 +798,9 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
             let donor_is_dihalogen = donor_g.atoms.len() == 2
                 && donor_g.atoms[0].atomic_num == donor_g.atoms[1].atomic_num
                 && matches!(donor_g.atoms[0].atomic_num, 9 | 17 | 35 | 53);
+            let donor_is_borohydride = donor_g.atoms.iter().any(|a| {
+                a.atomic_num == 5 && a.formal_charge < 0 && (a.implicit_h > 0 || donor_g.atoms.iter().any(|h| h.atomic_num == 1))
+            });
             if !pair_has_candidate
                 && !acc_is_strong_acid_s
                 && !don_is_strong_acid_s
@@ -805,6 +808,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                 && !has_metal_atom(acceptor_g)
                 && !donor_has_halide_ion
                 && !donor_is_dihalogen
+                && !donor_is_borohydride
                 && donor_g.atoms.len() <= 36
                 && acceptor_g.atoms.len() <= 36
             {

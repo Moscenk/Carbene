@@ -961,34 +961,20 @@ function deduceMultiReactantMixture(
   let cachedGenericCands: ReturnType<typeof generateGenericGraphCandidates> | null = null;
   const getGenericCands = () => (cachedGenericCands ??= generateGenericGraphCandidates(selectedNodes.map((n) => n.graph), cond.tempK, cond.solvent));
   const multiRustCands = getGenericCands();
-  const bestMultiRust = multiRustCands.find(
-    (c) =>
-      c.productGraphs.length > 0 &&
-      c.deltaGKjMol !== null &&
-      c.deltaGKjMol < -5 &&
-      c.kinetic !== 'kinetically_blocked' &&
-      ((c.catalystIndices && c.catalystIndices.length > 0) ||
-        c.kind === 'electron_transfer_redox' ||
-        c.kind === 'acid_dehydration_redox')
-  );
+  const multiCovalentKinds = new Set(['electron_transfer_redox', 'acid_dehydration_redox', 'pd_cross_coupling', 'sulfonylation', 'thionyl_chlorination', 'epoxide_ring_opening', 'isocyanate_addition', 'hydride_reduction', 'nitro_reduction', 'ester_saponification', 'acyl_substitution', 'base_promoted_alkylation', 'alcohol_oxidation', 'deprotection']);
+  const bestMultiRust = multiRustCands.find((c) => c.productGraphs.length > 0 && c.deltaGKjMol !== null && c.deltaGKjMol < -5 && c.kinetic !== 'kinetically_blocked' && ((c.catalystIndices && c.catalystIndices.length > 0) || multiCovalentKinds.has(c.kind)));
   if (bestMultiRust) {
     const [ri, rj] = bestMultiRust.reactantIndices;
     const rNodeA = selectedNodes[ri];
     const rNodeB = selectedNodes[rj];
     if (rNodeA && rNodeB) {
-      const catNodeIds = (bestMultiRust.catalystIndices ?? [])
-        .map((ci) => selectedNodes[ci]?.id)
-        .filter((id): id is string => Boolean(id));
-      // 催化型通道（如催化加氢、路易斯酸/混酸 SEAr）中的催化剂按非消耗 catalystNodeIds 保留；
-      // 化学计量酸促氧化还原（如 K4[Fe(CN)6] + KMnO4 + 稀H2SO4）中酸作为反应物参与配平。
-      const isTrueCatalystKind =
-        bestMultiRust.kind === 'catalytic_hydrogenation' ||
-        bestMultiRust.kind === 'pd_cross_coupling' ||
-        bestMultiRust.kind === 'sear_substitution';
+      const catNodeIds = (bestMultiRust.catalystIndices ?? []).map((ci) => selectedNodes[ci]?.id).filter((id): id is string => Boolean(id));
+      const isTrueCatalystKind = bestMultiRust.kind === 'catalytic_hydrogenation' || bestMultiRust.kind === 'pd_cross_coupling' || bestMultiRust.kind === 'sear_substitution' || bestMultiRust.kind === 'sulfonylation' || bestMultiRust.kind === 'acyl_substitution' || bestMultiRust.kind === 'base_promoted_alkylation' || bestMultiRust.kind === 'nitro_reduction' || bestMultiRust.kind === 'deprotection' || bestMultiRust.kind === 'hydride_reduction';
+      const catIdSet = new Set(catNodeIds);
       const participatingRefs = Array.from(
         new Set([
-          `existing:${rNodeA.id}`,
-          `existing:${rNodeB.id}`,
+          ...(!isTrueCatalystKind || !catIdSet.has(rNodeA.id) ? [`existing:${rNodeA.id}`] : []),
+          ...(!isTrueCatalystKind || !catIdSet.has(rNodeB.id) ? [`existing:${rNodeB.id}`] : []),
           ...(!isTrueCatalystKind ? catNodeIds.map((cid) => `existing:${cid}`) : []),
         ])
       );

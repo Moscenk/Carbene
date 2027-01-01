@@ -40,6 +40,7 @@ use crate::speciation::{solve_speciation, SpeciationReport};
 pub(crate) mod helpers;
 mod ch_acid_lewis;
 mod ch_organic_polar;
+mod ch_organic_functional;
 mod ch_redox_inorganic;
 mod ch_catalysis_general;
 
@@ -346,12 +347,27 @@ pub fn generate_generic_graph_reactions_with_speciation(
             };
             ch_acid_lewis::run(&ctx, &mut out, &mut seen_keys);
             ch_organic_polar::run(&ctx, &mut out, &mut seen_keys);
+            ch_organic_functional::run(&ctx, &mut out, &mut seen_keys);
             ch_redox_inorganic::run(&ctx, &mut out, &mut seen_keys);
             ch_catalysis_general::run(&ctx, &mut out, &mut seen_keys);
         }
     }
 
+    let kind_priority = |k: &str| -> u8 {
+        match k {
+            "pd_cross_coupling" | "catalytic_hydrogenation" | "nitro_reduction" | "electron_transfer_redox" | "acid_dehydration_redox" => 4,
+            "sulfonylation" | "thionyl_chlorination" | "epoxide_ring_opening" | "isocyanate_addition" | "acyl_substitution" | "ester_saponification" | "deprotection" | "alcohol_oxidation" | "hydride_reduction" | "base_promoted_alkylation" | "sear_substitution" | "diels_alder" => 3,
+            "sn2_substitution" | "e2_elimination" | "condensation_elimination" | "electrophilic_addition" | "nucleophilic_addition" | "esterification" | "epoxidation" | "solvolysis_halide_elimination" | "halide_hydrolysis" | "oxide_acidolysis" | "amphoteric_redox" | "redox_hydride_oxidant" | "thermal_oxidation" | "carbocation_capture" | "tetrahedral_collapse" | "fmo_polar_bond_formation" => 2,
+            "proton_transfer" | "lewis_adduct" => 0,
+            _ => 1,
+        }
+    };
     out.sort_by(|a, b| {
+        let pa = kind_priority(&a.kind);
+        let pb = kind_priority(&b.kind);
+        if pa != pb && a.delta_g_kj_mol.unwrap_or(1e9) < -5.0 && b.delta_g_kj_mol.unwrap_or(1e9) < -5.0 {
+            return pb.cmp(&pa);
+        }
         let ga = a.delta_g_kj_mol.unwrap_or(1e9);
         let gb = b.delta_g_kj_mol.unwrap_or(1e9);
         ga.partial_cmp(&gb).unwrap_or(std::cmp::Ordering::Equal)

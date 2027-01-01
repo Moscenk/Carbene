@@ -423,7 +423,7 @@ pub fn profile_species_full_core(input: &ProfilerNodeInput) -> SpeciesReactivity
         let (Some(a1), Some(a2)) = (amap.get(&b.from), amap.get(&b.to)) else { continue; };
         let min_z = a1.atomic_num.min(a2.atomic_num);
         let max_z = a1.atomic_num.max(a2.atomic_num);
-        if matches!((min_z, max_z), (14 | 15 | 16, 17 | 35)) {
+        if matches!((min_z, max_z), (14 | 15 | 16, 17 | 35)) && carbon_count == 0 {
             water_sensitive_halide = true;
         }
         if a1.atomic_num == 6
@@ -521,7 +521,7 @@ pub fn profile_species_full_core(input: &ProfilerNodeInput) -> SpeciesReactivity
         }
 
         // Complex hydrides & Al-H / B-H donors
-        if a.atomic_num == 13 && a.formal_charge == -1 {
+        if a.atomic_num == 13 && a.formal_charge == -1 && has_h {
             is_strong_hydride = true;
             is_hydride_donor = true;
             is_ionic_salt = true;
@@ -533,7 +533,7 @@ pub fn profile_species_full_core(input: &ProfilerNodeInput) -> SpeciesReactivity
             min_opt(&mut reductant_e0_v, -1.85);
             max_opt(&mut pka_conj_acid, 32.0);
         }
-        if a.atomic_num == 5 && a.formal_charge == -1 {
+        if a.atomic_num == 5 && a.formal_charge == -1 && has_h {
             is_hydride_donor = true;
             is_ionic_salt = true;
             min_opt(&mut reductant_e0_v, -1.24);

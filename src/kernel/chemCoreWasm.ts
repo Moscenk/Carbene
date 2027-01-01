@@ -455,7 +455,7 @@ export interface WasmGraphRxnCandidate {
     | 'halide_hydrolysis'
     | 'oxide_acidolysis'
     | 'amphoteric_redox'
-    | 'pd_cross_coupling' | 'carbocation_capture' | 'tetrahedral_collapse';
+    | 'pd_cross_coupling' | 'carbocation_capture' | 'tetrahedral_collapse' | 'sulfonylation' | 'thionyl_chlorination' | 'epoxide_ring_opening' | 'isocyanate_addition' | 'hydride_reduction' | 'nitro_reduction' | 'ester_saponification' | 'acyl_substitution' | 'base_promoted_alkylation' | 'alcohol_oxidation' | 'deprotection';
   label: string;
   reactantIndices: [number, number];
   catalystIndices?: number[];

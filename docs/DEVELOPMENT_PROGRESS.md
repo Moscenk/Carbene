@@ -1,29 +1,38 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2027-01-01 | 当前版本：**`v1.6.5`** | 回归测试：**全套 `pnpm test` PASS（`IPC_CONTRACT: PASS` 180 导出 + `ARCH_GUARD: PASS`）** | Rust `chem-core` 单测：**`146 / 146 PASS`（`0` `.unwrap()`）** | 纯 Rust 占比：**`TS=37,986 | Rust=68,544 | ratio=0.55:1 (< 1.0)`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`99.2% (128/129)`**（`dev=100%` / `frozen-ood=98.4%` / `FPR=0`） | `TSX=55,534 / 55,600` | Wave-2 五库 1,000 例审计：**`0` 崩溃 / `100.0%` SolventOK / `100.0%` 2D_OK / `88.3s`（`mean=88 ms, p50=31 ms, p95=354 ms`）**
+> 更新时间：2027-01-01 | 当前版本：**`v1.6.5`** | 回归测试：**全套 `pnpm test` PASS（`IPC_CONTRACT: PASS` 180 导出 + `ARCH_GUARD: PASS`）** | Rust `chem-core` 单测：**`148 / 148 PASS`（`0` `.unwrap()`，85 文件）** | 纯 Rust 占比：**`TS=37,974 | Rust=69,439 | ratio=0.55:1 (< 1.0)`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`99.2% (128/129)`**（`dev=100%` / `frozen-ood=98.4%` / `FPR=0`） | `TSX=55,534 / 55,600` | Wave-3 五库 1,000 例盲测：**`0` 崩溃 / `100.0%` SolventOK / `100.0%` 2D_OK / `100.0%` ThermoOK / `65.6s`（`mean=66 ms, p50=33 ms, p95=238 ms`）** | `ORDerly_AZ_ELN`：**`92.0%` Formula / `92.0%` Exact SMILES**
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`，合规扫描见 `docs/LICENSE_COMPLIANCE_AUDIT.md`。
 
 ---
 
 ## 一、当前已完成进度（v1.1.0 → v1.6.5）
 
-### 0j. `v1.6.5` 五库 Wave-2 1,000 例联合审计、通用 Pd 交叉偶联/离子基元算子与 EHT 筛选 25× 提速
-- **新增 3 类第一性原理通用纯 Rust 反应算子（严格原子/电荷守恒，零硬编码）**：
-  - `crates/chem-core/src/graph_rxn/ch_catalysis_general.rs`（**Channel T**）：Pd/Ni 催化 **Buchwald–Hartwig C–N**（`Ar–X + N–H → Ar–N + HX`）与 **Suzuki–Miyaura C–C**（`Ar–X + Ar'–B(OR)₂ → Ar–Ar' + X–B(OR)₂`），并按第一性原理键能偏好 `Ar–I > Ar–Br > Ar–Cl` 及游离胺 `N–H` > 酰胺/磺酰胺 `N–H`（`ORDerly_AZ_ELN` Exact SMILES `58.0% → 64.0%`、Formula Hit `92.0% → 94.0%`）；
-  - `crates/chem-core/src/graph_rxn/ch_acid_lewis.rs`（**Channel A2 / B2**）：带正电杂原子酸（`N⁺/O⁺/S⁺–H`）向碱的质子转移，以及非芳香碳正离子（`C⁺`）被阴离子亲核试剂捕获（`carbocation_capture`）；
-  - `crates/chem-core/src/graph_rxn/mod.rs`：单分子四面体氧负离子塌缩消除（`R–C/S([O⁻])(LG)–R' → R–C/S(=O)–R' + LG⁻`，`tetrahedral_collapse`）。
-- **22–28× 多组分反应提速（Wave-1 `~2,000 ms/例` → Wave-2 `mean=88 ms / p50=31 ms / p95=354 ms`）**：
-  - `crates/chem-core/src/orbitals.rs`：新增筛选快速通道 `solve_eht_orbitals_screening`（`max_basis=110`、按原子数收敛 `max_scc`），保持 MO Viewer 完整 `solve_eht_orbitals` 不变；
-  - `crates/chem-core/src/graph_rxn/mod.rs`：新增 `PairCtx::cached_eht`，并消除 Channel L（`ch_organic_polar.rs` 仅在存在 `C⁺`/`X₂`/`HNO₃` 时计算）与 Channel R（`ch_catalysis_general.rs`）中对大配体芳环的无谓未缓存 EHT 求解；
-  - `src/kernel/universalReactionSandbox.ts`：单次推演内记忆化 `generateGenericGraphCandidates`（`getGenericCands`），并在 `deduceUniverseSandboxReactionInner` 补齐作用域隔离。
-- **Wave-2 审计暴露的通用稳定性修复（`634 → 0` 崩溃、`thermo_missing_or_outlier = 0`）**：
-  - `src/kernel/organicReactionRules.ts`：`isAlkoxideOrHydroxideBase` 区分强碱（`OH⁻`/醇氧负离子）与共振稳定的弱碱（羧酸根/碳酸根），阻止弱碱误触发 SNAr/Aldol/Claisen，并保护 `splitComponents` 空值（根除内酯/酸酐开环单组分崩溃）；
-  - `crates/chem-core/src/reaction_pipeline/sandbox_core.rs`：为 `alkali_organic_salt`（`Na + ROH` 等）补齐 `delta_g_kj_mol` / `delta_g_dagger_kj_mol`；
-  - `src/kernel/chemCoreWasm.ts`：同步新增 `pd_cross_coupling` / `carbocation_capture` / `tetrahedral_collapse` 类型联合。
-- **Wave-2 五库 1,000 例分层联合审计结果（`seed=20270102`，[wave2_1000_audit.md](audits/wave2_1000_audit.md)）**：
-  - 总计：`999` 评估（`1` 解析跳过，**`0` 崩溃**），总耗时 **`88.3 s`**（`mean=88 ms, p50=31 ms, p95=354 ms`）；
-  - 全维度：`Matched 52.0% (519/999)` | `FormulaHit 17.8% (178/999)` | `ExactSMILES 14.3% (143/999)` | `ThermoOK 52.0% (519/519)` | `MechOK 52.0% (519/519)` | **`SolventOK 100.0% (999/999)`** | **`2D_OK 100.0% (999/999)`**；
-  - 分库亮点：`ORDerly_AZ_ELN` **`100.0%` Matched / `94.0%` Formula Hit / `64.0%` Exact SMILES**；`FlowER_full` `82.5% / 26.3% / 25.0%`；`FlowER_min` `42.0% / 23.5% / 23.5%`；`USPTO_FULL` `73.0% / 13.0% / 9.0%`；`USPTO_STEREO` `64.0% / 14.0% / 8.0%`；`USPTO_MIT` `70.0% / 4.0% / 3.0%`；`USPTO_50K` `32.0% / 12.0% / 11.0%`；`ORDerly_USPTO1976` `68.0% / 14.0% / 10.0%`；`RxnINSIGHT` `26.7% / 10.7% / 9.0%`（其中 `Acylation` `75.0% / 57.1% / 46.4%`、`C-C Coupling` `42.9% / 10.7% / 7.1%`、`Aromatic Heterocycle Formation` `46.4%` Matched）。
+### 0j. `v1.6.5` Wave-2/Wave-3 五库联合审计与全量根因修复、7 大通用有机算子、Kekulé 无关哈希与 Cloudflare D1 5,000× 止血
+- **Cloudflare D1 `rows_read` 每日 5M 限额止血与优雅降级**（[functions/api/[[path]].ts](../functions/api/[[path]].ts)、[webOnnxSuite.ts](../src/kernel/webOnnxSuite.ts)）：
+  - 彻底移除 FTS5 查询中的 `ORDER BY bm25(substances_fts)` 全索引排序（改为纯 `LIMIT` 截断 postings，自然按 `rowid` 优先返回 Tier 0）；
+  - 移除 B-tree 前缀索引（`idx_sub_name_en` / `idx_sub_name_zh`）上的 SQL `LENGTH()` / `s.tier` 排序与未索引过滤条件，改为严格按索引顺序读取并在 Worker JS 内存中完成筛选/排序；
+  - 空查询改为 `rowid > 0 / 10000` 主键切片，ASCII 仅在 `>=3` 字符时触发 FTS5；规范化 24h 边缘缓存键；新增 5 分钟服务端 / 10 分钟客户端配额熔断；D1 受阻时 `/api/feedback` 自动直投 GitHub Issues 兜底避免 500；`/api/health` 同步至 `1.6.5`。
+- **Wave-2 明细表全量错因根因修复（纯 Rust 单一事实来源，零硬编码）**：
+  - [isomer_lab.rs](../crates/chem-core/src/isomer_lab.rs)：`compute_wl_ranks` 与 `canonical_topology_hash_core` 对 `aromatic_system_atom_ids` 内部芳香键统一归一化为键阶 `4`，彻底消除同分子不同 Kekulé 相位导致的假 `isomer_miss`（驱动 `ORDerly_AZ_ELN` Exact SMILES 飙升至 **`86.0%`** / **`92.0%`**）；
+  - [product_rewriter_ops.rs](../crates/chem-core/src/reaction_pipeline/product_rewriter_ops.rs)、[mixture_eval.rs](../crates/chem-core/src/reaction_pipeline/mixture_eval.rs)：修复裸 `[H⁻]` 羰基还原与裸 `[C⁻]#N` 氰醇加成的真实守恒漏洞（无质子源时严格生成 `[O⁻]` 负离子）；
+  - [species_profiler.rs](../crates/chem-core/src/reaction_pipeline/species_profiler.rs)、[ch_acid_lewis.rs](../crates/chem-core/src/graph_rxn/ch_acid_lewis.rs)、[ch_catalysis_general.rs](../crates/chem-core/src/graph_rxn/ch_catalysis_general.rs)、[ch_organic_polar.rs](../crates/chem-core/src/graph_rxn/ch_organic_polar.rs)、[bimolecularCoupling.ts](../src/kernel/bimolecularCoupling.ts)、[organicReactionRules.ts](../src/kernel/organicReactionRules.ts)：① 排除含碳 `R-SO₂Cl` 误标无机水敏卤化物、无水醇/酸存在时跳过 `SOCl₂` 无机水解；② 排除 `[BF₄⁻]`/`[AlCl₄⁻]` 无 H 阴离子误判氢负离子供体；③ 拦截大体积硼酸/硼烷虚假路易斯加合与硼氢根 FMO 加合；④ 阻止 `CO₃²⁻` 抢占 SN2 自烷基化；⑤ 修复亚胺缩合 `ΔG = -22`、SNAr 无金属阴离子 `X⁻` 电荷守恒、路易斯加合 `-42 kJ/mol`、芳基卤脱卤 `-185 kJ/mol` 与燃烧路径 `-418 kJ/mol·O₂` 兜底；
+  - [sandbox_core.rs](../crates/chem-core/src/reaction_pipeline/sandbox_core.rs)、[graph_rxn/mod.rs](../crates/chem-core/src/graph_rxn/mod.rs)、[universalReactionSandbox.ts](../src/kernel/universalReactionSandbox.ts)：重构多组分「共价成键优先于可逆旁观者酸碱成盐/路易斯加合」通用排序，并修复 Boc 脱保护将酸催化剂误计入参与反应物。
+- **新增 7 类通用纯 Rust 有机转化算子**（[ch_organic_functional.rs](../crates/chem-core/src/graph_rxn/ch_organic_functional.rs)，零 `.unwrap()`，严格守恒）+ 3 类催化/离子基元算子（`ch_catalysis_general.rs` Channel T Pd/Ni 偶联、`ch_acid_lewis.rs` A2/B2、`mod.rs` 四面体氧负离子塌缩）：
+  - 磺酰化（`sulfonylation`）、`SOCl₂/(COCl)₂` 氯代/酰氯化（`thionyl_chlorination`）、环氧化物亲核开环（`epoxide_ring_opening`）、异氰酸酯/异硫氰酸酯加成（`isocyanate_addition`）、通用还原（`hydride_reduction` 含离解态 `[Al+3]+[H-]` / `nitro_reduction`）、酯皂化与酸酐/氯甲酸酯酰化与碱促 `O/N/S`-烷基化（`ester_saponification` / `acyl_substitution` / `base_promoted_alkylation`）、醇氧化与酸/氟脱保护（`alcohol_oxidation` / `deprotection`: Boc + 硅醚）；
+  - 审计工具升级：[extract-extra-datasets.py](../scripts/extract-extra-datasets.py)（`RxnINSIGHT` 并入 `REAGENT/CATALYST` 列 + `--wave3`）、[audit-uspto-full.ts](../scripts/audit-uspto-full.ts)（边级参与物精确守恒校验 + CSV `rxnClass` 列）。
+- **Wave-2 修复前后（同种子 `20270102`）vs Wave-3 盲测（`20270103`）对比**（[wave2_1000_audit.md](audits/wave2_1000_audit.md)、[wave3_1000_audit.md](audits/wave3_1000_audit.md)）：
+
+| 指标 | Wave-2 修复前 (`20270102`) | Wave-2 修复后 (`20270102`) | Wave-3 盲测 (`20270103`) |
+| --- | ---: | ---: | ---: |
+| 耗时 / 均值 / p95 | `88.3s` / `88 ms` / `354 ms` | **`67.1s`** / `67 ms` / `251 ms` | **`65.6s`** / `66 ms` / `238 ms` |
+| 崩溃 / SolventOK / 2D_OK | `0` / `100%` / `100%` | **`0` / `100%` / `100%`** | **`0` / `100%` / `100%`** |
+| Matched | `52.0% (519/999)` | **`67.5% (674/999)`** | **`68.4% (683/999)`** |
+| Formula Hit | `17.8% (178/999)` | **`23.1% (231/999)`** | **`23.6% (236/999)`** |
+| Exact SMILES | `14.3% (143/999)` | **`20.6% (206/999)`** | **`21.2% (212/999)`** |
+| `unbalanced_atoms_charge` | `164` | **`5` (`-97.0%`)** | **`2` (`-98.8%`)** |
+| `thermo_missing_or_outlier` | `0` | **`0`** | **`0`** |
+| `ORDerly_AZ_ELN` (Formula / Exact) | `94.0%` / `64.0%` | **`94.0%` / `86.0%`** | **`92.0%` / `92.0%`** |
+| `RxnINSIGHT` (FGA / Ox / HetAlk Exact) | `11.1%` / `0.0%` / `7.4%` | `25.9%` / `3.7%` / `14.8%` | **`37.0%` / `25.9%` / `25.9%`** |
 
 ### 0i. `v1.6.4` 补丁：居中四向对称反应枢纽卡、溶剂/动力学配色重构、BDE/D1/反馈加固与多库 Wave-1 审计
 - **居中四向对称「反应枢纽卡」与栅格对称间距（消除悬空断线与丑陋常数）**：

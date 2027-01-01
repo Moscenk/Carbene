@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
+use crate::delocalized_pi::aromatic_system_atom_ids;
 use crate::descriptors::{compute_summary, refresh_l1_overlays};
 use crate::elements::element_by_num;
 use crate::graph::{BondEdge, BondStereo, ChemGraph, DiagSeverity};
@@ -65,6 +66,7 @@ fn build_adj(graph: &ChemGraph) -> (HashMap<u32, usize>, HashMap<u32, Vec<(usize
 
 fn compute_wl_ranks(graph: &ChemGraph) -> HashMap<u32, String> {
     let (_idx, adj) = build_adj(graph);
+    let aro_atoms = aromatic_system_atom_ids(graph);
     let mut sig: HashMap<u32, String> = graph
         .atoms
         .iter()
@@ -78,7 +80,11 @@ fn compute_wl_ranks(graph: &ChemGraph) -> HashMap<u32, String> {
                 .map(|list| {
                     list.iter()
                         .map(|&(bi, to)| {
-                            let ord = graph.bonds.get(bi).map(|b| b.order).unwrap_or(1);
+                            let ord = if aro_atoms.contains(&a.id) && aro_atoms.contains(&to) {
+                                4
+                            } else {
+                                graph.bonds.get(bi).map(|b| b.order).unwrap_or(1)
+                            };
                             let r = sig.get(&to).map(|s| s.as_str()).unwrap_or("");
                             format!("{ord}-{r}")
                         })
@@ -96,6 +102,7 @@ fn compute_wl_ranks(graph: &ChemGraph) -> HashMap<u32, String> {
 
 pub fn canonical_topology_hash_core(graph: &ChemGraph) -> String {
     let ranks = compute_wl_ranks(graph);
+    let aro_atoms = aromatic_system_atom_ids(graph);
     let mut atom_tokens: Vec<String> = graph
         .atoms
         .iter()
@@ -112,7 +119,8 @@ pub fn canonical_topology_hash_core(graph: &ChemGraph) -> String {
             let ra = ranks.get(&b.from).map(|s| s.as_str()).unwrap_or("");
             let rb = ranks.get(&b.to).map(|s| s.as_str()).unwrap_or("");
             let (lo, hi) = if ra <= rb { (ra, rb) } else { (rb, ra) };
-            format!("{}:{lo}~{hi}", b.order)
+            let ord = if aro_atoms.contains(&b.from) && aro_atoms.contains(&b.to) { 4 } else { b.order };
+            format!("{ord}:{lo}~{hi}")
         })
         .collect();
     bond_tokens.sort();
@@ -641,4 +649,23 @@ pub fn enumerate_resonance_structures_core(graph: &ChemGraph) -> Vec<ResonanceVa
         }
     }
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_hash_is_kekule_invariant() {
+        let g1 = crate::smiles::parse_smiles("COc1cccc(Nc2cccc(C(F)(F)F)c2)c1", "k1").expect("parse k1");
+        let mut g2 = g1.clone();
+        let aro_set = aromatic_system_atom_ids(&g1);
+        for b in &mut g2.bonds {
+            if aro_set.contains(&b.from) && aro_set.contains(&b.to) {
+                if b.order == 1 { b.order = 2; }
+                else if b.order == 2 { b.order = 1; }
+            }
+        }
+        assert_eq!(canonical_topology_hash_core(&g1), canonical_topology_hash_core(&g2));
+    }
 }

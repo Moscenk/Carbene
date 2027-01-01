@@ -1075,7 +1075,10 @@ pub(crate) fn deduce_organic_general_rules_core<'a>(
                         cond.temp_k,
                         cond.pressure_bar,
                     );
-                    est_dg = dg_res.reliable_delta_g_kj_mol;
+                    est_dg = dg_res
+                        .reliable_delta_g_kj_mol
+                        .filter(|d| d.is_finite() && d.abs() <= 2500.0)
+                        .or_else(|| Some(((-418.0 * (rc[1] as f64)).clamp(-2400.0, -150.0) * 10.0).round() / 10.0));
                     if let Some(dg) = est_dg {
                         kin_opt = Some(estimate_kinetic_barrier_bep_core(
                             "combustion_alkane",

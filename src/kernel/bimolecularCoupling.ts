@@ -1122,6 +1122,7 @@ function tryBimolecularGraphCouplingCore(
         matched: true,
         title: `亚胺 / 席夫碱缩合（${computeSummary(imine).formula} + H₂O）`,
         summary: `「${amineNode.title}」与「${carbNode.title}」经半胺缩醛脱水生成 C=N 亚胺，完整保留双方碳骨架，唯一副产物为水。`,
+        deltaGKjMol: -22,
         newNodes: [
           { tempKey: 'prod_imine', title: systematicNodeTitle(imine, `亚胺产物 (${computeSummary(imine).formula})`), notes: '双分子真实骨架融合产物', graph: imine },
           { tempKey: 'prod_h2o', title: '水 (H₂O)', notes: '缩合脱水副产物', graph: h2o },

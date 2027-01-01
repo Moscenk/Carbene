@@ -377,18 +377,29 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                 .iter()
                                 .map(|a| a.formal_charge as i32)
                                 .sum();
-                            if la_z_pre == 5 && donor_net_q >= 0 {
-                                let b_pi_donors = acceptor_g
-                                    .bonds
-                                    .iter()
-                                    .filter(|b| b.order == 1 && (b.from == la_id || b.to == la_id))
-                                    .filter(|b| {
+                            if la_z_pre == 5 {
+                                let b_has_hal = acceptor_g.bonds.iter().any(|b| {
+                                    (b.from == la_id || b.to == la_id) && {
                                         let o = if b.from == la_id { b.to } else { b.from };
-                                        acceptor_g.atoms.iter().any(|a| a.id == o && matches!(a.atomic_num, 7 | 8))
-                                    })
-                                    .count();
-                                if b_pi_donors >= 2 {
+                                        acceptor_g.atoms.iter().any(|a| a.id == o && matches!(a.atomic_num, 9 | 17 | 35 | 53))
+                                    }
+                                });
+                                if !b_has_hal && acceptor_g.atoms.len() > 6 {
                                     continue;
+                                }
+                                if donor_net_q >= 0 {
+                                    let b_pi_donors = acceptor_g
+                                        .bonds
+                                        .iter()
+                                        .filter(|b| b.order == 1 && (b.from == la_id || b.to == la_id))
+                                        .filter(|b| {
+                                            let o = if b.from == la_id { b.to } else { b.from };
+                                            acceptor_g.atoms.iter().any(|a| a.id == o && matches!(a.atomic_num, 7 | 8))
+                                        })
+                                        .count();
+                                    if b_pi_donors >= 2 {
+                                        continue;
+                                    }
                                 }
                             }
 

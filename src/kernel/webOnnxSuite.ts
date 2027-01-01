@@ -237,6 +237,7 @@ const CLOUD_SEARCH_CACHE_TTL_MS = 5 * 60_000;
 const CLOUD_SEARCH_CACHE_MAX = 64;
 const cloudSearchCache = new Map<string, { rows: SqliteSubstanceRow[]; at: number }>();
 const cloudSearchInflight = new Map<string, Promise<SqliteSubstanceRow[]>>();
+let cloudKbBlockedUntil = 0;
 
 export async function searchCloudKb(
   query: string,
@@ -244,12 +245,11 @@ export async function searchCloudKb(
   limit = 50,
   tierMode: KbTierSearchMode = 'tier0_first'
 ): Promise<SqliteSubstanceRow[]> {
-  if (typeof fetch === 'undefined') return [];
+  if (typeof fetch === 'undefined' || Date.now() < cloudKbBlockedUntil) return [];
   const trimmed = query.trim();
-  // Short 1-char queries hit huge D1 scans with low signal; wait until >=2 chars or non-empty empty-browse
-  if (trimmed.length === 1 && !/[\u4e00-\u9fff]/.test(trimmed)) return [];
+  if (!trimmed || (trimmed.length < 3 && !/[\u4e00-\u9fff]/.test(trimmed))) return [];
   const params = new URLSearchParams();
-  if (trimmed) params.set('q', trimmed.toLowerCase());
+  params.set('q', trimmed.toLowerCase());
   if (category && category !== 'all') params.set('category', category);
   params.set('limit', String(limit));
   params.set('tierMode', tierMode);
@@ -270,6 +270,7 @@ export async function searchCloudKb(
       const resp = await fetch(`${resolveCloudApiBase()}/api/substances/search?${cacheKey}`, {
         signal: controller?.signal,
       });
+      if (resp.status === 503 || resp.status === 429) { cloudKbBlockedUntil = Date.now() + 10 * 60_000; return []; }
       if (!resp.ok) return [];
       const data = (await resp.json()) as SqliteSubstanceRow[];
       const rows = Array.isArray(data) ? data : [];

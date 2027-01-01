@@ -363,7 +363,16 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
             }
 
             // --- Channel D: SN2 Nucleophilic Substitution (sp3 C-X, non-tertiary; supports alkali salt nucleophiles NaCN/NaI/NaOH) ---
-            if !has_non_spectator_metal(donor_g) && !has_non_spectator_metal(acceptor_g) {
+            let donor_is_carbonate = donor_g.atoms.len() == 4
+                && donor_g.atoms.iter().any(|a| a.atomic_num == 6)
+                && donor_g.atoms.iter().filter(|a| a.atomic_num == 8).count() == 3;
+            let pool_has_protic_org_nu = donor_is_carbonate
+                && reactants.iter().enumerate().any(|(k, rg)| {
+                    k != i && k != j
+                        && rg.atoms.iter().any(|a| a.atomic_num == 6)
+                        && rg.atoms.iter().any(|a| matches!(a.atomic_num, 7 | 8 | 16) && a.formal_charge == 0 && a.implicit_h >= 1)
+                });
+            if !pool_has_protic_org_nu && !has_non_spectator_metal(donor_g) && !has_non_spectator_metal(acceptor_g) {
                 let sn2_nuc_atoms: Vec<u32> = donor_g
                     .atoms
                     .iter()

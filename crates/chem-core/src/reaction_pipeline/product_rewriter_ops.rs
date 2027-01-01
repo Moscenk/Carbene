@@ -358,10 +358,17 @@ pub fn build_carbonyl_addition_products(carb_graph: &ChemGraph, nu_graph: &ChemG
     let n_map_z: HashMap<u32, u8> = nu_work.atoms.iter().map(|a| (a.id, a.atomic_num)).collect();
     if let Some(cn_id) = nu_work.atoms.iter().find(|a| a.atomic_num == 6 && n_adj.get(&a.id).map(|xs| xs.iter().any(|(to, ord)| *ord == 3 && n_map_z.get(to) == Some(&7))).unwrap_or(false)).map(|a| a.id) {
         g.bonds[bi].order = 1;
-        if let Some(o) = g.atoms.iter_mut().find(|a| a.id == oid) { o.implicit_h = o.implicit_h.saturating_add(1); }
-        if let Some(c) = nu_work.atoms.iter_mut().find(|a| a.id == cn_id) { c.formal_charge = 0; }
+        let is_bare_anion = nu_work.atoms.iter().find(|a| a.id == cn_id).map(|a| a.formal_charge < 0 && a.implicit_h == 0).unwrap_or(false);
+        if is_bare_anion {
+            if let Some(o) = g.atoms.iter_mut().find(|a| a.id == oid) { o.formal_charge = o.formal_charge.saturating_sub(1); }
+            if let Some(c) = nu_work.atoms.iter_mut().find(|a| a.id == cn_id) { c.formal_charge = 0; }
+        } else {
+            if let Some(o) = g.atoms.iter_mut().find(|a| a.id == oid) { o.implicit_h = o.implicit_h.saturating_add(1); }
+            if let Some(c) = nu_work.atoms.iter_mut().find(|a| a.id == cn_id) { c.implicit_h = c.implicit_h.saturating_sub(1); c.formal_charge = 0; }
+        }
         let prod = merge_and_bond_pub(&g, cid, &nu_work, cn_id, 1, "cyanohydrin")?;
-        return Some(vec![mk_prod(prod, "氰醇加成产物".into(), 1, None, Some(format!("{carb_title} 与 {nu_title} 生成的 α-羟基腈（氰醇）")), None)]);
+        let desc = if is_bare_anion { format!("{carb_title} 与 {nu_title} 生成的守恒氰醇负离子中间体") } else { format!("{carb_title} 与 {nu_title} 生成的 α-羟基腈（氰醇）") };
+        return Some(vec![mk_prod(prod, if is_bare_anion { "氰醇负离子中间体".into() } else { "氰醇加成产物".into() }, 1, None, Some(desc), None)]);
     }
     if let Some(pn_id) = nu_work.atoms.iter().find(|a| a.atomic_num == 7 && a.formal_charge == 0 && a.implicit_h >= 2).map(|a| a.id) {
         g.bonds.retain(|b| b.from != oid && b.to != oid);
@@ -1174,6 +1181,17 @@ pub fn build_complex_hydride_reduction_products(carb_g: &ChemGraph, hyd_g: &Chem
     }
     let (bi, cid, oid) = pick?;
     let (cats, ans, neuts) = split_salt_spectators_pub(hyd_g);
+    // Bare hydride ion [H-] -> strictly conserved alkoxide R-CH(H)-[O-] (no phantom H+)
+    if ans.iter().any(|an| an.atoms.len() == 1 && an.atoms[0].atomic_num == 1 && an.atoms[0].formal_charge == -1)
+        || (hyd_g.atoms.len() == 1 && hyd_g.atoms[0].atomic_num == 1 && hyd_g.atoms[0].formal_charge == -1)
+    {
+        carb.bonds[bi].order = 1;
+        if let Some(c) = carb.atoms.iter_mut().find(|a| a.id == cid) { c.implicit_h = c.implicit_h.saturating_add(1); }
+        if let Some(o) = carb.atoms.iter_mut().find(|a| a.id == oid) { o.formal_charge = o.formal_charge.saturating_sub(1); }
+        let alkoxide = finalize_and_validate_graph(&carb, "hyd-red-alkoxide")?;
+        let final_g = if !cats.is_empty() { combine_as_salt_pub(&[cats[0].clone(), alkoxide], "hyd-red-alkoxide-salt")? } else { alkoxide };
+        return Some(vec![mk_prod(final_g, "氢负离子 1,2-还原烷氧负离子中间体".into(), 1, None, Some(format!("{hyd_title} 向 {carb_title} 羰基碳转移 H⁻ 生成的守恒烷氧负离子（质子化后得对应醇）")), None)]);
+    }
     let mut frag = ans.into_iter().find(|an| an.atoms.iter().any(|a| matches!(a.atomic_num, 5 | 13) && a.formal_charge == -1))
         .or_else(|| neuts.into_iter().find(|nu| nu.atoms.iter().any(|a| matches!(a.atomic_num, 5 | 13) && a.formal_charge == 0)))?;
     let (center_id, center_z) = frag.atoms.iter().find(|a| matches!(a.atomic_num, 5 | 13)).map(|a| (a.id, a.atomic_num))?;

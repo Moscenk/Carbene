@@ -142,6 +142,13 @@ function mapRow(r: RawRow) {
   };
 }
 
+let d1BlockedUntil = 0;
+
+function isD1QuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /exceeded|limit|blocked|quota/i.test(msg);
+}
+
 function buildFtsQuery(raw: string): string {
   const tokens = raw
     .trim()
@@ -150,7 +157,9 @@ function buildFtsQuery(raw: string): string {
     .filter((t) => t.length > 0)
     .slice(0, 6);
   if (tokens.length === 0) return '';
-  return tokens.map((t) => `"${t}"*`).join(' AND ');
+  return tokens
+    .map((t) => (hasCjk(t) ? (t.length >= 2 ? `"${t}"*` : `"${t}"`) : t.length >= 3 ? `"${t}"*` : `"${t}"`))
+    .join(' AND ');
 }
 
 function hasCjk(text: string): boolean {
@@ -183,156 +192,118 @@ async function handleStats(): Promise<Response> {
   );
 }
 
+function filterAndSortRows(rows: RawRow[], category: string, tierMode: string, limit: number): RawRow[] {
+  const hasCat = category !== '' && category !== 'all';
+  const filtered = rows.filter((r) => {
+    if (hasCat && r.category !== category) return false;
+    if (tierMode === 'tier0_only' && Number(r.tier ?? 1) !== 0) return false;
+    if (tierMode === 'tier1_only' && Number(r.tier ?? 1) !== 1) return false;
+    return true;
+  });
+  if (tierMode === 'tier0_first') {
+    filtered.sort((a, b) => (Number(a.tier ?? 1) - Number(b.tier ?? 1)) || ((a.name_en || a.name_zh || '').length - (b.name_en || b.name_zh || '').length));
+  }
+  return filtered.slice(0, limit);
+}
+
 async function handleSearch(url: URL, env: Env): Promise<Response> {
+  if (Date.now() < d1BlockedUntil) {
+    return new Response(JSON.stringify({ error: 'Cloud KB quota cooldown' }), {
+      status: 503,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=120, s-maxage=300',
+        'X-D1-Status': 'quota-cooldown',
+        ...CORS_HEADERS,
+      },
+    });
+  }
   const q = (url.searchParams.get('q') || '').trim();
   const qLower = q.toLowerCase();
   const category = (url.searchParams.get('category') || '').trim();
   const tierMode = (url.searchParams.get('tierMode') || 'tier0_first').trim();
   const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 120);
-
+  const fetchCap = Math.min(limit * 2, 100);
   const hasCat = category !== '' && category !== 'all';
-  const tierFilterSql =
-    tierMode === 'tier0_only' ? ' AND s.tier = 0' : tierMode === 'tier1_only' ? ' AND s.tier = 1' : '';
-  const catFilterSql = hasCat ? ' AND s.category = ?' : '';
-  const tierOrderSql = tierMode === 'tier0_first' ? 's.tier ASC, ' : '';
 
   if (!q) {
-    const params: unknown[] = [];
-    // 空查询 + tier0_first 时直接读取 Tier 0 前 N 行，避免 ORDER BY s.tier ASC 触发 56.7 万行全表扫描
-    const emptyTierSql =
-      tierMode === 'tier1_only' ? ' AND s.tier = 1' : ' AND s.tier = 0';
-    if (hasCat) params.push(category);
-    params.push(limit);
-    const sql = `SELECT s.* FROM substances s WHERE 1=1${emptyTierSql}${catFilterSql} ORDER BY s.rowid ASC LIMIT ?`;
-    const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-    return jsonResponse((res.results || []).map(mapRow), 200, 600, 'empty-tier0');
+    // Primary-key rowid slice (zero full-table scan) or idx_sub_cat index scan
+    if (hasCat) {
+      const res = await env.DB.prepare(`SELECT s.* FROM substances s WHERE s.category = ? LIMIT ?`).bind(category, fetchCap).all<RawRow>();
+      return jsonResponse(filterAndSortRows(res.results || [], category, tierMode, limit).map(mapRow), 200, 3600, 'empty-cat-index');
+    }
+    const rowidFloor = tierMode === 'tier1_only' ? 10000 : 0;
+    const res = await env.DB.prepare(`SELECT s.* FROM substances s WHERE s.rowid > ? ORDER BY s.rowid ASC LIMIT ?`).bind(rowidFloor, limit).all<RawRow>();
+    return jsonResponse((res.results || []).map(mapRow), 200, 3600, 'empty-rowid-slice');
   }
 
   if (/^\d{2,7}-\d{2}-\d$/.test(q)) {
-    const params: unknown[] = [q];
-    if (hasCat) params.push(category);
-    params.push(limit);
-    const sql = `SELECT s.* FROM substances s WHERE s.cas = ?${tierFilterSql}${catFilterSql} ORDER BY ${tierOrderSql}s.rowid ASC LIMIT ?`;
-    const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-    if (res.results && res.results.length > 0) {
-      return jsonResponse(res.results.map(mapRow), 200, 600, 'cas-index');
+    const res = await env.DB.prepare(`SELECT s.* FROM substances s WHERE s.cas = ? LIMIT ?`).bind(q, fetchCap).all<RawRow>();
+    const hits = filterAndSortRows(res.results || [], category, tierMode, limit);
+    if (hits.length > 0) {
+      return jsonResponse(hits.map(mapRow), 200, 3600, 'cas-index');
     }
   }
 
   if (hasCjk(q)) {
-    // 优先使用 idx_sub_name_zh 索引做精确/前缀范围查询（通常仅读数行），严禁无索引 LIKE '%...%' 扫描 10,000 行
-    const hi = `${q}\uffff`;
-    const params: unknown[] = [q, hi];
-    if (hasCat) params.push(category);
-    params.push(limit);
-    const sqlPrefix = `
-      SELECT s.* FROM substances s
-      WHERE s.name_zh >= ? AND s.name_zh < ?
-      ${tierFilterSql}${catFilterSql}
-      ORDER BY LENGTH(s.name_zh) ASC, s.rowid ASC
-      LIMIT ?
-    `;
-    const prefixRes = await env.DB.prepare(sqlPrefix).bind(...params).all<RawRow>();
-    if (prefixRes.results && prefixRes.results.length > 0) {
-      return jsonResponse(prefixRes.results.map(mapRow), 200, 600, 'cjk-prefix-index');
+    // Pure idx_sub_name_zh index order scan (no LENGTH/tier ORDER BY sort blowup; filter/sort in JS)
+    const prefixRes = await env.DB.prepare(
+      `SELECT s.* FROM substances s WHERE s.name_zh >= ? AND s.name_zh < ? ORDER BY s.name_zh ASC LIMIT ?`
+    ).bind(q, `${q}\uffff`, fetchCap).all<RawRow>();
+    const prefixHits = filterAndSortRows(prefixRes.results || [], category, tierMode, limit);
+    if (prefixHits.length > 0) {
+      return jsonResponse(prefixHits.map(mapRow), 200, 3600, 'cjk-prefix-index');
     }
-    const cjkFts = buildFtsQuery(q);
-    if (cjkFts) {
-      try {
-        const ftsParams: unknown[] = [cjkFts, Math.max(limit * 2, 80)];
-        if (hasCat) ftsParams.push(category);
-        ftsParams.push(limit);
-        const sqlFts = `
-          SELECT s.* FROM substances s
-          JOIN (
-            SELECT rowid, bm25(substances_fts) AS rank
-            FROM substances_fts
-            WHERE substances_fts MATCH ?
-            ORDER BY rank
-            LIMIT ?
-          ) f ON s.rowid = f.rowid
-          WHERE 1=1${tierFilterSql}${catFilterSql}
-          ORDER BY ${tierOrderSql}f.rank ASC
-          LIMIT ?
-        `;
-        const ftsRes = await env.DB.prepare(sqlFts).bind(...ftsParams).all<RawRow>();
-        return jsonResponse((ftsRes.results || []).map(mapRow), 200, 600, 'cjk-fts-bounded');
-      } catch {
-        // fall through
+    if (q.length >= 2) {
+      const cjkFts = buildFtsQuery(q);
+      if (cjkFts) {
+        try {
+          // Stop FTS5 immediately after LIMIT postings (NO bm25() full-index sort!)
+          const ftsRes = await env.DB.prepare(
+            `SELECT s.* FROM substances s JOIN (SELECT rowid FROM substances_fts WHERE substances_fts MATCH ? LIMIT ?) f ON s.rowid = f.rowid LIMIT ?`
+          ).bind(cjkFts, fetchCap, fetchCap).all<RawRow>();
+          return jsonResponse(filterAndSortRows(ftsRes.results || [], category, tierMode, limit).map(mapRow), 200, 3600, 'cjk-fts-rowid');
+        } catch (err) {
+          if (isD1QuotaError(err)) throw err;
+        }
       }
     }
-    return jsonResponse([], 200, 600, 'cjk-miss');
+    return jsonResponse([], 200, 3600, 'cjk-miss');
   }
 
-  // Exact/prefix English index fast path (uses idx_sub_name_en COLLATE NOCASE)
+  // Exact/prefix English B-tree scan on idx_sub_name_en (strictly index order; filter/sort in JS)
   if (qLower.length >= 2) {
     try {
-      const exParams: unknown[] = [qLower, `${qLower}\uffff`];
-      if (hasCat) exParams.push(category);
-      exParams.push(limit);
-      const exSql = `
-        SELECT s.* FROM substances s
-        WHERE s.name_en COLLATE NOCASE >= ? AND s.name_en COLLATE NOCASE < ?
-        ${tierFilterSql}${catFilterSql}
-        ORDER BY ${tierOrderSql}LENGTH(s.name_en) ASC, s.rowid ASC
-        LIMIT ?
-      `;
-      const exRes = await env.DB.prepare(exSql).bind(...exParams).all<RawRow>();
-      if (exRes.results && exRes.results.length >= Math.min(limit, 8)) {
-        return jsonResponse(exRes.results.map(mapRow), 200, 600, 'en-prefix-index');
+      const exRes = await env.DB.prepare(
+        `SELECT s.* FROM substances s WHERE s.name_en COLLATE NOCASE >= ? AND s.name_en COLLATE NOCASE < ? ORDER BY s.name_en COLLATE NOCASE ASC LIMIT ?`
+      ).bind(qLower, `${qLower}\uffff`, fetchCap).all<RawRow>();
+      const exHits = filterAndSortRows(exRes.results || [], category, tierMode, limit);
+      if (exHits.length >= Math.min(limit, 8) || qLower.length < 3) {
+        return jsonResponse(exHits.map(mapRow), 200, 3600, 'en-prefix-index');
       }
-    } catch {
-      // continue to bounded FTS
+    } catch (err) {
+      if (isD1QuotaError(err)) throw err;
     }
   }
 
-  const ftsQuery = q.length >= 2 ? buildFtsQuery(q) : '';
-  if (ftsQuery) {
-    try {
-      const innerLimit = tierMode === 'tier1_only' ? Math.max(limit * 2, 100) : Math.max(limit * 2, 80);
-      const params: unknown[] = [ftsQuery, innerLimit];
-      if (hasCat) params.push(category);
-      params.push(limit);
-      // 先在 substances_fts 内部按 bm25 截断 top-N，再 JOIN substances 排序，杜绝 56.7 万行全表 JOIN 排序！
-      const sql = `
-        SELECT s.* FROM substances s
-        JOIN (
-          SELECT rowid, bm25(substances_fts) AS rank
-          FROM substances_fts
-          WHERE substances_fts MATCH ?
-          ORDER BY rank
-          LIMIT ?
-        ) f ON s.rowid = f.rowid
-        WHERE 1=1${tierFilterSql}${catFilterSql}
-        ORDER BY ${tierOrderSql}f.rank ASC
-        LIMIT ?
-      `;
-      const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-      if (res.results && res.results.length > 0) {
-        return jsonResponse(res.results.map(mapRow), 200, 600, 'fts-bounded');
+  // Bounded FTS5 scan only for >=3 ASCII chars, strictly WITHOUT ORDER BY bm25()
+  if (q.length >= 3) {
+    const ftsQuery = buildFtsQuery(q);
+    if (ftsQuery) {
+      try {
+        const res = await env.DB.prepare(
+          `SELECT s.* FROM substances s JOIN (SELECT rowid FROM substances_fts WHERE substances_fts MATCH ? LIMIT ?) f ON s.rowid = f.rowid LIMIT ?`
+        ).bind(ftsQuery, fetchCap, fetchCap).all<RawRow>();
+        const hits = filterAndSortRows(res.results || [], category, tierMode, limit);
+        if (hits.length > 0) {
+          return jsonResponse(hits.map(mapRow), 200, 3600, 'fts-rowid-bounded');
+        }
+      } catch (err) {
+        if (isD1QuotaError(err)) throw err;
       }
-    } catch {
-      // fallback to indexed prefix
     }
   }
-
-  // 兜底查询：使用 idx_sub_name_en 索引前缀扫描（避免无索引 LIKE '%...%' 扫 10,000 行）
-  if (qLower.length >= 1) {
-    const hi = `${qLower}\uffff`;
-    const params: unknown[] = [qLower, hi];
-    if (hasCat) params.push(category);
-    params.push(limit);
-    const sql = `
-      SELECT s.* FROM substances s
-      WHERE s.name_en COLLATE NOCASE >= ? AND s.name_en COLLATE NOCASE < ?
-      ${tierFilterSql}${catFilterSql}
-      ORDER BY ${tierOrderSql}s.rowid ASC
-      LIMIT ?
-    `;
-    const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-    return jsonResponse((res.results || []).map(mapRow), 200, 600, 'en-prefix-fallback');
-  }
-  return jsonResponse([], 200, 600, 'short-empty');
+  return jsonResponse([], 200, 3600, 'short-empty');
 }
 
 async function handleModelProxy(context: PagesContext, filename: string): Promise<Response> {
@@ -570,45 +541,51 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
   const ua = request.headers.get('user-agent') || '';
   const fingerprint = await sha256HexPrefix(`${ip}|${ua}`, 16);
 
-  await ensureFeedbackTable(env.DB);
+  let feedbackId = 0;
+  let d1Ok = false;
+  try {
+    await ensureFeedbackTable(env.DB);
+    const recentRow = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM reaction_feedback WHERE client_fingerprint = ? AND created_at >= datetime('now', '-1 hour')`
+    )
+      .bind(fingerprint)
+      .first<{ cnt?: number }>();
+    if (Number(recentRow?.cnt ?? 0) >= 15) {
+      return noStoreJson({ ok: false, error: 'Rate limit exceeded (max 15 reports/hour)' }, 429);
+    }
 
-  const recentRow = await env.DB.prepare(
-    `SELECT COUNT(*) AS cnt FROM reaction_feedback WHERE client_fingerprint = ? AND created_at >= datetime('now', '-1 hour')`
-  )
-    .bind(fingerprint)
-    .first<{ cnt?: number }>();
-  if (Number(recentRow?.cnt ?? 0) >= 15) {
-    return noStoreJson({ ok: false, error: 'Rate limit exceeded (max 15 reports/hour)' }, 429);
+    const createdAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const insertRes = await env.DB.prepare(
+      `INSERT INTO reaction_feedback (
+        created_at, app_version, platform, locale, reaction_title, equation,
+        user_note, report_markdown, payload_json, github_issue_url, client_fingerprint,
+        screenshot_base64, screenshot_token
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        createdAt,
+        appVersion,
+        platform,
+        locale,
+        reactionTitle,
+        equation,
+        userNote,
+        reportMarkdown,
+        payloadJson,
+        null,
+        fingerprint,
+        validShot,
+        screenshotToken
+      )
+      .run();
+    feedbackId = Number(insertRes?.meta?.last_row_id ?? 0);
+    d1Ok = true;
+  } catch (err) {
+    if (isD1QuotaError(err)) d1BlockedUntil = Date.now() + 5 * 60_000;
   }
 
-  const createdAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
-  const insertRes = await env.DB.prepare(
-    `INSERT INTO reaction_feedback (
-      created_at, app_version, platform, locale, reaction_title, equation,
-      user_note, report_markdown, payload_json, github_issue_url, client_fingerprint,
-      screenshot_base64, screenshot_token
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  )
-    .bind(
-      createdAt,
-      appVersion,
-      platform,
-      locale,
-      reactionTitle,
-      equation,
-      userNote,
-      reportMarkdown,
-      payloadJson,
-      null,
-      fingerprint,
-      validShot,
-      screenshotToken
-    )
-    .run();
-
-  const feedbackId = Number(insertRes?.meta?.last_row_id ?? 0);
   const screenshotUrl =
-    feedbackId > 0 && screenshotToken
+    d1Ok && feedbackId > 0 && screenshotToken
       ? `https://carbene.pages.dev/api/feedback/screenshot/${feedbackId}?k=${screenshotToken}`
       : null;
   const fullMarkdown = screenshotUrl
@@ -638,22 +615,29 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
         const ghJson = (await ghResp.json()) as { html_url?: string };
         if (ghJson.html_url) {
           issueUrl = ghJson.html_url;
-          if (feedbackId > 0) {
-            await env.DB.prepare(`UPDATE reaction_feedback SET github_issue_url = ? WHERE id = ?`)
-              .bind(issueUrl, feedbackId)
-              .run();
+          if (d1Ok && feedbackId > 0) {
+            try {
+              await env.DB.prepare(`UPDATE reaction_feedback SET github_issue_url = ? WHERE id = ?`)
+                .bind(issueUrl, feedbackId)
+                .run();
+            } catch {
+              // ignore D1 update failure during quota block
+            }
           }
         }
       }
     } catch {
-      // D1 already persisted the feedback safely; ignore GitHub forwarding failure.
+      // D1 or fallback handled below
     }
   }
 
+  if (!d1Ok && !issueUrl) {
+    return noStoreJson({ ok: false, error: 'Feedback storage temporarily unavailable (D1 quota cooldown)' }, 503);
+  }
   return noStoreJson({
     ok: true,
     id: feedbackId,
-    storage: issueUrl ? 'd1+github' : 'd1',
+    storage: d1Ok ? (issueUrl ? 'd1+github' : 'd1') : 'github-fallback',
     issueUrl,
   });
 }
@@ -687,7 +671,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   const path = url.pathname;
 
   if (path === '/api/health' || path === '/api' || path === '/api/') {
-    return jsonResponse({ ok: true, service: 'carbene-pages-api', version: '1.6.2' }, 200, 60);
+    return jsonResponse({ ok: true, service: 'carbene-pages-api', version: '1.6.5' }, 200, 60);
   }
   if (path.startsWith('/api/feedback/screenshot/')) {
     if (request.method !== 'GET') return noStoreJson({ ok: false, error: 'Method not allowed' }, 405);
@@ -714,7 +698,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
   if (path === '/api/substances/search') {
     const cache = (caches as unknown as { default: Cache }).default;
-    const cacheKey = new Request(request.url, { method: 'GET' });
+    const normParams = new URLSearchParams();
+    normParams.set('q', (url.searchParams.get('q') || '').trim().toLowerCase());
+    normParams.set('category', (url.searchParams.get('category') || 'all').trim());
+    normParams.set('limit', String(Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 120)));
+    normParams.set('tierMode', (url.searchParams.get('tierMode') || 'tier0_first').trim());
+    const cacheKey = new Request(`${url.origin}${url.pathname}?${normParams.toString()}`, { method: 'GET' });
     try {
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
@@ -728,13 +717,21 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       }
       return resp;
     } catch (err) {
-      return jsonResponse(
-        {
+      if (isD1QuotaError(err)) d1BlockedUntil = Date.now() + 5 * 60_000;
+      return new Response(
+        JSON.stringify({
           error: 'Cloud KB temporarily unavailable',
           detail: err instanceof Error ? err.message : String(err),
-        },
-        503,
-        15
+        }),
+        {
+          status: 503,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=120, s-maxage=300',
+            'X-D1-Status': isD1QuotaError(err) ? 'quota-cooldown' : 'error',
+            ...CORS_HEADERS,
+          },
+        }
       );
     }
   }

@@ -461,9 +461,15 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
     let inorg_halides: Vec<_> = profiles.iter().filter(|p| p.water_sensitive_halide && !p.is_acyl_halide).collect();
     let acyl_halides: Vec<_> = profiles.iter().filter(|p| p.is_acyl_halide).collect();
     let has_water_r = profiles.iter().any(|p| p.is_water);
+    let has_org_oh_or_cooh = profiles.iter().any(|p| p.has_alcohol_oh || (p.is_organic_substrate && p.contains_protic_or_water));
+    let all_socl2_dry = !inorg_halides.is_empty()
+        && inorg_halides.iter().all(|p| matches!(p.formula.as_str(), "Cl2OS" | "SOCl2"))
+        && !has_water_r
+        && solvent != "water"
+        && has_org_oh_or_cooh;
     let carboxyl_only = has_conc_h2so4_or_carboxyl_only(&profiles, solv_is_protic);
 
-    if !inorg_halides.is_empty() && ((!protics.is_empty() && !carboxyl_only) || solv_is_protic) {
+    if !inorg_halides.is_empty() && !all_socl2_dry && ((!protics.is_empty() && !carboxyl_only) || solv_is_protic) {
         let has_sb = profiles.iter().any(|p| p.anions.iter().any(|a| a == "OH-") || p.pka_conj_acid.unwrap_or(0.0) >= 14.0);
         let has_ib = profiles.iter().any(|p| p.is_ionic_salt && (p.anions.iter().any(|a| a == "OH-") || p.pka_conj_acid.unwrap_or(0.0) >= 14.0));
         let is_hetero = has_ib && matches!(solvent, "dcm" | "toluene" | "ccl4");
@@ -885,8 +891,9 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
             let nn = find_node(&nu.id);
             if nu.is_hydride_donor {
                 let kin = estimate_kinetic_barrier_bep_core("carbonyl_reduction", -110.0, temp_k);
+                let is_bare_h_minus = nn.map(|n| n.graph.atoms.len() == 1 && n.graph.atoms[0].atomic_num == 1 && n.graph.atoms[0].formal_charge == -1).unwrap_or(false);
                 let prods = nn.and_then(|n| build_complex_hydride_reduction_products(&cn.graph, &n.graph, &carb.title, &nu.title))
-                    .or_else(|| build_carbonyl_reduction_products(&cn.graph, &carb.title));
+                    .or_else(|| if is_bare_h_minus { None } else { build_carbonyl_reduction_products(&cn.graph, &carb.title) });
                 pathways.push(PropertyPathwayCore {
                     title: format!("羰基氢负离子还原（{} + {}）", carb.title, nu.title),
                     reaction_class: "carbonyl_reduction".into(),

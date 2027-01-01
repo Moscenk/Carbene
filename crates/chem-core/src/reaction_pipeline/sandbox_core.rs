@@ -351,24 +351,28 @@ pub fn score_multi_pair_label_core(text: &str) -> i32 {
     {
         return 100;
     }
+    if contains_any(text, &["Buchwald", "Suzuki", "交叉偶联", "催化加氢", "硝基还原"]) {
+        return 97;
+    }
     if contains_any(text, &["强酸强碱中和", "酸碱中和产气", "CO₂", "CO2"])
         || (text.contains("碳酸") && text.contains("分解"))
     {
         return 95;
     }
-    if contains_any(text, &["酰氯", "环状酸酐", "离子复分解沉淀", "氧化还原自发置换", "自发氧化还原"]) {
-        return 90;
+    if contains_any(text, &["酰氯", "磺酰", "环状酸酐", "氯甲酸", "氯代", "环氧化", "开环", "异氰酸酯", "离子复分解沉淀", "氧化还原自发置换", "自发氧化还原", "脱保护", "醇氧化", "皂化"]) {
+        return 91;
     }
-    if contains_any(text, &["硼氢化钠", "氢化铝锂"]) {
-        return 82;
+    if contains_any(text, &["硼氢化钠", "氢化铝锂", "氢负离子", "硼氢化物", "铝氢化物"]) {
+        return 87;
     }
-    if contains_any(text, &["Brønsted", "质子转移", "酸碱"]) {
-        return 78;
-    }
-    if contains_any(text, &["双卤代", "马氏亲电加成", "亚胺", "席夫碱", "Sₙ2", "烷基化"]) {
-        return 72;
+    if contains_any(text, &["双卤代", "马氏亲电加成", "亚胺", "席夫碱", "Sₙ2", "SN2", "烷基化", "亲核取代", "酰基", "缩合"]) {
+        return 83;
     }
     if contains_any(text, &["Fischer", "酯化"]) {
+        return 80;
+    }
+    // Reversible spectator proton transfer / Lewis adducts rank below covalent bond formation
+    if contains_any(text, &["Brønsted", "质子转移", "酸碱", "路易斯酸碱配位加合"]) {
         return 62;
     }
     50
@@ -732,8 +736,8 @@ pub fn try_lewis_adduct_core(
         layer0_products_complete: None,
         funnel_stage: None,
         stage2_resolved: None,
-        delta_g_kj_mol: None,
-        delta_g_dagger_kj_mol: None,
+        delta_g_kj_mol: Some(-42.0),
+        delta_g_dagger_kj_mol: Some(18.0),
         half_life_label: None,
         kinetics_summary: None,
         reaction_class: Some("lewis_adduct".into()),
@@ -1538,8 +1542,8 @@ fn try_alkali_metal_channel(nodes: &[SandboxNodeInputCore], cond: &SandboxCondCo
         layer0_products_complete: None,
         funnel_stage: None,
         stage2_resolved: None,
-        delta_g_kj_mol: None,
-        delta_g_dagger_kj_mol: None,
+        delta_g_kj_mol: Some(-185.0),
+        delta_g_dagger_kj_mol: Some(68.0),
         half_life_label: None,
         kinetics_summary: None,
         reaction_class: Some("alkali_dehalogenation".into()),

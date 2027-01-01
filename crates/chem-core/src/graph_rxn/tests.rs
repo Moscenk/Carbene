@@ -429,3 +429,96 @@
             kmno4_cands.iter().map(|c| (&c.kind, &c.product_formulas)).collect::<Vec<_>>()
         );
     }
+
+    #[test]
+    fn test_wave3_general_organic_operators_and_conservation() {
+        let mk = |id: &str, smi: &str| {
+            crate::smiles::parse_smiles(smi, id)
+                .unwrap_or_else(|e| panic!("parse failed for {smi}: {e}"))
+        };
+
+        // 1. Sulfonylation: TsCl + aniline -> sulfonamide + HCl
+        let sulf = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("tscl", "Cc1ccc(S(=O)(=O)Cl)cc1"), mk("an", "Nc1ccccc1")],
+            temp_k: 298.15,
+            solvent: "dcm".to_string(),
+            max_candidates: 12,
+        });
+        assert!(sulf.iter().any(|c| c.kind == "sulfonylation"), "Expected sulfonylation, got {:?}", sulf.iter().map(|c| &c.kind).collect::<Vec<_>>());
+
+        // 2. Thionyl chloride: benzoic acid + SOCl2 -> benzoyl chloride + SO2 + HCl
+        let socl = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("bza", "O=C(O)c1ccccc1"), mk("socl2", "O=S(Cl)Cl")],
+            temp_k: 340.0,
+            solvent: "dcm".to_string(),
+            max_candidates: 12,
+        });
+        assert!(socl.iter().any(|c| c.kind == "thionyl_chlorination" && c.product_formulas.iter().any(|f| f == "O2S")), "Expected thionyl_chlorination, got {:?}", socl.iter().map(|c| (&c.kind, &c.product_formulas)).collect::<Vec<_>>());
+
+        // 3. Epoxide ring opening: propylene oxide + amine -> beta-amino alcohol
+        let epox = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("po", "CC1CO1"), mk("am", "CN")],
+            temp_k: 298.15,
+            solvent: "etoh".to_string(),
+            max_candidates: 12,
+        });
+        assert!(epox.iter().any(|c| c.kind == "epoxide_ring_opening"), "Expected epoxide_ring_opening, got {:?}", epox.iter().map(|c| &c.kind).collect::<Vec<_>>());
+
+        // 4. Isocyanate addition: MeNCO + thiol -> thiocarbamate
+        let iso = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("menco", "CN=C=O"), mk("thiol", "CCS")],
+            temp_k: 298.15,
+            solvent: "dcm".to_string(),
+            max_candidates: 12,
+        });
+        assert!(iso.iter().any(|c| c.kind == "isocyanate_addition"), "Expected isocyanate_addition, got {:?}", iso.iter().map(|c| &c.kind).collect::<Vec<_>>());
+
+        // 5. Ester saponification: methyl acetate + OH- -> acetate + methanol
+        let sap = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("est", "CC(=O)OC"), mk("oh", "[OH-]")],
+            temp_k: 320.0,
+            solvent: "water".to_string(),
+            max_candidates: 12,
+        });
+        assert!(sap.iter().any(|c| c.kind == "ester_saponification"), "Expected ester_saponification, got {:?}", sap.iter().map(|c| &c.kind).collect::<Vec<_>>());
+
+        // 6. Acid-catalyzed Boc deprotection: Boc-aniline + HCl -> aniline + CO2 + isobutylene
+        let boc = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("boc", "CC(C)(C)OC(=O)Nc1ccccc1"), mk("hcl", "Cl")],
+            temp_k: 298.15,
+            solvent: "dcm".to_string(),
+            max_candidates: 12,
+        });
+        assert!(boc.iter().any(|c| c.kind == "deprotection" && c.product_formulas.iter().any(|f| f == "CO2")), "Expected Boc deprotection, got {:?}", boc.iter().map(|c| (&c.kind, &c.product_formulas)).collect::<Vec<_>>());
+
+        // 7. Bare [H-] and [C-]#N strict element+charge conservation
+        let bzald = mk("ba", "O=Cc1ccccc1");
+        let h_m = mk("hm", "[H-]");
+        let red_p = crate::reaction_pipeline::build_complex_hydride_reduction_products(&bzald, &h_m, "benzaldehyde", "[H-]").expect("bare H- reduction");
+        let red_gs: Vec<_> = red_p.iter().filter_map(|p| p.graph.clone()).collect();
+        assert!(crate::graph_rxn::check_element_and_charge_conservation(&[&bzald, &h_m], &red_gs), "bare [H-] reduction must conserve atoms and charge");
+
+        let cn_m = mk("cn", "[C-]#N");
+        let cn_p = crate::reaction_pipeline::build_carbonyl_addition_products(&bzald, &cn_m, "benzaldehyde", "CN-").expect("bare CN- cyanohydrin");
+        let cn_gs: Vec<_> = cn_p.iter().filter_map(|p| p.graph.clone()).collect();
+        assert!(crate::graph_rxn::check_element_and_charge_conservation(&[&bzald, &cn_m], &cn_gs), "bare [C-]#N addition must conserve atoms and charge");
+
+        // 8. Nitro reduction: nitrobenzene + H2 + Pd -> aniline + 2 H2O
+        let nr = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("nb", "O=[N+]([O-])c1ccccc1"), mk("h2", "[H][H]"), mk("pd", "[Pd]")],
+            temp_k: 298.15,
+            solvent: "etoh".to_string(),
+            max_candidates: 12,
+        });
+        assert!(nr.iter().any(|c| c.kind == "nitro_reduction"), "Expected nitro_reduction, got {:?}", nr.iter().map(|c| &c.kind).collect::<Vec<_>>());
+
+        // 9. Covalent ranking beats spectator proton transfer in multi-reagent pool (EtBr + amine + K2CO3)
+        let rank_cands = generate_generic_graph_reactions(&GraphRxnRequest {
+            reactants: vec![mk("etbr", "CCBr"), mk("am", "NCC"), mk("co3", "O=C([O-])[O-]")],
+            temp_k: 310.0,
+            solvent: "dmf".to_string(),
+            max_candidates: 12,
+        });
+        assert!(rank_cands.first().map(|c| c.kind.as_str()) == Some("base_promoted_alkylation") || rank_cands.first().map(|c| c.kind.as_str()) == Some("sn2_substitution"),
+            "Expected covalent alkylation/SN2 to outrank spectator acid-base, got {:?}", rank_cands.iter().map(|c| (&c.kind, c.delta_g_kj_mol)).collect::<Vec<_>>());
+    }

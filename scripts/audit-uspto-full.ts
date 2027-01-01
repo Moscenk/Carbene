@@ -350,10 +350,28 @@ async function main() {
         if (!formulaHit) tags.push('product_miss');
         else if (!exactSmilesHit) tags.push('isomer_miss');
 
-        // Conservation check on 1:1 raw reactant vs predicted graphs (soft check: allow stoichiometric subset when products emitted)
-        if (predGraphs.length > 0) {
-          const rEl = countElements(nodes.map((n) => n.graph));
-          const pEl = countElements(predGraphs);
+        // Edge-level conservation check: compare participating reactants (× coeffs) + implicit solvent vs emitted products (× coeffs)
+        if (predGraphs.length > 0 && res.newEdges.length > 0) {
+          const edge = res.newEdges[0];
+          const nodeById = new Map(nodes.map((n) => [n.id, n.graph]));
+          const prodByKey = new Map(res.newNodes.map((n) => [n.tempKey, n.graph]));
+          const rGraphs: ChemGraph[] = [];
+          edge.reactantRefs.forEach((ref, ri) => {
+            const g = ref.startsWith('existing:') ? nodeById.get(ref.slice(9)) : undefined;
+            if (!g) return;
+            const c = Math.max(1, edge.reactantCoeffs?.[ri] ?? 1);
+            for (let k = 0; k < c; k++) rGraphs.push(g);
+          });
+          if (res.implicitSolventGraphs) rGraphs.push(...res.implicitSolventGraphs);
+          const pGraphs: ChemGraph[] = [];
+          edge.productRefs.forEach((ref, pi) => {
+            const g = ref.startsWith('new:') ? prodByKey.get(ref.slice(4)) : undefined;
+            if (!g) return;
+            const c = Math.max(1, edge.productCoeffs?.[pi] ?? 1);
+            for (let k = 0; k < c; k++) pGraphs.push(g);
+          });
+          const rEl = countElements(rGraphs.length > 0 ? rGraphs : nodes.map((n) => n.graph));
+          const pEl = countElements(pGraphs.length > 0 ? pGraphs : predGraphs);
           const allKeys = new Set([...rEl.counts.keys(), ...pEl.counts.keys()]);
           let diffAtoms = 0;
           for (const k of allKeys) {
@@ -363,10 +381,9 @@ async function main() {
             conserved = false;
             tags.push(`unbalanced_atoms_charge:${diffAtoms}`);
           } else if (diffAtoms > 0) {
-            // Might be stoichiometrically balanced with implicit multiplier or byproduct omitted; track separately
             tags.push(`stoich_diff:${diffAtoms}`);
           }
-        } else {
+        } else if (predGraphs.length === 0) {
           conserved = false;
           tags.push('empty_products');
         }
@@ -556,7 +573,7 @@ async function main() {
   fs.writeFileSync(outMd, md.join('\n'), 'utf8');
 
   const csvHeader = [
-    'idx', 'source', 'lineNo', 'reactantCount', 'reactants', 'expectedProducts', 'expectedFormulas',
+    'idx', 'source', 'lineNo', 'rxnClass', 'reactantCount', 'reactants', 'expectedProducts', 'expectedFormulas',
     'predictedProducts', 'predictedFormulas', 'mechanism', 'deltaG', 'deltaGDagger', 'solventRec',
     'confidenceTier', 'matched', 'formulaHit', 'exactSmilesHit', 'conserved', 'thermoOk',
     'mechanismOk', 'solventOk', 'render2dOk', 'failureTags',
@@ -565,7 +582,7 @@ async function main() {
     csvHeader.join(','),
     ...rows.map((r) =>
       [
-        r.idx, r.source, r.lineNo, r.reactantCount, r.reactants, r.expectedProducts, r.expectedFormulas,
+        r.idx, r.source, r.lineNo, r.rxnClass, r.reactantCount, r.reactants, r.expectedProducts, r.expectedFormulas,
         r.predictedProducts, r.predictedFormulas, r.mechanism, r.deltaG ?? '', r.deltaGDagger ?? '', r.solventRec,
         r.confidenceTier, r.matched, r.formulaHit, r.exactSmilesHit, r.conserved, r.thermoOk,
         r.mechanismOk, r.solventOk, r.render2dOk, r.failureTags.join(';'),

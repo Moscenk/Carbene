@@ -139,7 +139,7 @@ def sample_rxn_insight(path: Path, rng: random.Random, n_samples: int) -> list[d
     if not path.exists() or n_samples <= 0:
         return []
     pf = pq.ParquetFile(path)
-    cols = ["REACTION", "CLASS", "NAME", "SOLVENT"]
+    cols = ["REACTION", "CLASS", "NAME", "SOLVENT", "REAGENT", "CATALYST"]
     by_class: dict[str, list[dict]] = {}
     seen = 0
     for batch in pf.iter_batches(batch_size=1024, columns=cols):
@@ -148,6 +148,22 @@ def sample_rxn_insight(path: Path, rng: random.Random, n_samples: int) -> list[d
             rxn = r.get("REACTION")
             if not is_valid_smi(rxn) or len(rxn) > 360:
                 continue
+            rxn_s = rxn.strip()
+            parts = rxn_s.split(">")
+            if len(parts) == 3:
+                extras: list[str] = []
+                for col in ("REAGENT", "CATALYST"):
+                    val = r.get(col)
+                    if is_valid_smi(val):
+                        for tok in str(val).strip().split("."):
+                            t = tok.strip()
+                            if t and t not in extras and t not in parts[0].split("."):
+                                extras.append(t)
+                mid_existing = [x.strip() for x in parts[1].split(".") if x.strip()]
+                merged_mid = list(dict.fromkeys(mid_existing + extras))[:5]
+                rxn_s = f"{parts[0]}>{'.'.join(merged_mid)}>{parts[2]}"
+            if len(rxn_s) > 420:
+                continue
             seen += 1
             cls = str(r.get("CLASS") or "unknown").strip()
             bucket = by_class.setdefault(cls, [])
@@ -155,7 +171,7 @@ def sample_rxn_insight(path: Path, rng: random.Random, n_samples: int) -> list[d
                 bucket.append({
                     "source": "RxnINSIGHT",
                     "lineNo": seen,
-                    "rxnSmiles": rxn.strip(),
+                    "rxnSmiles": rxn_s,
                     "rxnClass": cls,
                     "rxnName": str(r.get("NAME") or "").strip(),
                     "refSolvent": str(r.get("SOLVENT") or "").strip(),
@@ -181,6 +197,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=20270101)
     ap.add_argument("--wave2", action="store_true", help="Extract stratified 1,000-rxn Wave-2 suite across all 5 datasets")
+    ap.add_argument("--wave3", action="store_true", help="Extract stratified 1,000-rxn Wave-3 suite across all 5 datasets (with RxnINSIGHT reagents/catalysts)")
     ap.add_argument("--flower-min", type=int, default=80)
     ap.add_argument("--flower-full", type=int, default=40)
     ap.add_argument("--orderly-each", type=int, default=40)
@@ -190,7 +207,7 @@ def main():
     args = ap.parse_args()
 
     rng = random.Random(args.seed)
-    if args.wave2:
+    if args.wave2 or args.wave3:
         args.uspto_each = 100
         args.rxn_insight = 300
         args.flower_min = 120
