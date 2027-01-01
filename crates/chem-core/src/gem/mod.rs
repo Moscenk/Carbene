@@ -577,9 +577,9 @@ pub fn synthesize_inorganic_smiles(formula: &str) -> Option<String> {
         "F6HP" => Some("[H+].F[P-](F)(F)(F)(F)F"),
         "As2F12S19" => Some("S1SSSSSS[S+]1SSSSS[S+]2SSSSSS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
         "As2F12S8" => Some("S1SS[S+]2SSS[S+]1SS2.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
-        "As2F12S4" => Some("S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
-        "As2F12Se4" => Some("[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
-        "As2F12Te4" => Some("[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
+        "As2F12S4" => Some("[S+]1=[S+]SS1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
+        "As2F12Se4" => Some("[Se+]1=[Se+][Se][Se]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
+        "As2F12Te4" => Some("[Te+]1=[Te+][Te][Te]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F"),
         // Mixed-valence & special inorganic solids
         "Fe3O4" => Some("[Fe+2].[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[O-2]"),
         "Mn3O4" => Some("[Mn+2].[Mn+3].[Mn+3].[O-2].[O-2].[O-2].[O-2]"),

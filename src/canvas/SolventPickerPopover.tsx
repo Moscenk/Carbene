@@ -3,6 +3,7 @@ import { ChevronDown, Droplets, Sparkles, Star } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
 import { COMMON_SOLVENT_CARDS, buildTwelveSlotSolventMenu, detectSelectedSpectatorSolvent, identifySolventCard } from '../data/solventDescriptors';
+import { attachAndPositionSolventOnEdge } from './canvasAutoLayout';
 
 const SOLVENT_ID_TO_OPTION = new Map(COMMON_SOLVENT_CARDS.map((s) => [s.solventId, s]));
 
@@ -52,7 +53,7 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
 
   const attachToOpenEdge = (nodeId: string) => {
     if (!openEdgeId) return;
-    useWorkspaceStore.setState((st) => ({ doc: { ...st.doc, edges: st.doc.edges.map((ed) => ed.id === openEdgeId && !(ed.solvents ?? []).some((s) => s.node_id === nodeId) ? { ...ed, solvents: [...(ed.solvents ?? []), { node_id: nodeId, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }] } : ed) } }));
+    useWorkspaceStore.setState((st) => ({ doc: attachAndPositionSolventOnEdge(st.doc, openEdgeId, nodeId) }));
   };
   const handlePickExistingNode = (nodeId: string) => { setOpen(false); setSelectedNodeIds(Array.from(new Set([...useWorkspaceStore.getState().selectedNodeIds, nodeId]))); attachToOpenEdge(nodeId); };
   const handleSelectOrAdd = async (opt: { nameZh: string; smiles: string; solventId?: string }) => {

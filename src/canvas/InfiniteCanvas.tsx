@@ -111,6 +111,7 @@ import {
 } from '../kernel/propertyReactivityEngine';
 import { resolveCanonicalReactionName } from '../data/reactionNameRegistry';
 import { inferLegacyEdgeSolvent } from '../data/solventDescriptors';
+import { attachAndPositionSolventOnEdge } from './canvasAutoLayout';
 import { matchVisualMechanismForEdge } from '../data/mechanismVisualAtlas';
 import {
   ensureExtendedReactionKbLoaded,
@@ -286,6 +287,21 @@ export const InfiniteCanvas: React.FC = () => {
   const [canvasWidthPx, setCanvasWidthPx] = useState<number>(1200);
   const [canvasHeightPx, setCanvasHeightPx] = useState<number>(800);
   const autoDgRequestedRef = useRef<Set<string>>(new Set());
+  const autoSolventEdgesRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const edge of doc.edges) {
+      if (edge.solvents?.length || autoSolventEdgesRef.current.has(edge.id)) continue;
+      const leg = inferLegacyEdgeSolvent(edge.reagents_text, edgeSandboxReports[edge.id]?.conditionsUsed?.solvent);
+      if (!leg) continue;
+      autoSolventEdgesRef.current.add(edge.id);
+      void (async () => {
+        const prevActive = useWorkspaceStore.getState().activeNodeId;
+        await useWorkspaceStore.getState().insertTemplateSmiles(leg.nameZh, leg.smiles, '溶剂卡片');
+        const sid = useWorkspaceStore.getState().activeNodeId;
+        if (sid && sid !== prevActive) useWorkspaceStore.setState((st) => ({ doc: attachAndPositionSolventOnEdge(st.doc, edge.id, sid), activeNodeId: prevActive }));
+      })();
+    }
+  }, [doc.edges, edgeSandboxReports]);
   const updateEdgeDetailNote = useWorkspaceStore((s) => s.updateEdgeDetailNote);
   const resetEdgeDetailEdits = useWorkspaceStore((s) => s.resetEdgeDetailEdits);
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
@@ -4934,47 +4950,36 @@ export const InfiniteCanvas: React.FC = () => {
                     </g>
                   );
                 })}
-                {/* 溶剂介质通道：正交虚线从反应箭头正下方的溶剂卡片连向反应箭头底部（青色） */}
+                {/* 溶剂循环通道：与上方催化剂完全对称（双向实线正交箭头，仅方向向下、颜色为溶剂色） */}
                 {(edge.solvents ?? []).map((solv) => {
                   const sn = nodeMap.get(solv.node_id);
                   if (!sn) return null;
-                  const mxR = Math.round((rxMax + pxMin) / 2);
+                  const mxR = (rxMax + pxMin) / 2;
                   const my = (ryMid + pyMid) / 2;
                   const edgeIntsForSolv = edgeIntermediatesMap.get(edge.id) ?? [];
                   const isExpInt = Boolean(expandedIntermediateShifts[edge.id]) && edgeIntsForSolv.length > 0;
                   const anchorY = isExpInt ? my + (edgeIntsForSolv[0]?.counterionGraph ? 234 : 106) : my + 48;
-                  const sx = Math.round(sn.x + CARD_W / 2);
+                  const sx = sn.x + CARD_W / 2;
                   const sy = sn.y - 3;
-                  const midY = Math.round((sy + anchorY) / 2);
+                  const halfSpan = 22;
+                  const midLoopY = Math.round((sy + anchorY) / 2);
+                  const lStartX = Math.round(sx - halfSpan);
+                  const lEndX = Math.round(mxR - halfSpan);
+                  const rStartX = Math.round(mxR + halfSpan);
+                  const rEndX = Math.round(sx + halfSpan);
                   const solvColor = isDirty || isEdgeOpen ? 'var(--cb-arrow-active)' : 'var(--cb-node-border-solvent)';
                   const segArrow = (x0: number, y0: number, x1: number, y1: number) => {
                     if (Math.hypot(x1 - x0, y1 - y0) < 18) return null;
                     const deg = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
-                    return (
-                      <polygon
-                        points="-4.5,-3.2 4.5,0 -4.5,3.2"
-                        fill={solvColor}
-                        transform={`translate(${((x0 + x1) / 2).toFixed(1)},${((y0 + y1) / 2).toFixed(1)}) rotate(${deg.toFixed(1)})`}
-                      />
-                    );
+                    return <polygon points="-4.8,-3.4 4.8,0 -4.8,3.4" fill={solvColor} transform={`translate(${((x0 + x1) / 2).toFixed(1)},${((y0 + y1) / 2).toFixed(1)}) rotate(${deg.toFixed(1)})`} />;
                   };
-                  const alignedVert = Math.abs(sx - mxR) <= 2;
+                  const alignedVert = Math.abs(lStartX - lEndX) <= 2;
                   return (
                     <g key={`solv-link-${edge.id}-${sn.id}`}>
-                      <path
-                        d={alignedVert ? `M ${sx} ${sy} V ${anchorY}` : `M ${sx} ${sy} V ${midY} H ${mxR} V ${anchorY}`}
-                        fill="none"
-                        stroke={solvColor}
-                        strokeWidth={1.9}
-                        strokeDasharray="5 3"
-                      />
-                      {alignedVert ? segArrow(sx, sy, sx, anchorY) : (
-                        <>
-                          {segArrow(sx, sy, sx, midY)}
-                          {segArrow(sx, midY, mxR, midY)}
-                          {segArrow(mxR, midY, mxR, anchorY)}
-                        </>
-                      )}
+                      <path d={alignedVert ? `M ${lStartX} ${sy} V ${anchorY}` : `M ${lStartX} ${sy} V ${midLoopY} H ${lEndX} V ${anchorY}`} fill="none" stroke={solvColor} strokeWidth={1.9} />
+                      {alignedVert ? segArrow(lStartX, sy, lStartX, anchorY) : <>{segArrow(lStartX, sy, lStartX, midLoopY)}{segArrow(lStartX, midLoopY, lEndX, midLoopY)}{segArrow(lEndX, midLoopY, lEndX, anchorY)}</>}
+                      <path d={alignedVert ? `M ${rStartX} ${anchorY} V ${sy}` : `M ${rStartX} ${anchorY} V ${midLoopY} H ${rEndX} V ${sy}`} fill="none" stroke={solvColor} strokeWidth={1.9} />
+                      {alignedVert ? segArrow(rStartX, anchorY, rStartX, sy) : <>{segArrow(rStartX, anchorY, rStartX, midLoopY)}{segArrow(rStartX, midLoopY, rEndX, midLoopY)}{segArrow(rEndX, midLoopY, rEndX, sy)}</>}
                     </g>
                   );
                 })}
@@ -5384,15 +5389,6 @@ export const InfiniteCanvas: React.FC = () => {
                 );
               })()}
             </div>
-
-            {/* 兼容已有反应：若 edge.solvents 为空但反应条件/试剂含溶剂，自动在箭头正下方显示青色溶剂卡片 */}
-            {!(edge.solvents && edge.solvents.length > 0) && (() => {
-              const legSolv = inferLegacyEdgeSolvent(edge.reagents_text, edgeSandboxReports[edge.id]?.conditionsUsed?.solvent);
-              if (!legSolv) return null;
-              return (
-                <button type="button" key={`legacy-solv-${edge.id}`} style={{ left: (isExpandedInt ? mx : pillMx) - 66, top: isExpandedInt ? my + intHalfH + 74 : my + 16, width: 132, borderColor: 'var(--cb-node-border-solvent)', color: 'var(--cb-node-border-solvent)' }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void useWorkspaceStore.getState().insertTemplateSmiles(legSolv.nameZh, legSolv.smiles, '溶剂卡片').then(() => { const sid = useWorkspaceStore.getState().activeNodeId; if (!sid) return; useWorkspaceStore.setState((st) => ({ doc: { ...st.doc, edges: st.doc.edges.map((ed) => ed.id === edge.id ? { ...ed, solvents: [...(ed.solvents ?? []), { node_id: sid, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }] } : ed) } })); }); }} title="点击将该溶剂实体化为可编辑溶剂卡片" className="absolute z-10 px-2 py-1 rounded-lg bg-slate-950/90 border border-dashed text-[calc(0.625rem*var(--cb-text-scale))] font-medium flex items-center justify-center gap-1 hover:brightness-110 shadow-md"><Droplets className="w-3 h-3 shrink-0" /><span className="truncate">{legSolv.nameZh.replace(/\s*\(.*\)$/, '')}</span><span className="font-mono opacity-75 text-[calc(0.5625rem*var(--cb-text-scale))]">{legSolv.shortLabel}</span></button>
-              );
-            })()}
             {/* 内联展开的反应中间体列：纵向堆叠并按行对齐左右反应物/产物（不遮挡上方催化剂） */}
             {isExpandedInt && orderedIntCards.length > 0 && (() => {
               const intW = 250;
@@ -5867,7 +5863,7 @@ export const InfiniteCanvas: React.FC = () => {
                       }`}
                     >
                       {isMultiPicked ? (
-                        <span className="inline-flex items-center justify-center min-w-[15px] h-[15px] px-0.5 rounded bg-[var(--cb-success)] text-white text-[10px] font-bold leading-none font-mono">{multiPickIndex + 1}</span>
+                        <span style={{ backgroundColor: '#16a34a', color: '#ffffff' }} className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-0.5 rounded text-[10px] font-bold leading-none font-mono shadow-xs">{multiPickIndex + 1}</span>
                       ) : <Square className="w-3 h-3" />}
                     </button>
                       {(() => {
@@ -5919,18 +5915,9 @@ export const InfiniteCanvas: React.FC = () => {
                         溶剂
                       </button>
                     ) : isCatalystNode ? (
-                      <button
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          normalizeNodeRole(node.id);
-                        }}
-                        title="催化反应催化剂（不参与化学计量消耗，单独显示在反应箭头正上方；选中后可通过「清除标记」或复制转为常规反应物）"
-                        className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border cb-bg-success-soft cb-border-success-soft cb-text-success"
-                      >
-                        催化剂
-                      </button>
+                      <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); normalizeNodeRole(node.id); }} title="催化反应催化剂（不参与化学计量消耗，单独显示在反应箭头正上方；选中后可通过「清除标记」或复制转为常规反应物）" className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border cb-bg-success-soft cb-border-success-soft cb-text-success">催化剂</button>
+                    ) : isSolventNode ? (
+                      <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); normalizeNodeRole(node.id); }} title="反应溶剂（不参与化学计量消耗，单独显示在反应箭头正下方；点击或复制后转为常规反应物）" style={{ color: 'var(--cb-node-border-solvent)', borderColor: 'color-mix(in srgb, var(--cb-node-border-solvent) 35%, transparent)', backgroundColor: 'color-mix(in srgb, var(--cb-node-border-solvent) 12%, transparent)' }} className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border">溶剂</button>
                     ) : editingRatioNodeId === node.id ? (
                       <input
                         type="number"

@@ -4824,9 +4824,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     for (const s of edge.solvents ?? []) {
       if (downstreamSet.has(s.node_id) || reactantSet.has(s.node_id)) continue;
-      if (catDx !== 0) {
-        shifts.push({ nodeId: s.node_id, dx: catDx, dy: 0 });
-      }
+      const sn = nodeMap.get(s.node_id);
+      if (!sn) continue;
+      const solvDy = Math.round(intTopY + intCount * 212 + (intCount - 1) * 44 + 88 - sn.y);
+      if (catDx !== 0 || solvDy > 0) shifts.push({ nodeId: s.node_id, dx: catDx, dy: Math.max(0, solvDy) });
     }
 
     const shiftMap = new Map(shifts.map((s) => [s.nodeId, s]));

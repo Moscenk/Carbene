@@ -910,3 +910,92 @@ export function splitSharedReactantsInDocument(doc: CanvasDocument): CanvasDocum
     edges: nextEdges,
   });
 }
+
+/**
+ * 将溶剂卡片绑定到指定反应边，并对称排布在反应箭头正下方（镜像上方催化剂卡片）。
+ * 若左右反应物/产物间距不足以容纳溶剂卡片，则平滑右移下游产物节点以腾出空间，避免任何重叠。
+ */
+export function attachAndPositionSolventOnEdge(
+  doc: CanvasDocument,
+  edgeId: string,
+  solventNodeId: string
+): CanvasDocument {
+  const edge = doc.edges.find((e) => e.id === edgeId);
+  if (!edge) return doc;
+  const alreadyAttached = (edge.solvents ?? []).some((s) => s.node_id === solventNodeId);
+  const nextSolvents = alreadyAttached
+    ? (edge.solvents ?? [])
+    : [
+        ...(edge.solvents ?? []),
+        { node_id: solventNodeId, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+      ];
+  const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+  const rNodes = edge.reactants.map((r) => nodeMap.get(r.node_id)).filter((n): n is CanvasNode => Boolean(n));
+  const pNodes = edge.products.map((p) => nodeMap.get(p.node_id)).filter((n): n is CanvasNode => Boolean(n));
+  if (rNodes.length === 0 || pNodes.length === 0) {
+    return {
+      ...doc,
+      edges: doc.edges.map((e) => (e.id === edgeId ? { ...e, solvents: nextSolvents } : e)),
+    };
+  }
+  const rxMax = Math.max(...rNodes.map((n) => n.x + CANVAS_CARD_W));
+  const pxMin = Math.min(...pNodes.map((n) => n.x));
+  const minArrowSpan = CANVAS_CARD_W + 96;
+  const expandDx = pxMin - rxMax < minArrowSpan ? Math.round(minArrowSpan - (pxMin - rxMax)) : 0;
+
+  // 若需要拉宽箭头跨度，收集产物及其所有下游节点一起平滑右移
+  const downstreamSet = new Set<string>();
+  if (expandDx > 0) {
+    const queue = edge.products.map((p) => p.node_id);
+    for (const id of queue) downstreamSet.add(id);
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const oe of doc.edges) {
+        if (oe.reactants.some((r) => r.node_id === cur)) {
+          for (const np of oe.products) {
+            if (!downstreamSet.has(np.node_id)) {
+              downstreamSet.add(np.node_id);
+              queue.push(np.node_id);
+            }
+          }
+          for (const nc of oe.catalysts ?? []) downstreamSet.add(nc.node_id);
+          for (const ns of oe.solvents ?? []) downstreamSet.add(ns.node_id);
+        }
+      }
+    }
+  }
+
+  const ryMid = rNodes.reduce((s, n) => s + n.y + CANVAS_CARD_H / 2, 0) / rNodes.length;
+  const pyMid = pNodes.reduce((s, n) => s + n.y + CANVAS_CARD_H / 2, 0) / pNodes.length;
+  const arrowMidY = (ryMid + pyMid) / 2;
+  const solvIdx = Math.max(0, nextSolvents.findIndex((s) => s.node_id === solventNodeId));
+  const solvX = Math.round((rxMax + pxMin + expandDx) / 2 - CANVAS_CARD_W / 2);
+  let solvY = Math.round(arrowMidY + 62 + 65 + solvIdx * (CANVAS_CARD_H + 25));
+
+  // 防重叠校验：避开同边反应物/产物及画布其他卡片
+  const solvIdSet = new Set(nextSolvents.map((s) => s.node_id));
+  for (const other of doc.nodes) {
+    if (solvIdSet.has(other.id)) continue;
+    const ox = other.x + (downstreamSet.has(other.id) ? expandDx : 0);
+    const oy = other.y;
+    const xOverlap = solvX < ox + CANVAS_CARD_W + 25 && solvX + CANVAS_CARD_W + 25 > ox;
+    const yOverlap = solvY < oy + CANVAS_CARD_H + 25 && solvY + CANVAS_CARD_H + 25 > oy;
+    if (xOverlap && yOverlap) {
+      solvY = Math.max(solvY, oy + CANVAS_CARD_H + 50);
+    }
+  }
+
+  const catShiftX = Math.round(expandDx / 2);
+  const edgeCatIds = new Set((edge.catalysts ?? []).map((c) => c.node_id));
+  const nextNodes = doc.nodes.map((n) => {
+    if (n.id === solventNodeId) return { ...n, x: solvX, y: solvY };
+    if (expandDx > 0 && edgeCatIds.has(n.id)) return { ...n, x: n.x + catShiftX };
+    if (expandDx > 0 && downstreamSet.has(n.id)) return { ...n, x: n.x + expandDx };
+    return n;
+  });
+  return {
+    ...doc,
+    nodes: nextNodes,
+    edges: doc.edges.map((e) => (e.id === edgeId ? { ...e, solvents: nextSolvents } : e)),
+  };
+}

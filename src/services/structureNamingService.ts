@@ -450,7 +450,7 @@ export async function resolveStructureName(
   // 多聚硫属阳离子六氟砷酸盐：真实结构为 [S_n]2+·2[AsF6]-，不能退化成 As2F12Sn 平铺经验式
   const knownIonicRaySalts: Array<{ smiles: string; nameZh: string; nameEn: string; commonNameZh: string }> = [
     {
-      smiles: 'S1=[S+]-S=[S+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+      smiles: '[S+]1=[S+]SS1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
       nameZh: '六氟砷酸四硫(2+)',
       nameEn: 'tetrasulfur(2+) bis(hexafluoroarsenate)',
       commonNameZh: 'S4(AsF6)2',
@@ -468,13 +468,13 @@ export async function resolveStructureName(
       commonNameZh: 'S19(AsF6)2',
     },
     {
-      smiles: '[Se]1=[Se+]-[Se]=[Se+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+      smiles: '[Se+]1=[Se+][Se][Se]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
       nameZh: '六氟砷酸四硒(2+)',
       nameEn: 'tetraselenium(2+) bis(hexafluoroarsenate)',
       commonNameZh: 'Se4(AsF6)2',
     },
     {
-      smiles: '[Te]1=[Te+]-[Te]=[Te+]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
+      smiles: '[Te+]1=[Te+][Te][Te]1.F[As-](F)(F)(F)(F)F.F[As-](F)(F)(F)(F)F',
       nameZh: '六氟砷酸四碲(2+)',
       nameEn: 'tetratellurium(2+) bis(hexafluoroarsenate)',
       commonNameZh: 'Te4(AsF6)2',
