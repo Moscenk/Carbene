@@ -1,82 +1,82 @@
 {
-  "run_id": "run_20261231_195803",
+  "run_id": "run_20270101_004742",
   "mode": "full-stack",
-  "seed": 55348,
+  "seed": 301879,
   "rust_gem_connected": true,
   "metrics": {
-    "total": 50,
-    "adjudicated": 43,
-    "passed": 17,
-    "failures": 26,
-    "l0_bugs": 3,
-    "uncovered": 7,
-    "pass_rate": 0.3953,
-    "l0_clean_rate": 0.94,
-    "symmetry_rate": 0.94
+    "total": 200,
+    "adjudicated": 161,
+    "passed": 67,
+    "failures": 94,
+    "l0_bugs": 9,
+    "uncovered": 39,
+    "pass_rate": 0.4161,
+    "l0_clean_rate": 0.955,
+    "symmetry_rate": 0.955
   },
   "buckets": {
     "positive_perturb": {
-      "total": 10,
-      "pass": 1,
-      "fail": 9,
-      "uncovered": 0
-    },
-    "rare_polyfunc": {
-      "total": 8,
-      "pass": 0,
-      "fail": 1,
-      "uncovered": 7
-    },
-    "catalytic": {
-      "total": 10,
-      "pass": 2,
-      "fail": 8,
-      "uncovered": 0
-    },
-    "explicit_negative": {
-      "total": 10,
-      "pass": 10,
-      "fail": 0,
-      "uncovered": 0
-    },
-    "inorganic_redox": {
-      "total": 5,
-      "pass": 1,
-      "fail": 4,
+      "total": 40,
+      "pass": 5,
+      "fail": 35,
       "uncovered": 0
     },
     "metamorphic": {
-      "total": 7,
-      "pass": 3,
-      "fail": 4,
+      "total": 30,
+      "pass": 9,
+      "fail": 21,
       "uncovered": 0
+    },
+    "catalytic": {
+      "total": 40,
+      "pass": 10,
+      "fail": 30,
+      "uncovered": 0
+    },
+    "explicit_negative": {
+      "total": 40,
+      "pass": 40,
+      "fail": 0,
+      "uncovered": 0
+    },
+    "rare_polyfunc": {
+      "total": 30,
+      "pass": 1,
+      "fail": 0,
+      "uncovered": 29
+    },
+    "inorganic_redox": {
+      "total": 20,
+      "pass": 2,
+      "fail": 8,
+      "uncovered": 10
     }
   },
   "top_root_causes": [
     {
       "module": "Stage2_Rule",
       "tag": "missed_catalytic",
-      "count": 8
-    },
-    {
-      "module": "Stage2_Rule",
-      "tag": "missed_inorganic_redox",
-      "count": 4
+      "count": 30
     },
     {
       "module": "Stage1_Gate",
       "tag": "reactant_order_asymmetry",
-      "count": 3
+      "count": 9
+    },
+    {
+      "module": "Stage2_Rule",
+      "tag": "missed_acid_base",
+      "count": 6
     },
     {
       "module": "Stage2_Rule",
       "tag": "missed_hydride_quench",
-      "count": 2
+      "count": 5
     },
     {
       "module": "Stage2_Rule",
       "tag": "missed_inorganic_redox_fast",
-      "count": 2
+      "count": 4
     }
   ],
   "golden": {
