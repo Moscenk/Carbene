@@ -1,0 +1,200 @@
+{"source":"CChO-Dev","lineNo":1,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: cyclopentadiene + maleic anhydride (CChO)","rxnSmiles":"C1=CCC=C1.O=C1OC(=O)C=C1>>O=C1OC(=O)C2C1C1C=CC2C1"}
+{"source":"CChO-Dev","lineNo":2,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: 1,3-butadiene + acrolein (CChO)","rxnSmiles":"C=CC=C.C=CC=O>>O=CC1CCC=CC1"}
+{"source":"CChO-Dev","lineNo":3,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: furan + maleic anhydride (IChO)","rxnSmiles":"c1ccoc1.O=C1OC(=O)C=C1>>O=C1OC(=O)C2C1C1C=CC2O1"}
+{"source":"CChO-Dev","lineNo":4,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: 1,3-cyclohexadiene + methyl acrylate (IChO)","rxnSmiles":"C1=CCCC=C1.COC(=O)C=C>>COC(=O)C1CC2C=CC1CC2"}
+{"source":"CChO-Dev","lineNo":5,"rxnClass":"Pericyclic","rxnName":"Claisen [3,3]-rearrangement: allyl phenyl ether (IChO)","rxnSmiles":"C=CCOc1ccccc1>>C=CCc1ccccc1O"}
+{"source":"CChO-Dev","lineNo":6,"rxnClass":"Pericyclic","rxnName":"Huisgen 1,3-dipolar cycloaddition: phenyl azide + phenylacetylene (IChO)","rxnSmiles":"[N-]=[N+]=Nc1ccccc1.C#Cc1ccccc1>>c1ccc(-c2cn(-c3ccccc3)nn2)cc1"}
+{"source":"CChO-Dev","lineNo":7,"rxnClass":"Carbonyl","rxnName":"Imine formation: benzaldehyde + aniline (CChO)","rxnSmiles":"O=Cc1ccccc1.Nc1ccccc1>>c1ccc(C=Nc2ccccc2)cc1"}
+{"source":"CChO-Dev","lineNo":8,"rxnClass":"Carbonyl","rxnName":"Oxime formation: cyclohexanone + hydroxylamine (CChO)","rxnSmiles":"O=C1CCCCC1.NO>>ON=C1CCCCC1"}
+{"source":"CChO-Dev","lineNo":9,"rxnClass":"Carbonyl","rxnName":"Aldol addition: acetaldehyde + acetaldehyde (base) (CChO)","rxnSmiles":"CC=O.CC=O.[OH-]>>CC(O)CC=O"}
+{"source":"CChO-Dev","lineNo":10,"rxnClass":"Carbonyl","rxnName":"Claisen-Schmidt condensation: benzaldehyde + acetone (base) (CChO)","rxnSmiles":"O=Cc1ccccc1.CC(=O)C.[OH-]>>CC(=O)C=Cc1ccccc1"}
+{"source":"CChO-Dev","lineNo":11,"rxnClass":"Carbonyl","rxnName":"Wittig olefination: benzaldehyde + Ph3P=CH2 (IChO)","rxnSmiles":"O=Cc1ccccc1.[CH2-][P+](c1ccccc1)(c1ccccc1)c1ccccc1>>C=Cc1ccccc1"}
+{"source":"CChO-Dev","lineNo":12,"rxnClass":"Carbonyl","rxnName":"Grignard addition: benzaldehyde + MeMgBr (CChO)","rxnSmiles":"O=Cc1ccccc1.C[Mg]Br>>CC(O)c1ccccc1"}
+{"source":"CChO-Dev","lineNo":13,"rxnClass":"Carbonyl","rxnName":"Ester saponification: ethyl benzoate + OH- (CChO)","rxnSmiles":"CCOC(=O)c1ccccc1.[OH-]>>O=C([O-])c1ccccc1.CCO"}
+{"source":"CChO-Dev","lineNo":14,"rxnClass":"Carbonyl","rxnName":"Fischer esterification: acetic acid + ethanol (H+) (CChO)","rxnSmiles":"CC(=O)O.CCO.[H+]>>CCOC(C)=O.O"}
+{"source":"CChO-Dev","lineNo":15,"rxnClass":"Carbonyl","rxnName":"Acyl chloride + amine: benzoyl chloride + aniline (CChO)","rxnSmiles":"O=C(Cl)c1ccccc1.Nc1ccccc1>>O=C(Nc1ccccc1)c1ccccc1.Cl"}
+{"source":"CChO-Dev","lineNo":16,"rxnClass":"Carbonyl","rxnName":"Anhydride acylation: acetic anhydride + aniline (CChO)","rxnSmiles":"CC(=O)OC(C)=O.Nc1ccccc1>>CC(=O)Nc1ccccc1.CC(=O)O"}
+{"source":"CChO-Dev","lineNo":17,"rxnClass":"Carbonyl","rxnName":"Michael addition: dimethyl malonate + MVK (base) (IChO)","rxnSmiles":"COC(=O)CC(=O)OC.CC(=O)C=C.[O-]C>>COC(=O)C(CCC(C)=O)C(=O)OC"}
+{"source":"CChO-Dev","lineNo":18,"rxnClass":"Substitution","rxnName":"SN2: bromoethane + CN- (CChO)","rxnSmiles":"CCBr.[C-]#N>>CCC#N.[Br-]"}
+{"source":"CChO-Dev","lineNo":19,"rxnClass":"Substitution","rxnName":"Williamson ether: phenoxide + benzyl bromide (CChO)","rxnSmiles":"[O-]c1ccccc1.BrCc1ccccc1>>c1ccc(COc2ccccc2)cc1.[Br-]"}
+{"source":"CChO-Dev","lineNo":20,"rxnClass":"Substitution","rxnName":"SNAr: 1-chloro-2,4-dinitrobenzene + aniline (IChO)","rxnSmiles":"O=[N+]([O-])c1ccc(Cl)c([N+](=O)[O-])c1.Nc1ccccc1>>O=[N+]([O-])c1ccc(Nc2ccccc2)c([N+](=O)[O-])c1.Cl"}
+{"source":"CChO-Dev","lineNo":21,"rxnClass":"Substitution","rxnName":"Epoxide ring opening (base): propylene oxide + MeO- (CChO)","rxnSmiles":"CC1CO1.C[O-]>>COC[C@H](C)[O-]"}
+{"source":"CChO-Dev","lineNo":22,"rxnClass":"Substitution","rxnName":"Epoxide ring opening (acid): isobutylene oxide + MeOH/H+ (IChO)","rxnSmiles":"CC1(C)CO1.CO.[H+]>>COC(C)(C)CO"}
+{"source":"CChO-Dev","lineNo":23,"rxnClass":"Addition","rxnName":"Alkene HBr Markovnikov addition: propene + HBr (CChO)","rxnSmiles":"CC=C.Br>>CC(C)Br"}
+{"source":"CChO-Dev","lineNo":24,"rxnClass":"Addition","rxnName":"Alkene bromination: cyclohexene + Br2 (CChO)","rxnSmiles":"C1=CCCCC1.BrBr>>BrC1CCCCC1Br"}
+{"source":"CChO-Dev","lineNo":25,"rxnClass":"Addition","rxnName":"Alkene epoxidation: cyclohexene + mCPBA (IChO)","rxnSmiles":"C1=CCCCC1.O=C(OO)c1cccc(Cl)c1>>O1C2CCCCC12.O=C(O)c1cccc(Cl)c1"}
+{"source":"CChO-Dev","lineNo":26,"rxnClass":"Addition","rxnName":"Alkene hydration: 2-methylpropene + H2O (H+) (CChO)","rxnSmiles":"CC(C)=C.O.[H+]>>CC(C)(C)O"}
+{"source":"CChO-Dev","lineNo":27,"rxnClass":"Aromatic","rxnName":"SEAr bromination: benzene + Br2 (FeBr3) (CChO)","rxnSmiles":"c1ccccc1.BrBr.Br[Fe](Br)Br>>Brc1ccccc1.Br"}
+{"source":"CChO-Dev","lineNo":28,"rxnClass":"Aromatic","rxnName":"SEAr nitration: toluene + HNO3 (H2SO4) (CChO)","rxnSmiles":"Cc1ccccc1.O=[N+]([O-])O.O=S(=O)(O)O>>Cc1ccc([N+](=O)[O-])cc1.O"}
+{"source":"CChO-Dev","lineNo":29,"rxnClass":"Aromatic","rxnName":"Friedel-Crafts acylation: anisole + acetyl chloride (AlCl3) (IChO)","rxnSmiles":"COc1ccccc1.CC(=O)Cl.Cl[Al](Cl)Cl>>COc1ccc(C(C)=O)cc1.Cl"}
+{"source":"CChO-Dev","lineNo":30,"rxnClass":"Redox_Organic","rxnName":"NaBH4 ketone reduction: acetophenone + BH4- (CChO)","rxnSmiles":"CC(=O)c1ccccc1.[BH4-]>>CC(O)c1ccccc1"}
+{"source":"CChO-Dev","lineNo":31,"rxnClass":"Redox_Organic","rxnName":"Catalytic nitro reduction: nitrobenzene + H2 (Pd) (CChO)","rxnSmiles":"O=[N+]([O-])c1ccccc1.[H][H].[Pd]>>Nc1ccccc1.O"}
+{"source":"CChO-Dev","lineNo":32,"rxnClass":"Redox_Organic","rxnName":"Catalytic alkene hydrogenation: styrene + H2 (Pd) (CChO)","rxnSmiles":"C=Cc1ccccc1.[H][H].[Pd]>>CCc1ccccc1"}
+{"source":"CChO-Dev","lineNo":33,"rxnClass":"Redox_Organic","rxnName":"Baeyer-Villiger oxidation: cyclohexanone + mCPBA (IChO)","rxnSmiles":"O=C1CCCCC1.O=C(OO)c1cccc(Cl)c1>>O=C1CCCCCO1.O=C(O)c1cccc(Cl)c1"}
+{"source":"CChO-Dev","lineNo":34,"rxnClass":"Rearrangement","rxnName":"Beckmann rearrangement: cyclohexanone oxime + H+ (IChO)","rxnSmiles":"ON=C1CCCCC1.[H+]>>O=C1CCCCCN1"}
+{"source":"CChO-Dev","lineNo":35,"rxnClass":"CrossCoupling","rxnName":"Suzuki coupling: bromobenzene + phenylboronic acid (Pd, base) (IChO)","rxnSmiles":"Brc1ccccc1.OB(O)c1ccccc1.[Pd].O=C([O-])[O-]>>c1ccc(-c2ccccc2)cc1"}
+{"source":"CChO-Dev","lineNo":36,"rxnClass":"CrossCoupling","rxnName":"Buchwald-Hartwig amination: bromobenzene + morpholine (Pd, base) (IChO)","rxnSmiles":"Brc1ccccc1.C1COCCN1.[Pd].[O-]C(C)(C)C>>c1ccc(N2CCOCC2)cc1"}
+{"source":"CChO-Dev","lineNo":37,"rxnClass":"Inorganic_Redox","rxnName":"Iodometry: I2 + S2O3^2- -> I- + S4O6^2- (CChO)","rxnSmiles":"II.O=S(=O)([O-])[S-]>>[I-].O=S(=O)([O-])SSS(=O)(=O)[O-]"}
+{"source":"CChO-Dev","lineNo":38,"rxnClass":"Inorganic_Redox","rxnName":"Halogen disproportionation: Cl2 + OH- -> Cl- + ClO- + H2O (CChO)","rxnSmiles":"ClCl.[OH-]>>[Cl-].[O-]Cl.O"}
+{"source":"CChO-Dev","lineNo":39,"rxnClass":"Inorganic_Redox","rxnName":"Amphoteric metal dissolution: Al + OH- + H2O -> [Al(OH)4]- + H2 (CChO)","rxnSmiles":"[Al].[OH-].O>>O[Al-](O)(O)O.[H][H]"}
+{"source":"CChO-Dev","lineNo":40,"rxnClass":"Inorganic_Redox","rxnName":"Permanganate oxidation: MnO4- + Fe2+ + H+ -> Mn2+ + Fe3+ + H2O (CChO)","rxnSmiles":"O=[Mn](=O)(=O)[O-].[Fe+2].[H+]>>[Mn+2].[Fe+3].O"}
+{"source":"IChO-Heldout","lineNo":41,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: anthracene + maleic anhydride (IChO)","rxnSmiles":"c1ccc2cc3ccccc3cc2c1.O=C1OC(=O)C=C1>>O=C1OC(=O)C2C1C1c3ccccc3C2c2ccccc21"}
+{"source":"IChO-Heldout","lineNo":42,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: isoprene + methyl vinyl ketone (CChO)","rxnSmiles":"C=C(C)C=C.CC(=O)C=C>>CC(=O)C1CCC(C)=CC1"}
+{"source":"IChO-Heldout","lineNo":43,"rxnClass":"Carbonyl","rxnName":"Imine formation: 4-methoxybenzaldehyde + benzylamine (IChO)","rxnSmiles":"COc1ccc(C=O)cc1.NCc1ccccc1>>COc1ccc(C=NCc2ccccc2)cc1"}
+{"source":"IChO-Heldout","lineNo":44,"rxnClass":"Carbonyl","rxnName":"Ester saponification: methyl 4-chlorobenzoate + OH- (IChO)","rxnSmiles":"COC(=O)c1ccc(Cl)cc1.[OH-]>>O=C([O-])c1ccc(Cl)cc1.CO"}
+{"source":"IChO-Heldout","lineNo":45,"rxnClass":"Carbonyl","rxnName":"Acyl chloride + alcohol: acetyl chloride + benzyl alcohol (CChO)","rxnSmiles":"CC(=O)Cl.OCc1ccccc1>>CC(=O)OCc1ccccc1.Cl"}
+{"source":"IChO-Heldout","lineNo":46,"rxnClass":"Carbonyl","rxnName":"Anhydride + alcohol: succinic anhydride + methanol (IChO)","rxnSmiles":"O=C1CCC(=O)O1.CO>>COC(=O)CCC(=O)O"}
+{"source":"IChO-Heldout","lineNo":47,"rxnClass":"Carbonyl","rxnName":"Wittig olefination: cyclohexanone + Ph3P=CHCOOMe (IChO)","rxnSmiles":"O=C1CCCCC1.COC(=O)[CH-][P+](c1ccccc1)(c1ccccc1)c1ccccc1>>COC(=O)C=C1CCCCC1"}
+{"source":"IChO-Heldout","lineNo":48,"rxnClass":"Substitution","rxnName":"SN2: 1-bromobutane + NaN3 (CChO)","rxnSmiles":"CCCCBr.[N-]=[N+]=[N-]>>CCCCN=[N+]=[N-].[Br-]"}
+{"source":"IChO-Heldout","lineNo":49,"rxnClass":"Substitution","rxnName":"Finkelstein: 1-chlorobutane + I- (acetone) (CChO)","rxnSmiles":"CCCCCl.[I-]>>CCCCI.[Cl-]"}
+{"source":"IChO-Heldout","lineNo":50,"rxnClass":"Substitution","rxnName":"SNAr: 1-fluoro-4-nitrobenzene + piperidine (IChO)","rxnSmiles":"Fc1ccc([N+](=O)[O-])cc1.C1CCNCC1>>O=[N+]([O-])c1ccc(N2CCCCC2)cc1.F"}
+{"source":"IChO-Heldout","lineNo":51,"rxnClass":"Substitution","rxnName":"Epoxide opening: cyclohexene oxide + CN- (IChO)","rxnSmiles":"O1C2CCCCC12.[C-]#N>>N#CC1CCCCC1[O-]"}
+{"source":"IChO-Heldout","lineNo":52,"rxnClass":"Addition","rxnName":"Alkene epoxidation: styrene + mCPBA (CChO)","rxnSmiles":"C=Cc1ccccc1.O=C(OO)c1cccc(Cl)c1>>c1ccc(C2CO2)cc1.O=C(O)c1cccc(Cl)c1"}
+{"source":"IChO-Heldout","lineNo":53,"rxnClass":"Addition","rxnName":"Alkene HCl addition: 1-methylcyclohexene + HCl (CChO)","rxnSmiles":"CC1=CCCCC1.Cl>>CC1(Cl)CCCCC1"}
+{"source":"IChO-Heldout","lineNo":54,"rxnClass":"Aromatic","rxnName":"Friedel-Crafts acylation: toluene + benzoyl chloride (AlCl3) (CChO)","rxnSmiles":"Cc1ccccc1.O=C(Cl)c1ccccc1.Cl[Al](Cl)Cl>>Cc1ccc(C(=O)c2ccccc2)cc1.Cl"}
+{"source":"IChO-Heldout","lineNo":55,"rxnClass":"Redox_Organic","rxnName":"NaBH4 aldehyde reduction: 4-nitrobenzaldehyde + BH4- (IChO)","rxnSmiles":"O=Cc1ccc([N+](=O)[O-])cc1.[BH4-]>>OCc1ccc([N+](=O)[O-])cc1"}
+{"source":"IChO-Heldout","lineNo":56,"rxnClass":"Redox_Organic","rxnName":"Baeyer-Villiger: acetophenone + mCPBA (IChO)","rxnSmiles":"CC(=O)c1ccccc1.O=C(OO)c1cccc(Cl)c1>>CC(=O)Oc1ccccc1.O=C(O)c1cccc(Cl)c1"}
+{"source":"IChO-Heldout","lineNo":57,"rxnClass":"CrossCoupling","rxnName":"Suzuki coupling: 4-bromoanisole + 4-fluorophenylboronic acid (Pd, base) (IChO)","rxnSmiles":"COc1ccc(Br)cc1.OB(O)c1ccc(F)cc1.[Pd].O=C([O-])[O-]>>COc1ccc(-c2ccc(F)cc2)cc1"}
+{"source":"IChO-Heldout","lineNo":58,"rxnClass":"Inorganic_Redox","rxnName":"Dichromate + Fe2+ + H+ -> Cr3+ + Fe3+ + H2O (CChO)","rxnSmiles":"O=[Cr](=O)([O-])O[Cr](=O)(=O)[O-].[Fe+2].[H+]>>[Cr+3].[Fe+3].O"}
+{"source":"IChO-Heldout","lineNo":59,"rxnClass":"Inorganic_Redox","rxnName":"Precipitation: AgNO3 + NaCl -> AgCl + NaNO3 (CChO)","rxnSmiles":"[Ag+].[O-][N+](=O)[O-].[Na+].[Cl-]>>[Ag]Cl.[Na+].[O-][N+](=O)[O-]"}
+{"source":"IChO-Heldout","lineNo":60,"rxnClass":"Inorganic_Redox","rxnName":"Acid-base neutralization: benzoic acid + NaOH (CChO)","rxnSmiles":"O=C(O)c1ccccc1.[OH-]>>O=C([O-])c1ccccc1.O"}
+{"source":"CChO-Dev","lineNo":61,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: 1,3-butadiene + maleic anhydride (CChO)","rxnSmiles":"C=CC=C.O=C1OC(=O)C=C1>>O=C1OC(=O)C2CC=CCC12"}
+{"source":"CChO-Dev","lineNo":62,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: cyclopentadiene + methyl vinyl ketone (CChO)","rxnSmiles":"C1=CCC=C1.CC(=O)C=C>>CC(=O)C1CC2C=CC1C2"}
+{"source":"CChO-Dev","lineNo":63,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: 1,3-butadiene + p-benzoquinone (IChO)","rxnSmiles":"C=CC=C.O=C1C=CC(=O)C=C1>>O=C1C=CC(=O)C2CC=CCC12"}
+{"source":"CChO-Dev","lineNo":64,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: 2,3-dimethyl-1,3-butadiene + acrylonitrile (CChO)","rxnSmiles":"CC(=C)C(C)=C.C=CC#N>>CC1=C(C)CCC(C#N)C1"}
+{"source":"CChO-Dev","lineNo":65,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: cyclopentadiene + DMAD (IChO)","rxnSmiles":"C1=CCC=C1.COC(=O)C#CC(=O)OC>>COC(=O)C1=C(C(=O)OC)C2C=CC1C2"}
+{"source":"CChO-Dev","lineNo":66,"rxnClass":"Pericyclic","rxnName":"Huisgen 1,3-dipolar: benzyl azide + methyl propiolate (IChO)","rxnSmiles":"[N-]=[N+]=NCc1ccccc1.COC(=O)C#C>>COC(=O)c1cn(Cc2ccccc2)nn1"}
+{"source":"CChO-Dev","lineNo":67,"rxnClass":"Pericyclic","rxnName":"Nitrile oxide 1,3-dipolar: benzonitrile oxide + styrene (IChO)","rxnSmiles":"[O-][N+]#Cc1ccccc1.C=Cc1ccccc1>>c1ccc(C2CC(c3ccccc3)=NO2)cc1"}
+{"source":"CChO-Dev","lineNo":68,"rxnClass":"Rearrangement","rxnName":"Claisen rearrangement: allyl 4-methylphenyl ether (CChO)","rxnSmiles":"C=CCOc1ccc(C)cc1>>C=CCc1cc(C)ccc1O"}
+{"source":"CChO-Dev","lineNo":69,"rxnClass":"Rearrangement","rxnName":"Cope rearrangement: 3-methyl-1,5-hexadiene (IChO)","rxnSmiles":"C=CCC(C)C=C>>CC=CCCC=C"}
+{"source":"CChO-Dev","lineNo":70,"rxnClass":"Rearrangement","rxnName":"Beckmann rearrangement: acetophenone oxime + H+ (CChO)","rxnSmiles":"CC(=NO)c1ccccc1.[H+]>>CC(=O)Nc1ccccc1"}
+{"source":"CChO-Dev","lineNo":71,"rxnClass":"Rearrangement","rxnName":"Pinacol rearrangement: pinacol + H+ (CChO)","rxnSmiles":"CC(C)(O)C(C)(C)O.[H+]>>CC(=O)C(C)(C)C.O"}
+{"source":"CChO-Dev","lineNo":72,"rxnClass":"Rearrangement","rxnName":"Hofmann rearrangement: benzamide + Br2 + OH- (IChO)","rxnSmiles":"NC(=O)c1ccccc1.BrBr.[OH-]>>Nc1ccccc1.O=C([O-])[O-].[Br-].O"}
+{"source":"CChO-Dev","lineNo":73,"rxnClass":"Rearrangement","rxnName":"Benzilic acid rearrangement: benzil + OH- (IChO)","rxnSmiles":"O=C(c1ccccc1)C(=O)c1ccccc1.[OH-]>>O=C([O-])C(O)(c1ccccc1)c1ccccc1"}
+{"source":"CChO-Dev","lineNo":74,"rxnClass":"Rearrangement","rxnName":"Fries rearrangement: phenyl acetate + AlCl3 (CChO)","rxnSmiles":"CC(=O)Oc1ccccc1.Cl[Al](Cl)Cl>>CC(=O)c1ccc(O)cc1"}
+{"source":"IChO-Heldout","lineNo":75,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: 1,3-cyclohexadiene + maleic anhydride (IChO)","rxnSmiles":"C1=CCCC=C1.O=C1OC(=O)C=C1>>O=C1OC(=O)C2C1C1CCC2C=C1"}
+{"source":"IChO-Heldout","lineNo":76,"rxnClass":"Pericyclic","rxnName":"Diels-Alder: isoprene + acrolein (para) (IChO)","rxnSmiles":"C=C(C)C=C.C=CC=O>>CC1=CCC(C=O)CC1"}
+{"source":"IChO-Heldout","lineNo":77,"rxnClass":"Rearrangement","rxnName":"Beckmann rearrangement: cyclopentanone oxime + H+ (IChO)","rxnSmiles":"ON=C1CCCC1.[H+]>>O=C1CCCCN1"}
+{"source":"IChO-Heldout","lineNo":78,"rxnClass":"Rearrangement","rxnName":"Baeyer-Villiger: cyclopentanone + mCPBA (IChO)","rxnSmiles":"O=C1CCCC1.O=C(OO)c1cccc(Cl)c1>>O=C1CCCCO1.O=C(O)c1cccc(Cl)c1"}
+{"source":"CChO-Dev","lineNo":79,"rxnClass":"Carbonyl","rxnName":"Claisen condensation: ethyl acetate self-condensation (EtO-) (CChO)","rxnSmiles":"CCOC(C)=O.CCOC(C)=O.CC[O-]>>CCOC(=O)CC(C)=O.CCO"}
+{"source":"CChO-Dev","lineNo":80,"rxnClass":"Carbonyl","rxnName":"Dieckmann cyclization: diethyl adipate (EtO-) (IChO)","rxnSmiles":"CCOC(=O)CCCCC(=O)OCC.CC[O-]>>CCOC(=O)C1CCCC1=O.CCO"}
+{"source":"CChO-Dev","lineNo":81,"rxnClass":"Carbonyl","rxnName":"Knoevenagel condensation: benzaldehyde + dimethyl malonate (base) (CChO)","rxnSmiles":"O=Cc1ccccc1.COC(=O)CC(=O)OC.C1CCNCC1>>COC(=O)C(=Cc1ccccc1)C(=O)OC.O"}
+{"source":"CChO-Dev","lineNo":82,"rxnClass":"Carbonyl","rxnName":"Knoevenagel condensation: benzaldehyde + malononitrile (base) (CChO)","rxnSmiles":"O=Cc1ccccc1.N#CCC#N.C1CCNCC1>>N#CC(=Cc1ccccc1)C#N.O"}
+{"source":"CChO-Dev","lineNo":83,"rxnClass":"Carbonyl","rxnName":"Michael addition: ethyl acetoacetate + methyl acrylate (base) (CChO)","rxnSmiles":"CCOC(=O)CC(C)=O.COC(=O)C=C.CC[O-]>>CCOC(=O)C(CCC(=O)OC)C(C)=O"}
+{"source":"CChO-Dev","lineNo":84,"rxnClass":"Carbonyl","rxnName":"Michael addition: diethyl malonate + acrylonitrile (base) (CChO)","rxnSmiles":"CCOC(=O)CC(=O)OCC.C=CC#N.CC[O-]>>CCOC(=O)C(CCC#N)C(=O)OCC"}
+{"source":"CChO-Dev","lineNo":85,"rxnClass":"Carbonyl","rxnName":"Aldol condensation: benzaldehyde + acetophenone (OH-) (CChO)","rxnSmiles":"O=Cc1ccccc1.CC(=O)c1ccccc1.[OH-]>>O=C(C=Cc1ccccc1)c1ccccc1.O"}
+{"source":"CChO-Dev","lineNo":86,"rxnClass":"Carbonyl","rxnName":"Aldol condensation: 4-chlorobenzaldehyde + acetone (OH-) (CChO)","rxnSmiles":"O=Cc1ccc(Cl)cc1.CC(=O)C.[OH-]>>CC(=O)C=Cc1ccc(Cl)cc1.O"}
+{"source":"CChO-Dev","lineNo":87,"rxnClass":"Carbonyl","rxnName":"Cannizzaro reaction: benzaldehyde + OH- (CChO)","rxnSmiles":"O=Cc1ccccc1.O=Cc1ccccc1.[OH-]>>O=C([O-])c1ccccc1.OCc1ccccc1"}
+{"source":"CChO-Dev","lineNo":88,"rxnClass":"Carbonyl","rxnName":"Enamine formation: cyclohexanone + pyrrolidine (CChO)","rxnSmiles":"O=C1CCCCC1.C1CCNC1>>C1CCC(=C1)N2CCCC2.O"}
+{"source":"CChO-Dev","lineNo":89,"rxnClass":"Carbonyl","rxnName":"Hydrazone formation: benzaldehyde + phenylhydrazine (CChO)","rxnSmiles":"O=Cc1ccccc1.NNc1ccccc1>>c1ccc(C=NNc2ccccc2)cc1.O"}
+{"source":"CChO-Dev","lineNo":90,"rxnClass":"Carbonyl","rxnName":"Imine formation: acetone + butylamine (CChO)","rxnSmiles":"CC(=O)C.CCCCN>>CCCCN=C(C)C.O"}
+{"source":"CChO-Dev","lineNo":91,"rxnClass":"Carbonyl","rxnName":"Oxime formation: acetophenone + hydroxylamine (CChO)","rxnSmiles":"CC(=O)c1ccccc1.NO>>CC(=NO)c1ccccc1.O"}
+{"source":"CChO-Dev","lineNo":92,"rxnClass":"Carbonyl","rxnName":"Acetal formation: benzaldehyde + ethylene glycol (H+) (CChO)","rxnSmiles":"O=Cc1ccccc1.OCCO.[H+]>>c1ccc(C2OCCO2)cc1.O"}
+{"source":"CChO-Dev","lineNo":93,"rxnClass":"Carbonyl","rxnName":"Fischer esterification: benzoic acid + methanol (H+) (CChO)","rxnSmiles":"O=C(O)c1ccccc1.CO.[H+]>>COC(=O)c1ccccc1.O"}
+{"source":"CChO-Dev","lineNo":94,"rxnClass":"Carbonyl","rxnName":"Ester aminolysis: methyl benzoate + methylamine (CChO)","rxnSmiles":"COC(=O)c1ccccc1.CN>>CNC(=O)c1ccccc1.CO"}
+{"source":"CChO-Dev","lineNo":95,"rxnClass":"Carbonyl","rxnName":"Acyl chloride + amine: acetyl chloride + benzylamine (CChO)","rxnSmiles":"CC(=O)Cl.NCc1ccccc1>>CC(=O)NCc1ccccc1.Cl"}
+{"source":"CChO-Dev","lineNo":96,"rxnClass":"Carbonyl","rxnName":"Anhydride + amine: phthalic anhydride + aniline (IChO)","rxnSmiles":"O=C1OC(=O)c2ccccc12.Nc1ccccc1>>O=C(O)c1ccccc1C(=O)Nc1ccccc1"}
+{"source":"CChO-Dev","lineNo":97,"rxnClass":"Carbonyl","rxnName":"Grignard carboxylation: PhMgBr + CO2 (CChO)","rxnSmiles":"Br[Mg]c1ccccc1.O=C=O>>O=C([O-])c1ccccc1.[Mg+2].[Br-]"}
+{"source":"CChO-Dev","lineNo":98,"rxnClass":"Carbonyl","rxnName":"Michaelis-Arbuzov: triethyl phosphite + benzyl bromide (IChO)","rxnSmiles":"CCOP(OCC)OCC.BrCc1ccccc1>>CCOP(=O)(Cc1ccccc1)OCC.CCBr"}
+{"source":"IChO-Heldout","lineNo":99,"rxnClass":"Carbonyl","rxnName":"Wittig olefination: 4-methoxybenzaldehyde + Ph3P=CH2 (IChO)","rxnSmiles":"COc1ccc(C=O)cc1.[CH2-][P+](c1ccccc1)(c1ccccc1)c1ccccc1>>C=Cc1ccc(OC)cc1"}
+{"source":"IChO-Heldout","lineNo":100,"rxnClass":"Carbonyl","rxnName":"Aldol condensation: furfural + acetone (OH-) (IChO)","rxnSmiles":"O=Cc1ccco1.CC(=O)C.[OH-]>>CC(=O)C=Cc1ccco1.O"}
+{"source":"IChO-Heldout","lineNo":101,"rxnClass":"Carbonyl","rxnName":"Fischer esterification: propionic acid + ethanol (H+) (IChO)","rxnSmiles":"CCC(=O)O.CCO.[H+]>>CCOC(=O)CC.O"}
+{"source":"IChO-Heldout","lineNo":102,"rxnClass":"Carbonyl","rxnName":"Ester saponification: methyl acetate + OH- (CChO)","rxnSmiles":"COC(C)=O.[OH-]>>CC(=O)[O-].CO"}
+{"source":"IChO-Heldout","lineNo":103,"rxnClass":"Carbonyl","rxnName":"Acyl chloride + phenol: benzoyl chloride + phenol (IChO)","rxnSmiles":"O=C(Cl)c1ccccc1.Oc1ccccc1>>O=C(Oc1ccccc1)c1ccccc1.Cl"}
+{"source":"IChO-Heldout","lineNo":104,"rxnClass":"Carbonyl","rxnName":"Anhydride + alcohol: acetic anhydride + ethanol (CChO)","rxnSmiles":"CC(=O)OC(C)=O.CCO>>CCOC(C)=O.CC(=O)O"}
+{"source":"IChO-Heldout","lineNo":105,"rxnClass":"Carbonyl","rxnName":"Oxime formation: benzaldehyde + hydroxylamine (IChO)","rxnSmiles":"O=Cc1ccccc1.NO>>ON=Cc1ccccc1.O"}
+{"source":"IChO-Heldout","lineNo":106,"rxnClass":"Carbonyl","rxnName":"Michael addition: dimethyl malonate + acrylonitrile (MeO-) (IChO)","rxnSmiles":"COC(=O)CC(=O)OC.C=CC#N.C[O-]>>COC(=O)C(CCC#N)C(=O)OC"}
+{"source":"CChO-Dev","lineNo":107,"rxnClass":"Substitution","rxnName":"SN2: benzyl bromide + thiophenolate (CChO)","rxnSmiles":"BrCc1ccccc1.[S-]c1ccccc1>>c1ccc(CSc2ccccc2)cc1.[Br-]"}
+{"source":"CChO-Dev","lineNo":108,"rxnClass":"Substitution","rxnName":"SN2: 1-bromopropane + acetylide (CChO)","rxnSmiles":"CCCBr.C#[C-]>>CCCC#C.[Br-]"}
+{"source":"CChO-Dev","lineNo":109,"rxnClass":"Substitution","rxnName":"SN2: iodomethane + diethylamine (CChO)","rxnSmiles":"CI.CCNCC>>CCN(C)CC.I"}
+{"source":"CChO-Dev","lineNo":110,"rxnClass":"Substitution","rxnName":"SN2: ethyl tosylate + CN- (IChO)","rxnSmiles":"CCOS(=O)(=O)c1ccc(C)cc1.[C-]#N>>CCC#N.Cc1ccc(S(=O)(=O)[O-])cc1"}
+{"source":"CChO-Dev","lineNo":111,"rxnClass":"Substitution","rxnName":"Williamson ether: ethoxide + 1-bromobutane (CChO)","rxnSmiles":"CC[O-].CCCCBr>>CCCCOCC.[Br-]"}
+{"source":"CChO-Dev","lineNo":112,"rxnClass":"Substitution","rxnName":"Alcohol chlorination: benzyl alcohol + SOCl2 (CChO)","rxnSmiles":"OCc1ccccc1.O=S(Cl)Cl>>ClCc1ccccc1.O=S=O.Cl"}
+{"source":"CChO-Dev","lineNo":113,"rxnClass":"Substitution","rxnName":"SNAr: 2-chloropyridine + piperidine (IChO)","rxnSmiles":"Clc1ccccn1.C1CCNCC1>>c1ccn(C2CCCCC2)cc1.Cl"}
+{"source":"CChO-Dev","lineNo":114,"rxnClass":"Substitution","rxnName":"SNAr: 1-fluoro-2-nitrobenzene + methoxide (IChO)","rxnSmiles":"Fc1ccccc1[N+](=O)[O-].C[O-]>>COc1ccccc1[N+](=O)[O-].[F-]"}
+{"source":"CChO-Dev","lineNo":115,"rxnClass":"Substitution","rxnName":"SNAr: 4-chlorobenzonitrile + thiophenolate (IChO)","rxnSmiles":"N#Cc1ccc(Cl)cc1.[S-]c1ccccc1>>N#Cc1ccc(Sc2ccccc2)cc1.[Cl-]"}
+{"source":"CChO-Dev","lineNo":116,"rxnClass":"Substitution","rxnName":"Epoxide opening (base): ethylene oxide + PhS- (CChO)","rxnSmiles":"C1CO1.[S-]c1ccccc1>>[O-]CCSc1ccccc1"}
+{"source":"CChO-Dev","lineNo":117,"rxnClass":"Substitution","rxnName":"Epoxide opening (acid): propylene oxide + HBr (CChO)","rxnSmiles":"CC1CO1.Br>>CC(Br)CO"}
+{"source":"CChO-Dev","lineNo":118,"rxnClass":"Elimination","rxnName":"E2 Zaitsev: 2-bromobutane + ethoxide (CChO)","rxnSmiles":"CCC(C)Br.CC[O-]>>CC=CC.CCO.[Br-]"}
+{"source":"CChO-Dev","lineNo":119,"rxnClass":"Elimination","rxnName":"E2 Hofmann: 2-bromobutane + tert-butoxide (IChO)","rxnSmiles":"CCC(C)Br.CC(C)(C)[O-]>>C=CCC.CC(C)(C)O.[Br-]"}
+{"source":"CChO-Dev","lineNo":120,"rxnClass":"Elimination","rxnName":"E2: bromocyclohexane + tert-butoxide (CChO)","rxnSmiles":"BrC1CCCCC1.CC(C)(C)[O-]>>C1=CCCCC1.CC(C)(C)O.[Br-]"}
+{"source":"CChO-Dev","lineNo":121,"rxnClass":"Elimination","rxnName":"Alcohol dehydration: cyclohexanol + H+ (CChO)","rxnSmiles":"OC1CCCCC1.[H+]>>C1=CCCCC1.O"}
+{"source":"CChO-Dev","lineNo":122,"rxnClass":"Addition","rxnName":"Alkene HBr addition: styrene + HBr (CChO)","rxnSmiles":"C=Cc1ccccc1.Br>>CC(Br)c1ccccc1"}
+{"source":"CChO-Dev","lineNo":123,"rxnClass":"Addition","rxnName":"Alkene Cl2 addition: propene + Cl2 (CChO)","rxnSmiles":"CC=C.ClCl>>CC(Cl)CCl"}
+{"source":"CChO-Dev","lineNo":124,"rxnClass":"Addition","rxnName":"Alkene Br2/H2O halohydrin: propene + Br2 + H2O (CChO)","rxnSmiles":"CC=C.BrBr.O>>CC(O)CBr.Br"}
+{"source":"CChO-Dev","lineNo":125,"rxnClass":"Addition","rxnName":"Alkene hydration: cyclohexene + H2O (H+) (CChO)","rxnSmiles":"C1=CCCCC1.O.[H+]>>OC1CCCCC1"}
+{"source":"CChO-Dev","lineNo":126,"rxnClass":"Addition","rxnName":"Alkyne HBr addition: phenylacetylene + HBr (CChO)","rxnSmiles":"C#Cc1ccccc1.Br>>C=C(Br)c1ccccc1"}
+{"source":"IChO-Heldout","lineNo":127,"rxnClass":"Substitution","rxnName":"SN2: benzyl chloride + CN- (CChO)","rxnSmiles":"ClCc1ccccc1.[C-]#N>>N#CCc1ccccc1.[Cl-]"}
+{"source":"IChO-Heldout","lineNo":128,"rxnClass":"Substitution","rxnName":"SN2: 1-iodopropane + N3- (IChO)","rxnSmiles":"CCCI.[N-]=[N+]=[N-]>>CCCN=[N+]=[N-].[I-]"}
+{"source":"IChO-Heldout","lineNo":129,"rxnClass":"Substitution","rxnName":"SNAr: 2,4-dinitrofluorobenzene + methylamine (Sanger, IChO)","rxnSmiles":"Fc1ccc([N+](=O)[O-])cc1[N+](=O)[O-].CN>>CNc1ccc([N+](=O)[O-])cc1[N+](=O)[O-].F"}
+{"source":"IChO-Heldout","lineNo":130,"rxnClass":"Substitution","rxnName":"Epoxide opening (base): styrene oxide + MeO- (IChO)","rxnSmiles":"c1ccc(C2CO2)cc1.C[O-]>>COC[C@H]([O-])c1ccccc1"}
+{"source":"IChO-Heldout","lineNo":131,"rxnClass":"Addition","rxnName":"Alkene epoxidation: 1-methylcyclohexene + mCPBA (IChO)","rxnSmiles":"CC1=CCCCC1.O=C(OO)c1cccc(Cl)c1>>CC12CCCCC1O2.O=C(O)c1cccc(Cl)c1"}
+{"source":"IChO-Heldout","lineNo":132,"rxnClass":"Addition","rxnName":"Alkene bromination: styrene + Br2 (CChO)","rxnSmiles":"C=Cc1ccccc1.BrBr>>BrCC(Br)c1ccccc1"}
+{"source":"CChO-Dev","lineNo":133,"rxnClass":"Aromatic","rxnName":"SEAr chlorination: benzene + Cl2 (FeCl3) (CChO)","rxnSmiles":"c1ccccc1.ClCl.Cl[Fe](Cl)Cl>>Clc1ccccc1.Cl"}
+{"source":"CChO-Dev","lineNo":134,"rxnClass":"Aromatic","rxnName":"SEAr nitration: benzene + HNO3 (H2SO4) (CChO)","rxnSmiles":"c1ccccc1.O=[N+]([O-])O.O=S(=O)(O)O>>O=[N+]([O-])c1ccccc1.O"}
+{"source":"CChO-Dev","lineNo":135,"rxnClass":"Aromatic","rxnName":"SEAr nitration: anisole + HNO3 (H2SO4) (CChO)","rxnSmiles":"COc1ccccc1.O=[N+]([O-])O.O=S(=O)(O)O>>COc1ccc([N+](=O)[O-])cc1.O"}
+{"source":"CChO-Dev","lineNo":136,"rxnClass":"Aromatic","rxnName":"SEAr nitration: chlorobenzene + HNO3 (H2SO4) (CChO)","rxnSmiles":"Clc1ccccc1.O=[N+]([O-])O.O=S(=O)(O)O>>O=[N+]([O-])c1ccc(Cl)cc1.O"}
+{"source":"CChO-Dev","lineNo":137,"rxnClass":"Aromatic","rxnName":"SEAr nitration: nitrobenzene + HNO3 (H2SO4) (meta, CChO)","rxnSmiles":"O=[N+]([O-])c1ccccc1.O=[N+]([O-])O.O=S(=O)(O)O>>O=[N+]([O-])c1cccc([N+](=O)[O-])c1.O"}
+{"source":"CChO-Dev","lineNo":138,"rxnClass":"Aromatic","rxnName":"SEAr bromination: anisole + Br2 (FeBr3) (CChO)","rxnSmiles":"COc1ccccc1.BrBr.Br[Fe](Br)Br>>COc1ccc(Br)cc1.Br"}
+{"source":"CChO-Dev","lineNo":139,"rxnClass":"Aromatic","rxnName":"SEAr bromination: thiophene + Br2 (CChO)","rxnSmiles":"c1ccsc1.BrBr>>Brc1cccs1.Br"}
+{"source":"CChO-Dev","lineNo":140,"rxnClass":"Aromatic","rxnName":"SEAr sulfonation: benzene + H2SO4 (SO3) (CChO)","rxnSmiles":"c1ccccc1.O=S(=O)=O>>O=S(=O)(O)c1ccccc1"}
+{"source":"CChO-Dev","lineNo":141,"rxnClass":"Aromatic","rxnName":"Friedel-Crafts acylation: benzene + acetyl chloride (AlCl3) (CChO)","rxnSmiles":"c1ccccc1.CC(=O)Cl.Cl[Al](Cl)Cl>>CC(=O)c1ccccc1.Cl"}
+{"source":"CChO-Dev","lineNo":142,"rxnClass":"Aromatic","rxnName":"Friedel-Crafts acylation: benzene + benzoyl chloride (AlCl3) (CChO)","rxnSmiles":"c1ccccc1.O=C(Cl)c1ccccc1.Cl[Al](Cl)Cl>>O=C(c1ccccc1)c1ccccc1.Cl"}
+{"source":"CChO-Dev","lineNo":143,"rxnClass":"Aromatic","rxnName":"Friedel-Crafts alkylation: benzene + tert-butyl chloride (AlCl3) (CChO)","rxnSmiles":"c1ccccc1.CC(C)(C)Cl.Cl[Al](Cl)Cl>>CC(C)(C)c1ccccc1.Cl"}
+{"source":"CChO-Dev","lineNo":144,"rxnClass":"Heterocycle","rxnName":"Pyrazole synthesis: acetylacetone + hydrazine (IChO)","rxnSmiles":"CC(=O)CC(C)=O.NN>>Cc1cc(C)[nH]n1.O"}
+{"source":"CChO-Dev","lineNo":145,"rxnClass":"Heterocycle","rxnName":"Isoxazole synthesis: acetylacetone + hydroxylamine (IChO)","rxnSmiles":"CC(=O)CC(C)=O.NO>>Cc1cc(C)on1.O"}
+{"source":"CChO-Dev","lineNo":146,"rxnClass":"Heterocycle","rxnName":"Quinoxaline synthesis: o-phenylenediamine + glyoxal (IChO)","rxnSmiles":"Nc1ccccc1N.O=CC=O>>c1ccc2nccnc2c1.O"}
+{"source":"IChO-Heldout","lineNo":147,"rxnClass":"Aromatic","rxnName":"SEAr bromination: toluene + Br2 (FeBr3) (IChO)","rxnSmiles":"Cc1ccccc1.BrBr.Br[Fe](Br)Br>>Cc1ccc(Br)cc1.Br"}
+{"source":"IChO-Heldout","lineNo":148,"rxnClass":"Aromatic","rxnName":"SEAr chlorination: anisole + Cl2 (FeCl3) (IChO)","rxnSmiles":"COc1ccccc1.ClCl.Cl[Fe](Cl)Cl>>COc1ccc(Cl)cc1.Cl"}
+{"source":"IChO-Heldout","lineNo":149,"rxnClass":"Aromatic","rxnName":"Friedel-Crafts acylation: chlorobenzene + acetyl chloride (AlCl3) (IChO)","rxnSmiles":"Clc1ccccc1.CC(=O)Cl.Cl[Al](Cl)Cl>>CC(=O)c1ccc(Cl)cc1.Cl"}
+{"source":"IChO-Heldout","lineNo":150,"rxnClass":"Heterocycle","rxnName":"Benzimidazole synthesis: o-phenylenediamine + formic acid (IChO)","rxnSmiles":"Nc1ccccc1N.O=CO>>c1ccc2[nH]cnc2c1.O"}
+{"source":"CChO-Dev","lineNo":151,"rxnClass":"Redox_Organic","rxnName":"Catalytic hydrogenation: cyclohexene + H2 (Pd) (CChO)","rxnSmiles":"C1=CCCCC1.[H][H].[Pd]>>C1CCCCC1"}
+{"source":"CChO-Dev","lineNo":152,"rxnClass":"Redox_Organic","rxnName":"Catalytic hydrogenation: 4-nitrotoluene + H2 (Pd) (CChO)","rxnSmiles":"Cc1ccc([N+](=O)[O-])cc1.[H][H].[Pd]>>Cc1ccc(N)cc1.O"}
+{"source":"CChO-Dev","lineNo":153,"rxnClass":"Redox_Organic","rxnName":"Catalytic hydrogenation: diphenylacetylene + H2 (Pd) (IChO)","rxnSmiles":"c1ccc(C#Cc2ccccc2)cc1.[H][H].[Pd]>>c1ccc(CCc2ccccc2)cc1"}
+{"source":"CChO-Dev","lineNo":154,"rxnClass":"Redox_Organic","rxnName":"Catalytic hydrogenation: benzonitrile + H2 (Pd) (IChO)","rxnSmiles":"N#Cc1ccccc1.[H][H].[Pd]>>NCc1ccccc1"}
+{"source":"CChO-Dev","lineNo":155,"rxnClass":"Redox_Organic","rxnName":"NaBH4 chemoselective reduction: ethyl acetoacetate + BH4- (IChO)","rxnSmiles":"CCOC(=O)CC(C)=O.[BH4-]>>CCOC(=O)CC(C)O"}
+{"source":"CChO-Dev","lineNo":156,"rxnClass":"Redox_Organic","rxnName":"NaBH4 reduction: cyclohexanone + BH4- (CChO)","rxnSmiles":"O=C1CCCCC1.[BH4-]>>OC1CCCCC1"}
+{"source":"CChO-Dev","lineNo":157,"rxnClass":"Redox_Organic","rxnName":"Sulfide oxidation: thioanisole + H2O2 (CChO)","rxnSmiles":"CSc1ccccc1.OO>>C[S+]([O-])c1ccccc1.O"}
+{"source":"CChO-Dev","lineNo":158,"rxnClass":"Redox_Organic","rxnName":"Thiol oxidation to disulfide: thiophenol + I2 (IChO)","rxnSmiles":"Sc1ccccc1.Sc1ccccc1.II>>c1ccc(SSc2ccccc2)cc1.I"}
+{"source":"CChO-Dev","lineNo":159,"rxnClass":"Redox_Organic","rxnName":"Baeyer-Villiger: 4-methoxyacetophenone + mCPBA (IChO)","rxnSmiles":"COc1ccc(C(C)=O)cc1.O=C(OO)c1cccc(Cl)c1>>COc1ccc(OC(C)=O)cc1.O=C(O)c1cccc(Cl)c1"}
+{"source":"CChO-Dev","lineNo":160,"rxnClass":"CrossCoupling","rxnName":"Suzuki coupling: 4-bromotoluene + phenylboronic acid (Pd, base) (CChO)","rxnSmiles":"Cc1ccc(Br)cc1.OB(O)c1ccccc1.[Pd].O=C([O-])[O-]>>Cc1ccc(-c2ccccc2)cc1"}
+{"source":"CChO-Dev","lineNo":161,"rxnClass":"CrossCoupling","rxnName":"Suzuki coupling: 2-bromopyridine + phenylboronic acid (Pd, base) (IChO)","rxnSmiles":"Brc1ccccn1.OB(O)c1ccccc1.[Pd].O=C([O-])[O-]>>c1ccc(-c2ccccn2)cc1"}
+{"source":"CChO-Dev","lineNo":162,"rxnClass":"CrossCoupling","rxnName":"Heck coupling: iodobenzene + methyl acrylate (Pd, base) (IChO)","rxnSmiles":"Ic1ccccc1.COC(=O)C=C.[Pd].CCN(CC)CC>>COC(=O)C=Cc1ccccc1"}
+{"source":"CChO-Dev","lineNo":163,"rxnClass":"CrossCoupling","rxnName":"Sonogashira coupling: iodobenzene + phenylacetylene (Pd, Cu, base) (IChO)","rxnSmiles":"Ic1ccccc1.C#Cc1ccccc1.[Pd].[Cu]I.CCN(CC)CC>>c1ccc(C#Cc2ccccc2)cc1"}
+{"source":"CChO-Dev","lineNo":164,"rxnClass":"CrossCoupling","rxnName":"Buchwald-Hartwig: 4-bromotoluene + aniline (Pd, t-BuO-) (IChO)","rxnSmiles":"Cc1ccc(Br)cc1.Nc1ccccc1.[Pd].CC(C)(C)[O-]>>Cc1ccc(Nc2ccccc2)cc1"}
+{"source":"IChO-Heldout","lineNo":165,"rxnClass":"Redox_Organic","rxnName":"Catalytic hydrogenation: 1-octene + H2 (Pd) (CChO)","rxnSmiles":"C=CCCCCCC.[H][H].[Pd]>>CCCCCCCC"}
+{"source":"IChO-Heldout","lineNo":166,"rxnClass":"Redox_Organic","rxnName":"Catalytic nitro reduction: 4-chloronitrobenzene + H2 (Pd) (IChO)","rxnSmiles":"O=[N+]([O-])c1ccc(Cl)cc1.[H][H].[Pd]>>Nc1ccc(Cl)cc1.O"}
+{"source":"IChO-Heldout","lineNo":167,"rxnClass":"CrossCoupling","rxnName":"Suzuki coupling: iodobenzene + 4-methoxyphenylboronic acid (Pd, base) (IChO)","rxnSmiles":"Ic1ccccc1.COc1ccc(B(O)O)cc1.[Pd].O=C([O-])[O-]>>COc1ccc(-c2ccccc2)cc1"}
+{"source":"IChO-Heldout","lineNo":168,"rxnClass":"CrossCoupling","rxnName":"Heck coupling: bromobenzene + styrene (Pd, base) (IChO)","rxnSmiles":"Brc1ccccc1.C=Cc1ccccc1.[Pd].CCN(CC)CC>>c1ccc(C=Cc2ccccc2)cc1"}
+{"source":"CChO-Dev","lineNo":169,"rxnClass":"Inorganic_Redox","rxnName":"Halogen disproportionation: Br2 + OH- -> Br- + BrO- + H2O (CChO)","rxnSmiles":"BrBr.[OH-]>>[Br-].[O-]Br.O"}
+{"source":"CChO-Dev","lineNo":170,"rxnClass":"Inorganic_Redox","rxnName":"Halogen displacement: Cl2 + Br- -> Cl- + Br2 (CChO)","rxnSmiles":"ClCl.[Br-]>>[Cl-].BrBr"}
+{"source":"CChO-Dev","lineNo":171,"rxnClass":"Inorganic_Redox","rxnName":"Halogen displacement: Cl2 + I- -> Cl- + I2 (CChO)","rxnSmiles":"ClCl.[I-]>>[Cl-].II"}
+{"source":"CChO-Dev","lineNo":172,"rxnClass":"Inorganic_Redox","rxnName":"Halogen displacement: Br2 + I- -> Br- + I2 (CChO)","rxnSmiles":"BrBr.[I-]>>[Br-].II"}
+{"source":"CChO-Dev","lineNo":173,"rxnClass":"Inorganic_Redox","rxnName":"Iodometry comproportionation: IO3- + I- + H+ -> I2 + H2O (CChO)","rxnSmiles":"O=I(=O)[O-].[I-].[H+]>>II.O"}
+{"source":"CChO-Dev","lineNo":174,"rxnClass":"Inorganic_Redox","rxnName":"Bromate comproportionation: BrO3- + Br- + H+ -> Br2 + H2O (CChO)","rxnSmiles":"O=Br(=O)[O-].[Br-].[H+]>>BrBr.O"}
+{"source":"CChO-Dev","lineNo":175,"rxnClass":"Inorganic_Redox","rxnName":"Hypochlorite + iodide: ClO- + I- + H+ -> Cl- + I2 + H2O (CChO)","rxnSmiles":"[O-]Cl.[I-].[H+]>>[Cl-].II.O"}
+{"source":"CChO-Dev","lineNo":176,"rxnClass":"Inorganic_Redox","rxnName":"Permanganate + oxalate: MnO4- + C2O4^2- + H+ -> Mn2+ + CO2 + H2O (CChO)","rxnSmiles":"O=[Mn](=O)(=O)[O-].O=C([O-])C(=O)[O-].[H+]>>[Mn+2].O=C=O.O"}
+{"source":"CChO-Dev","lineNo":177,"rxnClass":"Inorganic_Redox","rxnName":"Permanganate + H2O2: MnO4- + H2O2 + H+ -> Mn2+ + O2 + H2O (CChO)","rxnSmiles":"O=[Mn](=O)(=O)[O-].OO.[H+]>>[Mn+2].O=O.O"}
+{"source":"CChO-Dev","lineNo":178,"rxnClass":"Inorganic_Redox","rxnName":"Permanganate + iodide: MnO4- + I- + H+ -> Mn2+ + I2 + H2O (CChO)","rxnSmiles":"O=[Mn](=O)(=O)[O-].[I-].[H+]>>[Mn+2].II.O"}
+{"source":"CChO-Dev","lineNo":179,"rxnClass":"Inorganic_Redox","rxnName":"Permanganate + sulfite: MnO4- + SO3^2- + H+ -> Mn2+ + SO4^2- + H2O (CChO)","rxnSmiles":"O=[Mn](=O)(=O)[O-].O=S([O-])[O-].[H+]>>[Mn+2].O=S(=O)([O-])[O-].O"}
+{"source":"CChO-Dev","lineNo":180,"rxnClass":"Inorganic_Redox","rxnName":"Dichromate + iodide: Cr2O7^2- + I- + H+ -> Cr3+ + I2 + H2O (CChO)","rxnSmiles":"O=[Cr](=O)([O-])O[Cr](=O)(=O)[O-].[I-].[H+]>>[Cr+3].II.O"}
+{"source":"CChO-Dev","lineNo":181,"rxnClass":"Inorganic_Redox","rxnName":"Dichromate + sulfite: Cr2O7^2- + SO3^2- + H+ -> Cr3+ + SO4^2- + H2O (CChO)","rxnSmiles":"O=[Cr](=O)([O-])O[Cr](=O)(=O)[O-].O=S([O-])[O-].[H+]>>[Cr+3].O=S(=O)([O-])[O-].O"}
+{"source":"CChO-Dev","lineNo":182,"rxnClass":"Inorganic_Redox","rxnName":"Ferric + iodide: Fe3+ + I- -> Fe2+ + I2 (CChO)","rxnSmiles":"[Fe+3].[I-]>>[Fe+2].II"}
+{"source":"CChO-Dev","lineNo":183,"rxnClass":"Inorganic_Redox","rxnName":"Hydrogen peroxide + iodide: H2O2 + I- + H+ -> I2 + H2O (CChO)","rxnSmiles":"OO.[I-].[H+]>>II.O"}
+{"source":"CChO-Dev","lineNo":184,"rxnClass":"Inorganic_Redox","rxnName":"Iodine + sulfite: I2 + SO3^2- + H2O -> I- + SO4^2- + H+ (CChO)","rxnSmiles":"II.O=S([O-])[O-].O>>[I-].O=S(=O)([O-])[O-].[H+]"}
+{"source":"CChO-Dev","lineNo":185,"rxnClass":"Inorganic_AcidBase","rxnName":"Metal + acid: Zn + H+ -> Zn2+ + H2 (CChO)","rxnSmiles":"[Zn].[H+]>>[Zn+2].[H][H]"}
+{"source":"CChO-Dev","lineNo":186,"rxnClass":"Inorganic_AcidBase","rxnName":"Metal + acid: Fe + H+ -> Fe2+ + H2 (CChO)","rxnSmiles":"[Fe].[H+]>>[Fe+2].[H][H]"}
+{"source":"CChO-Dev","lineNo":187,"rxnClass":"Inorganic_AcidBase","rxnName":"Amphoteric metal: Zn + OH- + H2O -> [Zn(OH)4]2- + H2 (CChO)","rxnSmiles":"[Zn].[OH-].O>>O[Zn-2](O)(O)O.[H][H]"}
+{"source":"CChO-Dev","lineNo":188,"rxnClass":"Inorganic_AcidBase","rxnName":"Carbonate + acid: CO3^2- + H+ -> CO2 + H2O (CChO)","rxnSmiles":"O=C([O-])[O-].[H+]>>O=C=O.O"}
+{"source":"CChO-Dev","lineNo":189,"rxnClass":"Inorganic_AcidBase","rxnName":"Bicarbonate + acid: HCO3- + H+ -> CO2 + H2O (CChO)","rxnSmiles":"O=C(O)[O-].[H+]>>O=C=O.O"}
+{"source":"CChO-Dev","lineNo":190,"rxnClass":"Inorganic_AcidBase","rxnName":"Sulfite + acid: SO3^2- + H+ -> SO2 + H2O (CChO)","rxnSmiles":"O=S([O-])[O-].[H+]>>O=S=O.O"}
+{"source":"CChO-Dev","lineNo":191,"rxnClass":"Inorganic_AcidBase","rxnName":"Sulfide + acid: S2- + H+ -> H2S (CChO)","rxnSmiles":"[S-2].[H+]>>S"}
+{"source":"CChO-Dev","lineNo":192,"rxnClass":"Inorganic_AcidBase","rxnName":"Ammonium + base: NH4+ + OH- -> NH3 + H2O (CChO)","rxnSmiles":"[NH4+].[OH-]>>N.O"}
+{"source":"CChO-Dev","lineNo":193,"rxnClass":"Inorganic_AcidBase","rxnName":"Acidic oxide + base: CO2 + OH- -> CO3^2- + H2O (CChO)","rxnSmiles":"O=C=O.[OH-]>>O=C([O-])[O-].O"}
+{"source":"CChO-Dev","lineNo":194,"rxnClass":"Inorganic_AcidBase","rxnName":"Acidic oxide + base: SO2 + OH- -> SO3^2- + H2O (CChO)","rxnSmiles":"O=S=O.[OH-]>>O=S([O-])[O-].O"}
+{"source":"CChO-Dev","lineNo":195,"rxnClass":"Inorganic_Hydrolysis","rxnName":"Hydride hydrolysis: NaH + H2O -> Na+ + OH- + H2 (CChO)","rxnSmiles":"[Na+].[H-].O>>[Na+].[OH-].[H][H]"}
+{"source":"CChO-Dev","lineNo":196,"rxnClass":"Inorganic_Hydrolysis","rxnName":"Phosphorus trichloride hydrolysis: PCl3 + H2O -> H3PO3 + HCl (CChO)","rxnSmiles":"ClP(Cl)Cl.O>>O=P(O)O.Cl"}
+{"source":"CChO-Dev","lineNo":197,"rxnClass":"Inorganic_Hydrolysis","rxnName":"Thionyl chloride hydrolysis: SOCl2 + H2O -> SO2 + HCl (CChO)","rxnSmiles":"O=S(Cl)Cl.O>>O=S=O.Cl"}
+{"source":"IChO-Heldout","lineNo":198,"rxnClass":"Inorganic_Redox","rxnName":"Thiosulfate + bromine: Br2 + S2O3^2- -> Br- + S4O6^2- (IChO)","rxnSmiles":"BrBr.O=S(=O)([O-])[S-]>>[Br-].O=S(=O)([O-])SSS(=O)(=O)[O-]"}
+{"source":"IChO-Heldout","lineNo":199,"rxnClass":"Inorganic_Precipitation","rxnName":"Precipitation: Ba2+ + SO4^2- -> BaSO4 (CChO)","rxnSmiles":"[Ba+2].O=S(=O)([O-])[O-]>>O=S(=O)([O-])[O-].[Ba+2]"}
+{"source":"IChO-Heldout","lineNo":200,"rxnClass":"Inorganic_AcidBase","rxnName":"Acid-base neutralization: acetic acid + OH- (CChO)","rxnSmiles":"CC(=O)O.[OH-]>>CC(=O)[O-].O"}

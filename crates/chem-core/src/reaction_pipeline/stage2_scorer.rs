@@ -742,18 +742,42 @@ pub fn is_organic_carbon_graph_core(g: &ChemGraph) -> bool {
 }
 
 pub fn classify_simple_role_core(g: &ChemGraph) -> &'static str {
-    let formula = compute_summary(g).formula;
-    if matches!(
-        formula.as_str(),
-        "CHCl3" | "CH2Cl2" | "CCl4" | "C4H8O" | "C4H10O" | "C7H8" | "C6H14"
-    ) {
-        let has_active_polar = g.atoms.iter().any(|a| {
-            a.formal_charge != 0 || (matches!(a.atomic_num, 7 | 8) && a.implicit_h > 0)
+    let az: HashMap<u32, u8> = g.atoms.iter().map(|a| (a.id, a.atomic_num)).collect();
+    let has_active_polar = g.atoms.iter().any(|a| {
+        a.formal_charge != 0
+            || a.radical_electrons > 0
+            || (matches!(a.atomic_num, 7 | 8 | 16) && a.implicit_h > 0)
+            || !matches!(a.atomic_num, 1 | 6 | 8 | 9 | 17 | 35 | 53)
+    });
+    let heavy_cnt = g.atoms.iter().filter(|a| a.atomic_num > 1).count();
+    let has_any_hal = g.atoms.iter().any(|a| matches!(a.atomic_num, 17 | 35 | 53));
+    let has_unhindered_mono_hal = has_any_hal
+        && g.atoms.iter().any(|a| {
+            a.atomic_num == 6
+                && g.bonds
+                    .iter()
+                    .filter(|b| {
+                        b.order == 1
+                            && ((b.from == a.id
+                                && az.get(&b.to).copied().map(|z| matches!(z, 17 | 35 | 53)).unwrap_or(false))
+                                || (b.to == a.id
+                                    && az.get(&b.from).copied().map(|z| matches!(z, 17 | 35 | 53)).unwrap_or(false)))
+                    })
+                    .count()
+                    == 1
         });
-        let has_dbl = g.bonds.iter().any(|b| b.order >= 2 && formula != "C7H8");
-        if !has_active_polar && !has_dbl {
-            return "inert_solvent";
-        }
+    let has_3ring = g.bonds.iter().any(|b| {
+        g.atoms.iter().any(|w| {
+            w.id != b.from
+                && w.id != b.to
+                && g.bonds.iter().any(|e| (e.from == b.from && e.to == w.id) || (e.to == b.from && e.from == w.id))
+                && g.bonds.iter().any(|e| (e.from == b.to && e.to == w.id) || (e.to == b.to && e.from == w.id))
+        })
+    });
+    let has_non_arom_dbl = g.bonds.iter().any(|b| b.order >= 2)
+        && !crate::graph_rxn::helpers::aromatic_atom_id_set(g).len().ge(&6);
+    if !has_active_polar && !has_non_arom_dbl && !has_unhindered_mono_hal && !has_3ring && heavy_cnt >= 3 && heavy_cnt <= 10 {
+        return "inert_solvent";
     }
     if g.atoms.iter().any(|a| {
         a.formal_charge < 0 || matches!(a.atomic_num, 3 | 5 | 11 | 13 | 19)
@@ -768,7 +792,6 @@ pub fn classify_simple_role_core(g: &ChemGraph) -> &'static str {
     }
     let has_so_cl = g.atoms.iter().any(|a| matches!(a.atomic_num, 15 | 16))
         && g.atoms.iter().any(|a| matches!(a.atomic_num, 17 | 35));
-    let az: HashMap<u32, u8> = g.atoms.iter().map(|a| (a.id, a.atomic_num)).collect();
     let exo_co_cnt = g
         .bonds
         .iter()

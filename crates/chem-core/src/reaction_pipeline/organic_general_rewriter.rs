@@ -166,7 +166,12 @@ pub(crate) fn deduce_organic_general_rules_core<'a>(
         fs.iter().find_map(|f| by_formula.get(*f).copied())
     };
     let h2o = get(&["H2O"]);
-    let h2so4 = get(&["H2O4S"]);
+    let h2so4 = get(&["H2O4S"]).or_else(|| {
+        nodes.iter().find(|n| {
+            (n.graph.atoms.len() == 1 && n.graph.atoms[0].atomic_num == 1 && n.graph.atoms[0].formal_charge == 1)
+                || (n.graph.atoms.len() == 1 && n.graph.atoms[0].atomic_num == 8 && n.graph.atoms[0].formal_charge == 1 && n.graph.atoms[0].implicit_h >= 3)
+        })
+    });
     let hno3 = get(&["HNO3"]);
     let naoh = get(&["HNaO"]);
     let koh = get(&["HKO"]);

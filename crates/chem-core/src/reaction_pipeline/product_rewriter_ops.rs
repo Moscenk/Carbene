@@ -407,8 +407,25 @@ pub fn build_diels_alder_products(diene_g: &ChemGraph, dp_g: &ChemGraph, diene_t
     let dp_z: HashMap<u32, u8> = dp.atoms.iter().map(|a| (a.id, a.atomic_num)).collect();
     let dp_arom = aromatic_id_set_pub(&dp);
     let dp_bi = dp.bonds.iter().position(|b| b.order == 2 && dp_z.get(&b.from) == Some(&6) && dp_z.get(&b.to) == Some(&6) && !dp_arom.contains(&b.from) && !dp_arom.contains(&b.to))?;
-    let c5_orig = dp.bonds[dp_bi].from;
-    let c6_orig = dp.bonds[dp_bi].to;
+    let dp_adj = build_adj(&dp);
+    let edg_score = |g: &ChemGraph, adj_m: &HashMap<u32, Vec<(u32, u8)>>, cid: u32, ex1: u32, ex2: u32| -> f64 {
+        let mut s = 0.0_f64;
+        for &(nb, ord) in adj_m.get(&cid).map(|v| v.as_slice()).unwrap_or(&[]) {
+            if nb == ex1 || nb == ex2 || ord != 1 { continue; }
+            let Some(na) = g.atoms.iter().find(|a| a.id == nb) else { continue };
+            let n_nbs = adj_m.get(&nb).map(|v| v.as_slice()).unwrap_or(&[]);
+            if matches!(na.atomic_num, 7 | 8) && !n_nbs.iter().any(|&(o, _)| g.atoms.iter().any(|x| x.id == o && x.atomic_num == 8)) { s += 2.0; }
+            else if na.atomic_num == 6 && n_nbs.iter().any(|&(o, o2)| o2 >= 2 && g.atoms.iter().any(|x| x.id == o && matches!(x.atomic_num, 7 | 8))) { s -= 2.2; }
+            else if na.atomic_num == 7 && n_nbs.iter().filter(|&&(o, _)| g.atoms.iter().any(|x| x.id == o && x.atomic_num == 8)).count() >= 2 { s -= 2.8; }
+            else if na.atomic_num == 6 { s += 0.8; }
+        }
+        s
+    };
+    let diene_pol = (edg_score(&d, &d_adj, c2, c1, c3) - edg_score(&d, &d_adj, c3, c2, c4))
+        + 1.3 * (edg_score(&d, &d_adj, c4, c3, c3) - edg_score(&d, &d_adj, c1, c2, c2));
+    let (raw5, raw6) = (dp.bonds[dp_bi].from, dp.bonds[dp_bi].to);
+    let dp_pol = edg_score(&dp, &dp_adj, raw5, raw6, raw6) - edg_score(&dp, &dp_adj, raw6, raw5, raw5);
+    let (c5_orig, c6_orig) = if diene_pol * dp_pol < -0.1 { (raw6, raw5) } else { (raw5, raw6) };
 
     let set_bo = |g: &mut ChemGraph, u: u32, v: u32, ord: u8| {
         if let Some(b) = g.bonds.iter_mut().find(|x| (x.from == u && x.to == v) || (x.from == v && x.to == u)) { b.order = ord; }
@@ -1044,6 +1061,13 @@ pub fn build_inorganic_redox_products(
         return Some(vec![
             mk_prod(build_standard_small_graph("I2", "redox-i2")?, "单质碘".into(), 1, None, Some("卤素氧化碘离子析出单质碘".into()), None),
             mk_prod(build_full_ion_pair_graph(&format!("{m_sym}+"), an, "redox-mhal")?, format!("{prefix}{zh}"), 2, Some(true), Some("卤化盐".into()), None),
+        ]);
+    }
+    if matches!(ox_f.as_str(), "I2" | "Br2") && matches!(red_f.as_str(), "O3S2" | "S2O3") {
+        let (an, an_zh) = if ox_f == "I2" { ("I-", "碘离子") } else { ("Br-", "溴离子") };
+        return Some(vec![
+            mk_prod(build_standard_small_graph("S4O6^2-", "redox-s4o6-ion")?, "连四硫酸根".into(), 1, None, Some("硫代硫酸根氧化耦联产物".into()), None),
+            mk_prod(build_standard_small_graph(an, "redox-thal-ion")?, an_zh.into(), 2, Some(true), Some("卤素还原副产物".into()), None),
         ]);
     }
     if matches!(ox_f.as_str(), "I2" | "Br2") && matches!(red_f.as_str(), "Na2O3S2" | "K2O3S2") {

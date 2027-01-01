@@ -255,8 +255,120 @@ pub fn solve_positive_stoich_balance(
         }
     }
 
-    // Bounded backtracking search with pruning (fast for typical nr+np <= 6; caps nodes for safety).
-    let cap = max_coeff.clamp(2, 12) as i32;
+    // Exact rational RREF null-space solver (handles 1D redox/stoich systems with arbitrary coefficients, e.g. 14 H+ or 16 H+).
+    {
+        fn gcd_i64(mut a: i64, mut b: i64) -> i64 {
+            a = a.abs();
+            b = b.abs();
+            while b != 0 {
+                let t = a % b;
+                a = b;
+                b = t;
+            }
+            if a == 0 { 1 } else { a }
+        }
+        fn r_norm(n: i64, d: i64) -> (i64, i64) {
+            if n == 0 { return (0, 1); }
+            let sign = if d < 0 { -1 } else { 1 };
+            let g = gcd_i64(n, d);
+            (sign * (n / g), (d / g).abs())
+        }
+        fn r_sub(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
+            let num = a.0.checked_mul(b.1)?.checked_sub(b.0.checked_mul(a.1)?)?;
+            let den = a.1.checked_mul(b.1)?;
+            Some(r_norm(num, den))
+        }
+        fn r_mul(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
+            let num = a.0.checked_mul(b.0)?;
+            let den = a.1.checked_mul(b.1)?;
+            Some(r_norm(num, den))
+        }
+        fn r_div(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
+            if b.0 == 0 { return None; }
+            r_mul(a, (b.1, b.0))
+        }
+        let mut mat: Vec<Vec<(i64, i64)>> = rows
+            .iter()
+            .map(|r| r.iter().map(|&v| (v as i64, 1i64)).collect())
+            .collect();
+        let mut pivot_cols: Vec<usize> = Vec::new();
+        let mut r_idx = 0usize;
+        let mut overflowed = false;
+        for c_idx in 0..n_vars {
+            if r_idx >= n_rows { break; }
+            if let Some(p_rel) = (r_idx..n_rows).find(|&rr| mat[rr][c_idx].0 != 0) {
+                mat.swap(r_idx, p_rel);
+                let piv = mat[r_idx][c_idx];
+                for j in c_idx..n_vars {
+                    match r_div(mat[r_idx][j], piv) {
+                        Some(v) => mat[r_idx][j] = v,
+                        None => { overflowed = true; break; }
+                    }
+                }
+                if overflowed { break; }
+                for rr in 0..n_rows {
+                    if rr == r_idx || mat[rr][c_idx].0 == 0 { continue; }
+                    let factor = mat[rr][c_idx];
+                    for j in c_idx..n_vars {
+                        match r_mul(factor, mat[r_idx][j]).and_then(|prod| r_sub(mat[rr][j], prod)) {
+                            Some(v) => mat[rr][j] = v,
+                            None => { overflowed = true; break; }
+                        }
+                    }
+                    if overflowed { break; }
+                }
+                if overflowed { break; }
+                pivot_cols.push(c_idx);
+                r_idx += 1;
+            }
+        }
+        if !overflowed && pivot_cols.len() + 1 == n_vars {
+            let free_col = (0..n_vars).find(|c| !pivot_cols.contains(c));
+            if let Some(fc) = free_col {
+                let mut sol: Vec<(i64, i64)> = vec![(0, 1); n_vars];
+                sol[fc] = (1, 1);
+                for (row_i, &pc) in pivot_cols.iter().enumerate() {
+                    let v = mat[row_i][fc];
+                    sol[pc] = (-v.0, v.1);
+                }
+                let mut lcm_den = 1i64;
+                let mut lcm_ok = true;
+                for &(_, d) in &sol {
+                    let g = gcd_i64(lcm_den, d);
+                    match (lcm_den / g).checked_mul(d) {
+                        Some(v) => lcm_den = v,
+                        None => { lcm_ok = false; break; }
+                    }
+                }
+                if lcm_ok {
+                    let ints: Vec<i64> = sol.iter().map(|&(n, d)| n * (lcm_den / d)).collect();
+                    let all_pos = ints.iter().all(|&x| x > 0);
+                    let all_neg = ints.iter().all(|&x| x < 0);
+                    if all_pos || all_neg {
+                        let pos: Vec<i64> = ints.iter().map(|&x| x.abs()).collect();
+                        let g_all = pos.iter().copied().fold(0i64, gcd_i64);
+                        let reduced: Vec<i64> = pos.iter().map(|&x| x / g_all.max(1)).collect();
+                        let lim = (max_coeff as i64).max(64);
+                        if reduced.iter().all(|&x| x >= 1 && x <= lim) {
+                            let r_c: Vec<u32> = reduced[..nr].iter().map(|&x| x as u32).collect();
+                            let p_c: Vec<u32> = reduced[nr..].iter().map(|&x| x as u32).collect();
+                            let r_s = r_c.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(":");
+                            let p_s = p_c.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(":");
+                            return StoichBalanceResult {
+                                balanced: true,
+                                r_coeffs: r_c,
+                                p_coeffs: p_c,
+                                summary: format!("精确有理数零空间自动配平通过 ({r_s} → {p_s})"),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Bounded backtracking search with pruning (fallback for >=2D null-space systems).
+    let cap = max_coeff.clamp(2, 16) as i32;
     let mut coeffs = vec![0i32; n_vars];
     let mut steps = 0usize;
     let max_steps = 40_000usize;

@@ -293,6 +293,17 @@ pub fn profile_species_full_core(input: &ProfilerNodeInput) -> SpeciesReactivity
     let mut has_enone_dienophile = false;
     let mut is_soft_conjugate_nucleophile = false;
 
+    // 0. Bare proton [H+] or hydronium [OH3+] — canonical Brønsted acid catalyst
+    if (g.atoms.len() == 1 && g.atoms[0].atomic_num == 1 && g.atoms[0].formal_charge > 0)
+        || (g.atoms.len() == 1
+            && g.atoms[0].atomic_num == 8
+            && g.atoms[0].formal_charge > 0
+            && g.atoms[0].implicit_h >= 3)
+    {
+        pka_acid = Some(-1.7);
+        contains_protic_or_water = true;
+    }
+
     // 1. Small inorganic / diatomic / simple mineral species
     match formula.as_str() {
         "HNO3" | "NO3H" => {
@@ -1636,22 +1647,91 @@ pub fn profile_species_full_core(input: &ProfilerNodeInput) -> SpeciesReactivity
     donor_sites.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
     acceptor_sites.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
 
-    // Stage 0 descriptors
+    // Stage 0 descriptors — derived from general topology & functional groups (zero formula blacklists)
     let has_any_charge = g.atoms.iter().any(|a| a.formal_charge != 0);
-    if !has_any_charge && !is_acyl_halide && !is_anhydride && !water_sensitive_halide && !has_aldehyde_or_ketone && !has_non_aromatic_alkene {
-        if matches!(
-            formula.as_str(),
-            "CHCl3" | "CCl3H" | "CH2Cl2" | "CCl2H2" | "CCl4" | "C4H8O" | "C4H8O2" | "C4H10O"
-                | "C7H8" | "C6H6" | "C6H14" | "C6H12" | "C5H12" | "C2H3N" | "C3H7NO" | "C2H6OS"
-        ) && !contains_protic_or_water
-        {
-            is_inert_solvent = true;
-            is_standard_solvent = true;
-        } else if matches!(formula.as_str(), "H2O" | "OH2" | "CH4O" | "C2H6O" | "C3H8O" | "C4H10O") {
-            is_standard_solvent = true;
+    let has_strained_small_ring = {
+        let mut strained = false;
+        for b in &g.bonds {
+            let (u, v) = (b.from, b.to);
+            let nbs_u = adj.get(&u).map(|xs| xs.as_slice()).unwrap_or(&[]);
+            let nbs_v = adj.get(&v).map(|xs| xs.as_slice()).unwrap_or(&[]);
+            if nbs_u.iter().any(|&(w, _)| w != v && nbs_v.iter().any(|&(z, _)| z == w)) {
+                strained = true;
+                break;
+            }
+            for &(w, _) in nbs_u {
+                if w == v { continue; }
+                let nbs_w = adj.get(&w).map(|xs| xs.as_slice()).unwrap_or(&[]);
+                if nbs_w.iter().any(|&(x, _)| x != u && x != v && nbs_v.iter().any(|&(y, _)| y == x)) {
+                    strained = true;
+                    break;
+                }
+            }
+            if strained { break; }
         }
+        strained
+    };
+    let has_unhindered_mono_halide = g.atoms.iter().any(|a| {
+        if a.atomic_num != 6 { return false; }
+        let nbs = adj.get(&a.id).map(|xs| xs.as_slice()).unwrap_or(&[]);
+        let hal_cnt = nbs.iter().filter(|&&(to, ord)| ord == 1 && amap.get(&to).map(|x| matches!(x.atomic_num, 17 | 35 | 53)).unwrap_or(false)).count();
+        let dbl_cnt = nbs.iter().filter(|&&(_, ord)| ord >= 2).count();
+        hal_cnt == 1 && dbl_cnt == 0 && !aromatic_ids.contains(&a.id)
+    });
+    let has_metal_or_metalloid = g.atoms.iter().any(|a| {
+        !matches!(a.atomic_num, 1 | 6 | 7 | 8 | 9 | 15 | 16 | 17 | 35 | 53)
+    });
+    let has_reactive_hetero_multiple_bond = g.bonds.iter().any(|b| {
+        if b.order < 2 { return false; }
+        let (Some(a1), Some(a2)) = (amap.get(&b.from), amap.get(&b.to)) else { return false; };
+        if aromatic_ids.contains(&a1.id) && aromatic_ids.contains(&a2.id) { return false; }
+        let is_nitrile = b.order == 3 && ((a1.atomic_num == 6 && a2.atomic_num == 7) || (a1.atomic_num == 7 && a2.atomic_num == 6));
+        let is_so = b.order == 2 && ((a1.atomic_num == 16 && a2.atomic_num == 8) || (a1.atomic_num == 8 && a2.atomic_num == 16));
+        let is_tert_amide_or_ester_co = b.order == 2 && ((a1.atomic_num == 6 && a2.atomic_num == 8) || (a1.atomic_num == 8 && a2.atomic_num == 6)) && {
+            let cid = if a1.atomic_num == 6 { a1.id } else { a2.id };
+            adj.get(&cid).map(|xs| xs.iter().any(|&(to, ord)| ord == 1 && amap.get(&to).map(|x| (x.atomic_num == 7 || x.atomic_num == 8) && !has_h_on(x.id)).unwrap_or(false))).unwrap_or(false)
+        };
+        !(is_nitrile || is_so || is_tert_amide_or_ester_co)
+    });
+    let is_five_ring_heteroaromatic = aromatic_ids.len() == 5
+        && g.atoms.iter().any(|a| aromatic_ids.contains(&a.id) && matches!(a.atomic_num, 7 | 8 | 16));
+    if !has_any_charge
+        && !is_radical
+        && !is_five_ring_heteroaromatic
+        && !is_acyl_halide
+        && !is_anhydride
+        && !water_sensitive_halide
+        && !has_aldehyde_or_ketone
+        && !has_non_aromatic_alkene
+        && !has_strained_small_ring
+        && !has_unhindered_mono_halide
+        && !has_metal_or_metalloid
+        && !has_reactive_hetero_multiple_bond
+        && !is_strong_oxidant
+        && !is_hydride_donor
+        && !is_azide
+        && !contains_protic_or_water
+        && heavy_atoms >= 3
+        && heavy_atoms <= 10
+        && carbon_count >= 1
+    {
+        is_inert_solvent = true;
+        is_standard_solvent = true;
+    } else if !has_any_charge
+        && !is_radical
+        && !has_strained_small_ring
+        && !has_metal_or_metalloid
+        && !has_aldehyde_or_ketone
+        && !has_non_aromatic_alkene
+        && contains_protic_or_water
+        && heavy_atoms >= 1
+        && heavy_atoms <= 5
+        && g.atoms.iter().all(|a| matches!(a.atomic_num, 1 | 6 | 8))
+        && g.bonds.iter().all(|b| b.order == 1)
+    {
+        is_standard_solvent = true;
     }
-    if is_ether_solvent && !contains_protic_or_water && !has_any_charge {
+    if is_ether_solvent && !contains_protic_or_water && !has_any_charge && !has_strained_small_ring {
         is_inert_solvent = true;
         is_standard_solvent = true;
     }
@@ -1773,12 +1853,20 @@ pub fn profile_species_full_core(input: &ProfilerNodeInput) -> SpeciesReactivity
         is_strained_anhydride = true;
     }
 
+    let has_c_c_bond = g.bonds.iter().any(|b| {
+        amap.get(&b.from).map(|x| x.atomic_num == 6).unwrap_or(false)
+            && amap.get(&b.to).map(|x| x.atomic_num == 6).unwrap_or(false)
+    });
+    let has_c_h_bond = g.atoms.iter().any(|a| {
+        a.atomic_num == 6
+            && (a.implicit_h > 0
+                || adj.get(&a.id).map(|xs| xs.iter().any(|&(to, _)| amap.get(&to).map(|x| x.atomic_num == 1).unwrap_or(false))).unwrap_or(false))
+    });
+    let is_simple_hcn = heavy_atoms == 2
+        && carbon_count == 1
+        && g.bonds.iter().any(|b| b.order == 3);
     let is_organic_substrate = carbon_count > 0
-        && !matches!(
-            formula.as_str(),
-            "CO" | "CO2" | "CS2" | "CCl4" | "CH2O3" | "CHNaO3" | "CHKO3"
-                | "CNa2O3" | "CK2O3" | "CCaO3" | "CMgO3" | "CBaO3" | "CNaN" | "CKN" | "CHN"
-        )
+        && (has_c_c_bond || (has_c_h_bond && !is_simple_hcn))
         && !is_standard_solvent;
 
     SpeciesReactivityProfileCore {

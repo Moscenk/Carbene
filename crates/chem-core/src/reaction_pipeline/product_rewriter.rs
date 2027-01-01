@@ -377,6 +377,8 @@ pub fn build_standard_small_graph(key: &str, suffix: &str) -> Option<ChemGraph> 
         "CO3^2-" => from_smi("O=C([O-])[O-]", s),
         "NO3-" => from_smi("O=[N+]([O-])[O-]", s),
         "OH-" => finalize_and_validate_graph(&mk_raw(format!("std-{s}"), vec![mk_atom(1, 8, -1, 1, 0.0, 0.0)], vec![]), s),
+        "I-" => finalize_and_validate_graph(&mk_raw(format!("std-{s}"), vec![mk_atom(1, 53, -1, 0, 0.0, 0.0)], vec![]), s),
+        "Br-" => finalize_and_validate_graph(&mk_raw(format!("std-{s}"), vec![mk_atom(1, 35, -1, 0, 0.0, 0.0)], vec![]), s),
         "S4O6^2-" => from_smi("[O-]S(=O)(=O)SSS(=O)(=O)[O-]", s),
         "MnO2" => from_smi("O=[Mn]=O", s),
         "Cr2O3" => from_smi("O=[Cr]O[Cr]=O", s),

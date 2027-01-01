@@ -369,6 +369,13 @@ pub fn profile_species(graph: &ChemGraph) -> SpeciesReactivityProfile {
     }
 
     // 2) Structural graph-based property extraction (generalizes to arbitrary unknown molecules)
+    // 20) Bare proton [H+] or hydronium [OH3+] — universal strong Brønsted acid catalyst/reactant
+    if (graph.atoms.len() == 1 && graph.atoms[0].atomic_num == 1 && graph.atoms[0].formal_charge == 1)
+        || (graph.atoms.len() == 1 && graph.atoms[0].atomic_num == 8 && graph.atoms[0].formal_charge == 1 && graph.atoms[0].implicit_h >= 3)
+    {
+        pka_acid = Some(pka_acid.map_or(-1.7, |v| v.min(-1.7)));
+        contains_protic_or_water = true;
+    }
     // 2a) General hydridic M-H reductant detection (EN(M) < EN(H) = 2.20, excluding covalent phosphine P-H)
     for a in &graph.atoms {
         let en_a = pauling_en(a.atomic_num);

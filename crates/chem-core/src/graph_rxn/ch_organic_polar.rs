@@ -386,7 +386,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     .collect();
 
                 if !sn2_nuc_atoms.is_empty() {
-                    let cx_pairs: Vec<(u32, u32, u8, usize)> = acceptor_g
+                    let cx_pairs: Vec<(u32, u32, u8, usize, f64)> = acceptor_g
                         .bonds
                         .iter()
                         .filter(|b| b.order == 1)
@@ -412,7 +412,48 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             if c_nbs >= 3 {
                                 return None;
                             }
-                            Some((c_atom.id, lg_atom.id, lg_atom.atomic_num, c_nbs))
+                            // 通用连续背面立体拥挤度 + 孤对电子静电排斥势（仅基于元素周期/共价半径、β-支化度、孤对电子数与 Gasteiger 电负性，零官能团/分子类别特判）
+                            let mut backside_barrier_pen = 0.0_f64;
+                            for ob in &acceptor_g.bonds {
+                                let other_id = if ob.from == c_atom.id {
+                                    ob.to
+                                } else if ob.to == c_atom.id {
+                                    ob.from
+                                } else {
+                                    continue;
+                                };
+                                if other_id == lg_atom.id {
+                                    continue;
+                                }
+                                let Some(nb) = acceptor_g.atoms.iter().find(|a| a.id == other_id) else {
+                                    continue;
+                                };
+                                if nb.atomic_num <= 1 {
+                                    continue;
+                                }
+                                let el = crate::elements::element_by_num(nb.atomic_num);
+                                let period_excess = (el.period.saturating_sub(2)) as f64;
+                                let beta_heavy = acceptor_g
+                                    .bonds
+                                    .iter()
+                                    .filter(|b2| b2.from == nb.id || b2.to == nb.id)
+                                    .filter_map(|b2| {
+                                        let b_other = if b2.from == nb.id { b2.to } else { b2.from };
+                                        if b_other == c_atom.id {
+                                            return None;
+                                        }
+                                        acceptor_g.atoms.iter().find(|a| a.id == b_other && a.atomic_num > 1)
+                                    })
+                                    .count();
+                                // 连续位阻项：重原子半径增量 + β-支化（自动覆盖新戊基/大体积邻基）
+                                backside_barrier_pen += 6.0 * period_excess + if beta_heavy >= 3 { 28.0 } else { 0.0 };
+                                // 连续孤对电子-亲核体静电/Pauli 排斥项（自动覆盖 α-多孤对电负性取代基）
+                                if nb.lone_pairs > 0 && el.gasteiger_a > 8.5 {
+                                    backside_barrier_pen +=
+                                        (nb.lone_pairs as f64) * ((el.gasteiger_a - 7.98).max(0.0) / 3.0) * 8.5;
+                                }
+                            }
+                            Some((c_atom.id, lg_atom.id, lg_atom.atomic_num, c_nbs, backside_barrier_pen))
                         })
                         .collect();
 
@@ -430,7 +471,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             .map(|a| a.formal_charge)
                             .unwrap_or(0);
 
-                        for &(c_orig, lg_orig, lg_z, c_nbs) in &cx_pairs {
+                        for &(c_orig, lg_orig, lg_z, c_nbs, backside_barrier_pen) in &cx_pairs {
                             if nu_z == lg_z && nu_q < 0 {
                                 continue;
                             }
@@ -505,7 +546,19 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             };
                             let delta_g =
                                 (((e_r - e_p) + solv_bonus + steric_pen + charge_sep_pen + finkelstein_bonus) * 10.0).round() / 10.0;
-                            let kin = estimate_kinetic_barrier_bep("substitution", delta_g, temp_k);
+                            let mut kin = estimate_kinetic_barrier_bep("substitution", delta_g, temp_k);
+                            if backside_barrier_pen > 0.0 {
+                                kin.delta_g_dagger_kj_mol =
+                                    ((kin.delta_g_dagger_kj_mol + backside_barrier_pen) * 10.0).round() / 10.0;
+                                if kin.delta_g_dagger_kj_mol > 115.0 && temp_k < 360.0 {
+                                    kin.kinetic_verdict = "kinetically_sluggish".to_string();
+                                } else if kin.delta_g_dagger_kj_mol > 85.0 && temp_k < 330.0 {
+                                    kin.kinetic_verdict = "heating_required".to_string();
+                                }
+                            }
+                            if kin.delta_g_dagger_kj_mol > 125.0 && temp_k < 350.0 {
+                                continue;
+                            }
 
                             out.push(GraphRxnCandidate {
                                 kind: "sn2_substitution".to_string(),
@@ -872,9 +925,10 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                 }
             }
 
-            // --- Channel G: Diels–Alder [4+2] Cycloaddition (non-aromatic 1,3-diene + dienophile) ---
+            // --- Channel G: Diels–Alder [4+2] Cycloaddition (continuous aromaticity-loss barrier + electronic regioselectivity) ---
             if !has_metal_atom(donor_g) && !has_metal_atom(acceptor_g) {
-                let mut dienes: Vec<[u32; 4]> = Vec::new();
+                // Each candidate diene: ([c1, c2, c3, c4], arom_loss_kj)
+                let mut dienes: Vec<([u32; 4], f64)> = Vec::new();
                 for b_mid in &donor_g.bonds {
                     if b_mid.order != 1 {
                         continue;
@@ -885,11 +939,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     ) else {
                         continue;
                     };
-                    if c2.atomic_num != 6
-                        || c3.atomic_num != 6
-                        || donor_arom.contains(&c2.id)
-                        || donor_arom.contains(&c3.id)
-                    {
+                    if c2.atomic_num != 6 || c3.atomic_num != 6 {
                         continue;
                     }
                     let c1_cands: Vec<u32> = donor_g
@@ -898,10 +948,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         .filter(|b| b.order == 2 && (b.from == c2.id || b.to == c2.id))
                         .filter_map(|b| {
                             let o = if b.from == c2.id { b.to } else { b.from };
-                            if o != c3.id
-                                && !donor_arom.contains(&o)
-                                && donor_g.atoms.iter().any(|a| a.id == o && a.atomic_num == 6)
-                            {
+                            if o != c3.id && donor_g.atoms.iter().any(|a| a.id == o && a.atomic_num == 6) {
                                 Some(o)
                             } else {
                                 None
@@ -914,10 +961,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         .filter(|b| b.order == 2 && (b.from == c3.id || b.to == c3.id))
                         .filter_map(|b| {
                             let o = if b.from == c3.id { b.to } else { b.from };
-                            if o != c2.id
-                                && !donor_arom.contains(&o)
-                                && donor_g.atoms.iter().any(|a| a.id == o && a.atomic_num == 6)
-                            {
+                            if o != c2.id && donor_g.atoms.iter().any(|a| a.id == o && a.atomic_num == 6) {
                                 Some(o)
                             } else {
                                 None
@@ -926,8 +970,71 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         .collect();
                     for &c1 in &c1_cands {
                         for &c4 in &c4_cands {
-                            if c1 != c4 {
-                                dienes.push([c1, c2.id, c3.id, c4]);
+                            if c1 == c4 { continue; }
+                            let any_arom = donor_arom.contains(&c1)
+                                || donor_arom.contains(&c2.id)
+                                || donor_arom.contains(&c3.id)
+                                || donor_arom.contains(&c4);
+                            let arom_loss_kj = if !any_arom {
+                                0.0
+                            } else {
+                                // Check 5-membered heteroaromatic ring: c1 and c4 share a common heteroatom neighbor X
+                                let shared_het = donor_g.atoms.iter().find(|x| {
+                                    matches!(x.atomic_num, 7 | 8 | 16)
+                                        && donor_g.bonds.iter().any(|b| (b.from == c1 && b.to == x.id) || (b.to == c1 && b.from == x.id))
+                                        && donor_g.bonds.iter().any(|b| (b.from == c4 && b.to == x.id) || (b.to == c4 && b.from == x.id))
+                                });
+                                if let Some(hx) = shared_het {
+                                    match hx.atomic_num {
+                                        8 => 65.0,
+                                        7 => 90.0,
+                                        _ => 120.0,
+                                    }
+                                } else {
+                                    let arom_deg = |uid: u32| -> usize {
+                                        donor_g.bonds.iter().filter(|b| {
+                                            (b.from == uid && donor_arom.contains(&b.to))
+                                                || (b.to == uid && donor_arom.contains(&b.from))
+                                        }).count()
+                                    };
+                                    if arom_deg(c2.id) >= 3 && arom_deg(c3.id) >= 3 && arom_deg(c1) == 2 && arom_deg(c4) == 2 {
+                                        35.0
+                                    } else {
+                                        150.0
+                                    }
+                                }
+                            };
+                            if arom_loss_kj <= 75.0 || (arom_loss_kj <= 100.0 && temp_k >= 380.0) {
+                                dienes.push(([c1, c2.id, c3.id, c4], arom_loss_kj));
+                            }
+                        }
+                    }
+                }
+                // Kekulé-invariant fallback for fused central acene ring (e.g. anthracene 9,10-diene)
+                if dienes.is_empty() && donor_arom.len() >= 14 {
+                    let arom_nbs = |uid: u32| -> Vec<u32> {
+                        donor_g.bonds.iter().filter_map(|b| {
+                            if b.from == uid && donor_arom.contains(&b.to) { Some(b.to) }
+                            else if b.to == uid && donor_arom.contains(&b.from) { Some(b.from) }
+                            else { None }
+                        }).collect()
+                    };
+                    let unfused_meso: Vec<u32> = donor_arom.iter().copied().filter(|&uid| {
+                        let nbs = arom_nbs(uid);
+                        nbs.len() == 2 && nbs.iter().all(|&nb| arom_nbs(nb).len() >= 3)
+                    }).collect();
+                    'acene: for &c1 in &unfused_meso {
+                        for &c4 in &unfused_meso {
+                            if c1 >= c4 { continue; }
+                            let n1 = arom_nbs(c1);
+                            let n4 = arom_nbs(c4);
+                            for &c2 in &n1 {
+                                for &c3 in &n4 {
+                                    if c2 != c3 && donor_g.bonds.iter().any(|b| (b.from == c2 && b.to == c3) || (b.to == c2 && b.from == c3)) {
+                                        dienes.push(([c1, c2, c3, c4], 35.0));
+                                        break 'acene;
+                                    }
+                                }
                             }
                         }
                     }
@@ -964,8 +1071,38 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         None
                     };
 
-                    for &[d1, d2, d3, d4] in dienes.iter().take(2) {
+                    let subst_edg_score = |g: &ChemGraph, cid: u32, excl1: u32, excl2: u32| -> f64 {
+                        let mut score = 0.0;
+                        for b in &g.bonds {
+                            let nb = if b.from == cid { b.to } else if b.to == cid { b.from } else { continue };
+                            if nb == excl1 || nb == excl2 { continue; }
+                            let Some(na) = g.atoms.iter().find(|a| a.id == nb) else { continue };
+                            match na.atomic_num {
+                                8 | 7 => {
+                                    let has_ox = g.bonds.iter().any(|ob| ob.order >= 2 && (ob.from == nb || ob.to == nb));
+                                    score += if has_ox { -2.5 } else { 2.0 };
+                                }
+                                6 => {
+                                    let is_ewg = g.bonds.iter().any(|ob| {
+                                        let o2 = if ob.from == nb { ob.to } else if ob.to == nb { ob.from } else { return false };
+                                        if o2 == cid { return false; }
+                                        ob.order >= 2 && g.atoms.iter().any(|x| x.id == o2 && matches!(x.atomic_num, 7 | 8))
+                                    });
+                                    score += if is_ewg { -2.2 } else { 1.0 };
+                                }
+                                _ => {}
+                            }
+                        }
+                        score
+                    };
+
+                    for &([d1, d2, d3, d4], arom_loss_kj) in dienes.iter().take(2) {
+                        let diene_pol = (subst_edg_score(donor_g, d2, d1, d3) - subst_edg_score(donor_g, d3, d2, d4))
+                            + 1.3 * (subst_edg_score(donor_g, d4, d3, d3) - subst_edg_score(donor_g, d1, d2, d2));
                         for &(p1, p2) in dienophiles.iter().take(2) {
+                            let dp_pol = subst_edg_score(acceptor_g, p1, p2, p2) - subst_edg_score(acceptor_g, p2, p1, p1);
+                            let (ep1, ep2) = if diene_pol * dp_pol < -0.1 { (p2, p1) } else { (p1, p2) };
+
                             let (mut product, map0, map1) =
                                 merge_pair_with_maps(donor_g, acceptor_g);
                             let (
@@ -980,21 +1117,34 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                 map0.get(&d2),
                                 map0.get(&d3),
                                 map0.get(&d4),
-                                map1.get(&p1),
-                                map1.get(&p2),
+                                map1.get(&ep1),
+                                map1.get(&ep2),
                             ) else {
                                 continue;
                             };
 
-                            for b in &mut product.bonds {
-                                let pair = (b.from.min(b.to), b.from.max(b.to));
-                                if pair == (c1.min(c2), c1.max(c2))
-                                    || pair == (c3.min(c4), c3.max(c4))
-                                    || pair == (c5.min(c6), c5.max(c6))
-                                {
-                                    b.order = b.order.saturating_sub(1).max(1);
-                                } else if pair == (c2.min(c3), c2.max(c3)) {
-                                    b.order = 2;
+                            if arom_loss_kj == 35.0 {
+                                for b in &mut product.bonds {
+                                    let pair = (b.from.min(b.to), b.from.max(b.to));
+                                    if pair == (c5.min(c6), c5.max(c6)) {
+                                        b.order = b.order.saturating_sub(1).max(1);
+                                    } else if b.from == c1 || b.to == c1 || b.from == c4 || b.to == c4 {
+                                        b.order = 1;
+                                    } else if pair == (c2.min(c3), c2.max(c3)) {
+                                        b.order = 2;
+                                    }
+                                }
+                            } else {
+                                for b in &mut product.bonds {
+                                    let pair = (b.from.min(b.to), b.from.max(b.to));
+                                    if pair == (c1.min(c2), c1.max(c2))
+                                        || pair == (c3.min(c4), c3.max(c4))
+                                        || pair == (c5.min(c6), c5.max(c6))
+                                    {
+                                        b.order = b.order.saturating_sub(1).max(1);
+                                    } else if pair == (c2.min(c3), c2.max(c3)) {
+                                        b.order = 2;
+                                    }
                                 }
                             }
                             let mut next_bid =
@@ -1036,8 +1186,9 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             let e_r = total_bond_energy_kj(donor_g) + total_bond_energy_kj(acceptor_g);
                             let e_p: f64 = components.iter().map(total_bond_energy_kj).sum();
                             let t_ds = 0.17 * temp_k;
-                            let delta_g = (((e_r - e_p) + t_ds) * 10.0).round() / 10.0;
+                            let delta_g = (((e_r - e_p) + t_ds + arom_loss_kj * 0.65) * 10.0).round() / 10.0;
                             let mut kin = estimate_kinetic_barrier_bep("cycloaddition", delta_g, temp_k);
+                            kin.delta_g_dagger_kj_mol = ((kin.delta_g_dagger_kj_mol + arom_loss_kj * 0.25) * 10.0).round() / 10.0;
                             if let Some(gap) = da_fmo_gap {
                                 let adj = if gap <= 6.0 {
                                     -((6.0 - gap) * 2.0).clamp(0.0, 6.0)

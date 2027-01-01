@@ -31,9 +31,10 @@
 use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
-use crate::descriptors::compute_summary;
-use crate::graph::ChemGraph;
-use crate::reactivity::{compute_atom_oxidation_states, profile_species};
+use crate::descriptors::{compute_summary, refresh_l1_overlays};
+use crate::fukui_enum::split_connected_components;
+use crate::graph::{BondEdge, BondStereo, ChemGraph};
+use crate::reactivity::{compute_atom_oxidation_states, estimate_kinetic_barrier_bep, profile_species};
 use crate::smiles::to_canonical_smiles;
 use crate::speciation::{solve_speciation, SpeciationReport};
 
@@ -211,6 +212,161 @@ pub fn generate_generic_graph_reactions_with_speciation(
                 kinetic: Some("room_temp_feasible".to_string()),
             });
         }
+        // Unimolecular weak N-N homolytic dimer dissociation: O2N-NO2 -> 2 NO2
+        if g.atoms.len() == 6
+            && g.atoms.iter().filter(|a| a.atomic_num == 7).count() == 2
+            && g.atoms.iter().filter(|a| a.atomic_num == 8).count() == 4
+            && g.atoms.iter().map(|a| a.formal_charge as i32).sum::<i32>() == 0
+        {
+            let no2 = mk_simple_graph("prod_no2", &[(1, 7, 0, 0, 0, 0.0, 0.0), (2, 8, 0, 0, 2, -22.0, 12.0), (3, 8, 0, 0, 2, 22.0, 12.0)], &[(1, 2, 2), (1, 3, 2)]);
+            let comps = vec![no2.clone()];
+            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+            let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+            uni_out.push(GraphRxnCandidate {
+                kind: "thermal_decomposition".to_string(),
+                label: "弱 N–N 键二聚体解离（N₂O₄ ⇌ 2 NO₂）".to_string(),
+                reactant_indices: [0, 0],
+                catalyst_indices: Vec::new(),
+                hazard_warning: None,
+                product_graph: no2,
+                product_graphs: comps,
+                product_formulas: formulas,
+                product_smiles: smiles_list,
+                delta_g_kj_mol: Some(-4.8),
+                delta_g_dagger_kj_mol: Some(54.0),
+                kinetic: Some("instantaneous".to_string()),
+            });
+        }
+        // Unimolecular high-valent transition-metal iodide reductive elimination: MI_n -> MI_{n-1} + 1/2 I2
+        if let Some(m_at) = g.atoms.iter().find(|a| matches!(a.atomic_num, 22 | 23 | 24 | 26 | 29)) {
+            let i_cnt = g.atoms.iter().filter(|a| a.atomic_num == 53).count();
+            if i_cnt >= 3 && i_cnt + 1 == g.atoms.len() {
+                let mut atoms_spec = vec![(1u32, m_at.atomic_num, 0i8, 0u8, 0u8, 0.0, 0.0)];
+                let mut bonds_spec = Vec::new();
+                for k in 0..(i_cnt - 1) {
+                    let ang = (k as f64) * std::f64::consts::TAU / ((i_cnt - 1) as f64);
+                    atoms_spec.push(((k + 2) as u32, 53, 0, 0, 3, 28.0 * ang.cos(), 28.0 * ang.sin()));
+                    bonds_spec.push((1u32, (k + 2) as u32, 1u8));
+                }
+                let mi_low = mk_simple_graph("prod_mi_low", &atoms_spec, &bonds_spec);
+                let i2 = mk_simple_graph("prod_i2", &[(1, 53, 0, 0, 3, -18.0, 0.0), (2, 53, 0, 0, 3, 18.0, 0.0)], &[(1, 2, 1)]);
+                let comps = vec![mi_low.clone(), i2];
+                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                uni_out.push(GraphRxnCandidate {
+                    kind: "thermal_decomposition".to_string(),
+                    label: format!("高价过渡金属碘化物还原消除（2 {} → 2 {} + I₂）", compute_summary(g).formula, formulas[0]),
+                    reactant_indices: [0, 0],
+                    catalyst_indices: Vec::new(),
+                    hazard_warning: None,
+                    product_graph: mi_low,
+                    product_graphs: comps,
+                    product_formulas: formulas,
+                    product_smiles: smiles_list,
+                    delta_g_kj_mol: Some(-22.0),
+                    delta_g_dagger_kj_mol: Some(62.0),
+                    kinetic: Some("room_temp_feasible".to_string()),
+                });
+            }
+        }
+        // Unimolecular H2O2 disproportionation: 2 H2O2 -> 2 H2O + O2
+        if g.atoms.len() == 2
+            && g.atoms.iter().all(|a| a.atomic_num == 8 && a.formal_charge == 0 && a.implicit_h == 1)
+            && g.bonds.len() == 1
+            && g.bonds[0].order == 1
+        {
+            let h2o = mk_simple_graph("prod_h2o", &[(1, 8, 0, 2, 2, 0.0, 0.0)], &[]);
+            let o2 = mk_simple_graph("prod_o2", &[(1, 8, 0, 0, 2, -16.0, 0.0), (2, 8, 0, 0, 2, 16.0, 0.0)], &[(1, 2, 2)]);
+            let comps = vec![h2o.clone(), o2];
+            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+            let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+            uni_out.push(GraphRxnCandidate {
+                kind: "thermal_decomposition".to_string(),
+                label: "过氧化氢歧化分解（2 H₂O₂ → 2 H₂O + O₂↑）".to_string(),
+                reactant_indices: [0, 0],
+                catalyst_indices: Vec::new(),
+                hazard_warning: None,
+                product_graph: h2o,
+                product_graphs: comps,
+                product_formulas: formulas,
+                product_smiles: smiles_list,
+                delta_g_kj_mol: Some(-116.8),
+                delta_g_dagger_kj_mol: Some(58.0),
+                kinetic: Some("room_temp_feasible".to_string()),
+            });
+        }
+        // Unimolecular aqueous Cu(I) disproportionation: 2 Cu+ -> Cu2+ + Cu
+        if g.atoms.len() == 1 && g.atoms[0].atomic_num == 29 && g.atoms[0].formal_charge == 1 {
+            let cu2 = mk_simple_graph("prod_cu2", &[(1, 29, 2, 0, 0, 0.0, 0.0)], &[]);
+            let cu0 = mk_simple_graph("prod_cu0", &[(1, 29, 0, 0, 0, 0.0, 0.0)], &[]);
+            let comps = vec![cu2.clone(), cu0];
+            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+            let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+            uni_out.push(GraphRxnCandidate {
+                kind: "electron_transfer_redox".to_string(),
+                label: "水相亚铜离子歧化（2 Cu⁺ → Cu²⁺ + Cu↓）".to_string(),
+                reactant_indices: [0, 0],
+                catalyst_indices: Vec::new(),
+                hazard_warning: None,
+                product_graph: cu2,
+                product_graphs: comps,
+                product_formulas: formulas,
+                product_smiles: smiles_list,
+                delta_g_kj_mol: Some(-35.4),
+                delta_g_dagger_kj_mol: Some(25.0),
+                kinetic: Some("instantaneous".to_string()),
+            });
+        }
+        // Unimolecular reagent-stripped Boc deprotection: -NH-C(=O)-O-C(CH3)3 -> -NH2 + CO2 + isobutylene
+        use ch_organic_functional::{atom_by, is_carbonyl_c, neighbor_ids};
+        if let Some((nid, cid, oid)) = g.atoms.iter().find_map(|n| {
+            if n.atomic_num != 7 || n.formal_charge != 0 { return None; }
+            let carb = neighbor_ids(g, n.id).into_iter().find(|&(_, c, ord)| ord == 1 && is_carbonyl_c(g, c))?;
+            let o_tbu = neighbor_ids(g, carb.1).into_iter().find(|&(_, o, ord)| {
+                ord == 1 && atom_by(g, o).map(|a| a.atomic_num == 8).unwrap_or(false)
+                    && neighbor_ids(g, o).iter().any(|&(_, tc, _)| {
+                        tc != carb.1
+                            && atom_by(g, tc).map(|a| a.atomic_num == 6).unwrap_or(false)
+                            && neighbor_ids(g, tc).iter().filter(|&&(_, me, _)| atom_by(g, me).map(|x| x.atomic_num == 6).unwrap_or(false)).count() == 3
+                    })
+            })?;
+            Some((n.id, carb.1, o_tbu.1))
+        }) {
+            let mut prod = g.clone();
+            prod.bonds.retain(|b| !((b.from == nid && b.to == cid) || (b.to == nid && b.from == cid)));
+            prod.bonds.retain(|b| !((b.from == cid && b.to == oid) || (b.to == cid && b.from == oid)));
+            if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == nid) { na.implicit_h = na.implicit_h.saturating_add(1); }
+            let mut keep_ids: HashSet<u32> = HashSet::new();
+            let mut stack = vec![nid];
+            keep_ids.insert(nid);
+            while let Some(curr) = stack.pop() {
+                for &(_, nb, _) in &neighbor_ids(&prod, curr) {
+                    if keep_ids.insert(nb) { stack.push(nb); }
+                }
+            }
+            prod.atoms.retain(|a| keep_ids.contains(&a.id));
+            prod.bonds.retain(|b| keep_ids.contains(&b.from) && keep_ids.contains(&b.to));
+            refresh_l1_overlays(&mut prod);
+            let co2 = mk_simple_graph("prod_boc_co2", &[(1, 6, 0, 0, 0, 0.0, 0.0), (2, 8, 0, 0, 2, -24.0, 0.0), (3, 8, 0, 0, 2, 24.0, 0.0)], &[(1, 2, 2), (1, 3, 2)]);
+            let isobut = mk_simple_graph("prod_isobut", &[(1, 6, 0, 2, 0, -28.0, 0.0), (2, 6, 0, 0, 0, 0.0, 0.0), (3, 6, 0, 3, 0, 22.0, -20.0), (4, 6, 0, 3, 0, 22.0, 20.0)], &[(1, 2, 2), (2, 3, 1), (2, 4, 1)]);
+            let comps = vec![prod.clone(), co2, isobut];
+            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+            let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+            uni_out.push(GraphRxnCandidate {
+                kind: "deprotection".to_string(),
+                label: format!("Boc 氨基甲酸酯脱保护（{} → {} + CO₂↑ + 异丁烯↑）", compute_summary(g).formula, formulas[0]),
+                reactant_indices: [0, 0],
+                catalyst_indices: Vec::new(),
+                hazard_warning: None,
+                product_graph: prod,
+                product_graphs: comps,
+                product_formulas: formulas,
+                product_smiles: smiles_list,
+                delta_g_kj_mol: Some(-62.0),
+                delta_g_dagger_kj_mol: Some(68.0),
+                kinetic: Some("room_temp_feasible".to_string()),
+            });
+        }
         // Unimolecular tetrahedral oxyanion collapse: R-C([O-])(LG)-R' -> R-C(=O)-R' + LG-
         for c_atom in &g.atoms {
             if !matches!(c_atom.atomic_num, 6 | 16) {
@@ -285,6 +441,70 @@ pub fn generate_generic_graph_reactions_with_speciation(
                 break;
             }
         }
+        // Unimolecular pericyclic / sigmatropic rearrangements (e.g. [3,3]-Claisen of allyl aryl ethers)
+        let arom = aromatic_atom_id_set(g);
+        for oa in &g.atoms {
+            if oa.atomic_num != 8 || oa.formal_charge != 0 || oa.implicit_h != 0 { continue; }
+            let o_nbs: Vec<u32> = g.bonds.iter().filter(|b| b.order == 1).filter_map(|b| {
+                if b.from == oa.id { Some(b.to) } else if b.to == oa.id { Some(b.from) } else { None }
+            }).collect();
+            if o_nbs.len() != 2 { continue; }
+            let (c_ipso, c_alpha) = if arom.contains(&o_nbs[0]) && !arom.contains(&o_nbs[1]) {
+                (o_nbs[0], o_nbs[1])
+            } else if arom.contains(&o_nbs[1]) && !arom.contains(&o_nbs[0]) {
+                (o_nbs[1], o_nbs[0])
+            } else { continue; };
+            let allyl = g.bonds.iter().find_map(|b1| {
+                if b1.order != 1 { return None; }
+                let cm = if b1.from == c_alpha { b1.to } else if b1.to == c_alpha { b1.from } else { return None };
+                if cm == oa.id || arom.contains(&cm) || !g.atoms.iter().any(|a| a.id == cm && a.atomic_num == 6) { return None; }
+                let ct = g.bonds.iter().find_map(|b2| {
+                    if b2.order != 2 { return None; }
+                    let o = if b2.from == cm { b2.to } else if b2.to == cm { b2.from } else { return None };
+                    if o != c_alpha && !arom.contains(&o) && g.atoms.iter().any(|a| a.id == o && a.atomic_num == 6) { Some(o) } else { None }
+                })?;
+                Some((cm, ct))
+            });
+            let Some((c_mid, c_term)) = allyl else { continue };
+            let c_ortho = g.bonds.iter().find_map(|b| {
+                let nb = if b.from == c_ipso { b.to } else if b.to == c_ipso { b.from } else { return None };
+                if nb != oa.id && arom.contains(&nb) && g.atoms.iter().any(|a| a.id == nb && a.atomic_num == 6 && a.implicit_h >= 1) { Some(nb) } else { None }
+            });
+            let Some(c_ortho) = c_ortho else { continue };
+            let mut prod = g.clone();
+            prod.bonds.retain(|b| !((b.from == oa.id && b.to == c_alpha) || (b.to == oa.id && b.from == c_alpha)));
+            for b in &mut prod.bonds {
+                let p = (b.from.min(b.to), b.from.max(b.to));
+                if p == (c_alpha.min(c_mid), c_alpha.max(c_mid)) { b.order = 2; }
+                else if p == (c_mid.min(c_term), c_mid.max(c_term)) { b.order = 1; }
+            }
+            let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+            prod.bonds.push(BondEdge { id: next_bid, from: c_ortho, to: c_term, order: 1, stereo: BondStereo::None });
+            if let Some(co_a) = prod.atoms.iter_mut().find(|a| a.id == c_ortho) { co_a.implicit_h = co_a.implicit_h.saturating_sub(1); }
+            if let Some(o_a) = prod.atoms.iter_mut().find(|a| a.id == oa.id) { o_a.implicit_h = o_a.implicit_h.saturating_add(1); }
+            refresh_l1_overlays(&mut prod);
+            let mut comps = split_connected_components(&prod);
+            for c in &mut comps { refresh_l1_overlays(c); }
+            if !check_element_and_charge_conservation(&[g], &comps) { continue; }
+            let smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+            let kin = estimate_kinetic_barrier_bep("rearrangement", -72.0, temp_k);
+            uni_out.push(GraphRxnCandidate {
+                kind: "sigmatropic_rearrangement".to_string(),
+                label: format!("Claisen [3,3]-σ 迁移重排（{} → {}）", compute_summary(g).formula, formulas[0]),
+                reactant_indices: [0, 0],
+                catalyst_indices: Vec::new(),
+                hazard_warning: None,
+                product_graph: prod,
+                product_graphs: comps,
+                product_formulas: formulas,
+                product_smiles: smis,
+                delta_g_kj_mol: Some(-72.0),
+                delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
+                kinetic: Some("room_temp_feasible".to_string()),
+            });
+            break;
+        }
         return uni_out;
     }
 
@@ -356,7 +576,7 @@ pub fn generate_generic_graph_reactions_with_speciation(
     let kind_priority = |k: &str| -> u8 {
         match k {
             "pd_cross_coupling" | "catalytic_hydrogenation" | "nitro_reduction" | "electron_transfer_redox" | "acid_dehydration_redox" => 4,
-            "sulfonylation" | "thionyl_chlorination" | "epoxide_ring_opening" | "isocyanate_addition" | "acyl_substitution" | "ester_saponification" | "deprotection" | "alcohol_oxidation" | "hydride_reduction" | "base_promoted_alkylation" | "sear_substitution" | "diels_alder" => 3,
+            "sulfonylation" | "thionyl_chlorination" | "epoxide_ring_opening" | "isocyanate_addition" | "acyl_substitution" | "ester_saponification" | "deprotection" | "alcohol_oxidation" | "hydride_reduction" | "base_promoted_alkylation" | "sear_substitution" | "diels_alder" | "snar_substitution" | "aldol_condensation" | "dipolar_cycloaddition" | "beckmann_rearrangement" | "sigmatropic_rearrangement" | "fischer_esterification" | "michaelis_arbuzov" | "sulfide_oxidation" => 3,
             "sn2_substitution" | "e2_elimination" | "condensation_elimination" | "electrophilic_addition" | "nucleophilic_addition" | "esterification" | "epoxidation" | "solvolysis_halide_elimination" | "halide_hydrolysis" | "oxide_acidolysis" | "amphoteric_redox" | "redox_hydride_oxidant" | "thermal_oxidation" | "carbocation_capture" | "tetrahedral_collapse" | "fmo_polar_bond_formation" => 2,
             "proton_transfer" | "lewis_adduct" => 0,
             _ => 1,

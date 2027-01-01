@@ -39,7 +39,6 @@ export default defineConfig({
             id.includes('/src/data/reactionKnowledgeBase') ||
             id.includes('/src/kernel/retrosynthesisEngine') ||
             id.includes('/src/kernel/universalReactionSandbox') ||
-            id.includes('/src/kernel/reactionPipeline') ||
             id.includes('/src/kernel/macroLabEngine')
           ) {
             return 'chem-engines';

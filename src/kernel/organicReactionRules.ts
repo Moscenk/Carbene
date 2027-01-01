@@ -320,38 +320,6 @@ function findActiveMethylene(g: ChemGraph) {
   return null;
 }
 
-function findActivatedArylHalideSNAr(g: ChemGraph) {
-  const { atomMap, adj } = buildAdj(g);
-  const arom = getAromaticAtomIds(g, atomMap, adj);
-  for (const a of g.atoms) {
-    if (a.atomic_num !== 6 || !arom.has(a.id)) continue;
-    const xEdge = (adj.get(a.id) ?? []).find((nb) => nb.bond.order === 1 && [9, 17, 35].includes(atomMap.get(nb.to)?.atomic_num ?? 0));
-    if (!xEdge) continue;
-    const dist = new Map<number, number>([[a.id, 0]]);
-    const q = [a.id];
-    let hasEwg = false;
-    while (q.length) {
-      const cur = q.shift()!;
-      const d = dist.get(cur)!;
-      if (d > 3) continue;
-      for (const nb of adj.get(cur) ?? []) {
-        const t = atomMap.get(nb.to);
-        if (!t) continue;
-        if (arom.has(t.id) && t.atomic_num === 6 && !dist.has(t.id)) { dist.set(t.id, d + 1); q.push(t.id); }
-        else if ((d === 1 || d === 3) && !arom.has(t.id)) {
-          const tNbs = adj.get(t.id) ?? [];
-          if ((t.atomic_num === 7 && tNbs.filter((x) => atomMap.get(x.to)?.atomic_num === 8).length >= 2) ||
-              (t.atomic_num === 6 && tNbs.some((x) => (x.bond.order === 3 && atomMap.get(x.to)?.atomic_num === 7) || (x.bond.order === 2 && atomMap.get(x.to)?.atomic_num === 8)))) {
-            hasEwg = true;
-          }
-        }
-      }
-    }
-    if (hasEwg) return { cId: a.id, xId: xEdge.to, xZ: atomMap.get(xEdge.to)!.atomic_num, xBondId: xEdge.bond.id };
-  }
-  return null;
-}
-
 function findArylOrVinylHalide(g: ChemGraph) {
   const { atomMap, adj } = buildAdj(g);
   const arom = getAromaticAtomIds(g, atomMap, adj);
@@ -404,13 +372,13 @@ export function tryOrganicGraphReactionRules(
       const coupled = splitComponents(merged).find((c) => c.atoms.some((a) => a.atomic_num === 6));
       if (!coupled) return null;
       const f = computeSummary(coupled).formula;
-      const boric = makeMol('boric_by', [[1, 5, 0, 0, 0], [2, 8, 30, 0, 1], [3, 8, -15, 26, 1], [4, 8, -15, -26, 1]], [[1, 2, 1], [1, 3, 1], [1, 4, 1]]);
+      const haloBoric = makeMol('boric_by', [[1, 5, 0, 0, 0], [2, 8, 30, 0, 1], [3, 8, -15, 26, 1], [4, hal.xZ, -15, -26, 0]], [[1, 2, 1], [1, 3, 1], [1, 4, 1]]);
       return buildResult({
-        reactants: baseNode ? [halNode, borNode, baseNode] : [halNode, borNode],
-        catalysts: pdNode ? [pdNode] : [],
+        reactants: [halNode, borNode],
+        catalysts: [pdNode, baseNode].filter((x): x is CanvasNode => Boolean(x)),
         products: [
           { key: 'prod_suzuki', title: `${sysTitle(coupled, 'Suzuki 偶联产物')} (${f})`, notes: 'Pd(0) 催化交叉偶联产物', graph: coupled },
-          { key: 'prod_borate', title: '硼酸/卤盐副产物 (H₃BO₃)', notes: '硼酸基团经碱活化转金属副产物', graph: boric },
+          { key: 'prod_borate', title: `硼酸卤代副产物 (${computeSummary(haloBoric).formula})`, notes: '硼酸基团经碱活化转金属副产物', graph: haloBoric },
         ],
         title: `Suzuki–Miyaura 交叉偶联（${halNode.title} + ${borNode.title} → ${f}）`,
         summary: `在钯催化与碱促进下，「${halNode.title}」的 sp² C–X 键经氧化加成、转金属与还原消除，与「${borNode.title}」构建 C–C 键得到「${sysTitle(coupled, f)}」。`,
@@ -732,30 +700,7 @@ export function tryOrganicGraphReactionRules(
     }
   }
 
-  // 11. 芳香亲核取代 SNAr
-  for (const [arNode, nuNode] of pairs) {
-    const ar = findActivatedArylHalideSNAr(arNode.graph), base = isAlkoxideOrHydroxideBase(nuNode.graph);
-    if (ar && base?.isStrongBase) {
-      const { merged, map2, nextBondId } = mergeTwo(arNode.graph, nuNode.graph);
-      merged.bonds = merged.bonds.filter((b) => b.id !== ar.xBondId);
-      merged.atoms = merged.atoms.filter((a) => a.id !== ar.xId && !(base.metalZ && a.atomic_num === base.metalZ));
-      merged.atoms.find((a) => a.id === map2.get(base.oId)!)!.formal_charge = 0;
-      merged.bonds.push({ id: nextBondId, from: ar.cId, to: map2.get(base.oId)!, order: 1, stereo: 'None' });
-      const prod = finalizeGraph(merged);
-      const salt = base.metalZ ? makeMol('salt_snar', [[1, base.metalZ, 0, 0, 0, 1], [2, ar.xZ, 38, 0, 0, -1]], []) : makeMol('x_snar', [[1, ar.xZ, 0, 0, 0, -1]], []);
-      const f = computeSummary(prod).formula, sf = computeSummary(salt).formula;
-      return buildResult({
-        reactants: [arNode, nuNode],
-        products: [
-          { key: 'prod_snar', title: `${sysTitle(prod, '芳香亲核取代产物')} (${f})`, notes: '经 Meisenheimer 中间体加成–消除所得芳醚/酚', graph: prod },
-          { key: 'prod_salt', title: `卤化盐 (${sf})`, notes: '离去卤离子副产物', graph: salt },
-        ],
-        title: `芳香亲核取代 SₙAr（${arNode.title} + ${nuNode.title} → ${f} + ${sf}）`,
-        summary: `「${arNode.title}」邻/对位强吸电子基稳定 Meisenheimer 负离子中间体，亲核试剂「${nuNode.title}」加成并消除卤离子得「${sysTitle(prod, f)}」。`,
-        reactionClass: 'snar_substitution', stepLabel: 'SₙAr 芳香亲核取代', reagentsText: `${nuNode.title}, 醇相`, yieldPercent: 91, cond, fallbackDeltaG: -72.0,
-      });
-    }
-  }
+  // 11. 芳香亲核取代 SNAr（已迁移至 Rust chem-core graph_rxn/ch_organic_functional.rs）
 
   // 12. Baeyer-Villiger 氧化重排
   for (const [ketNode, perNode] of pairs) {
@@ -792,37 +737,7 @@ export function tryOrganicGraphReactionRules(
     }
   }
 
-  // 13. Aldol 羟醛自缩合
-  for (const [carbNode, baseNode] of pairs) {
-    const carb = findKetoneOrAldehyde(carbNode.graph), base = isAlkoxideOrHydroxideBase(baseNode.graph);
-    if (!carb || !base?.isStrongBase) continue;
-    const { atomMap } = buildAdj(carbNode.graph);
-    const alphaId = carb.alphaCIds.find((id) => (atomMap.get(id)?.implicit_h ?? 0) >= 1);
-    if (alphaId === undefined) continue;
-    const { merged, map2, nextBondId } = mergeTwo(carbNode.graph, carbNode.graph);
-    const cCarb1 = merged.atoms.find((a) => a.id === carb.cId)!, oCarb1 = merged.atoms.find((a) => a.id === carb.oId)!, cAlpha2 = merged.atoms.find((a) => a.id === map2.get(alphaId)!)!;
-    cAlpha2.implicit_h = Math.max(0, (cAlpha2.implicit_h ?? 1) - 1);
-    const dehydrate = cond.tempK >= 340 && (cAlpha2.implicit_h ?? 0) >= 1;
-    if (dehydrate) {
-      merged.bonds = merged.bonds.filter((b) => b.id !== carb.oBondId);
-      merged.atoms = merged.atoms.filter((a) => a.id !== carb.oId);
-      cAlpha2.implicit_h = Math.max(0, (cAlpha2.implicit_h ?? 1) - 1);
-      merged.bonds.push({ id: nextBondId, from: cCarb1.id, to: cAlpha2.id, order: 2, stereo: 'None' });
-    } else {
-      merged.bonds.find((b) => b.id === carb.oBondId)!.order = 1;
-      oCarb1.implicit_h = (oCarb1.implicit_h ?? 0) + 1;
-      merged.bonds.push({ id: nextBondId, from: cCarb1.id, to: cAlpha2.id, order: 1, stereo: 'None' });
-    }
-    const prod = finalizeGraph(merged), f = computeSummary(prod).formula;
-    const prods = [{ key: 'prod_aldol', title: `${sysTitle(prod, dehydrate ? 'α,β-不饱和羰基' : 'β-羟基醛酮')} (${f})`, notes: 'Aldol 羟醛缩合产物', graph: prod }];
-    if (dehydrate) prods.push({ key: 'prod_h2o', title: '水 (H₂O)', notes: 'E1cb 脱水副产物', graph: makeMol('h2o_aldol', [[1, 8, 0, 0, 2]], []) });
-    return buildResult({
-      reactants: [carbNode], catalysts: [baseNode], reactantCoeffs: [2], products: prods,
-      title: `Aldol 羟醛缩合（2 ${carbNode.title} → ${f}${dehydrate ? ' + H₂O' : ''}）`,
-      summary: `在碱「${baseNode.title}」催化下，「${carbNode.title}」脱 α-质子生成烯醇负离子并进攻另一分子羰基碳，得${dehydrate ? '脱水 α,β-不饱和羰基' : ' β-羟基醛酮'}（${f}）。`,
-      reactionClass: 'aldol_condensation', stepLabel: 'Aldol 羟醛缩合', reagentsText: `${baseNode.title}, ${dehydrate ? 'Δ' : 'r.t.'}`, yieldPercent: 82, cond, fallbackDeltaG: dehydrate ? -28.0 : -14.0,
-    });
-  }
+  // 13. Aldol 羟醛缩合（已迁移至 Rust chem-core graph_rxn/ch_organic_functional.rs）
 
   // 14. Claisen 酯自缩合（排除氢氧根以免抢夺皂化水解）
   for (const [estNode, baseNode] of pairs) {

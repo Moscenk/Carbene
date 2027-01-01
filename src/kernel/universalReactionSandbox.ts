@@ -564,7 +564,8 @@ function enforceGlobalConservationGate(
         }
       }
     }
-    if (!check.ok && (!edge.reactantCoeffs || !edge.productCoeffs)) {
+    const allUnitCoeffs = rCoeffs.every((c) => c === 1) && pCoeffs.every((c) => c === 1);
+    if (!check.ok && (!edge.reactantCoeffs || !edge.productCoeffs || allUnitCoeffs)) {
       try {
         const bal = balanceReactionEquation(rGraphsWithSolv, pGraphs);
         if (
@@ -1054,6 +1055,16 @@ function deduceMultiReactantMixture(
   if (candidates.length === 0) {
     const generalMulti = deduceGeneralInorganicAndOrganicRules(selectedNodes, cond);
     if (generalMulti) return generalMulti;
+    const poolCand = generateGenericGraphCandidates(selectedNodes.map((n) => n.graph), cond.tempK, cond.solvent)
+      .find((c) => c.productGraphs.length > 0 && c.deltaGKjMol !== null && c.deltaGKjMol <= -3.5 && c.kinetic !== 'kinetically_blocked');
+    if (poolCand) {
+      const rA = selectedNodes[poolCand.reactantIndices[0]], rB = selectedNodes[poolCand.reactantIndices[1]];
+      if (rA && rB) {
+        const pNodes: SandboxNodeBlueprint[] = poolCand.productGraphs.map((pg, idx) => ({ tempKey: `mp_${idx}`, title: computeSummary(pg).formula, notes: poolCand.label, graph: pg }));
+        const cIds = (poolCand.catalystIndices ?? []).map((ci) => selectedNodes[ci]?.id).filter((id): id is string => Boolean(id) && id !== rA.id && id !== rB.id);
+        return { matched: true, title: poolCand.label, reactionClass: poolCand.kind, deltaGKjMol: poolCand.deltaGKjMol ?? undefined, deltaGDaggerKjMol: poolCand.deltaGDaggerKjMol ?? undefined, summary: poolCand.label, confidenceTier: 'high', curvedArrowSuggestions: [], conditionsUsed: cond, newNodes: pNodes, newEdges: [{ reactantRefs: [`existing:${rA.id}`, `existing:${rB.id}`], catalystRefs: cIds.length ? cIds.map((id) => `existing:${id}`) : undefined, productRefs: pNodes.map((n) => `new:${n.tempKey}`), stepLabel: poolCand.label, reagentsText: `${cond.tempK} K`, yieldPercent: 85, arrowKind: 'forward' }] };
+      }
+    }
     const names = selectedNodes.map((n) => n.title).join(' + ');
     return {
       matched: false,
@@ -1489,6 +1500,16 @@ function deduceUniverseSandboxReactionInner(
       // 1) 单组分热分解 / 自发分解（如 KClO₃ 加热分解、H₂O₂ 分解、NH₄HCO₃ 分解等）
       const thermal = deduceSingleReactantThermalDecomposition(selectedNodes[0], cond);
       if (thermal) return thermal;
+      // 1b) 单组分周环/重排（Rust graph_rxn）
+      const bestUni = getGenericCands().find((c) => c.productGraphs.length > 0 && c.kinetic !== 'kinetically_blocked');
+      if (bestUni) {
+        const uniNodes: SandboxNodeBlueprint[] = bestUni.productGraphs.map((pg, idx) => ({ tempKey: `uni_prod_${idx}`, title: computeSummary(pg).formula, notes: `纯 Rust 单分子重排推演（${bestUni.label}）`, graph: pg }));
+        return {
+          matched: true, title: bestUni.label, reactionClass: bestUni.kind, deltaGKjMol: bestUni.deltaGKjMol ?? undefined, deltaGDaggerKjMol: bestUni.deltaGDaggerKjMol ?? undefined,
+          summary: `${bestUni.label}（ΔG ≈ ${bestUni.deltaGKjMol?.toFixed(1) ?? '—'} kJ/mol）。`, confidenceTier: 'high', curvedArrowSuggestions: [], conditionsUsed: cond, newNodes: uniNodes,
+          newEdges: [{ reactantRefs: [`existing:${selectedNodes[0].id}`], productRefs: uniNodes.map((n) => `new:${n.tempKey}`), stepLabel: bestUni.label, reagentsText: `${cond.tempK} K`, yieldPercent: 88 }],
+        };
+      }
       // 2) 单组分 × 溶剂副反应预检（如 Tf₂O 在 DMSO/DMF/H₂O 中剧烈成盐或水解、NaH 在水/醇中淬灭）
       const singleSolventConflict = inspectSolventReagentConflicts(
         selectedNodes,
@@ -2080,7 +2101,7 @@ function deduceUniverseSandboxReactionInner(
         c.productGraphs.length > 0 &&
         !(isNonpolarSolvent && c.kind === 'proton_transfer') &&
         c.deltaGKjMol !== null &&
-        c.deltaGKjMol < -5 &&
+        c.deltaGKjMol <= -3.5 &&
         c.kinetic !== 'kinetically_blocked'
     );
     if (bestGraphCand) {
@@ -2117,19 +2138,15 @@ function deduceUniverseSandboxReactionInner(
           notes: `纯 Rust 通用图引擎推演（${kindTitleMap[bestGraphCand.kind] ?? bestGraphCand.kind}）`,
           graph: pg,
         }));
-        const catNodeIds = (bestGraphCand.catalystIndices ?? [])
-          .map((ci) => selectedNodes[ci]?.id)
-          .filter((id): id is string => Boolean(id));
-        const participatingRefs = Array.from(
-          new Set([
-            `existing:${rNodeA.id}`,
-            `existing:${rNodeB.id}`,
-            ...catNodeIds.map((cid) => `existing:${cid}`),
-          ])
-        );
-        const combinedWarn = [bestGraphCand.hazardWarning, conflictBanner, ...layer0.warnings]
-          .filter(Boolean)
-          .join('；') || undefined;
+        const catNodeIds = (bestGraphCand.catalystIndices ?? []).map((ci) => selectedNodes[ci]?.id).filter((id): id is string => Boolean(id));
+        const acidConsumed = bestGraphCand.kind === 'electron_transfer_redox' && catNodeIds.length > 0;
+        const rNodeIds = Array.from(new Set([rNodeA.id, rNodeB.id, ...(acidConsumed ? catNodeIds : [])]));
+        const pureCatIds = acidConsumed ? [] : catNodeIds.filter((id) => !rNodeIds.includes(id));
+        const rGraphsForBal = rNodeIds.map((id) => selectedNodes.find((n) => n.id === id)!.graph);
+        const bal = balanceReactionEquation(rGraphsForBal, bestGraphCand.productGraphs);
+        const rCoeffs = bal.balanced && bal.reactantCoeffs.length === rNodeIds.length ? bal.reactantCoeffs : rNodeIds.map(() => 1);
+        const pCoeffs = bal.balanced && bal.productCoeffs.length === newNodes.length ? bal.productCoeffs : newNodes.map(() => 1);
+        const combinedWarn = [bestGraphCand.hazardWarning, conflictBanner, ...layer0.warnings].filter(Boolean).join('；') || undefined;
         return {
           matched: true,
           title: stepTitle,
@@ -2145,10 +2162,11 @@ function deduceUniverseSandboxReactionInner(
           newNodes,
           newEdges: [
             {
-              reactantRefs: participatingRefs,
-              reactantCoeffs: participatingRefs.map(() => 1),
+              reactantRefs: rNodeIds.map((id) => `existing:${id}`),
+              reactantCoeffs: rCoeffs,
+              catalystRefs: pureCatIds.length > 0 ? pureCatIds.map((id) => `existing:${id}`) : undefined,
               productRefs: newNodes.map((n) => `new:${n.tempKey}`),
-              productCoeffs: newNodes.map(() => 1),
+              productCoeffs: pCoeffs,
               stepLabel: formatShortReactionLabel(kindTitleMap[bestGraphCand.kind] ?? stepTitle, bestGraphCand.kind === 'proton_transfer' ? 'acid_base' : 'addition'),
               reagentsText: `${cond.tempK} K · ${cond.solvent}`,
               yieldPercent: 88,

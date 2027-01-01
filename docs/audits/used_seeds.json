@@ -1,0 +1,64 @@
+{
+  "seeds": [
+    {
+      "seed": 20271101,
+      "createdAt": "2027-01-01T12:00:42.441Z",
+      "total": 1000,
+      "outPath": "D:\\Carbene\\project\\carbene\\benchmarks\\multi_1000_v2_seed_20271101.jsonl",
+      "counts": {
+        "USPTO_FULL": 150,
+        "Real-CChO-Official": 150,
+        "Real-IChO-Official": 150,
+        "USPTO_50K": 150,
+        "USPTO_MIT": 150,
+        "USPTO_STEREO": 150,
+        "Curated-Olympiad-20y": 100
+      }
+    },
+    {
+      "seed": 20271102,
+      "createdAt": "2027-01-01T12:14:53.201Z",
+      "total": 1000,
+      "outPath": "D:\\Carbene\\project\\carbene\\benchmarks\\multi_1000_v2_seed_20271102.jsonl",
+      "counts": {
+        "USPTO_STEREO": 150,
+        "USPTO_50K": 150,
+        "Real-CChO-Official": 150,
+        "Curated-Olympiad-20y": 100,
+        "USPTO_FULL": 150,
+        "USPTO_MIT": 150,
+        "Real-IChO-Official": 150
+      }
+    },
+    {
+      "seed": 20271103,
+      "createdAt": "2027-01-01T12:28:37.690Z",
+      "total": 1000,
+      "outPath": "D:\\Carbene\\project\\carbene\\benchmarks\\multi_1000_v2_seed_20271103.jsonl",
+      "counts": {
+        "Curated-Olympiad-20y": 100,
+        "Real-CChO-Official": 150,
+        "USPTO_FULL": 150,
+        "USPTO_50K": 150,
+        "USPTO_MIT": 150,
+        "Real-IChO-Official": 150,
+        "USPTO_STEREO": 150
+      }
+    },
+    {
+      "seed": 20271104,
+      "createdAt": "2027-01-01T12:39:51.772Z",
+      "total": 1000,
+      "outPath": "D:\\Carbene\\project\\carbene\\benchmarks\\multi_1000_v2_seed_20271104.jsonl",
+      "counts": {
+        "Real-IChO-Official": 150,
+        "USPTO_STEREO": 150,
+        "Real-CChO-Official": 150,
+        "USPTO_50K": 150,
+        "USPTO_MIT": 150,
+        "USPTO_FULL": 150,
+        "Curated-Olympiad-20y": 100
+      }
+    }
+  ]
+}

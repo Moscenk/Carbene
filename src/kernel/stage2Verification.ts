@@ -1856,7 +1856,7 @@ const reactantComponentSigKey = reactantGraphs.flatMap(graphComponentSigParts).s
                 const notes: string[] = [];
                 if (barRes && Number.isFinite(barRes.barrierKjMol)) {
                   crossCheckedModels.add('Barrier-GNN');
-                  if (cand.deltaGDaggerKjMol == null && deltaGSource !== 'pKa-Eq') {
+                  if (cand.deltaGDaggerKjMol == null && cand.deltaGSource !== 'pKa-Eq') {
                     cand.deltaGDaggerKjMol = Math.round(barRes.barrierKjMol * 10) / 10;
                     cand.barrierSource = 'Barrier-GNN';
                   }

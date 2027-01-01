@@ -865,6 +865,23 @@ pub fn deduce_general_inorganic_and_organic_rules_core(
             );
         }
     }
+    if let (Some(co3), Some(c), Some(w)) = (
+        nodes.iter().find(|n| n.graph.atoms.len() == 4 && n.graph.atoms.iter().filter(|a| a.atomic_num == 8).count() == 3 && n.graph.atoms.iter().any(|a| a.atomic_num == 6) && n.graph.atoms.iter().map(|a| a.formal_charge as i32).sum::<i32>() == -2),
+        co2,
+        h2o,
+    ) {
+        if nodes.len() == 3 {
+            let g_hco3 = mk_graph("gr-hco3", &[AtomInit::new(1, 6, 0.0, 0.0), AtomInit::new(2, 8, 0.0, -42.0).lp(2), AtomInit::new(3, 8, -38.0, 22.0).ih(1).lp(2), AtomInit::new(4, 8, 38.0, 22.0).fc(-1).lp(3)], &[BondInit::new(1, 2, 2), BondInit::new(1, 3, 1), BondInit::new(1, 4, 1)]);
+            return rule_out_simple(
+                vec![co3, c, w],
+                vec![prod("碳酸氢根 (HCO₃⁻)", g_hco3)],
+                Some((vec![1, 1, 1], vec![2])),
+                "碳酸根吸收二氧化碳（CO₃²⁻ + CO₂ + H₂O → 2 HCO₃⁻）",
+                "碳酸根水溶液吸收二氧化碳生成碳酸氢根离子。",
+                "酸碱中和", "碳酸氢盐平衡", "acid_base", -36.0,
+            );
+        }
+    }
     let feso4 = get(&["FeO4S", "FeSO4"]);
     let h2o2 = get(&["H2O2"]);
     if let (Some(fe), Some(per), Some(hs)) = (feso4, h2o2, h2so4) {
@@ -1019,7 +1036,18 @@ pub fn deduce_general_inorganic_and_organic_rules_core(
             let sc = sox.graph.atoms.iter().filter(|a| a.atomic_num == 16).count() as f64;
             let oc = sox.graph.atoms.iter().filter(|a| a.atomic_num == 8).count() as f64;
             let val = ((2.0 * oc) / sc).round() as i32;
-            if val == 4 {
+            let has_competing_redox_partner = nodes.iter().any(|other| {
+                if other.id == w.id || other.id == sox.id {
+                    return false;
+                }
+                let oprof = crate::reactivity::profile_species(&other.graph);
+                let is_oxidant = oprof.oxidant_e0_v.map(|e| e >= 0.40).unwrap_or(false);
+                let is_high_os_oxo_hal = other.graph.atoms.iter().any(|a| {
+                    matches!(a.atomic_num, 17 | 24 | 25 | 26 | 34 | 35 | 52 | 53)
+                });
+                is_oxidant || is_high_os_oxo_hal
+            });
+            if val == 4 && !has_competing_redox_partner {
                 return rule_out_simple(
                     vec![sox, w], vec![prod("亚硫酸 (H₂SO₃)", g_h2so3())], None,
                     format!("酸性硫氧化物水合（{} + H₂O ⇌ H₂SO₃）", sox.title),
@@ -1499,9 +1527,11 @@ pub fn deduce_general_inorganic_and_organic_rules_core(
         );
     }
 
-    // === 12b. CO2+H2O, SO2+MOH, H2S+oxidizing acids, Zn+MOH, Br2+H2O ===
-    if let (Some(c), Some(w)) = (co2, h2o) {
-        return rule_out_simple(vec![c, w], vec![prod("碳酸 (H₂CO₃)", g_h2co3())], None, "二氧化碳水合（CO₂ + H₂O ⇌ H₂CO₃）", "CO₂ 溶于水部分水合生成弱酸碳酸（H₂CO₃），呈可逆平衡。", "水合反应", "可逆水合", "acid_base", -2.0);
+    // === 12b. CO2+H2O (only pure binary system), SO2+MOH, H2S+oxidizing acids, Zn+MOH, Br2+H2O ===
+    if nodes.len() == 2 {
+        if let (Some(c), Some(w)) = (co2, h2o) {
+            return rule_out_simple(vec![c, w], vec![prod("碳酸 (H₂CO₃)", g_h2co3())], None, "二氧化碳水合（CO₂ + H₂O ⇌ H₂CO₃）", "CO₂ 溶于水部分水合生成弱酸碳酸（H₂CO₃），呈可逆平衡。", "水合反应", "可逆水合", "acid_base", -2.0);
+        }
     }
     if let (Some(s2), Some(alk)) = (so2, naoh.or(koh)) {
         let (mz, zh, sym) = if naoh.is_some() { (11u8, "钠", "Na") } else { (19, "钾", "K") };
@@ -1536,8 +1566,10 @@ pub fn deduce_general_inorganic_and_organic_rules_core(
             "两性金属锌溶于强碱溶液并放出氢气。", "氧化还原", "两性金属碱溶", "inorganic_redox_fast", -78.0,
         );
     }
-    if let (Some(br), Some(w)) = (br2, h2o) {
-        return rule_out_simple(vec![br, w], vec![prod("氢溴酸 (HBr)", g_hx(35)), prod("次溴酸 (HBrO)", g_hxo(35))], None, "溴水歧化反应（Br₂ + H₂O ⇌ HBr + HBrO）", "液溴溶于水发生可逆歧化，生成氢溴酸与次溴酸。", "歧化反应", "Br₂(aq) 歧化", "inorganic_redox_fast", -12.0);
+    if nodes.len() == 2 {
+        if let (Some(br), Some(w)) = (br2, h2o) {
+            return rule_out_simple(vec![br, w], vec![prod("氢溴酸 (HBr)", g_hx(35)), prod("次溴酸 (HBrO)", g_hxo(35))], None, "溴水歧化反应（Br₂ + H₂O ⇌ HBr + HBrO）", "液溴溶于水发生可逆歧化，生成氢溴酸与次溴酸。", "歧化反应", "Br₂(aq) 歧化", "inorganic_redox_fast", -12.0);
+        }
     }
 
     // === 12c. High-frequency inorganic core reactions ===

@@ -1410,9 +1410,9 @@ export const InfiniteCanvas: React.FC = () => {
     ?? (lastSandboxReport?.edgeIds?.[0] ? doc.edges.find((e) => e.id === lastSandboxReport.edgeIds![0]) ?? null : null);
   const activeReportThermo = activeReportEdge ? edgeThermoById[activeReportEdge.id] : undefined;
 
-  // 打开或切换反应边时自动静默计算 ΔG（避免用户每次手动点「计算 ΔG」；按边+温压溶剂去重）
+  // 启动重载画布、打开或切换反应边时自动静默计算 ΔG（避免用户每次手动点「计算 ΔG」；按边+温压溶剂去重）
   useEffect(() => {
-    if (!autoComputeDeltaG || !sandboxReportOpen || !activeReportEdge) return;
+    if (!autoComputeDeltaG || !activeReportEdge) return;
     if (activeReportThermo?.loading) return;
     if (activeReportThermo && activeReportThermo.deltaGKjMol !== null) return;
     const cond = lastSandboxReport?.conditionsUsed ?? sandboxConditions;

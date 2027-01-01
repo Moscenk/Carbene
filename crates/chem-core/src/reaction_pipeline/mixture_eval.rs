@@ -549,9 +549,24 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
         });
     }
 
-    // 2) Strong hydride protic quench
+    // 2) Strong hydride protic quench (skip hijacking when NaH acts as base promoter for multi-substrate organic synthesis with aqueous/acid workup)
     let strong_hyds: Vec<_> = profiles.iter().filter(|p| p.is_strong_hydride).collect();
-    if !strong_hyds.is_empty() && (!protics.is_empty() || solv_is_protic) {
+    let organic_large_count = nodes.iter().filter(|n| {
+        let heavy = n.graph.atoms.iter().filter(|a| a.atomic_num > 1).count();
+        let has_c = n.graph.atoms.iter().any(|a| a.atomic_num == 6);
+        heavy >= 6 && has_c
+    }).count();
+    let has_al_or_b = nodes.iter().any(|n| n.graph.atoms.iter().any(|a| matches!(a.atomic_num, 5 | 13)));
+    let has_org_reducible_or_halide = nodes.iter().any(|n| {
+        let heavy = n.graph.atoms.iter().filter(|a| a.atomic_num > 1).count();
+        let has_c = n.graph.atoms.iter().any(|a| a.atomic_num == 6);
+        let has_x = n.graph.atoms.iter().any(|a| matches!(a.atomic_num, 17 | 35 | 53));
+        let o_cnt = n.graph.atoms.iter().filter(|a| a.atomic_num == 8).count();
+        let has_triple = n.graph.bonds.iter().any(|b| b.order == 3);
+        heavy >= 5 && has_c && (has_x || o_cnt >= 3 || (has_al_or_b && (o_cnt >= 1 || has_triple)))
+    });
+    let nah_is_synth_base = (strong_hyds.iter().all(|p| p.is_ionic_salt) || has_al_or_b) && organic_large_count >= 1 && has_org_reducible_or_halide;
+    if !strong_hyds.is_empty() && !nah_is_synth_base && (!protics.is_empty() || solv_is_protic) {
         let hyd_n = find_node(&strong_hyds[0].id);
         let prot_n = protics.first().and_then(|p| find_node(&p.id));
         let prot_g = prot_n.map(|n| n.graph.clone()).or_else(|| {
@@ -651,7 +666,8 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
                 let dg = (-2.0 * 96.485 * de * 10.0).round() / 10.0;
                 let has_h_cat = contains_any(catalyst, &["pt", "pd", "ni", "rh", "ru", "ir", "raney", "铂", "钯", "镍", "铑", "钌", "兰尼"]);
                 let is_cl2_uv = is_illuminated && ox.formula == "Cl2";
-                if !has_h_cat && temp_k < 523.0 && !is_cl2_uv {
+                let is_dihalogen = matches!(ox.formula.as_str(), "F2" | "Cl2" | "Br2" | "I2");
+                if !has_h_cat && temp_k < 523.0 && !is_cl2_uv && !is_dihalogen {
                     let kin_b = estimate_kinetic_barrier_bep_core("kinetically_blocked_gas", dg, temp_k);
                     pathways.push(PropertyPathwayCore {
                         title: format!("热力学有利但动力学受阻（{} + {}，无催化活化）", red.title, ox.title),
@@ -891,9 +907,18 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
             let nn = find_node(&nu.id);
             if nu.is_hydride_donor {
                 let kin = estimate_kinetic_barrier_bep_core("carbonyl_reduction", -110.0, temp_k);
-                let is_bare_h_minus = nn.map(|n| n.graph.atoms.len() == 1 && n.graph.atoms[0].atomic_num == 1 && n.graph.atoms[0].formal_charge == -1).unwrap_or(false);
-                let prods = nn.and_then(|n| build_complex_hydride_reduction_products(&cn.graph, &n.graph, &carb.title, &nu.title))
-                    .or_else(|| if is_bare_h_minus { None } else { build_carbonyl_reduction_products(&cn.graph, &carb.title) });
+                let is_complex_or_bare_hydride = nn
+                    .map(|n| {
+                        (n.graph.atoms.len() == 1 && n.graph.atoms[0].atomic_num == 1 && n.graph.atoms[0].formal_charge == -1)
+                            || n.graph.atoms.iter().any(|a| matches!(a.atomic_num, 5 | 13) && a.formal_charge == -1)
+                    })
+                    .unwrap_or(false);
+                let prods = nn
+                    .and_then(|n| build_complex_hydride_reduction_products(&cn.graph, &n.graph, &carb.title, &nu.title))
+                    .or_else(|| if is_complex_or_bare_hydride { None } else { build_carbonyl_reduction_products(&cn.graph, &carb.title) });
+                if prods.is_none() && is_complex_or_bare_hydride {
+                    continue;
+                }
                 pathways.push(PropertyPathwayCore {
                     title: format!("羰基氢负离子还原（{} + {}）", carb.title, nu.title),
                     reaction_class: "carbonyl_reduction".into(),
@@ -903,7 +928,7 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
                     delta_g_kj_mol: Some(-110.0),
                     kinetics: Some(kin),
                     products: prods,
-                    reactant_coeffs: None, balanced_equation: None, participating_node_ids: None, catalyst_ids: None, precatalyst_step: None, implicit_solvent_graphs: None,
+                    reactant_coeffs: None, balanced_equation: None, participating_node_ids: Some(vec![carb.id.clone(), nu.id.clone()]), catalyst_ids: None, precatalyst_step: None, implicit_solvent_graphs: None,
                 });
             } else if nu.is_grignard_reagent {
                 let kin = estimate_kinetic_barrier_bep_core("carbonyl_addition", -135.0, temp_k);

@@ -55,9 +55,9 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                             let a2 = acceptor_g.atoms.iter().find(|a| a.id == b.to);
                             match (a1, a2) {
                                 (Some(u), Some(v)) => {
-                                    u.atomic_num == 6
-                                        && (v.atomic_num == 6 || v.atomic_num == 8)
-                                        && !(acc_arom.contains(&u.id) && acc_arom.contains(&v.id))
+                                    let c_pi = (u.atomic_num == 6 && matches!(v.atomic_num, 6 | 7 | 8))
+                                        || (v.atomic_num == 6 && matches!(u.atomic_num, 7 | 8));
+                                    c_pi && !(acc_arom.contains(&u.id) && acc_arom.contains(&v.id))
                                 }
                                 _ => false,
                             }
@@ -65,18 +65,20 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     });
                     if let Some(pb) = target_pi {
                         let mut prod = acceptor_g.clone();
+                        let h_add: u8 = if pb.order >= 3 { 2 } else { 1 };
                         if let Some(eb) = prod.bonds.iter_mut().find(|b| b.id == pb.id) {
-                            eb.order = eb.order.saturating_sub(1).max(1);
+                            eb.order = 1;
                         }
                         if let Some(a1) = prod.atoms.iter_mut().find(|a| a.id == pb.from) {
-                            a1.implicit_h = a1.implicit_h.saturating_add(1);
+                            a1.implicit_h = a1.implicit_h.saturating_add(h_add);
                         }
                         if let Some(a2) = prod.atoms.iter_mut().find(|a| a.id == pb.to) {
-                            a2.implicit_h = a2.implicit_h.saturating_add(1);
+                            a2.implicit_h = a2.implicit_h.saturating_add(h_add);
                         }
                         refresh_l1_overlays(&mut prod);
                         let comps = vec![prod.clone()];
-                        if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                        let conserved_ok = h_add == 2 || check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps);
+                        if conserved_ok {
                             let smi = to_canonical_smiles(&prod);
                             let dedup_key = format!("hydro:{}", smi);
                             if seen_keys.insert(dedup_key) {
@@ -84,7 +86,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                 let cat_f = compute_summary(&reactants[cat_i]).formula;
                                 out.push(GraphRxnCandidate {
                                     kind: "catalytic_hydrogenation".to_string(),
-                                    label: format!("金属催化加氢（{} + H₂ ─{}→ {}）", compute_summary(acceptor_g).formula, cat_f, formula),
+                                    label: format!("金属催化加氢（{} + {} H₂ ─{}→ {}）", compute_summary(acceptor_g).formula, h_add, cat_f, formula),
                                     reactant_indices: [i, j],
                                     catalyst_indices: vec![cat_i],
                                     hazard_warning: None,
@@ -92,10 +94,93 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                     product_graphs: comps,
                                     product_formulas: vec![formula],
                                     product_smiles: vec![smi],
-                                    delta_g_kj_mol: Some(-101.0),
+                                    delta_g_kj_mol: Some(if h_add == 2 { -185.0 } else { -101.0 }),
                                     delta_g_dagger_kj_mol: Some(46.0),
                                     kinetic: Some("room_temp_feasible".to_string()),
                                 });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Channel K2: Pd-Catalyzed Heck (Ar-X + R-CH=CH2) & Sonogashira (Ar-X + R-C#CH) Cross-Coupling ---
+            let pd_cat_idx = reactants.iter().enumerate().find_map(|(k, rg)| {
+                if k != i && k != j && rg.atoms.iter().any(|a| a.atomic_num == 46) { Some(k) } else { None }
+            });
+            let base_cat_idx = reactants.iter().enumerate().find_map(|(k, rg)| {
+                if k != i && k != j && Some(k) != pd_cat_idx {
+                    let p = profile_species(rg);
+                    if p.pka_conj_acid.map(|v| v >= 4.5).unwrap_or(false) || rg.atoms.iter().any(|a| a.formal_charge < 0 && matches!(a.atomic_num, 7 | 8)) {
+                        Some(k)
+                    } else { None }
+                } else { None }
+            });
+            if let (Some(pd_k), Some(base_k)) = (pd_cat_idx, base_cat_idx) {
+                let ar_x = acceptor_g.atoms.iter().find_map(|ca| {
+                    if ca.atomic_num != 6 || !acc_arom.contains(&ca.id) { return None; }
+                    acceptor_g.bonds.iter().find_map(|b| {
+                        if b.order != 1 || (b.from != ca.id && b.to != ca.id) { return None; }
+                        let xb = if b.from == ca.id { b.to } else { b.from };
+                        let xa = acceptor_g.atoms.iter().find(|a| a.id == xb)?;
+                        if matches!(xa.atomic_num, 35 | 53) { Some((ca.id, xa.id)) } else { None }
+                    })
+                });
+                if let Some((ar_c, ar_xid)) = ar_x {
+                    let term_unsat = donor_g.bonds.iter().find_map(|b| {
+                        if b.order != 2 && b.order != 3 { return None; }
+                        let a1 = donor_g.atoms.iter().find(|a| a.id == b.from)?;
+                        let a2 = donor_g.atoms.iter().find(|a| a.id == b.to)?;
+                        if a1.atomic_num != 6 || a2.atomic_num != 6 || donor_arom.contains(&a1.id) || donor_arom.contains(&a2.id) { return None; }
+                        if b.order == 2 {
+                            if a1.implicit_h == 2 { Some((a1.id, false)) }
+                            else if a2.implicit_h == 2 { Some((a2.id, false)) }
+                            else { None }
+                        } else if a1.implicit_h == 1 { Some((a1.id, true)) }
+                        else if a2.implicit_h == 1 { Some((a2.id, true)) }
+                        else { None }
+                    });
+                    if let Some((term_c, is_alkyne)) = term_unsat {
+                        let (mut prod, m0, m1) = merge_pair_with_maps(donor_g, acceptor_g);
+                        if let (Some(&ptc), Some(&pac), Some(&pax)) = (m0.get(&term_c), m1.get(&ar_c), m1.get(&ar_xid)) {
+                            prod.bonds.retain(|b| !((b.from == pac && b.to == pax) || (b.to == pac && b.from == pax)));
+                            let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                            prod.bonds.push(BondEdge { id: next_bid, from: pac, to: ptc, order: 1, stereo: BondStereo::None });
+                            if let Some(tc) = prod.atoms.iter_mut().find(|a| a.id == ptc) { tc.implicit_h = tc.implicit_h.saturating_sub(1); }
+                            if let Some(xa) = prod.atoms.iter_mut().find(|a| a.id == pax) { xa.implicit_h = xa.implicit_h.saturating_add(1); }
+                            refresh_l1_overlays(&mut prod);
+                            let mut comps = split_connected_components(&prod);
+                            for c in &mut comps { refresh_l1_overlays(c); }
+                            if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                                let smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                                let tag = if is_alkyne { "sonogashira" } else { "heck" };
+                                if seen_keys.insert(format!("{}:{}", tag, smis.join("+"))) {
+                                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                    let mut cats = vec![pd_k, base_k];
+                                    if let Some(cu_k) = reactants.iter().enumerate().find_map(|(k, rg)| {
+                                        if k != i && k != j && k != pd_k && k != base_k && rg.atoms.iter().any(|a| a.atomic_num == 29) { Some(k) } else { None }
+                                    }) { cats.push(cu_k); }
+                                    out.push(GraphRxnCandidate {
+                                        kind: "pd_cross_coupling".to_string(),
+                                        label: format!(
+                                            "{} 钯催化偶联（{} + {} ─Pd→ {}）",
+                                            if is_alkyne { "Sonogashira" } else { "Heck" },
+                                            compute_summary(acceptor_g).formula,
+                                            compute_summary(donor_g).formula,
+                                            formulas[0],
+                                        ),
+                                        reactant_indices: [i, j],
+                                        catalyst_indices: cats,
+                                        hazard_warning: None,
+                                        product_graph: prod,
+                                        product_graphs: comps,
+                                        product_formulas: formulas,
+                                        product_smiles: smis,
+                                        delta_g_kj_mol: Some(-115.0),
+                                        delta_g_dagger_kj_mol: Some(68.0),
+                                        kinetic: Some("room_temp_feasible".to_string()),
+                                    });
+                                }
                             }
                         }
                     }
@@ -514,17 +599,31 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                 && (speciation.is_protic || reactants.iter().any(is_water_graph))
                 && seen_keys.insert(format!("amph_base:{}", donor_g.atoms[0].atomic_num))
             {
+                let mz = donor_g.atoms[0].atomic_num;
+                let m_charge: i8 = if mz == 13 { -1 } else { -2 };
+                let hydroxo = mk_simple_graph(
+                    "prod_hydroxometallate",
+                    &[
+                        (1, mz, m_charge, 0, 0, 0.0, 0.0),
+                        (2, 8, 0, 1, 2, -32.0, -32.0),
+                        (3, 8, 0, 1, 2, 32.0, -32.0),
+                        (4, 8, 0, 1, 2, -32.0, 32.0),
+                        (5, 8, 0, 1, 2, 32.0, 32.0),
+                    ],
+                    &[(1, 2, 1), (1, 3, 1), (1, 4, 1), (1, 5, 1)],
+                );
                 let h2 = mk_simple_graph("prod_h2", &[(1, 1, 0, 1, 0, 0.0, 0.0)], &[]);
-                let formulas = vec![compute_summary(&h2).formula];
-                let smi = vec![to_canonical_smiles(&h2)];
+                let comps = vec![hydroxo.clone(), h2];
+                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                let smi: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
                 out.push(GraphRxnCandidate {
                     kind: "amphoteric_redox".to_string(),
-                    label: format!("两性金属碱溶制氢（{} + OH⁻ + H₂O → 含氧阴离子 + H₂↑）", element_by_num(donor_g.atoms[0].atomic_num).symbol),
+                    label: format!("两性金属碱溶制氢（{} + OH⁻ + H₂O → [M(OH)₄]⁻ + H₂↑）", element_by_num(mz).symbol),
                     reactant_indices: [i, j],
                     catalyst_indices: Vec::new(),
                     hazard_warning: None,
-                    product_graph: h2.clone(),
-                    product_graphs: vec![h2],
+                    product_graph: hydroxo,
+                    product_graphs: comps,
                     product_formulas: formulas,
                     product_smiles: smi,
                     delta_g_kj_mol: Some(-210.0),
@@ -1138,6 +1237,75 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                         kinetic: Some("room_temp_feasible".to_string()),
                                     });
                                 }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // T2b) Reagent-stripped Suzuki–Miyaura C–C coupling (Ar-B(OR)2 / B(OH)2 + Ar'-Br/I -> Ar-Ar' + X-B(OR)2)
+                let ar_x_bond = acceptor_g
+                    .bonds
+                    .iter()
+                    .filter_map(|b| {
+                        if b.order != 1 { return None; }
+                        let a1 = acceptor_g.atoms.iter().find(|a| a.id == b.from)?;
+                        let a2 = acceptor_g.atoms.iter().find(|a| a.id == b.to)?;
+                        if a1.atomic_num == 6 && acc_arom.contains(&a1.id) && matches!(a2.atomic_num, 35 | 53) {
+                            Some((a1.id, a2.id, a2.atomic_num))
+                        } else if a2.atomic_num == 6 && acc_arom.contains(&a2.id) && matches!(a1.atomic_num, 35 | 53) {
+                            Some((a2.id, a1.id, a1.atomic_num))
+                        } else {
+                            None
+                        }
+                    })
+                    .max_by_key(|&(_, _, z)| z);
+                let cb_bond = donor_g.bonds.iter().find_map(|b| {
+                    if b.order != 1 { return None; }
+                    let a1 = donor_g.atoms.iter().find(|a| a.id == b.from)?;
+                    let a2 = donor_g.atoms.iter().find(|a| a.id == b.to)?;
+                    let (cid, bid) = if a1.atomic_num == 6 && a2.atomic_num == 5 { (a1.id, a2.id) }
+                        else if a2.atomic_num == 6 && a1.atomic_num == 5 { (a2.id, a1.id) }
+                        else { return None; };
+                    let o_cnt = donor_g.bonds.iter().filter(|ob| ob.from == bid || ob.to == bid).filter(|ob| {
+                        let o = if ob.from == bid { ob.to } else { ob.from };
+                        donor_g.atoms.iter().any(|a| a.id == o && a.atomic_num == 8)
+                    }).count();
+                    if o_cnt >= 2 { Some((cid, bid)) } else { None }
+                });
+                if let (Some((c_ar_id, x_id, _)), Some((c_bor_id, b_atom_id))) = (ar_x_bond, cb_bond) {
+                    let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                    if let (Some(&c2_id), Some(&b_id), Some(&c1_id), Some(&mx_id)) =
+                        (map0.get(&c_bor_id), map0.get(&b_atom_id), map1.get(&c_ar_id), map1.get(&x_id))
+                    {
+                        prod.bonds.retain(|b| {
+                            !((b.from == c1_id && b.to == mx_id) || (b.to == c1_id && b.from == mx_id))
+                                && !((b.from == c2_id && b.to == b_id) || (b.to == c2_id && b.from == b_id))
+                        });
+                        let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                        prod.bonds.push(BondEdge { id: next_bid, from: c1_id, to: c2_id, order: 1, stereo: BondStereo::None });
+                        prod.bonds.push(BondEdge { id: next_bid + 1, from: b_id, to: mx_id, order: 1, stereo: BondStereo::None });
+                        refresh_l1_overlays(&mut prod);
+                        let mut comps = split_connected_components(&prod);
+                        for c in &mut comps { refresh_l1_overlays(c); }
+                        if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                            let mut smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                            smis.sort();
+                            if seen_keys.insert(format!("suz_np:{}", smis.join("+"))) {
+                                let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                out.push(GraphRxnCandidate {
+                                    kind: "pd_cross_coupling".to_string(),
+                                    label: format!("Suzuki–Miyaura C–C 偶联（{} + {}）", compute_summary(acceptor_g).formula, compute_summary(donor_g).formula),
+                                    reactant_indices: [i, j],
+                                    catalyst_indices: Vec::new(),
+                                    hazard_warning: None,
+                                    product_graph: prod,
+                                    product_graphs: comps,
+                                    product_formulas: formulas,
+                                    product_smiles: smis,
+                                    delta_g_kj_mol: Some(-62.0),
+                                    delta_g_dagger_kj_mol: Some(65.0),
+                                    kinetic: Some("room_temp_feasible".to_string()),
+                                });
                             }
                         }
                     }

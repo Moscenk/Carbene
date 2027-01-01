@@ -1585,6 +1585,24 @@ function tryBimolecularGraphCouplingCore(
   if (acidBasePairs.length > 0) {
     acidBasePairs.sort((x, y) => (y.baseSite.pka - y.acidSite.pka) - (x.baseSite.pka - x.acidSite.pka));
     const best = acidBasePairs[0];
+    // Hand off organic carboxylic acid + primary/secondary amine to Rust graph_rxn amide condensation
+    const acidHasCooh = best.acidNode.graph.atoms.length >= 5 && best.acidNode.graph.atoms.some((c) => {
+      if (c.atomic_num !== 6) return false;
+      const nbs = best.acidNode.graph.bonds
+        .filter((b) => b.from === c.id || b.to === c.id)
+        .map((b) => ({ order: b.order, other: best.acidNode.graph.atoms.find((a) => a.id === (b.from === c.id ? b.to : b.from)) }));
+      const hasDoubleO = nbs.some((x) => x.order === 2 && x.other?.atomic_num === 8);
+      const hasSingleOh = nbs.some((x) => x.order === 1 && x.other?.atomic_num === 8 && x.other.formal_charge === 0 && x.other.implicit_h === 1);
+      return hasDoubleO && hasSingleOh;
+    });
+    const baseHasAmineNh = (best.baseNode.graph.atoms.length >= 2 || best.acidNode.graph.atoms.length >= 7) &&
+      best.baseNode.graph.atoms.some((n) =>
+        n.atomic_num === 7 && n.formal_charge === 0 && n.implicit_h >= 1 &&
+        !best.baseNode.graph.bonds.some((b) => b.order >= 2 && (b.from === n.id || b.to === n.id))
+      );
+    if (acidHasCooh && baseHasAmineNh) {
+      return null;
+    }
     const deltaPka = Math.round((best.baseSite.pka - best.acidSite.pka) * 100) / 100;
     const deltaGKj = Math.round(-5.708 * deltaPka * 10) / 10;
     const sqrtK = Math.pow(10, deltaPka / 2);
