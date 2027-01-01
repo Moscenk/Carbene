@@ -1,0 +1,163 @@
+import argparse
+import io
+import json
+import random
+import zipfile
+from pathlib import Path
+import pyarrow.parquet as pq
+
+
+def is_valid_smi(v) -> bool:
+    if not isinstance(v, str):
+        return False
+    s = v.strip()
+    return bool(s) and s not in ("<missing>", "None", "nan", "NaN")
+
+
+def sample_flower(flower_dir: Path, rng: random.Random, n_min: int, n_full: int) -> list[dict]:
+    out: list[dict] = []
+    pf_path = flower_dir / "val-00000-of-00001.parquet"
+    if not pf_path.exists():
+        return out
+    tbl = pq.read_table(
+        pf_path,
+        columns=["rxn_idx", "elem_reac_min", "elem_prod_min", "elem_reac_equ", "rxn_prod_equ"],
+    )
+    rows = tbl.to_pylist()
+    idxs = list(range(len(rows)))
+    rng.shuffle(idxs)
+
+    min_added = 0
+    full_added = 0
+    for i in idxs:
+        r = rows[i]
+        if min_added < n_min and is_valid_smi(r["elem_reac_min"]) and is_valid_smi(r["elem_prod_min"]):
+            reac = r["elem_reac_min"].strip()
+            prod = r["elem_prod_min"].strip()
+            if len(reac) <= 180 and len(prod) <= 180:
+                out.append({
+                    "source": "FlowER_min",
+                    "lineNo": int(r["rxn_idx"]),
+                    "rxnSmiles": f"{reac}>>{prod}",
+                })
+                min_added += 1
+        elif full_added < n_full and is_valid_smi(r["elem_reac_equ"]) and is_valid_smi(r["rxn_prod_equ"]):
+            reac = r["elem_reac_equ"].strip()
+            prod = r["rxn_prod_equ"].strip()
+            if len(reac) <= 220 and len(prod) <= 220:
+                out.append({
+                    "source": "FlowER_full",
+                    "lineNo": int(r["rxn_idx"]),
+                    "rxnSmiles": f"{reac}>>{prod}",
+                })
+                full_added += 1
+        if min_added >= n_min and full_added >= n_full:
+            break
+    return out
+
+
+def sample_orderly(orderly_zip: Path, rng: random.Random, n_each: int) -> list[dict]:
+    out: list[dict] = []
+    if not orderly_zip.exists():
+        return out
+    targets = [
+        ("ORDerly_AZ_ELN", "ORDerly-main/orderly/data/test_data/extracted_ord_test_data_dont_trust_labelling/extracted_ords/750_astrazeneca_eln_dataset.parquet"),
+        ("ORDerly_USPTO1976", "ORDerly-main/orderly/data/test_data/extracted_ord_test_data_dont_trust_labelling/extracted_ords/uspto-grants-1976_01.parquet"),
+    ]
+    with zipfile.ZipFile(orderly_zip) as zf:
+        for label, inner_name in targets:
+            if inner_name not in zf.namelist():
+                continue
+            tbl = pq.read_table(io.BytesIO(zf.read(inner_name)))
+            cols = tbl.column_names
+            r_cols = sorted([c for c in cols if c.startswith("reactant_")])
+            a_cols = sorted([c for c in cols if c.startswith("agent_")])
+            p_cols = sorted([c for c in cols if c.startswith("product_")])
+            rows = tbl.to_pylist()
+            idxs = list(range(len(rows)))
+            rng.shuffle(idxs)
+            added = 0
+            for i in idxs:
+                r = rows[i]
+                reacs = [r[c].strip() for c in r_cols if is_valid_smi(r.get(c))]
+                agents = [r[c].strip() for c in a_cols if is_valid_smi(r.get(c))]
+                prods = [r[c].strip() for c in p_cols if is_valid_smi(r.get(c))]
+                if not reacs or not prods:
+                    continue
+                if len(reacs) + len(agents) > 8:
+                    agents = agents[: max(0, 8 - len(reacs))]
+                rxn = f"{'.'.join(reacs)}>{'.'.join(agents)}>{'.'.join(prods)}"
+                if len(rxn) > 360:
+                    continue
+                out.append({
+                    "source": label,
+                    "lineNo": i + 1,
+                    "rxnSmiles": rxn,
+                })
+                added += 1
+                if added >= n_each:
+                    break
+    return out
+
+
+def sample_rxn_insight(path: Path, rng: random.Random, n_samples: int) -> list[dict]:
+    if not path.exists() or n_samples <= 0:
+        return []
+    pf = pq.ParquetFile(path)
+    cols = ["REACTION", "CLASS", "NAME", "SOLVENT"]
+    out: list[dict] = []
+    seen = 0
+    for batch in pf.iter_batches(batch_size=1024, columns=cols):
+        rows = batch.to_pylist()
+        for r in rows:
+            rxn = r.get("REACTION")
+            if not is_valid_smi(rxn) or len(rxn) > 360:
+                continue
+            seen += 1
+            item = {
+                "source": f"RxnINSIGHT:{r.get('CLASS') or 'unknown'}",
+                "lineNo": seen,
+                "rxnSmiles": rxn.strip(),
+            }
+            if len(out) < n_samples:
+                out.append(item)
+            else:
+                j = rng.randrange(seen)
+                if j < n_samples:
+                    out[j] = item
+        if seen >= 20000:
+            break
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seed", type=int, default=20270101)
+    ap.add_argument("--flower-min", type=int, default=80)
+    ap.add_argument("--flower-full", type=int, default=40)
+    ap.add_argument("--orderly-each", type=int, default=40)
+    ap.add_argument("--rxn-insight", type=int, default=0)
+    ap.add_argument("--out", default=".tmp-extra-datasets.jsonl")
+    args = ap.parse_args()
+
+    rng = random.Random(args.seed)
+    items = []
+    items.extend(sample_flower(Path(r"D:\Carbene\datasets\flower"), rng, args.flower_min, args.flower_full))
+    items.extend(sample_orderly(Path(r"D:\Carbene\datasets\orderly\ORDerly-main.zip"), rng, args.orderly_each))
+    if args.rxn_insight > 0:
+        items.extend(sample_rxn_insight(Path(r"D:\Carbene\datasets\rxn_insight_zenodo\uspto_rxn_insight.gzip"), rng, args.rxn_insight))
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8") as f:
+        for it in items:
+            f.write(json.dumps(it, ensure_ascii=False) + "\n")
+
+    counts = {}
+    for it in items:
+        counts[it["source"]] = counts.get(it["source"], 0) + 1
+    print(f"Extracted {len(items)} reactions -> {out_path} ({counts})")
+
+
+if __name__ == "__main__":
+    main()

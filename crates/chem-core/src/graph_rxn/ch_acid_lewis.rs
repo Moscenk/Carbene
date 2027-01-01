@@ -364,6 +364,34 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                 }
                             }
 
+                            // π-stabilized boronic acids RB(OH)2 / boronate esters RB(OR)2 / Bpin (B bonded to >=2 O/N donors)
+                            // do NOT spontaneously form irreversible Lewis adducts with neutral organic substrates.
+                            let la_z_pre = acceptor_g
+                                .atoms
+                                .iter()
+                                .find(|a| a.id == la_id)
+                                .map(|a| a.atomic_num)
+                                .unwrap_or(0);
+                            let donor_net_q: i32 = donor_g
+                                .atoms
+                                .iter()
+                                .map(|a| a.formal_charge as i32)
+                                .sum();
+                            if la_z_pre == 5 && donor_net_q >= 0 {
+                                let b_pi_donors = acceptor_g
+                                    .bonds
+                                    .iter()
+                                    .filter(|b| b.order == 1 && (b.from == la_id || b.to == la_id))
+                                    .filter(|b| {
+                                        let o = if b.from == la_id { b.to } else { b.from };
+                                        acceptor_g.atoms.iter().any(|a| a.id == o && matches!(a.atomic_num, 7 | 8))
+                                    })
+                                    .count();
+                                if b_pi_donors >= 2 {
+                                    continue;
+                                }
+                            }
+
                             let (mut product, map0, map1) =
                                 merge_pair_with_maps(donor_g, acceptor_g);
                             let (Some(&d_id), Some(&a_id)) =

@@ -7612,7 +7612,7 @@ async function runAsyncArchitectureTests() {
     const ryMid103 = (expandedLayout.positions['r1'].y + expandedLayout.positions['r2'].y + CANVAS_CARD_H) / 2;
     const pyMid103 = (expandedLayout.positions['p1'].y + expandedLayout.positions['p2'].y + CANVAS_CARD_H) / 2;
     const intTopY103 = (ryMid103 + pyMid103) / 2 - 234;
-    if (gap < 550 || Math.abs((intTopY103 - 6) - catBottom - 75) > 2) {
+    if (gap < 550 || Math.abs(intTopY103 - catBottom - 75) > 2) {
       throw new Error(`Auto-layout expanded catalyst circular loop failed: gap=${gap}, catBottom=${catBottom}, intTopY=${intTopY103}`);
     }
 
@@ -16305,7 +16305,7 @@ async function runAsyncArchitectureTests() {
     if (lightBorders.catalyst !== '#047857' || darkBorders.catalyst !== '#10B981') {
       throw new Error(`Catalyst semantic color mismatch: light=${lightBorders.catalyst}, dark=${darkBorders.catalyst}`);
     }
-    if (lightBorders.solvent !== '#0D9488' || darkBorders.solvent !== '#2DD4BF') {
+    if (lightBorders.solvent !== '#0891B2' || darkBorders.solvent !== '#22D3EE') {
       throw new Error(`Solvent semantic color mismatch: light=${lightBorders.solvent}, dark=${darkBorders.solvent}`);
     }
 

@@ -512,6 +512,25 @@ pub fn inspect_solvent_reagent_conflicts_core(req: &SolventConflictRequest) -> O
     inspect_solvent_reagent_conflicts_with_profiles(&req.nodes, &profiles, &req.solvent, req.temp_k)
 }
 
+fn has_covalent_azide_motif(g: &ChemGraph) -> bool {
+    let zmap: std::collections::HashMap<u32, u8> = g.atoms.iter().map(|a| (a.id, a.atomic_num)).collect();
+    g.atoms.iter().any(|a| {
+        if a.atomic_num != 7 || a.formal_charge != 1 {
+            return false;
+        }
+        let mut n_cnt = 0usize;
+        let mut bo_sum = 0u8;
+        for b in &g.bonds {
+            let other = if b.from == a.id { b.to } else if b.to == a.id { b.from } else { continue };
+            if zmap.get(&other) == Some(&7) {
+                n_cnt += 1;
+                bo_sum = bo_sum.saturating_add(b.order);
+            }
+        }
+        n_cnt == 2 && bo_sum >= 4
+    })
+}
+
 pub fn recommend_optimal_solvent_core(req: &SolventRecRequest) -> SolventRecCore {
     if req.graphs.is_empty() {
         return SolventRecCore {
@@ -571,7 +590,14 @@ pub fn recommend_optimal_solvent_core(req: &SolventRecRequest) -> SolventRecCore
     let has_halogen = profiles.iter().any(|p| matches!(p.formula.as_str(), "Br2" | "Cl2"));
     let has_alkane = profiles.iter().any(|p| p.is_flammable_hydrocarbon);
     let has_ionic = profiles.iter().any(|p| p.is_ionic_salt);
-    let has_azide = profiles.iter().any(|p| p.is_azide);
+    let has_charged_ion = req.graphs.iter().any(|g| {
+        g.atoms.iter().map(|a| a.formal_charge as i32).sum::<i32>() != 0
+    });
+    let has_bare_carbocation = req.graphs.iter().any(|g| {
+        let net_q: i32 = g.atoms.iter().map(|a| a.formal_charge as i32).sum();
+        net_q > 0 && g.atoms.iter().any(|a| a.atomic_num == 6)
+    });
+    let has_azide = profiles.iter().any(|p| p.is_azide) || req.graphs.iter().any(has_covalent_azide_motif);
     let has_cyanide_or_sulfide = profiles.iter().any(|p| p.is_cyanide_or_sulfide);
     let has_strong_acid = profiles.iter().any(|p| p.is_strong_acid);
     let has_aq_mineral_ox = nodes.iter().any(|n| {
@@ -654,6 +680,16 @@ pub fn recommend_optimal_solvent_core(req: &SolventRecRequest) -> SolventRecCore
                     warnings.push(conf.short_reason);
                 }
             }
+        }
+    }
+    if has_charged_ion {
+        for s in ["toluene", "hexane", "ccl4"] {
+            avoid.insert(s.to_string());
+        }
+        if has_bare_carbocation {
+            warnings.push("体系含裸有机碳正离子（无抗衡阴离子），非极性烃类（甲苯/正己烷）无法溶解且甲苯具亲核性易发生傅-克烷基化副反应；建议配对弱配位阴离子（如 BF₄⁻/PF₆⁻/SbF₆⁻）并使用弱配位非亲核极性溶剂（如 DCM/无水乙腈）或无溶剂".to_string());
+        } else {
+            warnings.push("体系含带电有机离子，已排除无法有效溶剂化离子的非极性烃类（甲苯/正己烷/CCl₄）".to_string());
         }
     }
     if has_strong_el {
@@ -799,7 +835,7 @@ pub fn recommend_optimal_solvent_core(req: &SolventRecRequest) -> SolventRecCore
     }
 
     // Stage 2 & 3: physical window filter + solubility/mechanism scoring
-    let needs_ionic = has_ionic || has_ox_mineral_acid || (has_strong_acid && !has_org);
+    let needs_ionic = has_ionic || has_charged_ion || has_ox_mineral_acid || (has_strong_acid && !has_org);
     let needs_org = has_org || has_aromatic || has_diene || has_dienophile || has_sn2_sub;
     let needs_nonpolar = has_alkane || (has_halogen && (has_aromatic || has_alkane)) || has_organo_al_only;
     let prefers_pa = (has_org && (has_sn2_sub || has_azide || has_sn2_nu || has_ionic)) || has_hindered_base;
@@ -882,11 +918,15 @@ pub fn recommend_optimal_solvent_core(req: &SolventRecRequest) -> SolventRecCore
             score += 14.0;
             reason = "甲苯高沸点且非极性惰性，适合 Diels–Alder 协同环加成加热推进".to_string();
         }
+        if has_bare_carbocation && prop.code == "dcm" {
+            score += 20.0;
+            reason = "弱配位极性非亲核溶剂（DCM）可稳定含碳正离子体系并避免甲苯等芳烃溶剂发生亲电取代副反应（注意：建议补充弱配位抗衡阴离子如 BF₄⁻/PF₆⁻）".to_string();
+        }
         if has_strong_el {
             if matches!(prop.code, "acetonitrile" | "anhydrous_thf" | "liquid_nh3") {
                 score -= 26.0;
             }
-            if matches!(prop.code, "dcm" | "toluene" | "ccl4") {
+            if matches!(prop.code, "dcm" | "ccl4") || (!has_charged_ion && prop.code == "toluene") {
                 score += 8.0;
             }
         }
@@ -946,5 +986,42 @@ mod tests {
         });
         assert_eq!(rec.solvent, "neat");
         assert!(rec.avoid_solvents.contains(&"dcm".to_string()));
+    }
+
+    #[test]
+    fn organic_azide_avoids_dcm_and_ccl4() {
+        let az = parse_smiles("[N-]=[N+]=NCC(O)CCOc1cccc(CN2CCCCC2)c1", "org_az").expect("azide");
+        let rec = recommend_optimal_solvent_core(&SolventRecRequest {
+            titles: vec!["有机叠氮".into()],
+            graphs: vec![az],
+            temp_k: 298.15,
+            pressure_bar: 1.0,
+            wavelength_nm: None,
+            light_mode: None,
+            ids: vec![],
+            medium_hints: vec![],
+        });
+        assert_ne!(rec.solvent, "dcm", "organic azide must never recommend DCM");
+        assert_ne!(rec.solvent, "ccl4", "organic azide must never recommend CCl4");
+        assert!(rec.avoid_solvents.contains(&"dcm".to_string()));
+    }
+
+    #[test]
+    fn azulene_cyclopropenylium_avoids_toluene() {
+        let az = parse_smiles("c1ccc2cccc2cc1", "az").expect("az");
+        let cp = parse_smiles("C1=C[CH+]1", "cp").expect("cp");
+        let rec = recommend_optimal_solvent_core(&SolventRecRequest {
+            titles: vec!["薁".into(), "环丙-2-烯-1-基阳离子".into()],
+            graphs: vec![az, cp],
+            temp_k: 298.15,
+            pressure_bar: 1.0,
+            wavelength_nm: None,
+            light_mode: None,
+            ids: vec![],
+            medium_hints: vec![],
+        });
+        assert_ne!(rec.solvent, "toluene", "must not recommend toluene for bare carbocation");
+        assert_ne!(rec.solvent, "hexane", "must not recommend hexane for bare carbocation");
+        assert!(rec.avoid_solvents.contains(&"toluene".to_string()));
     }
 }

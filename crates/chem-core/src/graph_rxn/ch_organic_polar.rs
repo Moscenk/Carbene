@@ -924,7 +924,9 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     }
                 }
 
-                if !dienes.is_empty() {
+        let is_cyclopropenylium = acceptor_g.atoms.iter().filter(|a| a.atomic_num > 1).count() == 3
+            && acceptor_g.atoms.iter().map(|a| a.formal_charge as i32).sum::<i32>() > 0;
+        if !dienes.is_empty() && !is_cyclopropenylium {
                     let dienophiles: Vec<(u32, u32)> = acceptor_g
                         .bonds
                         .iter()
@@ -947,8 +949,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         && donor_g.atoms.len() <= 48
                         && acceptor_g.atoms.len() <= 48
                     {
-                        crate::orbitals::analyze_bimolecular_fmo(donor_g, acceptor_g)
-                            .ok()
+                        ctx.cached_fmo()
                             .and_then(|rep| rep.dominant_gap_ev)
                     } else {
                         None

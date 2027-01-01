@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getRecentDiagnosticLogs, type DiagnosticLogEntry } from './diagnosticLog';
-import { extractVisibleReportSnapshot } from './feedbackCapture';
+import { extractVisibleCanvasSnapshot, extractVisibleReportSnapshot } from './feedbackCapture';
 import { graphToSmilesWorker } from './oclWorkerClient';
 import { computeSummary } from '../kernel/localKernel';
 import { stripFormulaSuffixFromTitle } from '../kernel/physicalStateEngine';
@@ -108,6 +108,20 @@ export interface ReactionFeedbackInput {
     xtbReady?: boolean;
   };
   visibleReportText?: string;
+  visibleCanvasText?: string;
+  displaySettings?: {
+    hydrogenDisplayMode?: string;
+    superatomMode?: string;
+    aromaticityStyle?: string;
+    showDelocalizedPi?: boolean;
+    strokeWidthScale?: number;
+  };
+  edgeMeta?: {
+    yieldPercent?: number | null;
+    arrowKind?: string;
+    stepLabel?: string;
+    reagentsText?: string;
+  };
   diagnosticLogs?: DiagnosticLogEntry[];
   screenshotDataUrl?: string | null;
   locale?: string;
@@ -147,6 +161,7 @@ export interface CollectFeedbackArgs {
   xtbReady: boolean;
   locale: string;
   userNote: string;
+  displaySettings?: ReactionFeedbackInput['displaySettings'];
   screenshotDataUrl?: string | null;
 }
 
@@ -189,10 +204,13 @@ async function safeSmiles(graph: CanvasNode['graph'] | undefined): Promise<strin
   if (!graph || graph.atoms.length === 0) return undefined;
   try {
     const s = await graphToSmilesWorker(graph);
-    return s ? s.trim() : undefined;
+    if (s && s.trim()) return s.trim();
   } catch {
-    return undefined;
+    // fall through to structural summary
   }
+  const q = graph.atoms.reduce((acc, a) => acc + (a.formal_charge || 0), 0);
+  const rad = graph.atoms.reduce((acc, a) => acc + (a.radical_electrons || 0), 0);
+  return `[graph:${graph.atoms.length}a/${graph.bonds.length}b/q=${q}/rad=${rad}]`;
 }
 
 async function mapNodeRefs(
@@ -231,6 +249,7 @@ export async function collectReactionFeedbackInput(args: CollectFeedbackArgs): P
     xtbReady,
     locale,
     userNote,
+    displaySettings,
     screenshotDataUrl,
   } = args;
   const cond = lastSandboxReport.conditionsUsed ?? sandboxConditions;
@@ -367,6 +386,16 @@ export async function collectReactionFeedbackInput(args: CollectFeedbackArgs): P
     })),
     engines: { reactionT5Ready, graphEditOnnxReady, xtbReady },
     visibleReportText: extractVisibleReportSnapshot(5000),
+    visibleCanvasText: extractVisibleCanvasSnapshot(2500),
+    displaySettings,
+    edgeMeta: activeReportEdge
+      ? {
+          yieldPercent: activeReportEdge.yield_percent ?? null,
+          arrowKind: activeReportEdge.arrow_kind,
+          stepLabel: activeReportEdge.step_label,
+          reagentsText: activeReportEdge.reagents_text,
+        }
+      : undefined,
     diagnosticLogs: getRecentDiagnosticLogs(40),
     screenshotDataUrl: screenshotDataUrl ?? null,
     locale,
@@ -526,6 +555,20 @@ export function buildReactionBugReport(input: ReactionFeedbackInput): BuiltReact
     );
   }
 
+  const visibleCanvas = (input.visibleCanvasText ?? '').trim();
+  if (visibleCanvas) {
+    lines.push(
+      '',
+      '<details>',
+      '<summary>画布卡片可见文字快照 (Visible Canvas Cards Snapshot)</summary>',
+      '',
+      '```text',
+      visibleCanvas.slice(0, 2500),
+      '```',
+      '</details>',
+    );
+  }
+
   const logs = (input.diagnosticLogs ?? []).slice(-40);
   if (logs.length > 0) {
     lines.push(
@@ -571,6 +614,8 @@ export function buildReactionBugReport(input: ReactionFeedbackInput): BuiltReact
       stage2Details: details,
       aiCandidates: cands,
       diagnosticLogs: logs,
+      edgeMeta: input.edgeMeta,
+      displaySettings: input.displaySettings,
       hasScreenshot: Boolean(input.screenshotDataUrl),
     },
   };
@@ -578,6 +623,10 @@ export function buildReactionBugReport(input: ReactionFeedbackInput): BuiltReact
   let payloadJson = JSON.stringify(payload);
   if (payloadJson.length > 490000) {
     delete payload.screenshotDataUrl;
+    if (payload.payload && typeof payload.payload === 'object') {
+      (payload.payload as Record<string, unknown>).screenshotOmittedReason = 'exceeded_490kb_budget';
+      (payload.payload as Record<string, unknown>).hasScreenshot = false;
+    }
     payloadJson = JSON.stringify(payload);
   }
   if (payloadJson.length > 490000) {

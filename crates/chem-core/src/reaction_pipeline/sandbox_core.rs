@@ -1223,7 +1223,13 @@ fn g_ion_pair(id: &str, z1: u8, fc1: i8, lp1: u8, z2: u8, fc2: i8, lp2: u8, ih2:
 }
 
 fn try_alkali_metal_channel(nodes: &[SandboxNodeInputCore], cond: &SandboxCondCore) -> Option<SandboxChannelResultCore> {
-    let alkali = nodes.iter().find(|n| matches!(node_formula(n).as_str(), "Na" | "K" | "Li"))?;
+    let alkali = nodes.iter().find(|n| {
+        matches!(node_formula(n).as_str(), "Na" | "K" | "Li")
+            && n.graph.atoms.len() == 1
+            && n.graph.bonds.is_empty()
+            && n.graph.atoms[0].formal_charge == 0
+            && n.graph.atoms[0].implicit_h == 0
+    })?;
     let metal_z = alkali.graph.atoms.first().map(|a| a.atomic_num).unwrap_or(11);
     let (metal_sym, metal_zh) = match metal_z {
         19 => ("K", "钾"),
@@ -1232,6 +1238,7 @@ fn try_alkali_metal_channel(nodes: &[SandboxNodeInputCore], cond: &SandboxCondCo
     };
     if let Some(h2o) = nodes.iter().find(|n| node_formula(n) == "H2O") {
         let moh = g_ion_pair(&format!("sb-{}oh", metal_sym.to_lowercase()), metal_z, 1, 0, 8, -1, 3, 1);
+        let alkali_dg = match metal_z { 19 => -393.0, 3 => -405.0, _ => -367.0 };
         return Some(SandboxChannelResultCore {
             matched: true,
             title: format!("金属{metal_zh}遇水剧烈单电子氧化还原（2 {metal_sym} + 2 H₂O → 2 {metal_sym}OH + H₂）"),
@@ -1241,8 +1248,8 @@ fn try_alkali_metal_channel(nodes: &[SandboxNodeInputCore], cond: &SandboxCondCo
             layer0_products_complete: None,
             funnel_stage: None,
             stage2_resolved: None,
-            delta_g_kj_mol: None,
-            delta_g_dagger_kj_mol: None,
+            delta_g_kj_mol: Some(alkali_dg),
+            delta_g_dagger_kj_mol: Some(18.0),
             half_life_label: None,
             kinetics_summary: None,
             reaction_class: Some("alkali_water".into()),
@@ -2257,6 +2264,32 @@ mod tests {
         assert!(res.matched);
         assert_eq!(res.new_edges[0].reactant_coeffs, Some(vec![1, 3]));
         assert_eq!(res.new_edges[0].product_coeffs, Some(vec![2]));
+    }
+
+    #[test]
+    fn k_plus_ion_does_not_explode_with_water() {
+        let kp = crate::smiles::parse_smiles("[K+]", "kp").expect("kp");
+        let h2o = crate::smiles::parse_smiles("O", "h2o").expect("h2o");
+        let cond = SandboxCondCore::default();
+        let res_ion = try_alkali_metal_channel(
+            &[
+                SandboxNodeInputCore { id: "k".into(), title: "K+".into(), graph: kp, spin_label: None, medium_hint: None },
+                SandboxNodeInputCore { id: "w".into(), title: "H2O".into(), graph: h2o.clone(), spin_label: None, medium_hint: None },
+            ],
+            &cond,
+        );
+        assert!(res_ion.is_none(), "[K+] ion MUST NOT trigger metallic potassium explosion with water!");
+
+        let k0 = crate::smiles::parse_smiles("[K]", "k0").expect("k0");
+        let res_metal = try_alkali_metal_channel(
+            &[
+                SandboxNodeInputCore { id: "k".into(), title: "K".into(), graph: k0, spin_label: None, medium_hint: None },
+                SandboxNodeInputCore { id: "w".into(), title: "H2O".into(), graph: h2o, spin_label: None, medium_hint: None },
+            ],
+            &cond,
+        );
+        let rm = res_metal.expect("elemental [K] + H2O should match");
+        assert!(rm.delta_g_kj_mol.is_some());
     }
 
     #[test]

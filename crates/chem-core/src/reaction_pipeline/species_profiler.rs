@@ -283,8 +283,11 @@ pub fn profile_species_full_core(input: &ProfilerNodeInput) -> SpeciesReactivity
     };
 
     let huckel = analyze_huckel_rings_and_fmo_core(g);
-    let aromatic_ids: HashSet<u32> = huckel.aromatic_atom_ids.iter().copied().collect();
-    let has_aromatic_ring = huckel.rings.iter().any(|r| r.classification == "aromatic") || aromatic_ids.len() >= 5;
+    let mut aromatic_ids: HashSet<u32> = huckel.aromatic_atom_ids.iter().copied().collect();
+    for id in crate::delocalized_pi::aromatic_system_atom_ids(g) {
+        aromatic_ids.insert(id);
+    }
+    let has_aromatic_ring = huckel.rings.iter().any(|r| r.classification == "aromatic") || aromatic_ids.len() >= 3;
     let has_antiaromatic_ring = huckel.rings.iter().any(|r| r.classification == "antiaromatic");
     let mut has_conjugated_diene = false;
     let mut has_enone_dienophile = false;

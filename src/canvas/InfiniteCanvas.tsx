@@ -4844,11 +4844,12 @@ export const InfiniteCanvas: React.FC = () => {
                   const isExpInt =
                     Boolean(expandedIntermediateShifts[edge.id]) && edgeIntsForCat.length > 0;
                   const expHalfH = edgeIntsForCat[0]?.counterionGraph ? 234 : 106;
-                  const anchorY = isExpInt ? my - expHalfH : my - 75;
+                  const anchorY = isExpInt ? my - expHalfH : my;
                   const cx = cn.x + CARD_W / 2;
-                  const cy = cn.y + CARD_H + 3;
+                  const cy = cn.y + CARD_H;
+                  const midVisY = isExpInt ? anchorY : Math.min(anchorY, my - 36);
                   const halfSpan = 22;
-                  const midLoopY = Math.round((cy + anchorY) / 2);
+                  const midLoopY = Math.round((cy + midVisY) / 2);
                   const leftStartX = Math.round(cx - halfSpan);
                   const leftEndX = Math.round(mx - halfSpan);
                   const rightStartX = Math.round(mx + halfSpan);
@@ -4884,7 +4885,7 @@ export const InfiniteCanvas: React.FC = () => {
                             stroke={catColor}
                             strokeWidth={1.9}
                           />
-                          {renderCatMidArrow(leftStartX, cy, leftStartX, anchorY)}
+                          {renderCatMidArrow(leftStartX, cy, leftStartX, midVisY)}
                         </>
                       ) : (
                         <>
@@ -4896,7 +4897,7 @@ export const InfiniteCanvas: React.FC = () => {
                           />
                           {renderCatMidArrow(leftStartX, cy, leftStartX, midLoopY)}
                           {renderCatMidArrow(leftStartX, midLoopY, leftEndX, midLoopY)}
-                          {renderCatMidArrow(leftEndX, midLoopY, leftEndX, anchorY)}
+                          {renderCatMidArrow(leftEndX, midLoopY, leftEndX, midVisY)}
                         </>
                       )}
                       {/* 右侧向上正交线：催化再生返回催化剂 */}
@@ -4908,7 +4909,7 @@ export const InfiniteCanvas: React.FC = () => {
                             stroke={catColor}
                             strokeWidth={1.9}
                           />
-                          {renderCatMidArrow(rightStartX, anchorY, rightStartX, cy)}
+                          {renderCatMidArrow(rightStartX, midVisY, rightStartX, cy)}
                         </>
                       ) : (
                         <>
@@ -4918,7 +4919,7 @@ export const InfiniteCanvas: React.FC = () => {
                             stroke={catColor}
                             strokeWidth={1.9}
                           />
-                          {renderCatMidArrow(rightStartX, anchorY, rightStartX, midLoopY)}
+                          {renderCatMidArrow(rightStartX, midVisY, rightStartX, midLoopY)}
                           {renderCatMidArrow(rightStartX, midLoopY, rightEndX, midLoopY)}
                           {renderCatMidArrow(rightEndX, midLoopY, rightEndX, cy)}
                         </>
@@ -4958,11 +4959,12 @@ export const InfiniteCanvas: React.FC = () => {
                   const my = (ryMid + pyMid) / 2;
                   const edgeIntsForSolv = edgeIntermediatesMap.get(edge.id) ?? [];
                   const isExpInt = Boolean(expandedIntermediateShifts[edge.id]) && edgeIntsForSolv.length > 0;
-                  const anchorY = isExpInt ? my + (edgeIntsForSolv[0]?.counterionGraph ? 234 : 106) : my + 48;
+                  const anchorY = isExpInt ? my + (edgeIntsForSolv[0]?.counterionGraph ? 234 : 106) : my;
+                  const midVisY = isExpInt ? anchorY : Math.max(anchorY, my + 36);
                   const sx = sn.x + CARD_W / 2;
-                  const sy = sn.y - 3;
+                  const sy = sn.y;
                   const halfSpan = 22;
-                  const midLoopY = Math.round((sy + anchorY) / 2);
+                  const midLoopY = Math.round((sy + midVisY) / 2);
                   const lStartX = Math.round(sx - halfSpan);
                   const lEndX = Math.round(mxR - halfSpan);
                   const rStartX = Math.round(mxR + halfSpan);
@@ -4977,9 +4979,9 @@ export const InfiniteCanvas: React.FC = () => {
                   return (
                     <g key={`solv-link-${edge.id}-${sn.id}`}>
                       <path d={alignedVert ? `M ${lStartX} ${sy} V ${anchorY}` : `M ${lStartX} ${sy} V ${midLoopY} H ${lEndX} V ${anchorY}`} fill="none" stroke={solvColor} strokeWidth={1.9} />
-                      {alignedVert ? segArrow(lStartX, sy, lStartX, anchorY) : <>{segArrow(lStartX, sy, lStartX, midLoopY)}{segArrow(lStartX, midLoopY, lEndX, midLoopY)}{segArrow(lEndX, midLoopY, lEndX, anchorY)}</>}
+                      {alignedVert ? segArrow(lStartX, sy, lStartX, midVisY) : <>{segArrow(lStartX, sy, lStartX, midLoopY)}{segArrow(lStartX, midLoopY, lEndX, midLoopY)}{segArrow(lEndX, midLoopY, lEndX, midVisY)}</>}
                       <path d={alignedVert ? `M ${rStartX} ${anchorY} V ${sy}` : `M ${rStartX} ${anchorY} V ${midLoopY} H ${rEndX} V ${sy}`} fill="none" stroke={solvColor} strokeWidth={1.9} />
-                      {alignedVert ? segArrow(rStartX, anchorY, rStartX, sy) : <>{segArrow(rStartX, anchorY, rStartX, midLoopY)}{segArrow(rStartX, midLoopY, rEndX, midLoopY)}{segArrow(rEndX, midLoopY, rEndX, sy)}</>}
+                      {alignedVert ? segArrow(rStartX, midVisY, rStartX, sy) : <>{segArrow(rStartX, midVisY, rStartX, midLoopY)}{segArrow(rStartX, midLoopY, rEndX, midLoopY)}{segArrow(rEndX, midLoopY, rEndX, sy)}</>}
                     </g>
                   );
                 })}
@@ -5042,10 +5044,6 @@ export const InfiniteCanvas: React.FC = () => {
           const y2 = pNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / pNodes.length;
           const mx = (x1 + x2) / 2;
           const my = (y1 + y2) / 2;
-          const pillSpan = Math.max(40, x2 - x1);
-          const pillLeftX = rNodes.length > 1 ? Math.round(x1 + Math.min(25, pillSpan * 0.22)) : x1;
-          const pillRightX = pNodes.length > 1 ? Math.round(x2 - Math.min(25, pillSpan * 0.22)) : x2;
-          const pillMx = (pillLeftX + pillRightX) / 2;
           const isEdgeOpen = openEdgeId === edge.id;
           const isEdgeDropHover = dropTarget?.type === 'edge' && dropTarget.edgeId === edge.id;
           const edgeHazardWarn = (
@@ -5110,10 +5108,10 @@ export const InfiniteCanvas: React.FC = () => {
             <div
               key={`edge-pill-${edge.id}`}
               style={{
-                left: (isExpandedInt ? mx : pillMx) - 100,
-                top: isExpandedInt ? my + intHalfH + 12 : my - 12,
-                width: 200,
-                ...(isExpandedInt ? {} : { transform: 'translateY(-100%)' }),
+                left: isExpandedInt ? ((edge.solvents?.length ?? 0) > 0 ? mx + 40 : mx - 104) : mx - 104,
+                top: isExpandedInt ? my + intHalfH + 12 : my,
+                width: 208,
+                ...(isExpandedInt ? {} : { transform: 'translateY(-50%)' }),
                 ...(isEdgeOpen && !isEdgeDropHover
                   ? {
                       borderColor: 'var(--cb-arrow-active)',
@@ -5138,31 +5136,9 @@ export const InfiniteCanvas: React.FC = () => {
                   ? 'cb-bg-warn-soft cb-border-warn-soft ring-4 cb-ring-accent scale-105 z-30'
                   : isEdgeOpen
                     ? 'bg-slate-900 z-20'
-                    : 'bg-slate-900/95 border-slate-700 hover:cb-border-accent-soft z-10'
+                    : 'bg-slate-900 border-slate-700 hover:cb-border-accent-soft z-10'
               }`}
             >
-              {edgeThermo && edgeThermo.deltaGKjMol !== null && isExpandedInt && (
-                <div
-                  title={`${edgeThermo.summary}${edgeThermo.deltaGDaggerKjMol != null ? ` · ΔG‡ ≈ ${edgeThermo.deltaGDaggerKjMol} kJ/mol${edgeThermo.halfLifeLabel ? ` (t½ ${edgeThermo.halfLifeLabel})` : ''}` : ''}`}
-                  className={`pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm ${
-                    edgeThermo.deltaGKjMol < -10
-                      ? 'cb-bg-success-soft cb-text-success cb-border-success-soft'
-                      : edgeThermo.deltaGKjMol <= 15
-                        ? 'cb-bg-warn-soft cb-text-warn cb-border-warn-soft'
-                        : 'cb-bg-danger-soft cb-text-danger cb-border-danger-soft'
-                  }`}
-                >
-                  ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}
-                  {edgeThermo.deltaGKjMol.toFixed(1)}{' '}
-                  kJ/mol ({edgeThermo.source})
-                  {edgeThermo.deltaGDaggerKjMol != null && (
-                    <>
-                      <span className="cb-sep-box mx-1" aria-hidden="true" />
-                      ΔG‡ {edgeThermo.deltaGDaggerKjMol.toFixed(0)}
-                    </>
-                  )}
-                </div>
-              )}
               {isEdgeDropHover && (
                 <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full cb-bg-warn-solid text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg">
                   松手加入共反应物 (+)
@@ -5388,6 +5364,14 @@ export const InfiniteCanvas: React.FC = () => {
                 </button>
                 );
               })()}
+              {edgeThermo && edgeThermo.deltaGKjMol !== null && (
+                <div
+                  title={`${edgeThermo.summary}${edgeThermo.deltaGDaggerKjMol != null ? ` · ΔG‡ ≈ ${edgeThermo.deltaGDaggerKjMol} kJ/mol${edgeThermo.halfLifeLabel ? ` (t½ ${edgeThermo.halfLifeLabel})` : ''}` : ''}`}
+                  className={`mt-1 w-full truncate px-1.5 py-0.5 rounded text-[calc(0.58rem*var(--cb-text-scale))] font-mono border ${edgeThermo.deltaGKjMol < -10 ? 'cb-bg-success-soft cb-text-success cb-border-success-soft' : edgeThermo.deltaGKjMol <= 15 ? 'cb-bg-warn-soft cb-text-warn cb-border-warn-soft' : 'cb-bg-danger-soft cb-text-danger cb-border-danger-soft'}`}
+                >
+                  ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}{edgeThermo.deltaGKjMol.toFixed(1)} kJ/mol{edgeThermo.deltaGDaggerKjMol != null ? ` · ΔG‡ ${edgeThermo.deltaGDaggerKjMol.toFixed(0)}` : ''}
+                </div>
+              )}
             </div>
             {/* 内联展开的反应中间体列：纵向堆叠并按行对齐左右反应物/产物（不遮挡上方催化剂） */}
             {isExpandedInt && orderedIntCards.length > 0 && (() => {
@@ -5520,30 +5504,6 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               );
             })()}
-            {/* ΔG 热力学徽标（未展开中间体时悬于横向箭头正下方 12px，避免遮挡箭头） */}
-            {edgeThermo && edgeThermo.deltaGKjMol !== null && !isExpandedInt && (
-              <div
-                style={{ left: pillMx, top: my + 12 }}
-                title={`${edgeThermo.summary}${edgeThermo.deltaGDaggerKjMol != null ? ` · ΔG‡ ≈ ${edgeThermo.deltaGDaggerKjMol} kJ/mol${edgeThermo.halfLifeLabel ? ` (t½ ${edgeThermo.halfLifeLabel})` : ''}` : ''}`}
-                className={`pointer-events-none absolute -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm z-10 ${
-                  edgeThermo.deltaGKjMol < -10
-                    ? 'cb-bg-success-soft cb-text-success cb-border-success-soft'
-                    : edgeThermo.deltaGKjMol <= 15
-                      ? 'cb-bg-warn-soft cb-text-warn cb-border-warn-soft'
-                      : 'cb-bg-danger-soft cb-text-danger cb-border-danger-soft'
-                }`}
-              >
-                ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}
-                {edgeThermo.deltaGKjMol.toFixed(1)}{' '}
-                kJ/mol ({edgeThermo.source})
-                {edgeThermo.deltaGDaggerKjMol != null && (
-                  <>
-                    <span className="cb-sep-box mx-1" aria-hidden="true" />
-                    ΔG‡ {edgeThermo.deltaGDaggerKjMol.toFixed(0)}
-                  </>
-                )}
-              </div>
-            )}
             </React.Fragment>
           );
         })}
@@ -5859,11 +5819,11 @@ export const InfiniteCanvas: React.FC = () => {
                         toggleNodeSelection(node.id, true);
                       }}
                       className={`p-0.5 rounded shrink-0 ${
-                        isMultiPicked ? 'cb-text-success' : 'text-slate-500 hover:text-slate-300'
+                        isMultiPicked ? '' : 'text-slate-500 hover:text-slate-300'
                       }`}
                     >
                       {isMultiPicked ? (
-                        <span style={{ backgroundColor: '#16a34a', color: '#ffffff' }} className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-0.5 rounded text-[10px] font-bold leading-none font-mono shadow-xs">{multiPickIndex + 1}</span>
+                        <span style={{ backgroundColor: 'var(--cb-accent)', color: 'var(--cb-accent-fg)' }} className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-0.5 rounded text-[10px] font-bold leading-none font-mono shadow-xs">{multiPickIndex + 1}</span>
                       ) : <Square className="w-3 h-3" />}
                     </button>
                       {(() => {

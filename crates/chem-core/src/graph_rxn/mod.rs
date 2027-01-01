@@ -104,6 +104,7 @@ pub(crate) struct PairCtx<'a> {
     pub(crate) aromatic_sets: &'a [HashSet<u32>],
     pub(crate) ox_state_maps: &'a [HashMap<u32, i32>],
     pub(crate) strong_acid_indices: &'a [usize],
+    pub(crate) eht_cache: &'a std::cell::RefCell<Vec<Option<Option<crate::orbitals::EhtMoReport>>>>,
     pub(crate) i: usize,
     pub(crate) j: usize,
     pub(crate) donor_g: &'a ChemGraph,
@@ -113,6 +114,33 @@ pub(crate) struct PairCtx<'a> {
     pub(crate) acc_arom: &'a HashSet<u32>,
     pub(crate) donor_arom: &'a HashSet<u32>,
     pub(crate) orig_pair_sig: &'a str,
+}
+
+impl<'a> PairCtx<'a> {
+    pub(crate) fn cached_fmo(&self) -> Option<crate::orbitals::BimolecularFmoReport> {
+        let get_or_solve = |idx: usize, g: &ChemGraph| -> Option<crate::orbitals::EhtMoReport> {
+            {
+                let cache = self.eht_cache.borrow();
+                if let Some(Some(entry)) = cache.get(idx) {
+                    return entry.clone();
+                }
+            }
+            let solved = crate::orbitals::solve_eht_orbitals(g).ok();
+            let mut cache = self.eht_cache.borrow_mut();
+            if let Some(slot) = cache.get_mut(idx) {
+                *slot = Some(solved.clone());
+            }
+            solved
+        };
+        let ra = get_or_solve(self.i, self.donor_g)?;
+        let rb = get_or_solve(self.j, self.acceptor_g)?;
+        Some(crate::orbitals::analyze_bimolecular_fmo_from_reports(
+            self.donor_g,
+            self.acceptor_g,
+            &ra,
+            &rb,
+        ))
+    }
 }
 
 pub fn generate_generic_graph_reactions(req: &GraphRxnRequest) -> Vec<GraphRxnCandidate> {
@@ -188,6 +216,7 @@ pub fn generate_generic_graph_reactions_with_speciation(
     let profiles: Vec<_> = reactants.iter().map(profile_species).collect();
     let aromatic_sets: Vec<HashSet<u32>> = reactants.iter().map(aromatic_atom_id_set).collect();
     let ox_state_maps: Vec<HashMap<u32, i32>> = reactants.iter().map(compute_atom_oxidation_states).collect();
+    let eht_cache = std::cell::RefCell::new(vec![None; reactants.len()]);
 
     // Multi-reactant pool perception from L0 speciation: strong Brønsted acid promoters
     let strong_acid_indices: Vec<usize> = speciation
@@ -228,6 +257,7 @@ pub fn generate_generic_graph_reactions_with_speciation(
                 aromatic_sets: &aromatic_sets,
                 ox_state_maps: &ox_state_maps,
                 strong_acid_indices: &strong_acid_indices,
+                eht_cache: &eht_cache,
                 i,
                 j,
                 donor_g,

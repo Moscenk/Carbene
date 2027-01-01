@@ -808,7 +808,7 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                 && donor_g.atoms.len() <= 36
                 && acceptor_g.atoms.len() <= 36
             {
-                if let Ok(fmo_rep) = crate::orbitals::analyze_bimolecular_fmo(donor_g, acceptor_g) {
+                if let Some(fmo_rep) = ctx.cached_fmo() {
                 let min_gap = fmo_rep.dominant_gap_ev.unwrap_or(99.0);
                 let donor_has_anion = donor_g.atoms.iter().any(|a| a.formal_charge < 0);
                 let acceptor_is_lewis_ba = acceptor_g.atoms.iter().any(|a| {

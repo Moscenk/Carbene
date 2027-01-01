@@ -94,6 +94,26 @@ function sanitizeExternalImages(cloneRoot: HTMLElement): void {
   });
 }
 
+export function extractVisibleCanvasSnapshot(maxChars = 2500): string {
+  if (typeof document === 'undefined') return '';
+  try {
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-node-id]')).slice(0, 18);
+    const lines: string[] = [];
+    for (const card of cards) {
+      const id = card.getAttribute('data-node-id') || '';
+      const txt = (card.innerText || card.textContent || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 140);
+      if (txt) lines.push(`[${id}] ${txt}`);
+    }
+    const out = lines.join('\n');
+    return out.length > maxChars ? `${out.slice(0, maxChars)}\n...(truncated)` : out;
+  } catch {
+    return '';
+  }
+}
+
 export async function captureAppScreenshotDataUrl(): Promise<CapturedScreenshot | { error: string }> {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return { error: '当前环境不支持截图' };
@@ -117,6 +137,8 @@ export async function captureAppScreenshotDataUrl(): Promise<CapturedScreenshot 
     wrapper.setAttribute('class', document.documentElement.className);
     const themeAttr = document.documentElement.getAttribute('data-theme');
     if (themeAttr) wrapper.setAttribute('data-theme', themeAttr);
+    const themeModeAttr = document.documentElement.getAttribute('data-theme-mode');
+    if (themeModeAttr) wrapper.setAttribute('data-theme-mode', themeModeAttr);
     wrapper.style.width = `${width}px`;
     wrapper.style.height = `${height}px`;
     wrapper.style.overflow = 'hidden';

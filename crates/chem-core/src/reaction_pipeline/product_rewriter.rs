@@ -150,6 +150,9 @@ fn aromatic_id_set(g: &ChemGraph) -> HashSet<u32> {
         .enumerate()
         .filter_map(|(i, a)| if rinfo.atom_is_aromatic.get(i).copied().unwrap_or(false) { Some(a.id) } else { None })
         .collect();
+    for id in crate::delocalized_pi::aromatic_system_atom_ids(g) {
+        set.insert(id);
+    }
     for b in &g.bonds {
         if b.order == 4 {
             set.insert(b.from);

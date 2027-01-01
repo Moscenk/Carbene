@@ -66,6 +66,7 @@ fn elem_std_entropy_j(z: u8) -> Option<f64> {
     match z {
         1 => Some(65.34),
         3 => Some(29.12),
+        4 => Some(9.50),
         5 => Some(5.90),
         6 => Some(5.74),
         7 => Some(95.80),
@@ -80,19 +81,56 @@ fn elem_std_entropy_j(z: u8) -> Option<f64> {
         17 => Some(111.54),
         19 => Some(64.68),
         20 => Some(41.59),
+        22 => Some(30.72),
+        23 => Some(28.91),
+        24 => Some(23.77),
+        25 => Some(32.01),
         26 => Some(27.28),
+        27 => Some(30.04),
+        28 => Some(29.87),
         29 => Some(33.15),
         30 => Some(41.63),
+        31 => Some(40.83),
+        32 => Some(31.09),
         33 => Some(35.10),
         34 => Some(42.44),
         35 => Some(76.10),
+        37 => Some(76.78),
+        38 => Some(55.70),
+        40 => Some(38.99),
+        41 => Some(36.40),
+        42 => Some(28.66),
+        44 => Some(28.53),
+        45 => Some(31.54),
         46 => Some(37.57),
         47 => Some(42.55),
+        48 => Some(51.80),
+        49 => Some(57.82),
         50 => Some(51.18),
+        51 => Some(45.69),
+        52 => Some(49.71),
         53 => Some(58.07),
+        55 => Some(85.23),
+        56 => Some(62.48),
+        72 => Some(43.56),
+        73 => Some(41.51),
+        74 => Some(32.64),
+        76 => Some(32.60),
+        77 => Some(35.50),
         78 => Some(41.63),
         79 => Some(47.40),
+        80 => Some(75.90),
+        81 => Some(64.18),
         82 => Some(64.80),
+        83 => Some(56.74),
+        _ if z >= 1 => {
+            let mass = crate::elements::element_by_num(z).atomic_weight;
+            if mass > 0.0 {
+                Some(25.0 + 12.5 * mass.ln())
+            } else {
+                None
+            }
+        }
         _ => None,
     }
 }
@@ -552,8 +590,17 @@ pub fn estimate_pauling_bond_energy_kj(z1: u8, z2: u8, order: u8) -> f64 {
     let d2 = crate::elements::homonuclear_single_bde_kj(z2);
     let chi1 = crate::elements::pauling_electronegativity(z1);
     let chi2 = crate::elements::pauling_electronegativity(z2);
-    let dchi = chi1 - chi2;
-    let single = ((d1 * d2).sqrt() + 96.485 * dchi * dchi).clamp(60.0, 750.0);
+    let dchi = (chi1 - chi2).abs();
+    // Ionic saturation damping: avoids runaway quadratic blow-up for high-Δχ alkali/alkaline-earth halides
+    // (e.g. Cs-F Δχ=3.19 → ~529 kJ/mol vs exp 519; Li-F → ~560 vs exp 577; covalent Δχ≤1.5 unchanged).
+    let ionic_term = if dchi <= 1.5 {
+        96.485 * dchi * dchi
+    } else {
+        let excess = dchi - 1.5;
+        let dchi_eff = 1.5 + excess / (1.0 + 0.95 * excess);
+        96.485 * dchi_eff * dchi_eff
+    };
+    let single = ((d1 * d2).sqrt() + ionic_term).clamp(10.0, 680.0);
     let p_max = e1.period.max(e2.period);
     let scaled = match ord {
         1 => single,
@@ -562,7 +609,7 @@ pub fn estimate_pauling_bond_energy_kj(z1: u8, z2: u8, order: u8) -> f64 {
         4 => single * if p_max <= 2 { 1.48 } else { 1.30 },
         _ => single,
     };
-    round1(scaled.clamp(60.0, 1100.0))
+    round1(scaled.clamp(10.0, 1100.0))
 }
 
 /// Average covalent bond dissociation energy BDE (kJ/mol).
@@ -629,26 +676,39 @@ pub fn lookup_bond_energy_kj(z1: u8, z2: u8, order: u8) -> f64 {
         (6, 53, 1) => 240.0,
         // Boron, Silicon, Aluminum, Phosphorus, Sulfur, Arsenic, N/O-halogens, Interhalogens
         (5, 7, 1) => 389.0,
+        (5, 7, 2) => 445.0,
         (5, 8, 1) => 536.0,
+        (5, 8, 2) => 536.0,
         (5, 9, 1) => 613.0,
         (5, 17, 1) => 456.0,
+        (6, 14, 2) => 435.0,
+        (6, 15, 2) => 450.0,
         (7, 8, 1) => 201.0,
         (7, 8, 2) => 607.0,
         (7, 9, 1) => 272.0,
         (7, 13, 1) => 340.0,
         (7, 14, 1) => 355.0,
+        (7, 15, 2) => 510.0,
+        (7, 16, 2) => 464.0,
         (7, 17, 1) => 200.0,
         (7, 33, 1) => 290.0,
         (7, 35, 1) => 243.0,
         (8, 9, 1) => 190.0,
         (8, 13, 1) => 511.0,
         (8, 14, 1) => 452.0,
+        (8, 14, 2) => 640.0,
         (8, 15, 1) => 335.0,
         (8, 15, 2) => 544.0,
         (8, 16, 1) => 265.0,
         (8, 16, 2) => 523.0,
         (8, 17, 1) => 205.0,
+        (8, 17, 2) => 272.0,
         (8, 33, 1) => 330.0,
+        (8, 33, 2) => 480.0,
+        (8, 34, 2) => 420.0,
+        (8, 35, 2) => 235.0,
+        (8, 53, 2) => 230.0,
+        (15, 16, 2) => 335.0,
         (9, 14, 1) => 565.0,
         (9, 15, 1) => 490.0,
         (9, 16, 1) => 327.0,
@@ -888,5 +948,35 @@ pub fn estimate_reaction_delta_g_local(
         } else {
             Some(delta_g_kj_mol)
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bde_estimator_ionic_saturation_and_weak_bonds() {
+        let hg_hg = lookup_bond_energy_kj(80, 80, 1);
+        assert!(hg_hg < 30.0, "Hg-Hg weak bond must not be inflated to 60: got {hg_hg}");
+
+        let cs_f = lookup_bond_energy_kj(55, 9, 1);
+        assert!((440.0..=590.0).contains(&cs_f), "Cs-F ionic bond must saturate realistically: got {cs_f}");
+
+        let na_f = lookup_bond_energy_kj(11, 9, 1);
+        assert!((440.0..=590.0).contains(&na_f), "Na-F ionic bond must saturate realistically: got {na_f}");
+
+        assert!((lookup_bond_energy_kj(1, 6, 1) - 413.0).abs() < 1e-6);
+        assert!((lookup_bond_energy_kj(6, 8, 2) - 799.0).abs() < 1e-6);
+        assert!((lookup_bond_energy_kj(7, 7, 3) - 945.0).abs() < 1e-6);
+        assert!((lookup_bond_energy_kj(8, 14, 2) - 640.0).abs() < 1e-6);
+        assert!((lookup_bond_energy_kj(5, 8, 2) - 536.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn entropy_covers_transition_and_heavy_elements() {
+        assert!((elem_std_entropy_j(25).unwrap_or(0.0) - 32.01).abs() < 0.1);
+        assert!((elem_std_entropy_j(78).unwrap_or(0.0) - 41.63).abs() < 0.1);
+        assert!(elem_std_entropy_j(92).unwrap_or(0.0) > 60.0);
     }
 }

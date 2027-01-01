@@ -5,7 +5,27 @@
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.6.3）
+## 一、当前已完成进度（v1.1.0 → v1.6.4）
+
+### 0i. `v1.6.4` 补丁：居中四向对称反应枢纽卡、溶剂/动力学配色重构、BDE/D1/反馈加固与多库 Wave-1 审计
+- **居中四向对称「反应枢纽卡」与栅格对称间距（消除悬空断线与丑陋常数）**：
+  - [InfiniteCanvas.tsx](../src/canvas/InfiniteCanvas.tsx)：反应条件卡垂直居中骑跨主反应箭头 `y = my`（不透明底色 `bg-slate-900`），将原悬浮 ΔG / ΔG‡ 胶囊合并入卡片底部单行；上方催化剂双向线直连卡片顶边 `my`（三角箭头置于可见段中点 `cy..my-36`），下方溶剂双向线直连卡片底边 `my`（三角箭头置于可见段中点 `my+36..sy`）；多选序号徽标由硬编码绿色 `#16a34a` 改为主题品牌蓝 `var(--cb-accent)`；
+  - [canvasAutoLayout.ts](../src/canvas/canvasAutoLayout.ts)：移除非栅格常数 `62/65/6/96/25`，统一为 `HUB_HALF_H = 75 (3U)` + `SIDE_CHANNEL_GAP` 预设（`compact 2U / standard 3U / relaxed 4U`，上下镜像严格对称 `±5U / ±6U / ±7U`）；
+  - [SolventPickerPopover.tsx](../src/canvas/SolventPickerPopover.tsx)：清理硬编码 `rgb(...)` 浅字暗底导致浅色模式下文字黯淡的问题，全部改用 `--cb-surface / --cb-surface-alt / --cb-ink / --cb-ink-muted / --cb-border` 语义变量。
+- **语义配色调整（`themes.ts` / `index.css` / `SettingsWidgets.tsx` / `enTranslator.ts`）**：
+  - 溶剂卡片与连线由 `#0D9488`/`#2DD4BF` 调整为更醒目的天青蓝 **`#0891B2`（浅）/ `#22D3EE`（暗）**，拉大与墨绿催化剂（`#047857`/`#10B981`）的色差；
+  - 「动力学 / 能垒高亮」（`--cb-sem-kinetics`：能垒曲线 ΔG‡、TS‡ 标记、LUMO 轨道线与 ODE 曲线）调整为靛蓝 **`#4F46E5`（浅）/ `#818CF8`（暗）**，避免白色在浅色背景不可见，并补齐双语说明。
+- **物理热力学、反馈链路与 Cloudflare D1 额度加固**：
+  - [thermo_group.rs](../crates/chem-core/src/thermo_group.rs)：`estimate_pauling_bond_energy_kj` 增加高 Δχ 离子键饱和阻尼（`Cs-F ≈ 529 kJ/mol`），弱键下限由 `60` 降至 `10 kJ/mol`（不虚高 `Hg-Hg`），补齐 `B=O / B=N / Si=O / C=Si / C=P / P=N / N=S / O=Cl,Br,I / P=S / As=O / Se=O` 实验 BDE，并扩充 `elem_std_entropy_j` 与原子量兜底；
+  - [feedbackCapture.ts](../src/services/feedbackCapture.ts) / [reactionFeedback.ts](../src/services/reactionFeedback.ts) / [ReactionFeedbackBox.tsx](../src/ui/ReactionFeedbackBox.tsx)：截图克隆补齐 `data-theme-mode`，新增画布卡片可见文字快照、`edgeMeta`、`displaySettings`、`safeSmiles` 结构摘要兜底及超体积省略原因；
+  - [functions/api/[[path]].ts](../functions/api/[[path]].ts) / [webOnnxSuite.ts](../src/kernel/webOnnxSuite.ts)：修复 D1 每日 77% `rows_read` 飙升（FTS5 改为内层 `LIMIT` 子查询截断后再 JOIN，消除 56.7 万行全表 JOIN 排序；中文与英文兜底改走 `idx_sub_name_zh` / `idx_sub_name_en` 索引前缀范围查询，消除 10,000 行无索引 `LIKE` 全扫；`ensureFeedbackTable` 按 isolate 缓存；`s-maxage>=3600` 缓存头；修复 `payload_json` 在 64 KB 硬截断产生非法 JSON 的缺陷）。
+- **通用引擎修复（Wave-1 多库审计 + 薁/`C₃H₃⁺` + `S₄/Se₄/Te₄`）**：
+  - 将 `delocalized_pi::aromatic_system_atom_ids` 并入 `product_rewriter.rs::aromatic_id_set` 与 `species_profiler.rs::aromatic_ids`（`has_aromatic_ring` 阈值 `≥3`），`ch_organic_polar.rs` 阻止环丙基正离子触发 Diels–Alder；`solvent_advisor.rs` 对带电有机离子/裸碳正离子排除 `toluene`/`hexane`/`ccl4` 并提示补充弱配位抗衡离子；新增 `As₂F₁₂S₄/Se₄/Te₄` 零多余 H 回归单测；
+  - **每分子 EHT 轨道缓存**（`orbitals.rs::analyze_bimolecular_fmo_from_reports` + `graph_rxn::PairCtx::cached_fmo`）消除多试剂反应中重复的 Jacobi 矩阵对角化；
+  - 修复 Wave-1 USPTO 审计捕获的 3 处通用引擎缺陷：① `sandbox_core.rs` 严格区分 `[Li+]/[Na+]/[K+]` 阳离子与零价碱金属单质（消除误判遇水爆炸，`thermo_missing_or_outlier` **`17 → 2`**）；② `solvent_advisor.rs` 独立检测共价有机叠氮 `R-N=[N+]=[N-]` 并禁推 `dcm/ccl4`（同时保持 `species_profiler.rs` `#145` 不将其误判为离子 `N₃⁻`）；③ `ch_acid_lewis.rs` 阻止 π 供体稳定的硼酸/Bpin 与电中性供体（如 4-硝基溴苯 `[O-]`）误生成 `-78.3 kJ/mol` 路易斯加合物；
+  - 新增全维度审计工具 [audit-uspto-full.ts](../scripts/audit-uspto-full.ts) 与流式多库采样器 [extract-extra-datasets.py](../scripts/extract-extra-datasets.py)（支持 `USPTO`、`FlowER`、`ORDerly` 及 1.78M 行 `rxn_insight_zenodo` 低内存列式采样）：
+    - **Wave-1 USPTO（200 例，同种子 `20270101`）**：`SolventOK` `99.5% → 100.0%`、`thermo_missing_or_outlier` `17 → 2`（`-88.2%`）、`ThermoOK/Matched` `86.5% → 98.3%`、`product_miss` `105 → 97`、`2D_OK 100.0%`、`0` 崩溃，耗时 `492 s → 387.6 s`（[uspto_wave1_audit.md](audits/uspto_wave1_audit.md)）；
+    - **Wave-1 FlowER + ORDerly（198 例）**：`Matched 51.0%`（`FlowER_full 85.0%` / `ORDerly_USPTO1976 62.5%`）、`FormulaHit 15.2%`、`ExactSMILES 13.1%`、`SolventOK 100.0%`、`2D_OK 100.0%`、`0` 崩溃（[multi_dataset_wave1_audit.md](audits/multi_dataset_wave1_audit.md)）。
 
 ### 0h. `v1.6.3` 五大反应内核全面下沉纯 Rust、零 3,000+ 行 TS 迁移债与前端收敛护栏
 - **五大巨石 TS 反应内核全面迁入 `crates/chem-core/src/reaction_pipeline/`（零生产 `.unwrap()`、`0` 编译警告）**：

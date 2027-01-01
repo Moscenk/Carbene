@@ -1475,6 +1475,27 @@ mod tests {
     }
 
     #[test]
+    fn polycationic_chalcogen_hexafluoroarsenates_have_no_extra_h() {
+        for (expected_formula, expected_mw) in [
+            ("As2F12S4", 506.08_f64),
+            ("As2F12Se4", 693.66_f64),
+            ("As2F12Te4", 888.22_f64),
+        ] {
+            let smi = synthesize_inorganic_smiles(expected_formula)
+                .expect("formula must have SMILES");
+            let g = crate::smiles::parse_smiles(&smi, expected_formula)
+                .expect("chalcogen salt SMILES must parse");
+            let sum = crate::descriptors::compute_summary(&g);
+            assert_eq!(sum.formula, expected_formula, "formula mismatch for {expected_formula}");
+            assert!(
+                (sum.mol_weight - expected_mw).abs() < 1.5,
+                "MW mismatch for {expected_formula}: got {}",
+                sum.mol_weight
+            );
+        }
+    }
+
+    #[test]
     fn test_missing_element_graceful_exit() {
         let res = solve_inorganic_gem(&GemSolveRequest {
             reactants: vec![

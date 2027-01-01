@@ -47,7 +47,7 @@ export const CUSTOM_FIELD_GROUPS: Array<{
       { key: 'semSuccess', label: '成功 / 热力学有利', desc: '已优化、放能 ΔG 与通过徽标' },
       { key: 'semWarning', label: '警示 / 宏观提醒', desc: '吸能接近平衡、待注意提示' },
       { key: 'semDanger', label: '错误 / 拦截冲突', desc: '高危警报与违背守恒拦截' },
-      { key: 'semKinetics', label: '动力学 / 能垒高亮', desc: 'ΔG‡ 活化能垒与曲线标注' },
+      { key: 'semKinetics', label: '动力学 / 能垒高亮', desc: '能垒曲线 ΔG‡、TS‡ 标记与 LUMO 轨道高亮' },
     ],
   },
 ];

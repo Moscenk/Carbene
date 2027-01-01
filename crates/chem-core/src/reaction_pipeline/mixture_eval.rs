@@ -1599,4 +1599,28 @@ mod tests {
         });
         assert!(rep.pathways.iter().any(|p| p.reaction_class == "acyl_substitution"));
     }
+
+    #[test]
+    fn azulene_cyclopropenylium_never_triggers_diels_alder() {
+        let az = parse_smiles("c1ccc2cccc2cc1", "az").expect("az");
+        let cp = parse_smiles("C1=C[CH+]1", "cp").expect("cp");
+        let rep = evaluate_mixture_reactivity_core(&MixtureEvalRequest {
+            nodes: vec![
+                ProfilerNodeInput { id: "az".into(), title: "薁".into(), graph: az, medium_hint: None },
+                ProfilerNodeInput { id: "cp".into(), title: "环丙-2-烯-1-基阳离子".into(), graph: cp, medium_hint: None },
+            ],
+            solvent: "dcm".into(),
+            temp_k: 298.15,
+            catalyst: String::new(),
+            equiv: Some(1.0),
+            pressure_bar: Some(1.0),
+            light_mode: None,
+            wavelength_nm: None,
+        });
+        assert!(
+            !rep.pathways.iter().any(|p| p.reaction_class == "diels_alder_cycloaddition"),
+            "Azulene + C3H3+ MUST NOT trigger Diels-Alder!"
+        );
+        assert_ne!(rep.recommended_solvent.solvent, "toluene");
+    }
 }

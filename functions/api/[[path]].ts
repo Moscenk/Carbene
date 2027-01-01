@@ -65,12 +65,13 @@ const CORS_HEADERS: Record<string, string> = {
   'Cross-Origin-Resource-Policy': 'cross-origin',
 };
 
-function jsonResponse(data: unknown, status = 200, cacheSeconds = 60): Response {
+function jsonResponse(data: unknown, status = 200, cacheSeconds = 60, queryPath?: string): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': `public, max-age=${cacheSeconds}, s-maxage=${cacheSeconds * 5}`,
+      'Cache-Control': `public, max-age=${cacheSeconds}, s-maxage=${Math.max(cacheSeconds * 6, 3600)}`,
+      ...(queryPath ? { 'X-D1-Query-Path': queryPath } : {}),
       ...CORS_HEADERS,
     },
   });
@@ -184,6 +185,7 @@ async function handleStats(): Promise<Response> {
 
 async function handleSearch(url: URL, env: Env): Promise<Response> {
   const q = (url.searchParams.get('q') || '').trim();
+  const qLower = q.toLowerCase();
   const category = (url.searchParams.get('category') || '').trim();
   const tierMode = (url.searchParams.get('tierMode') || 'tier0_first').trim();
   const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 120);
@@ -203,7 +205,7 @@ async function handleSearch(url: URL, env: Env): Promise<Response> {
     params.push(limit);
     const sql = `SELECT s.* FROM substances s WHERE 1=1${emptyTierSql}${catFilterSql} ORDER BY s.rowid ASC LIMIT ?`;
     const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-    return jsonResponse((res.results || []).map(mapRow), 200, 300);
+    return jsonResponse((res.results || []).map(mapRow), 200, 600, 'empty-tier0');
   }
 
   if (/^\d{2,7}-\d{2}-\d$/.test(q)) {
@@ -213,64 +215,124 @@ async function handleSearch(url: URL, env: Env): Promise<Response> {
     const sql = `SELECT s.* FROM substances s WHERE s.cas = ?${tierFilterSql}${catFilterSql} ORDER BY ${tierOrderSql}s.rowid ASC LIMIT ?`;
     const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
     if (res.results && res.results.length > 0) {
-      return jsonResponse(res.results.map(mapRow), 200, 300);
+      return jsonResponse(res.results.map(mapRow), 200, 600, 'cas-index');
     }
   }
 
   if (hasCjk(q)) {
-    // 全部中文名称均位于 Tier 0（10,000 行），限定 tier = 0 可避免全表扫描 56.7 万行（降低 57× D1 行读消耗）
-    const like = `%${q}%`;
-    const params: unknown[] = [like, like, like];
+    // 优先使用 idx_sub_name_zh 索引做精确/前缀范围查询（通常仅读数行），严禁无索引 LIKE '%...%' 扫描 10,000 行
+    const hi = `${q}\uffff`;
+    const params: unknown[] = [q, hi];
     if (hasCat) params.push(category);
     params.push(limit);
-    const sql = `
+    const sqlPrefix = `
       SELECT s.* FROM substances s
-      WHERE s.tier = 0 AND (s.name_zh LIKE ? OR s.aliases_json LIKE ? OR s.formula LIKE ?)
-      ${catFilterSql}
+      WHERE s.name_zh >= ? AND s.name_zh < ?
+      ${tierFilterSql}${catFilterSql}
       ORDER BY LENGTH(s.name_zh) ASC, s.rowid ASC
       LIMIT ?
     `;
-    const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-    return jsonResponse((res.results || []).map(mapRow), 200, 600);
+    const prefixRes = await env.DB.prepare(sqlPrefix).bind(...params).all<RawRow>();
+    if (prefixRes.results && prefixRes.results.length > 0) {
+      return jsonResponse(prefixRes.results.map(mapRow), 200, 600, 'cjk-prefix-index');
+    }
+    const cjkFts = buildFtsQuery(q);
+    if (cjkFts) {
+      try {
+        const ftsParams: unknown[] = [cjkFts, Math.max(limit * 2, 80)];
+        if (hasCat) ftsParams.push(category);
+        ftsParams.push(limit);
+        const sqlFts = `
+          SELECT s.* FROM substances s
+          JOIN (
+            SELECT rowid, bm25(substances_fts) AS rank
+            FROM substances_fts
+            WHERE substances_fts MATCH ?
+            ORDER BY rank
+            LIMIT ?
+          ) f ON s.rowid = f.rowid
+          WHERE 1=1${tierFilterSql}${catFilterSql}
+          ORDER BY ${tierOrderSql}f.rank ASC
+          LIMIT ?
+        `;
+        const ftsRes = await env.DB.prepare(sqlFts).bind(...ftsParams).all<RawRow>();
+        return jsonResponse((ftsRes.results || []).map(mapRow), 200, 600, 'cjk-fts-bounded');
+      } catch {
+        // fall through
+      }
+    }
+    return jsonResponse([], 200, 600, 'cjk-miss');
+  }
+
+  // Exact/prefix English index fast path (uses idx_sub_name_en COLLATE NOCASE)
+  if (qLower.length >= 2) {
+    try {
+      const exParams: unknown[] = [qLower, `${qLower}\uffff`];
+      if (hasCat) exParams.push(category);
+      exParams.push(limit);
+      const exSql = `
+        SELECT s.* FROM substances s
+        WHERE s.name_en COLLATE NOCASE >= ? AND s.name_en COLLATE NOCASE < ?
+        ${tierFilterSql}${catFilterSql}
+        ORDER BY ${tierOrderSql}LENGTH(s.name_en) ASC, s.rowid ASC
+        LIMIT ?
+      `;
+      const exRes = await env.DB.prepare(exSql).bind(...exParams).all<RawRow>();
+      if (exRes.results && exRes.results.length >= Math.min(limit, 8)) {
+        return jsonResponse(exRes.results.map(mapRow), 200, 600, 'en-prefix-index');
+      }
+    } catch {
+      // continue to bounded FTS
+    }
   }
 
   const ftsQuery = q.length >= 2 ? buildFtsQuery(q) : '';
   if (ftsQuery) {
     try {
-      const params: unknown[] = [ftsQuery];
+      const innerLimit = tierMode === 'tier1_only' ? Math.max(limit * 2, 100) : Math.max(limit * 2, 80);
+      const params: unknown[] = [ftsQuery, innerLimit];
       if (hasCat) params.push(category);
       params.push(limit);
+      // 先在 substances_fts 内部按 bm25 截断 top-N，再 JOIN substances 排序，杜绝 56.7 万行全表 JOIN 排序！
       const sql = `
-        SELECT s.* FROM substances_fts f
-        JOIN substances s ON s.rowid = f.rowid
-        WHERE substances_fts MATCH ?
-        ${tierFilterSql}${catFilterSql}
-        ORDER BY ${tierOrderSql}bm25(substances_fts)
+        SELECT s.* FROM substances s
+        JOIN (
+          SELECT rowid, bm25(substances_fts) AS rank
+          FROM substances_fts
+          WHERE substances_fts MATCH ?
+          ORDER BY rank
+          LIMIT ?
+        ) f ON s.rowid = f.rowid
+        WHERE 1=1${tierFilterSql}${catFilterSql}
+        ORDER BY ${tierOrderSql}f.rank ASC
         LIMIT ?
       `;
       const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
       if (res.results && res.results.length > 0) {
-        return jsonResponse(res.results.map(mapRow), 200, 120);
+        return jsonResponse(res.results.map(mapRow), 200, 600, 'fts-bounded');
       }
     } catch {
-      // fallback to LIKE
+      // fallback to indexed prefix
     }
   }
 
-  // 兜底查询：仅在 Tier 0（10,000 行）内做子串匹配，严禁对 56.7 万行执行无索引 LIKE 全表扫描
-  const like = `%${q}%`;
-  const params: unknown[] = [like, like, like];
-  if (hasCat) params.push(category);
-  params.push(limit);
-  const sql = `
-    SELECT s.* FROM substances s
-    WHERE s.tier = 0 AND (s.name_en LIKE ? OR s.formula LIKE ? OR s.cas LIKE ?)
-    ${catFilterSql}
-    ORDER BY s.rowid ASC
-    LIMIT ?
-  `;
-  const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-  return jsonResponse((res.results || []).map(mapRow), 200, 300);
+  // 兜底查询：使用 idx_sub_name_en 索引前缀扫描（避免无索引 LIKE '%...%' 扫 10,000 行）
+  if (qLower.length >= 1) {
+    const hi = `${qLower}\uffff`;
+    const params: unknown[] = [qLower, hi];
+    if (hasCat) params.push(category);
+    params.push(limit);
+    const sql = `
+      SELECT s.* FROM substances s
+      WHERE s.name_en COLLATE NOCASE >= ? AND s.name_en COLLATE NOCASE < ?
+      ${tierFilterSql}${catFilterSql}
+      ORDER BY ${tierOrderSql}s.rowid ASC
+      LIMIT ?
+    `;
+    const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
+    return jsonResponse((res.results || []).map(mapRow), 200, 600, 'en-prefix-fallback');
+  }
+  return jsonResponse([], 200, 600, 'short-empty');
 }
 
 async function handleModelProxy(context: PagesContext, filename: string): Promise<Response> {
@@ -342,7 +404,10 @@ function noStoreJson(data: unknown, status = 200): Response {
   });
 }
 
+let feedbackTableReady = false;
+
 async function ensureFeedbackTable(db: D1Database): Promise<void> {
+  if (feedbackTableReady) return;
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS reaction_feedback (
@@ -373,6 +438,45 @@ async function ensureFeedbackTable(db: D1Database): Promise<void> {
     } catch {
       // duplicate column name — already migrated
     }
+  }
+  feedbackTableReady = true;
+}
+
+function safeBoundedJsonStringify(raw: unknown, maxBytes = 64000): string {
+  if (typeof raw !== 'object' || raw === null) return '{}';
+  try {
+    let serialized = JSON.stringify(raw);
+    if (serialized.length <= maxBytes) return serialized;
+    const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+    if (Array.isArray(copy.diagnosticLogs)) {
+      copy.diagnosticLogs = copy.diagnosticLogs.slice(-15);
+      serialized = JSON.stringify(copy);
+      if (serialized.length <= maxBytes) return serialized;
+    }
+    if (Array.isArray(copy.stage2Details)) {
+      copy.stage2Details = copy.stage2Details.slice(0, 15).map((d) => String(d).slice(0, 200));
+      serialized = JSON.stringify(copy);
+      if (serialized.length <= maxBytes) return serialized;
+    }
+    if (Array.isArray(copy.canvasSpecies)) {
+      copy.canvasSpecies = copy.canvasSpecies.slice(0, 10);
+      serialized = JSON.stringify(copy);
+      if (serialized.length <= maxBytes) return serialized;
+    }
+    if (Array.isArray(copy.aiCandidates)) {
+      copy.aiCandidates = copy.aiCandidates.slice(0, 5);
+      serialized = JSON.stringify(copy);
+      if (serialized.length <= maxBytes) return serialized;
+    }
+    return JSON.stringify({
+      truncated: true,
+      originalLength: serialized.length,
+      runtime: copy.runtime,
+      timestamp: copy.timestamp,
+      hasScreenshot: copy.hasScreenshot,
+    });
+  } catch {
+    return '{}';
   }
 }
 
@@ -451,10 +555,7 @@ async function handleSubmitFeedback(request: Request, env: Env): Promise<Respons
   const reactionTitle = String(parsed.reactionTitle ?? '').trim().slice(0, 240);
   const equation = String(parsed.equation ?? '').trim().slice(0, 320);
   const userNote = String(parsed.userNote ?? '').trim().slice(0, 4000);
-  const payloadJson =
-    typeof parsed.payload === 'object' && parsed.payload !== null
-      ? JSON.stringify(parsed.payload).slice(0, 64000)
-      : '{}';
+  const payloadJson = safeBoundedJsonStringify(parsed.payload, 64000);
 
   const rawShot = typeof parsed.screenshotDataUrl === 'string' ? parsed.screenshotDataUrl.trim() : '';
   const validShot =

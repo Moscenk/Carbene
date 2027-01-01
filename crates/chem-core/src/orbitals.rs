@@ -1803,6 +1803,16 @@ pub fn analyze_bimolecular_fmo(
 ) -> Result<BimolecularFmoReport, String> {
     let rep_a = solve_eht_orbitals(graph_a)?;
     let rep_b = solve_eht_orbitals(graph_b)?;
+    Ok(analyze_bimolecular_fmo_from_reports(graph_a, graph_b, &rep_a, &rep_b))
+}
+
+/// Zero-recomputation variant accepting pre-solved per-reactant `EhtMoReport`s (speeds up O(N²) pairwise scans).
+pub fn analyze_bimolecular_fmo_from_reports(
+    graph_a: &ChemGraph,
+    graph_b: &ChemGraph,
+    rep_a: &EhtMoReport,
+    rep_b: &EhtMoReport,
+) -> BimolecularFmoReport {
 
     let homo_a = rep_a.homo_energy_ev;
     let lumo_a = rep_a.lumo_energy_ev;
@@ -1885,7 +1895,7 @@ pub fn analyze_bimolecular_fmo(
         None => format!("{dir_zh} · {regime_zh}"),
     };
 
-    Ok(BimolecularFmoReport {
+    BimolecularFmoReport {
         reactant_a_homo_ev: homo_a,
         reactant_a_lumo_ev: lumo_a,
         reactant_b_homo_ev: homo_b,
@@ -1898,7 +1908,7 @@ pub fn analyze_bimolecular_fmo(
         donor_top_sites,
         acceptor_top_sites,
         summary_zh,
-    })
+    }
 }
 
 #[cfg(test)]

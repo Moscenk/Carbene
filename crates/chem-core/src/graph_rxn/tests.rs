@@ -70,6 +70,22 @@
     }
 
     #[test]
+    fn test_boronic_acid_and_bpin_skip_neutral_lewis_adduct() {
+        let req = GraphRxnRequest {
+            reactants: vec![mk("bpin", "CC1(C)OB(c2ccccc2)OC1(C)C"), mk("nb", "O=[N+]([O-])c1ccc(Br)cc1")],
+            temp_k: 298.15,
+            solvent: "dcm".to_string(),
+            max_candidates: 8,
+        };
+        let cands = generate_generic_graph_reactions(&req);
+        assert!(
+            !cands.iter().any(|c| c.kind == "lewis_adduct"),
+            "Bpin + 4-nitrobromobenzene MUST NOT form a bogus Lewis adduct! Got {:?}",
+            cands.iter().map(|c| &c.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn test_nucleophilic_addition_and_imine_condensation() {
         let req = GraphRxnRequest {
             reactants: vec![mk("hcho", "C=O"), mk("nh3", "N")],

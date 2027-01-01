@@ -8,7 +8,7 @@ import {
 } from '../services/reactionFeedback';
 import { captureAppScreenshotDataUrl, type CapturedScreenshot } from '../services/feedbackCapture';
 import type { CanvasNode, ReactionEdge } from '../kernel/types';
-import type { WorkspaceState } from '../store/useWorkspaceStore';
+import { useWorkspaceStore, type WorkspaceState } from '../store/useWorkspaceStore';
 
 interface ReactionFeedbackBoxProps {
   activeReportEdge: ReactionEdge | null;
@@ -82,8 +82,16 @@ export const ReactionFeedbackBox: React.FC<ReactionFeedbackBoxProps> = (props) =
         shotUrl = res.dataUrl;
       }
     }
+    const ws = useWorkspaceStore.getState();
     return collectReactionFeedbackInput({
       ...props,
+      displaySettings: {
+        hydrogenDisplayMode: ws.hydrogenDisplayMode,
+        superatomMode: `${ws.enabledSuperatoms.length}`,
+        aromaticityStyle: ws.aromaticityDisplayStyle,
+        showDelocalizedPi: ws.showDelocalizedPi,
+        strokeWidthScale: ws.bondStrokeWidth,
+      },
       userNote: feedbackNote,
       screenshotDataUrl: shotUrl,
     });

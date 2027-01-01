@@ -319,7 +319,7 @@ export const EN_EXACT_MAP: Record<string, string> = {
   '已优化、放能 ΔG 与通过徽标': 'Optimized, exergonic ΔG, and pass badges',
   '吸能接近平衡、待注意提示': 'Endergonic near-equilibrium and review notices',
   '高危警报与违背守恒拦截': 'Critical hazards and conservation blocks',
-  'ΔG‡ 活化能垒与曲线标注': 'ΔG‡ activation barrier and curve annotations',
+  '能垒曲线 ΔG‡、TS‡ 标记与 LUMO 轨道高亮': 'Barrier curve ΔG‡, TS‡ marker & LUMO orbital highlight',
   '浏览器在线版（WASM + 10k 精选库 + Lite 16 模型体系）': 'Browser Edition (WASM + 10k Curated KB + Lite 16-Model Suite)',
   '启发式蒸馏初筛与排序参考（以确定性引擎、xTB 与 ReactionT5v2 为准）': 'Heuristic distilled screening (deferred to deterministic kernel, xTB & ReactionT5v2)',
   '正向反应 BE 矩阵图编辑（100% 原子守恒，Web 首屏内置）': 'Forward BE-matrix graph edit (100% atom-conserving, bundled in Web)',

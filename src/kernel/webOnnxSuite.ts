@@ -245,8 +245,11 @@ export async function searchCloudKb(
   tierMode: KbTierSearchMode = 'tier0_first'
 ): Promise<SqliteSubstanceRow[]> {
   if (typeof fetch === 'undefined') return [];
+  const trimmed = query.trim();
+  // Short 1-char queries hit huge D1 scans with low signal; wait until >=2 chars or non-empty empty-browse
+  if (trimmed.length === 1 && !/[\u4e00-\u9fff]/.test(trimmed)) return [];
   const params = new URLSearchParams();
-  if (query.trim()) params.set('q', query.trim());
+  if (trimmed) params.set('q', trimmed.toLowerCase());
   if (category && category !== 'all') params.set('category', category);
   params.set('limit', String(limit));
   params.set('tierMode', tierMode);
