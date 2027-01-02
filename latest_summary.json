@@ -1,18 +1,18 @@
 {
-  "run_id": "run_20270102_063622",
+  "run_id": "run_20270102_144536",
   "mode": "full-stack",
-  "seed": 311734,
+  "seed": 696871,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
-    "adjudicated": 158,
-    "passed": 65,
-    "failures": 93,
-    "l0_bugs": 9,
-    "uncovered": 42,
-    "pass_rate": 0.4114,
-    "l0_clean_rate": 0.955,
-    "symmetry_rate": 0.955
+    "adjudicated": 165,
+    "passed": 68,
+    "failures": 97,
+    "l0_bugs": 10,
+    "uncovered": 35,
+    "pass_rate": 0.4121,
+    "l0_clean_rate": 0.95,
+    "symmetry_rate": 0.95
   },
   "buckets": {
     "positive_perturb": {
@@ -41,15 +41,15 @@
     },
     "rare_polyfunc": {
       "total": 30,
-      "pass": 0,
-      "fail": 0,
-      "uncovered": 30
+      "pass": 1,
+      "fail": 1,
+      "uncovered": 28
     },
     "inorganic_redox": {
       "total": 20,
-      "pass": 1,
-      "fail": 7,
-      "uncovered": 12
+      "pass": 3,
+      "fail": 10,
+      "uncovered": 7
     }
   },
   "top_root_causes": [
@@ -61,7 +61,7 @@
     {
       "module": "Stage1_Gate",
       "tag": "reactant_order_asymmetry",
-      "count": 9
+      "count": 10
     },
     {
       "module": "Stage2_Rule",
