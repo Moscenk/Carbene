@@ -79,17 +79,37 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
   const recOpt = SOLVENT_ID_TO_OPTION.get(solventRec.solvent);
 
   return (
-    <div ref={rootRef} className="relative inline-flex items-center">
+    <div ref={rootRef} className="relative inline-flex items-center gap-1">
+      <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">
+        {isEn ? 'Solvent' : '溶剂'}
+      </span>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap transition-colors hover:brightness-95"
-        style={{ backgroundColor: selectedSpectator ? 'color-mix(in srgb, var(--cb-node-border-solvent) 12%, var(--cb-surface))' : 'var(--cb-surface)', borderColor: selectedSpectator ? 'var(--cb-node-border-solvent)' : 'var(--cb-border)', color: selectedSpectator ? 'var(--cb-node-border-solvent)' : 'var(--cb-ink)' }}
+        className={`inline-flex items-center justify-between gap-1 h-6 min-w-[68px] max-w-[120px] px-1.5 rounded bg-slate-950 hover:bg-slate-800 border font-mono text-[calc(0.6875rem*var(--cb-text-scale))] whitespace-nowrap transition-colors ${
+          selectedSpectator
+            ? 'cb-border-accent cb-text-accent'
+            : 'border-slate-700 text-slate-400'
+        }`}
         title={selectedSpectator ? `已选定溶剂：${selectedSpectator.nameZh}（推荐：${solventRec.label}）` : `当前溶剂：无（推荐：${solventRec.label} — ${solventRec.reason}）`}
       >
-        <Droplets className="w-3 h-3 shrink-0" style={{ color: 'var(--cb-node-border-solvent)' }} />
-        <span>{selectedSpectator ? (isEn ? 'Solvent·Selected' : '溶剂·已选定') : (isEn ? 'Solvent·None' : '溶剂·无')}</span>
-        <ChevronDown className="w-3 h-3 opacity-75" />
+        <span className="truncate">
+          {selectedSpectator ? selectedSpectator.nameZh : (isEn ? 'None' : '无')}
+        </span>
+        <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label={isEn ? 'Solvent status and presets' : '溶剂状态与选择'}
+        title={selectedSpectator ? `已选定溶剂：${selectedSpectator.nameZh} · 点击更换溶剂` : `当前溶剂：无 · 点击选择溶剂`}
+        className={`inline-flex items-center justify-center w-6 h-6 rounded border transition-colors ${
+          selectedSpectator
+            ? 'cb-bg-accent-soft cb-border-accent-soft cb-text-accent'
+            : 'bg-slate-800/80 border-slate-600/70 text-slate-300'
+        }`}
+      >
+        <Droplets className="w-3.5 h-3.5" />
       </button>
 
       {open && (

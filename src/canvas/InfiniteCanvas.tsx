@@ -6244,7 +6244,7 @@ export const InfiniteCanvas: React.FC = () => {
           onWheel={(e) => e.stopPropagation()}
           className="cb-bauhaus-card cb-selection-bar absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center max-w-[96vw] gap-1.5 px-3 py-1.5 bg-slate-900 text-xs"
         >
-          {/* 第一行：多选/反应操作 + 当量 + 溶剂 + 恢复足量 + 清空 */}
+          {/* 第一行：多选/反应操作 + 清空 */}
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             <span className="cb-text-accent font-semibold px-1">
               {isEdgeSelectionMode ? '已选中反应' : `已框选 ${validSelectedIds.length} 项`}
@@ -6439,29 +6439,6 @@ export const InfiniteCanvas: React.FC = () => {
             >
               <Trash2 className="w-3 h-3" />
               {nameDisplayLocale === 'en' ? 'Delete' : '删除'}
-            </button>
-            <span className="h-3.5 w-px bg-slate-700 mx-0.5" />
-            <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300" title="关键试剂相对底物的摩尔当量">
-              <span>{nameDisplayLocale === 'en' ? 'Equiv' : '当量'}</span>
-              <input
-                type="number"
-                min={0.1}
-                max={20}
-                step="any"
-                value={sandboxConditions.equiv}
-                onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
-                className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-              />
-            </label>
-            <SolventPickerPopover openEdgeId={openEdgeId} />
-            <button
-              type="button"
-              onClick={() => resetAllStoichiometryToDefault(selectedNodeIds)}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
-              title="将已选物质的反应计量数一键恢复为默认足量（自动配平）"
-            >
-              <RotateCcw className="w-3 h-3 cb-text-accent" />
-              {nameDisplayLocale === 'en' ? 'Reset Stoich' : '恢复足量'}
             </button>
             <button
               type="button"
@@ -6822,6 +6799,39 @@ export const InfiniteCanvas: React.FC = () => {
               onClose={() => setOpenConditionPreset(null)}
               onChangeVoltage={(voltageV) => setSandboxConditions({ voltageV })}
             />
+          </div>
+
+          {/* 第三行：溶剂 · 当量 · 恢复足量（与第二行条件控件统一视觉规范） */}
+          <div className="cb-conditions-row flex flex-nowrap items-center justify-center gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+            <SolventPickerPopover openEdgeId={openEdgeId} />
+            <span className="h-3.5 w-px bg-slate-700" />
+            <div className="inline-flex items-center gap-1" title="关键试剂相对底物的摩尔当量">
+              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">
+                {nameDisplayLocale === 'en' ? 'Equiv' : '当量'}
+              </span>
+              <input
+                type="number"
+                min={0.1}
+                max={20}
+                step="any"
+                value={sandboxConditions.equiv}
+                onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
+                className="w-14 h-6 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:cb-border-accent"
+              />
+              <span className="inline-flex items-center justify-center h-6 min-w-[26px] px-1 rounded bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap">
+                eq
+              </span>
+            </div>
+            <span className="h-3.5 w-px bg-slate-700" />
+            <button
+              type="button"
+              onClick={() => resetAllStoichiometryToDefault(selectedNodeIds)}
+              className="inline-flex items-center gap-1 h-6 px-2 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap transition-colors"
+              title="将已选物质的反应计量数一键恢复为默认足量（自动配平）"
+            >
+              <RotateCcw className="w-3 h-3 cb-text-accent shrink-0" />
+              <span>{nameDisplayLocale === 'en' ? 'Reset Stoich' : '恢复足量'}</span>
+            </button>
           </div>
 
           {/* 第一遍实时溶剂冲突预检条（多选即预警，不必等推演结束） */}
