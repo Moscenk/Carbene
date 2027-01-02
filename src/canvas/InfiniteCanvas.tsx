@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { EquivConditionControl } from './EquivConditionControl';
 import { SolventPickerPopover } from './SolventPickerPopover';
 import { VoltageConditionControl } from './VoltageConditionControl';
 import {
@@ -594,7 +595,7 @@ export const InfiniteCanvas: React.FC = () => {
   }, [sandboxConditions.pressureBar, pressureUnit, isPressureFocused]);
 
   const [lightUnit, setLightUnit] = useState<'nm' | 'eV' | 'kJ/mol'>('nm');
-  const [openConditionPreset, setOpenConditionPreset] = useState<'temp' | 'pressure' | 'light' | 'voltage' | null>(null);
+  const [openConditionPreset, setOpenConditionPreset] = useState<'temp' | 'pressure' | 'light' | 'voltage' | 'equiv' | null>(null);
   const conditionBarRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -6805,23 +6806,14 @@ export const InfiniteCanvas: React.FC = () => {
           <div className="cb-conditions-row flex flex-nowrap items-center justify-center gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
             <SolventPickerPopover openEdgeId={openEdgeId} />
             <span className="h-3.5 w-px bg-slate-700" />
-            <div className="inline-flex items-center gap-1" title="关键试剂相对底物的摩尔当量">
-              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">
-                {nameDisplayLocale === 'en' ? 'Equiv' : '当量'}
-              </span>
-              <input
-                type="number"
-                min={0.1}
-                max={20}
-                step="any"
-                value={sandboxConditions.equiv}
-                onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
-                className="w-14 h-6 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 cb-text-accent font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:cb-border-accent"
-              />
-              <span className="inline-flex items-center justify-center h-6 min-w-[26px] px-1 rounded bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap">
-                eq
-              </span>
-            </div>
+            <EquivConditionControl
+              equiv={sandboxConditions.equiv}
+              nameDisplayLocale={nameDisplayLocale}
+              isOpen={openConditionPreset === 'equiv'}
+              onToggleOpen={() => setOpenConditionPreset((prev) => (prev === 'equiv' ? null : 'equiv'))}
+              onClose={() => setOpenConditionPreset(null)}
+              onChangeEquiv={(equiv) => setSandboxConditions({ equiv })}
+            />
             <span className="h-3.5 w-px bg-slate-700" />
             <button
               type="button"

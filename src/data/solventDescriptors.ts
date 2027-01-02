@@ -836,3 +836,79 @@ export function inferLegacyEdgeSolvent(
   }
   return null;
 }
+
+const normalizeSolventBaseName = (label?: string | null): string =>
+  (label ?? '')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s*（[^）]*）\s*/g, ' ')
+    .trim()
+    .split(/\s+/)[0]
+    ?.toLowerCase() ?? '';
+
+/**
+ * 仅在「当前选中节点」或「当前展开反应边已挂载溶剂」作用域内查找可复用的同名同种溶剂卡片。
+ * 绝不扫描或拉取画布上其他反应/其他位置的溶剂卡片，并严格区分同一 solventId 桶下的不同溶剂（如甲苯 vs 苯 vs 正己烷、THF vs 乙醚）。
+ */
+export function findScopedReusableSolventNodeId(params: {
+  nodes: CanvasNode[];
+  selectedNodeIds: string[];
+  openEdgeSolventNodeIds?: string[];
+  option: { nameZh: string; smiles?: string; solventId?: string };
+}): string | null {
+  const { nodes, selectedNodeIds, openEdgeSolventNodeIds, option } = params;
+  const scopedIds = new Set<string>([...selectedNodeIds, ...(openEdgeSolventNodeIds ?? [])]);
+  if (scopedIds.size === 0) return null;
+
+  const targetBase = normalizeSolventBaseName(option.nameZh);
+  if (!targetBase) return null;
+
+  for (const n of nodes) {
+    if (!scopedIds.has(n.id)) continue;
+    const match = identifySolventCard({ graph: n.graph, title: n.title });
+    if (option.solventId && (!match || match.solventId !== option.solventId)) continue;
+    const nodeBase = normalizeSolventBaseName(n.title);
+    const reasonBase = normalizeSolventBaseName(match?.reason);
+    if (nodeBase === targetBase || reasonBase === targetBase) {
+      return n.id;
+    }
+  }
+  return null;
+}
+
+/**
+ * 过滤「画布已有物质（选为溶剂）」候选：排除已选中节点及已归属其他反应边的溶剂/催化剂/反应物/产物卡片，防止误把其他反应的卡片拉走。
+ */
+export function filterUnboundCanvasSolventChoices(params: {
+  nodes: CanvasNode[];
+  edges: Array<{
+    id: string;
+    reactants: Array<{ node_id: string }>;
+    products: Array<{ node_id: string }>;
+    catalysts?: Array<{ node_id: string }>;
+    solvents?: Array<{ node_id: string }>;
+  }>;
+  selectedNodeIds: string[];
+  openEdgeId?: string | null;
+  query?: string;
+  limit?: number;
+}): CanvasNode[] {
+  const { nodes, edges, selectedNodeIds, openEdgeId, query, limit = 6 } = params;
+  const selectedSet = new Set(selectedNodeIds);
+  const boundToOtherEdge = new Set<string>();
+  for (const ed of edges) {
+    if (openEdgeId && ed.id === openEdgeId) continue;
+    for (const r of ed.reactants) boundToOtherEdge.add(r.node_id);
+    for (const p of ed.products) boundToOtherEdge.add(p.node_id);
+    for (const c of ed.catalysts ?? []) boundToOtherEdge.add(c.node_id);
+    for (const s of ed.solvents ?? []) boundToOtherEdge.add(s.node_id);
+  }
+  const qLow = (query ?? '').trim().toLowerCase();
+  return nodes
+    .filter(
+      (n) =>
+        !selectedSet.has(n.id) &&
+        !boundToOtherEdge.has(n.id) &&
+        (!qLow || n.title.toLowerCase().includes(qLow))
+    )
+    .slice(0, limit);
+}

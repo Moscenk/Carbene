@@ -2,7 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Droplets, Sparkles, Star } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
-import { COMMON_SOLVENT_CARDS, buildTwelveSlotSolventMenu, detectSelectedSpectatorSolvent, identifySolventCard } from '../data/solventDescriptors';
+import {
+  COMMON_SOLVENT_CARDS,
+  buildTwelveSlotSolventMenu,
+  detectSelectedSpectatorSolvent,
+  filterUnboundCanvasSolventChoices,
+  findScopedReusableSolventNodeId,
+  identifySolventCard,
+} from '../data/solventDescriptors';
 import { attachAndPositionSolventOnEdge } from './canvasAutoLayout';
 
 const SOLVENT_ID_TO_OPTION = new Map(COMMON_SOLVENT_CARDS.map((s) => [s.solventId, s]));
@@ -12,6 +19,7 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const nodes = useWorkspaceStore((s) => s.doc.nodes);
+  const edges = useWorkspaceStore((s) => s.doc.edges);
   const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
   const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
   const favoriteEntries = useWorkspaceStore((s) => s.favoriteEntries);
@@ -51,20 +59,58 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
     return out;
   }, [favoriteEntries]);
 
-  const attachToOpenEdge = (nodeId: string) => {
+  const attachToOpenEdge = (nodeId: string, replaceNodeId?: string | null) => {
     if (!openEdgeId) return;
-    useWorkspaceStore.setState((st) => ({ doc: attachAndPositionSolventOnEdge(st.doc, openEdgeId, nodeId) }));
+    useWorkspaceStore.setState((st) => {
+      const cleanedDoc =
+        replaceNodeId && replaceNodeId !== nodeId
+          ? {
+              ...st.doc,
+              edges: st.doc.edges.map((ed) =>
+                ed.id === openEdgeId
+                  ? { ...ed, solvents: (ed.solvents ?? []).filter((s) => s.node_id !== replaceNodeId) }
+                  : ed
+              ),
+            }
+          : st.doc;
+      return { doc: attachAndPositionSolventOnEdge(cleanedDoc, openEdgeId, nodeId) };
+    });
   };
-  const handlePickExistingNode = (nodeId: string) => { setOpen(false); setSelectedNodeIds(Array.from(new Set([...useWorkspaceStore.getState().selectedNodeIds, nodeId]))); attachToOpenEdge(nodeId); };
-  const handleSelectOrAdd = async (opt: { nameZh: string; smiles: string; solventId?: string }) => {
+  const handlePickExistingNode = (nodeId: string) => {
     setOpen(false);
     const prevSelected = useWorkspaceStore.getState().selectedNodeIds;
-    const baseName = opt.nameZh.split(' ')[0];
-    const existing = opt.solventId ? useWorkspaceStore.getState().doc.nodes.find((n) => { const m = identifySolventCard({ graph: n.graph, title: n.title }); return m && m.solventId === opt.solventId && (n.title.includes(baseName) || m.solventId !== 'protic_alcohol'); }) : undefined;
-    if (existing) { setSelectedNodeIds(Array.from(new Set([...prevSelected, existing.id]))); attachToOpenEdge(existing.id); return; }
+    const baseSelected = selectedSpectator && selectedSpectator.nodeId !== nodeId
+      ? prevSelected.filter((id) => id !== selectedSpectator.nodeId)
+      : prevSelected;
+    setSelectedNodeIds(Array.from(new Set([...baseSelected, nodeId])));
+    attachToOpenEdge(nodeId, selectedSpectator?.nodeId);
+  };
+  const handleSelectOrAdd = async (opt: { nameZh: string; smiles: string; solventId?: string }) => {
+    setOpen(false);
+    const st = useWorkspaceStore.getState();
+    const prevSelected = st.selectedNodeIds;
+    const openEdge = openEdgeId ? st.doc.edges.find((ed) => ed.id === openEdgeId) : undefined;
+    const openEdgeSolventNodeIds = (openEdge?.solvents ?? []).map((s) => s.node_id);
+    const reusableId = findScopedReusableSolventNodeId({
+      nodes: st.doc.nodes,
+      selectedNodeIds: prevSelected,
+      openEdgeSolventNodeIds,
+      option: opt,
+    });
+    if (reusableId) {
+      setSelectedNodeIds(Array.from(new Set([...prevSelected, reusableId])));
+      attachToOpenEdge(reusableId);
+      return;
+    }
+    const baseSelected = selectedSpectator
+      ? prevSelected.filter((id) => id !== selectedSpectator.nodeId)
+      : prevSelected;
     await insertTemplateSmiles(opt.nameZh, opt.smiles, '溶剂卡片');
     const newId = useWorkspaceStore.getState().activeNodeId;
-    if (newId) { setSelectedNodeIds(Array.from(new Set([...prevSelected, newId]))); attachToOpenEdge(newId); }
+    if (newId) {
+      setSelectedNodeIds(Array.from(new Set([...baseSelected, newId])));
+      attachToOpenEdge(newId, selectedSpectator?.nodeId);
+    }
   };
   const handleClearSolvent = () => {
     setOpen(false);
@@ -72,9 +118,19 @@ export const SolventPickerPopover: React.FC<{ openEdgeId?: string | null }> = ({
     if (selectedSpectator) setSelectedNodeIds(useWorkspaceStore.getState().selectedNodeIds.filter((id) => id !== selectedSpectator.nodeId));
     if (openEdgeId) useWorkspaceStore.setState((st) => ({ doc: { ...st.doc, edges: st.doc.edges.map((ed) => ed.id === openEdgeId ? { ...ed, solvents: [] } : ed) } }));
   };
-  const qLow = query.trim().toLowerCase();
   const twelveSlots = useMemo(() => buildTwelveSlotSolventMenu(solventRec, selectedSpectator, query), [solventRec, selectedSpectator, query]);
-  const canvasChoices = useMemo(() => nodes.filter((n) => !selectedNodeIds.includes(n.id) && (!qLow || n.title.toLowerCase().includes(qLow))).slice(0, 6), [nodes, selectedNodeIds, qLow]);
+  const canvasChoices = useMemo(
+    () =>
+      filterUnboundCanvasSolventChoices({
+        nodes,
+        edges,
+        selectedNodeIds,
+        openEdgeId,
+        query,
+        limit: 6,
+      }),
+    [nodes, edges, selectedNodeIds, openEdgeId, query]
+  );
 
   const recOpt = SOLVENT_ID_TO_OPTION.get(solventRec.solvent);
 
