@@ -250,6 +250,24 @@
       "conservedPct": 44.6,
       "meanMs": 13,
       "report": "docs/audits/real_ccho_icho_608_v6.md"
+    },
+    {
+      "wave": "v2-W7",
+      "version": "1.7.0",
+      "date": "2027-01-01",
+      "seed": 20270807,
+      "n": 608,
+      "cchoCount": 299,
+      "ichoCount": 309,
+      "yearSpan": "1989-2025",
+      "skipped": 0,
+      "crashes": 0,
+      "matchedPct": 46.4,
+      "formulaHitPct": 29.1,
+      "exactSmilesPct": 27.5,
+      "conservedPct": 43.9,
+      "meanMs": 17,
+      "report": "docs/audits/real_ccho_icho_608_v7.md"
     }
   ]
 }

@@ -89,6 +89,43 @@
         "USPTO_STEREO": 150,
         "USPTO_50K": 150
       }
+    },
+    {
+      "seed": 20271301,
+      "schema": "multi1000_v3",
+      "createdAt": "2027-01-01T17:01:05.357654Z",
+      "total": 1000,
+      "unique": 1000,
+      "outPath": "D:\\Carbene\\project\\carbene\\benchmarks\\multi_1000_v3_seed_20271301.jsonl",
+      "counts": {
+        "ORDerly": 200,
+        "I/CChO": 200,
+        "USPTO": 200,
+        "RxnINSIGHT_Zenodo": 200,
+        "FlowER": 200
+      }
+    },
+    {
+      "seed": 20271401,
+      "schema": "multi1000_v3",
+      "createdAt": "2027-01-01T17:21:41.843799Z",
+      "total": 1000,
+      "unique": 1000,
+      "outPath": "D:\\Carbene\\project\\carbene\\benchmarks\\multi_1000_v3_seed_20271401.jsonl",
+      "counts": {
+        "I/CChO": 200,
+        "FlowER": 200,
+        "USPTO": 200,
+        "RxnINSIGHT_Zenodo": 200,
+        "ORDerly": 200
+      }
+    },
+    {
+      "seed": 20270807,
+      "schema": "real_ccho_icho_608",
+      "createdAt": "2027-01-01T17:22:33.181Z",
+      "total": 608,
+      "outPath": "D:\\Carbene\\project\\carbene\\benchmarks\\real_ccho_icho_exams.jsonl"
     }
   ]
 }

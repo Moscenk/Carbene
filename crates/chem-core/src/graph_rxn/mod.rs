@@ -317,9 +317,9 @@ pub fn generate_generic_graph_reactions_with_speciation(
                 kinetic: Some("instantaneous".to_string()),
             });
         }
-        // Unimolecular reagent-stripped Boc deprotection: -NH-C(=O)-O-C(CH3)3 -> -NH2 + CO2 + isobutylene
+        // Unimolecular reagent-stripped Boc deprotection (both neutral and protonated elementary cleavage)
         use ch_organic_functional::{atom_by, is_carbonyl_c, neighbor_ids};
-        if let Some((nid, cid, oid)) = g.atoms.iter().find_map(|n| {
+        if let Some((nid, cid, oid, tbu_c, prot_ox_opt)) = g.atoms.iter().find_map(|n| {
             if n.atomic_num != 7 || n.formal_charge != 0 { return None; }
             let carb = neighbor_ids(g, n.id).into_iter().find(|&(_, c, ord)| ord == 1 && is_carbonyl_c(g, c))?;
             let o_tbu = neighbor_ids(g, carb.1).into_iter().find(|&(_, o, ord)| {
@@ -330,42 +330,93 @@ pub fn generate_generic_graph_reactions_with_speciation(
                             && neighbor_ids(g, tc).iter().filter(|&&(_, me, _)| atom_by(g, me).map(|x| x.atomic_num == 6).unwrap_or(false)).count() == 3
                     })
             })?;
-            Some((n.id, carb.1, o_tbu.1))
+            let tc = neighbor_ids(g, o_tbu.1).into_iter().find(|&(_, tc, _)| tc != carb.1)?.1;
+            let prot_ox = neighbor_ids(g, carb.1).into_iter().find_map(|(_, o, ord)| {
+                if ord == 2 {
+                    let oa = atom_by(g, o)?;
+                    if oa.atomic_num == 8 && oa.formal_charge == 1 && oa.implicit_h >= 1 {
+                        return Some(o);
+                    }
+                }
+                None
+            });
+            Some((n.id, carb.1, o_tbu.1, tc, prot_ox))
         }) {
-            let mut prod = g.clone();
-            prod.bonds.retain(|b| !((b.from == nid && b.to == cid) || (b.to == nid && b.from == cid)));
-            prod.bonds.retain(|b| !((b.from == cid && b.to == oid) || (b.to == cid && b.from == oid)));
-            if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == nid) { na.implicit_h = na.implicit_h.saturating_add(1); }
-            let mut keep_ids: HashSet<u32> = HashSet::new();
-            let mut stack = vec![nid];
-            keep_ids.insert(nid);
-            while let Some(curr) = stack.pop() {
-                for &(_, nb, _) in &neighbor_ids(&prod, curr) {
-                    if keep_ids.insert(nb) { stack.push(nb); }
+            if let Some(prot_ox_id) = prot_ox_opt {
+                // Protonated Boc elementary heterolytic cleavage: -N-C(=[OH+])-O-tBu -> -N-C(=O)OH + t-Bu+
+                let mut prod = g.clone();
+                prod.bonds.retain(|b| !((b.from == oid && b.to == tbu_c) || (b.to == oid && b.from == tbu_c)));
+                if let Some(b) = prod.bonds.iter_mut().find(|b| (b.from == cid && b.to == prot_ox_id) || (b.to == cid && b.from == prot_ox_id)) {
+                    b.order = 1;
+                }
+                if let Some(b) = prod.bonds.iter_mut().find(|b| (b.from == cid && b.to == oid) || (b.to == cid && b.from == oid)) {
+                    b.order = 2;
+                }
+                if let Some(poa) = prod.atoms.iter_mut().find(|a| a.id == prot_ox_id) {
+                    poa.formal_charge = 0;
+                }
+                if let Some(tca) = prod.atoms.iter_mut().find(|a| a.id == tbu_c) {
+                    tca.formal_charge = tca.formal_charge.saturating_add(1);
+                }
+                refresh_l1_overlays(&mut prod);
+                let mut comps = split_connected_components(&prod);
+                for c in &mut comps { refresh_l1_overlays(c); }
+                if check_element_and_charge_conservation(&[g], &comps) {
+                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                    let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                    uni_out.push(GraphRxnCandidate {
+                        kind: "deprotection".to_string(),
+                        label: format!("质子化 Boc 异裂脱叔丁基碳正离子（{} → {}）", compute_summary(g).formula, formulas.join(" + ")),
+                        reactant_indices: [0, 0],
+                        catalyst_indices: Vec::new(),
+                        hazard_warning: None,
+                        product_graph: prod,
+                        product_graphs: comps,
+                        product_formulas: formulas,
+                        product_smiles: smiles_list,
+                        delta_g_kj_mol: Some(-42.0),
+                        delta_g_dagger_kj_mol: Some(52.0),
+                        kinetic: Some("room_temp_feasible".to_string()),
+                    });
+                }
+            } else {
+                let mut prod = g.clone();
+                prod.bonds.retain(|b| !((b.from == nid && b.to == cid) || (b.to == nid && b.from == cid)));
+                prod.bonds.retain(|b| !((b.from == cid && b.to == oid) || (b.to == cid && b.from == oid)));
+                if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == nid) { na.implicit_h = na.implicit_h.saturating_add(1); }
+                let mut keep_ids: HashSet<u32> = HashSet::new();
+                let mut stack = vec![nid];
+                keep_ids.insert(nid);
+                while let Some(curr) = stack.pop() {
+                    for &(_, nb, _) in &neighbor_ids(&prod, curr) {
+                        if keep_ids.insert(nb) { stack.push(nb); }
+                    }
+                }
+                prod.atoms.retain(|a| keep_ids.contains(&a.id));
+                prod.bonds.retain(|b| keep_ids.contains(&b.from) && keep_ids.contains(&b.to));
+                refresh_l1_overlays(&mut prod);
+                let co2 = mk_simple_graph("prod_boc_co2", &[(1, 6, 0, 0, 0, 0.0, 0.0), (2, 8, 0, 0, 2, -24.0, 0.0), (3, 8, 0, 0, 2, 24.0, 0.0)], &[(1, 2, 2), (1, 3, 2)]);
+                let isobut = mk_simple_graph("prod_isobut", &[(1, 6, 0, 2, 0, -28.0, 0.0), (2, 6, 0, 0, 0, 0.0, 0.0), (3, 6, 0, 3, 0, 22.0, -20.0), (4, 6, 0, 3, 0, 22.0, 20.0)], &[(1, 2, 2), (2, 3, 1), (2, 4, 1)]);
+                let comps = vec![prod.clone(), co2, isobut];
+                if check_element_and_charge_conservation(&[g], &comps) {
+                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                    let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                    uni_out.push(GraphRxnCandidate {
+                        kind: "deprotection".to_string(),
+                        label: format!("Boc 氨基甲酸酯脱保护（{} → {} + CO₂↑ + 异丁烯↑）", compute_summary(g).formula, formulas[0]),
+                        reactant_indices: [0, 0],
+                        catalyst_indices: Vec::new(),
+                        hazard_warning: None,
+                        product_graph: prod,
+                        product_graphs: comps,
+                        product_formulas: formulas,
+                        product_smiles: smiles_list,
+                        delta_g_kj_mol: Some(-62.0),
+                        delta_g_dagger_kj_mol: Some(68.0),
+                        kinetic: Some("room_temp_feasible".to_string()),
+                    });
                 }
             }
-            prod.atoms.retain(|a| keep_ids.contains(&a.id));
-            prod.bonds.retain(|b| keep_ids.contains(&b.from) && keep_ids.contains(&b.to));
-            refresh_l1_overlays(&mut prod);
-            let co2 = mk_simple_graph("prod_boc_co2", &[(1, 6, 0, 0, 0, 0.0, 0.0), (2, 8, 0, 0, 2, -24.0, 0.0), (3, 8, 0, 0, 2, 24.0, 0.0)], &[(1, 2, 2), (1, 3, 2)]);
-            let isobut = mk_simple_graph("prod_isobut", &[(1, 6, 0, 2, 0, -28.0, 0.0), (2, 6, 0, 0, 0, 0.0, 0.0), (3, 6, 0, 3, 0, 22.0, -20.0), (4, 6, 0, 3, 0, 22.0, 20.0)], &[(1, 2, 2), (2, 3, 1), (2, 4, 1)]);
-            let comps = vec![prod.clone(), co2, isobut];
-            let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
-            let smiles_list: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
-            uni_out.push(GraphRxnCandidate {
-                kind: "deprotection".to_string(),
-                label: format!("Boc 氨基甲酸酯脱保护（{} → {} + CO₂↑ + 异丁烯↑）", compute_summary(g).formula, formulas[0]),
-                reactant_indices: [0, 0],
-                catalyst_indices: Vec::new(),
-                hazard_warning: None,
-                product_graph: prod,
-                product_graphs: comps,
-                product_formulas: formulas,
-                product_smiles: smiles_list,
-                delta_g_kj_mol: Some(-62.0),
-                delta_g_dagger_kj_mol: Some(68.0),
-                kinetic: Some("room_temp_feasible".to_string()),
-            });
         }
         // Unimolecular tetrahedral oxyanion collapse: R-C([O-])(LG)-R' -> R-C(=O)-R' + LG-
         for c_atom in &g.atoms {
@@ -575,9 +626,10 @@ pub fn generate_generic_graph_reactions_with_speciation(
 
     let kind_priority = |k: &str| -> u8 {
         match k {
-            "pd_cross_coupling" | "catalytic_hydrogenation" | "nitro_reduction" | "electron_transfer_redox" | "acid_dehydration_redox" => 4,
-            "sulfonylation" | "thionyl_chlorination" | "epoxide_ring_opening" | "isocyanate_addition" | "acyl_substitution" | "ester_saponification" | "deprotection" | "alcohol_oxidation" | "hydride_reduction" | "base_promoted_alkylation" | "sear_substitution" | "diels_alder" | "snar_substitution" | "aldol_condensation" | "dipolar_cycloaddition" | "beckmann_rearrangement" | "sigmatropic_rearrangement" | "fischer_esterification" | "michaelis_arbuzov" | "sulfide_oxidation" => 3,
-            "sn2_substitution" | "e2_elimination" | "condensation_elimination" | "electrophilic_addition" | "nucleophilic_addition" | "esterification" | "epoxidation" | "solvolysis_halide_elimination" | "halide_hydrolysis" | "oxide_acidolysis" | "amphoteric_redox" | "redox_hydride_oxidant" | "thermal_oxidation" | "carbocation_capture" | "tetrahedral_collapse" | "fmo_polar_bond_formation" => 2,
+            "pd_cross_coupling" | "catalytic_hydrogenation" | "nitro_reduction" | "electron_transfer_redox" | "acid_dehydration_redox" | "heterocycle_formation" => 4,
+            "sulfonylation" | "thionyl_chlorination" | "epoxide_ring_opening" | "isocyanate_addition" | "acyl_substitution" | "ester_saponification" | "deprotection" | "alcohol_oxidation" | "hydride_reduction" | "base_promoted_alkylation" | "sear_substitution" | "heteroaryl_halogenation" | "deoxyfluorination" | "diels_alder" | "snar_substitution" | "aldol_condensation" | "dipolar_cycloaddition" | "beckmann_rearrangement" | "sigmatropic_rearrangement" | "fischer_esterification" | "michaelis_arbuzov" | "sulfide_oxidation" => 3,
+            "sn2_substitution" | "e2_elimination" | "condensation_elimination" | "electrophilic_addition" | "nucleophilic_addition" | "esterification" | "epoxidation" | "solvolysis_halide_elimination" | "halide_hydrolysis" | "oxide_acidolysis" | "amphoteric_redox" | "redox_hydride_oxidant" | "thermal_oxidation" | "carbocation_capture" | "tetrahedral_collapse" | "fmo_polar_bond_formation" | "ionic_metathesis" => 2,
+            "reagent_stripped_cross_coupling" => 1,
             "proton_transfer" | "lewis_adduct" => 0,
             _ => 1,
         }
@@ -587,6 +639,12 @@ pub fn generate_generic_graph_reactions_with_speciation(
         let pb = kind_priority(&b.kind);
         if pa != pb && a.delta_g_kj_mol.unwrap_or(1e9) < -5.0 && b.delta_g_kj_mol.unwrap_or(1e9) < -5.0 {
             return pb.cmp(&pa);
+        }
+        // Tier 1 declarative KB (`reaction_types_kb.rs`) topological specificity tie-break
+        let kb_a = crate::reaction_types_kb::match_candidate_to_kb(&a.kind, &a.label).map(|e| e.order_priority).unwrap_or(u32::MAX);
+        let kb_b = crate::reaction_types_kb::match_candidate_to_kb(&b.kind, &b.label).map(|e| e.order_priority).unwrap_or(u32::MAX);
+        if kb_a != kb_b && pa == pb && (a.delta_g_kj_mol.unwrap_or(0.0) - b.delta_g_kj_mol.unwrap_or(0.0)).abs() < 15.0 {
+            return kb_a.cmp(&kb_b);
         }
         let ga = a.delta_g_kj_mol.unwrap_or(1e9);
         let gb = b.delta_g_kj_mol.unwrap_or(1e9);

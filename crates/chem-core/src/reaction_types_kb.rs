@@ -166,9 +166,85 @@ impl ReactionTypesKb {
     }
 }
 
+use std::sync::OnceLock;
+
+static DEFAULT_KB_CACHE: OnceLock<Option<ReactionTypesKb>> = OnceLock::new();
+
 /// Load the embedded default Carbene declarative reaction type knowledge base.
 pub fn load_default_reaction_types_kb() -> Result<ReactionTypesKb, String> {
     ReactionTypesKb::from_json_str(DEFAULT_REACTION_TYPES_JSON)
+}
+
+/// Cached read-only reference to the embedded default Tier 1 reaction type table.
+pub fn default_reaction_types_kb() -> Option<&'static ReactionTypesKb> {
+    DEFAULT_KB_CACHE
+        .get_or_init(|| load_default_reaction_types_kb().ok())
+        .as_ref()
+}
+
+/// Map a Rust `GraphRxnCandidate` (`kind`, `label`) to its canonical Tier 1
+/// `ReactionTypeEntry` so downstream solvers can inspect `order_priority`,
+/// `rxn_insight_class`, and mandatory `quantum_checks` (`eht_fmo` / `gem` / `eht_fmo+gem`).
+pub fn match_candidate_to_kb(kind: &str, label: &str) -> Option<&'static ReactionTypeEntry> {
+    let kb = default_reaction_types_kb()?;
+    let target_id = match kind {
+        "pd_cross_coupling" => {
+            if label.contains("Suzuki") {
+                "suzuki_miyaura_coupling"
+            } else {
+                "buchwald_hartwig_amination"
+            }
+        }
+        "diels_alder" => "diels_alder_cycloaddition",
+        "dipolar_cycloaddition" => "huisgen_azide_alkyne_cycloaddition",
+        "fischer_esterification" => "fischer_esterification",
+        "ester_saponification" => "ester_saponification",
+        "deprotection" => {
+            if label.contains("BBr") || label.contains("脱甲基") {
+                "bbr3_aryl_ether_demethylation"
+            } else if label.contains("叔丁酯") {
+                "tbu_ester_acid_deprotection"
+            } else if label.contains("缩酮") || label.contains("缩醛") || label.contains("丙酮叉") {
+                "acetal_ketal_acid_hydrolysis"
+            } else if label.contains("硅醚") || label.contains("TBAF") {
+                "silyl_ether_deprotection_tbaf"
+            } else {
+                "boc_acid_deprotection"
+            }
+        }
+        "sear_substitution" => {
+            if label.contains("卤代") || label.contains("溴代") || label.contains("氯代") {
+                "eas_aromatic_halogenation"
+            } else {
+                "friedel_crafts_acylation"
+            }
+        }
+        "heterocycle_formation" => {
+            if label.contains("嘧啶") {
+                "heterocycle_amidine_pyrimidine"
+            } else {
+                "heterocycle_hydrazine_pyrazole"
+            }
+        }
+        "heteroaryl_halogenation" => "pocl3_heteroaryl_chlorination",
+        "deoxyfluorination" => "dast_deoxyfluorination",
+        "acyl_substitution" => {
+            if label.contains("硅醚保护") {
+                "alcohol_silyl_protection"
+            } else if label.contains("酰氯") {
+                "schotten_baumann_amidation"
+            } else {
+                "carboxylic_amide_coupling"
+            }
+        }
+        "beckmann_rearrangement" => "beckmann_rearrangement",
+        "sigmatropic_rearrangement" => "claisen_sigmatropic_rearrangement",
+        "electron_transfer_redox" | "ionic_metathesis" | "amphoteric_redox" => {
+            "inorg_nernst_gem_redox_displacement"
+        }
+        _ => return None,
+    };
+    kb.get_by_id(target_id)
 }
 
 /// Whether this reaction type requires EHT Frontier Molecular Orbital verification.

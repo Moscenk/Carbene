@@ -105,6 +105,7 @@ pub fn chem_core_version() -> String {
 #[wasm_bindgen]
 pub fn analyze_graph_json(graph_json: &str, perceive_h: bool) -> Result<String, JsValue> {
     let mut graph: ChemGraph = serde_json::from_str(graph_json).map_err(to_js_err)?;
+    chem_core::smiles::normalize_covalent_metal_halide(&mut graph);
     if perceive_h {
         graph.perceive_implicit_h_and_lone_pairs();
     }

@@ -1,0 +1,86 @@
+{
+  "name": "Carbene Feature Guide Template",
+  "version": "1.5.0",
+  "releaseDate": "2026-12",
+  "subtitle": "全功能实机深度指南 · 桌面与网页双端通用",
+  "tagline": "本地优先 · 开源免费 · 纯 Rust 化学计算引擎",
+  "repoUrl": "https://github.com/Moscenk/Carbene",
+  "webUrl": "https://carbene.pages.dev",
+  "license": "AGPL-3.0",
+  "fps": 24,
+  "width": 1920,
+  "height": 1080,
+  "voice": {
+    "name": "zh-CN-YunxiNeural",
+    "defaultRate": "+6%",
+    "pitch": "+0Hz",
+    "volume": "+0%",
+    "leadSec": 0.45,
+    "tailSec": 0.75,
+    "minShotSec": 18.0
+  },
+  "audio": {
+    "bgm": "docs/promo/bgm.mp3",
+    "bgmStartSec": 7.2,
+    "bgmVolume": 0.36,
+    "targetVoiceMeanDb": -19.0
+  },
+  "paths": {
+    "distDir": "dist",
+    "fontsDir": "public/fonts",
+    "buildDir": "F:\\.carbene-feature-video-build",
+    "outputDir": "D:\\Carbene\\feature_video_v1.5.0",
+    "outputName": "Carbene-v1.5.0-feature-guide-1080p",
+    "pythonLibs": "D:\\Carbene\\.tmp-build\\pylibs"
+  },
+  "durationBoundsSec": {
+    "min": 1800,
+    "max": 3599,
+    "target": 2160
+  },
+  "opening": {
+    "heroSec": 5.0,
+    "montageSec": 12.0,
+    "bumperSec": 2.0
+  },
+  "palette": {
+    "bg": "#F4F1EA",
+    "surface": "#FFFFFF",
+    "surfaceAlt": "#EBE6DC",
+    "ink": "#18191C",
+    "inkMuted": "#595D66",
+    "border": "#CFC8BA",
+    "accent": "#C8231B",
+    "blue": "#1B4E9B",
+    "amber": "#B86E14",
+    "green": "#1E6F4E"
+  },
+  "stats": {
+    "substances": "567,468",
+    "curated": "10,035",
+    "mixtures": "97",
+    "templates": "304+",
+    "rustLoc": "31,845",
+    "rustTests": "99/99",
+    "tsTests": "207/207",
+    "onnxTotal": "32",
+    "editions": "Lite 16 / Standard 24 / Extended 32",
+    "benchPdfBefore": "81.8%",
+    "benchPdfAfter": "97.5%",
+    "benchV140": "100.0%",
+    "benchV150": "95.3%"
+  },
+  "forbiddenTerms": ["包豪斯", "Bauhaus", "bauhaus", "构成主义", "瑞士"],
+  "chapters": [
+    "00_intro.json",
+    "01_workspace.json",
+    "02_library.json",
+    "03_2d_clar.json",
+    "04_3d_stereo_spec.json",
+    "05_quantum_mo.json",
+    "06_reactions_adcr.json",
+    "07_macrolab_retro.json",
+    "08_nuclear_tools.json",
+    "09_export_outro.json"
+  ]
+}

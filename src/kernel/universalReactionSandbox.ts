@@ -188,6 +188,8 @@ export interface SandboxReactionConditions {
   lightMode?: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' | 'uv';
   /** 光照波长（nm，null/0 表示暗态无光照；支持 10–100000 nm） */
   wavelengthNm?: number | null;
+  /** 外加电压 / 电极电位（V vs SHE，null/0 表示未通电；负值为阴极还原，正值为阳极氧化/电解，支持 -10 至 +10 V） */
+  voltageV?: number | null;
 }
 
 export type CanonicalLightMode = 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc';
@@ -220,6 +222,7 @@ export const DEFAULT_SANDBOX_CONDITIONS: SandboxReactionConditions = {
   tempK: 298.15,
   pressureBar: 1.0,
   lightMode: 'dark',
+  voltageV: null,
   enableStage2Verify: true,
 };
 
@@ -235,6 +238,7 @@ export function normalizeSandboxConditions(
     catalyst: raw?.catalyst ?? DEFAULT_SANDBOX_CONDITIONS.catalyst,
     lightMode: raw?.lightMode ?? DEFAULT_SANDBOX_CONDITIONS.lightMode,
     wavelengthNm: raw?.wavelengthNm === undefined ? null : raw.wavelengthNm,
+    voltageV: raw?.voltageV === undefined ? null : raw.voltageV,
     enableStage2Verify: raw?.enableStage2Verify ?? DEFAULT_SANDBOX_CONDITIONS.enableStage2Verify,
   };
   if (raw?.wavelengthNm === undefined) delete input.wavelengthNm;
@@ -256,6 +260,7 @@ export function normalizeSandboxConditions(
     catalyst: raw?.catalyst ?? DEFAULT_SANDBOX_CONDITIONS.catalyst,
     lightMode: resolvedLightMode,
     wavelengthNm: lightModeToDefaultWavelength(resolvedLightMode),
+    voltageV: typeof raw?.voltageV === 'number' && Number.isFinite(raw.voltageV) && Math.abs(raw.voltageV) >= 1e-4 ? Math.round(Math.max(-10, Math.min(10, raw.voltageV)) * 1000) / 1000 : null,
     enableStage2Verify: raw?.enableStage2Verify ?? DEFAULT_SANDBOX_CONDITIONS.enableStage2Verify,
   };
 }
@@ -865,7 +870,7 @@ function deduceMultiReactantMixture(
       cond.solvent,
       cond.tempK,
       cond.catalyst,
-      { equiv: cond.equiv, lightMode: cond.lightMode, wavelengthNm: cond.wavelengthNm }
+      { equiv: cond.equiv, lightMode: cond.lightMode, wavelengthNm: cond.wavelengthNm, voltageV: cond.voltageV ?? null }
     );
     const tandemPw = layer0Tandem.pathways.find(
       (pw) => pw.precatalystStep && pw.products && pw.products.length > 0
@@ -1497,6 +1502,33 @@ function deduceUniverseSandboxReactionInner(
 
   if (selectedNodes.length < 2) {
     if (selectedNodes.length === 1) {
+      // 0) 外加电压驱动的单组分电化学半反应 / 水电解（由纯 Rust Nernst 标准电极电势引擎求解）
+      if (typeof cond.voltageV === 'number' && Math.abs(cond.voltageV) >= 1e-3) {
+        const elecReport = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '', { equiv: cond.equiv, pressureBar: cond.pressureBar, lightMode: cond.lightMode, wavelengthNm: cond.wavelengthNm ?? null, voltageV: cond.voltageV });
+        const elecPw = elecReport.pathways.find((pw) => pw.products && pw.products.length > 0);
+        if (elecPw?.products) {
+          const prodBps: SandboxNodeBlueprint[] = elecPw.products.filter((p) => Boolean(p.graph)).map((p, idx) => ({ tempKey: idx === 0 ? 'elec_prod' : `elec_prod_${idx}`, title: p.title || computeSummary(p.graph!).formula, notes: p.notes || elecPw.summary, graph: cloneGraph(p.graph!) }));
+          if (prodBps.length > 0) {
+            const vText = `通电 ${cond.voltageV > 0 ? '+' : ''}${cond.voltageV} V`;
+            return { matched: true, title: elecPw.title, reactionClass: elecPw.reactionClass, deltaGKjMol: elecPw.deltaGKjMol ?? undefined, deltaGDaggerKjMol: elecPw.kinetics?.deltaGDaggerKjMol ?? undefined, halfLifeLabel: elecPw.kinetics?.halfLifeLabel ?? undefined, summary: elecPw.summary, confidenceTier: 'high', curvedArrowSuggestions: [], recommendedSolvent: elecReport.recommendedSolvent, conditionsUsed: cond, newNodes: prodBps, newEdges: [{ reactantRefs: [`existing:${selectedNodes[0].id}`], reactantCoeffs: elecPw.reactantCoeffs, productRefs: prodBps.map((n) => `new:${n.tempKey}`), productCoeffs: elecPw.products.map((p) => p.coeff ?? 1), stepLabel: elecPw.title, reagentsText: vText, yieldPercent: 92 }] };
+          }
+        }
+      }
+      // 0b) 光照驱动的单组分光解反应（由纯 Rust 光子能量 Eγ vs BDE 引擎求解，如 O₃/H₂O₂/X₂/NO₂ 光解）
+      const isLightActive =
+        (typeof cond.wavelengthNm === 'number' && Number.isFinite(cond.wavelengthNm) && cond.wavelengthNm > 0 && cond.wavelengthNm <= 700) ||
+        Boolean(cond.lightMode && cond.lightMode !== 'dark' && cond.lightMode !== 'ir');
+      if (isLightActive) {
+        const photoReport = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '', { equiv: cond.equiv, pressureBar: cond.pressureBar, lightMode: cond.lightMode, wavelengthNm: cond.wavelengthNm ?? null, voltageV: cond.voltageV ?? null });
+        const photoPw = photoReport.pathways.find((pw) => pw.products && pw.products.length > 0);
+        if (photoPw?.products) {
+          const prodBps: SandboxNodeBlueprint[] = photoPw.products.filter((p) => Boolean(p.graph)).map((p, idx) => ({ tempKey: idx === 0 ? 'photo_prod' : `photo_prod_${idx}`, title: p.title || computeSummary(p.graph!).formula, notes: p.notes || photoPw.summary, graph: cloneGraph(p.graph!) }));
+          if (prodBps.length > 0) {
+            const hvText = typeof cond.wavelengthNm === 'number' && Number.isFinite(cond.wavelengthNm) ? `hν (${Math.round(cond.wavelengthNm)} nm)` : 'hν';
+            return { matched: true, title: photoPw.title, reactionClass: photoPw.reactionClass, deltaGKjMol: photoPw.deltaGKjMol ?? undefined, deltaGDaggerKjMol: photoPw.kinetics?.deltaGDaggerKjMol ?? undefined, halfLifeLabel: photoPw.kinetics?.halfLifeLabel ?? undefined, summary: photoPw.summary, confidenceTier: 'high', curvedArrowSuggestions: [], recommendedSolvent: photoReport.recommendedSolvent, conditionsUsed: cond, newNodes: prodBps, newEdges: [{ reactantRefs: [`existing:${selectedNodes[0].id}`], reactantCoeffs: photoPw.reactantCoeffs, productRefs: prodBps.map((n) => `new:${n.tempKey}`), productCoeffs: photoPw.products.map((p) => p.coeff ?? 1), stepLabel: photoPw.title, reagentsText: hvText, yieldPercent: 90 }] };
+          }
+        }
+      }
       // 1) 单组分热分解 / 自发分解（如 KClO₃ 加热分解、H₂O₂ 分解、NH₄HCO₃ 分解等）
       const thermal = deduceSingleReactantThermalDecomposition(selectedNodes[0], cond);
       if (thermal) return thermal;
@@ -1504,56 +1536,15 @@ function deduceUniverseSandboxReactionInner(
       const bestUni = getGenericCands().find((c) => c.productGraphs.length > 0 && c.kinetic !== 'kinetically_blocked');
       if (bestUni) {
         const uniNodes: SandboxNodeBlueprint[] = bestUni.productGraphs.map((pg, idx) => ({ tempKey: `uni_prod_${idx}`, title: computeSummary(pg).formula, notes: `纯 Rust 单分子重排推演（${bestUni.label}）`, graph: pg }));
-        return {
-          matched: true, title: bestUni.label, reactionClass: bestUni.kind, deltaGKjMol: bestUni.deltaGKjMol ?? undefined, deltaGDaggerKjMol: bestUni.deltaGDaggerKjMol ?? undefined,
-          summary: `${bestUni.label}（ΔG ≈ ${bestUni.deltaGKjMol?.toFixed(1) ?? '—'} kJ/mol）。`, confidenceTier: 'high', curvedArrowSuggestions: [], conditionsUsed: cond, newNodes: uniNodes,
-          newEdges: [{ reactantRefs: [`existing:${selectedNodes[0].id}`], productRefs: uniNodes.map((n) => `new:${n.tempKey}`), stepLabel: bestUni.label, reagentsText: `${cond.tempK} K`, yieldPercent: 88 }],
-        };
+        return { matched: true, title: bestUni.label, reactionClass: bestUni.kind, deltaGKjMol: bestUni.deltaGKjMol ?? undefined, deltaGDaggerKjMol: bestUni.deltaGDaggerKjMol ?? undefined, summary: `${bestUni.label}（ΔG ≈ ${bestUni.deltaGKjMol?.toFixed(1) ?? '—'} kJ/mol）。`, confidenceTier: 'high', curvedArrowSuggestions: [], conditionsUsed: cond, newNodes: uniNodes, newEdges: [{ reactantRefs: [`existing:${selectedNodes[0].id}`], productRefs: uniNodes.map((n) => `new:${n.tempKey}`), stepLabel: bestUni.label, reagentsText: `${cond.tempK} K`, yieldPercent: 88 }] };
       }
       // 2) 单组分 × 溶剂副反应预检（如 Tf₂O 在 DMSO/DMF/H₂O 中剧烈成盐或水解、NaH 在水/醇中淬灭）
-      const singleSolventConflict = inspectSolventReagentConflicts(
-        selectedNodes,
-        cond.solvent,
-        cond.tempK
-      );
+      const singleSolventConflict = inspectSolventReagentConflicts(selectedNodes, cond.solvent, cond.tempK);
       if (singleSolventConflict && singleSolventConflict.severity === 'fatal') {
-        const notesBlock =
-          singleSolventConflict.safetyNotes.length > 0
-            ? ` ${singleSolventConflict.safetyNotes.join(' ')}`
-            : '';
-        return {
-          matched: false,
-          title: singleSolventConflict.title,
-          summary: `${singleSolventConflict.mechanism}${notesBlock} 建议改用「${singleSolventConflict.recommendedSolventLabel}」后重新推演。`,
-          safetyWarning: singleSolventConflict.shortReason,
-          confidenceTier: 'out_of_domain',
-          curvedArrowSuggestions: [],
-          solventConflict: singleSolventConflict,
-          recommendedSolvent: {
-            solvent: singleSolventConflict.recommendedSolvent,
-            label: singleSolventConflict.recommendedSolventLabel,
-            reason: singleSolventConflict.shortReason,
-            avoidSolvents: [cond.solvent],
-          },
-          conditionsUsed: cond,
-          stage1Blocked: true,
-          funnelStage: 'Stage 1',
-          newNodes: [],
-          newEdges: [],
-        };
+        const notesBlock = singleSolventConflict.safetyNotes.length > 0 ? ` ${singleSolventConflict.safetyNotes.join(' ')}` : '';
+        return { matched: false, title: singleSolventConflict.title, summary: `${singleSolventConflict.mechanism}${notesBlock} 建议改用「${singleSolventConflict.recommendedSolventLabel}」后重新推演。`, safetyWarning: singleSolventConflict.shortReason, confidenceTier: 'out_of_domain', curvedArrowSuggestions: [], solventConflict: singleSolventConflict, recommendedSolvent: { solvent: singleSolventConflict.recommendedSolvent, label: singleSolventConflict.recommendedSolventLabel, reason: singleSolventConflict.shortReason, avoidSolvents: [cond.solvent] }, conditionsUsed: cond, stage1Blocked: true, funnelStage: 'Stage 1', newNodes: [], newEdges: [] };
       }
-      return {
-        matched: false,
-        title: '单组分当前条件稳定（未发生分解或溶剂反应）',
-        summary: `「${selectedNodes[0].title}」在 ${cond.tempK} K · ${cond.solvent} 下未触发单组分热分解或致命溶剂副反应；可提高温度测试热分解，或按住 Shift 选中 2 种及以上物质推演混合反应。`,
-        confidenceTier: 'out_of_domain',
-        curvedArrowSuggestions: [],
-        conditionsUsed: cond,
-        stage1Blocked: true,
-        funnelStage: 'Stage 1',
-        newNodes: [],
-        newEdges: [],
-      };
+      return { matched: false, title: '单组分当前条件稳定（未发生分解或溶剂反应）', summary: `「${selectedNodes[0].title}」在 ${cond.tempK} K · ${cond.solvent} 下未触发单组分热分解或致命溶剂副反应；可提高温度测试热分解，或按住 Shift 选中 2 种及以上物质推演混合反应。`, confidenceTier: 'out_of_domain', curvedArrowSuggestions: [], conditionsUsed: cond, stage1Blocked: true, funnelStage: 'Stage 1', newNodes: [], newEdges: [] };
     }
     return {
       matched: false,
@@ -1715,8 +1706,10 @@ function deduceUniverseSandboxReactionInner(
   // 在 KB 正则兜底之前先判 Stage 1 与常温动力学阻滞，杜绝「C=C + H₂」因反应物顺序触发未催化氢化幻觉！
   const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '', {
     equiv: cond.equiv,
+    pressureBar: cond.pressureBar,
     lightMode: cond.lightMode,
     wavelengthNm: cond.wavelengthNm ?? null,
+    voltageV: cond.voltageV ?? null,
   });
   const conflictBanner =
     conflicts.length > 0

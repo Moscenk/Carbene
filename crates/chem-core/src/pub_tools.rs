@@ -348,11 +348,15 @@ fn classify_pendant_group_strict(
     sub: &[usize],
 ) -> Option<&'static SuperatomDefinition> {
     let sub_set: HashSet<usize> = sub.iter().copied().collect();
-    if sub.iter().any(|&i| {
-        graph.atoms[i].radical_electrons > 0 || graph.atoms[i].isotope.is_some()
-    }) {
+    let net_charge: i32 = sub.iter().map(|&i| graph.atoms[i].formal_charge as i32).sum();
+    if net_charge != 0
+        || sub.iter().any(|&i| {
+            graph.atoms[i].radical_electrons > 0 || graph.atoms[i].isotope.is_some()
+        })
+    {
         return None;
     }
+    let any_charged = sub.iter().any(|&i| graph.atoms[i].formal_charge != 0);
     let rz = graph.atoms[root].atomic_num;
     let len = sub.len();
 
@@ -588,10 +592,14 @@ fn classify_pendant_group_strict(
             *counts.entry(graph.atoms[i].atomic_num).or_insert(0) += 1;
         }
         let mut internal_bonds = 0usize;
+        let mut all_internal_single = true;
         for &u in sub {
             for e in topo.neighbors(u) {
                 if u < e.to && sub_set.contains(&e.to) {
                     internal_bonds += 1;
+                    if e.order != 1 {
+                        all_internal_single = false;
+                    }
                 }
             }
         }
@@ -627,10 +635,10 @@ fn classify_pendant_group_strict(
         if rz == 6 && len == 6 && c_cnt(6) == 5 && c_cnt(8) == 1 && root_deg == 2 {
             return find_def("Piv");
         }
-        if rz == 6 && len == 6 && c_cnt(6) == 6 && internal_bonds == 6 {
+        if !any_charged && all_internal_single && rz == 6 && len == 6 && c_cnt(6) == 6 && internal_bonds == 6 {
             return find_def("Cy");
         }
-        if rz == 6 && len == 10 && c_cnt(6) == 10 && internal_bonds == 12 {
+        if !any_charged && all_internal_single && rz == 6 && len == 10 && c_cnt(6) == 10 && internal_bonds == 12 {
             return find_def("Ad");
         }
         if rz == 6 && len == 9 && c_cnt(6) == 9 && internal_bonds == 9 {
@@ -666,19 +674,19 @@ fn classify_pendant_group_strict(
         if rz == 8 && len == 10 && c_cnt(6) == 8 && c_cnt(8) == 2 && internal_bonds == 10 {
             return find_def("OPMB");
         }
-        if rz == 6 && len == 6 && c_cnt(6) == 5 && c_cnt(8) == 1 && internal_bonds == 6 {
+        if !any_charged && all_internal_single && rz == 6 && len == 6 && c_cnt(6) == 5 && c_cnt(8) == 1 && internal_bonds == 6 {
             return find_def("THP");
         }
-        if rz == 6 && len == 17 && c_cnt(6) == 15 && c_cnt(8) == 2 && internal_bonds == 19 {
+        if !any_charged && rz == 6 && len == 17 && c_cnt(6) == 15 && c_cnt(8) == 2 && internal_bonds == 19 {
             return find_def("Fmoc");
         }
-        if rz == 6 && len == 3 && c_cnt(6) == 3 && internal_bonds == 2 && root_deg == 1 {
+        if !any_charged && rz == 6 && len == 3 && c_cnt(6) == 3 && internal_bonds == 2 && root_deg == 1 {
             return find_def("Allyl");
         }
-        if rz == 6 && len == 2 && c_cnt(6) == 2 && topo.max_bond_order[root] == 2 {
+        if !any_charged && rz == 6 && len == 2 && c_cnt(6) == 2 && topo.max_bond_order[root] == 2 {
             return find_def("Vinyl");
         }
-        if rz == 6 && len == 6 && c_cnt(6) == 6 && internal_bonds == 5 {
+        if !any_charged && all_internal_single && rz == 6 && len == 6 && c_cnt(6) == 6 && internal_bonds == 5 {
             if let Some(d) = find_def("nHex") {
                 return Some(d);
             }

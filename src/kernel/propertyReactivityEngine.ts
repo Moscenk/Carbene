@@ -207,6 +207,7 @@ export interface ReactionContextInput {
   pressureBar?: number;
   lightMode?: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' | 'uv';
   wavelengthNm?: number | null;
+  voltageV?: number | null;
 }
 
 export interface MixtureReactivityLocalReport {
@@ -483,6 +484,7 @@ export function evaluateMixtureReactivityLocal(
       pressureBar: typeof o.pressureBar === 'number' ? o.pressureBar : context?.pressureBar,
       lightMode: (typeof o.lightMode === 'string' ? o.lightMode : context?.lightMode) as ReactionContextInput['lightMode'],
       wavelengthNm: typeof o.wavelengthNm === 'number' ? o.wavelengthNm : (context?.wavelengthNm ?? null),
+      voltageV: typeof o.voltageV === 'number' ? o.voltageV : (context?.voltageV ?? null),
     };
   } else {
     effSolvent = solvent;
@@ -496,6 +498,7 @@ export function evaluateMixtureReactivityLocal(
     pressureBar: effCtx?.pressureBar,
     lightMode: effCtx?.lightMode,
     wavelengthNm: effCtx?.wavelengthNm ?? null,
+    voltageV: effCtx?.voltageV ?? null,
   });
   return (
     res ?? {

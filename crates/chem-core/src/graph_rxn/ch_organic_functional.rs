@@ -144,6 +144,10 @@ fn emit_if_conserved(
 }
 
 fn pick_protic_nu(donor_g: &ChemGraph, allow_water: bool) -> Option<(u32, u8)> {
+    pick_protic_nu_with_arom(donor_g, None, allow_water)
+}
+
+fn pick_protic_nu_with_arom(donor_g: &ChemGraph, donor_arom: Option<&HashSet<u32>>, allow_water: bool) -> Option<(u32, u8)> {
     if !allow_water && is_water_graph(donor_g) {
         return None;
     }
@@ -161,11 +165,20 @@ fn pick_protic_nu(donor_g: &ChemGraph, allow_water: bool) -> Option<(u32, u8)> {
         })
         .max_by_key(|a| {
             let amide = a.atomic_num == 7 && is_amide_or_sulfon_n(donor_g, a.id);
-            match (a.atomic_num, amide) {
-                (16, _) => 5u8,
-                (7, false) => 4u8,
-                (8, _) => 3u8,
-                (7, true) => 2u8,
+            let arom_nh = a.atomic_num == 7 && donor_arom.map(|s| s.contains(&a.id)).unwrap_or(false);
+            let diaryl_nh = a.atomic_num == 7 && donor_arom.map(|s| {
+                neighbor_ids(donor_g, a.id).iter().filter(|&&(_, nb, _)| s.contains(&nb)).count() >= 2
+            }).unwrap_or(false);
+            let is_phenol_oh = a.atomic_num == 8 && donor_arom.map(|s| {
+                neighbor_ids(donor_g, a.id).iter().any(|&(_, nb, _)| s.contains(&nb))
+            }).unwrap_or(false);
+            match (a.atomic_num, amide, arom_nh || diaryl_nh, is_phenol_oh) {
+                (16, _, _, _) => 6u8,
+                (7, false, false, _) => 5u8,
+                (8, _, _, true) => 4u8,
+                (8, _, _, false) => 4u8,
+                (7, false, true, _) => 3u8,
+                (7, true, _, _) => 2u8,
                 _ => 1u8,
             }
         })
@@ -187,7 +200,7 @@ fn run_sulfonylation(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_k
         let has_org = nbs.iter().any(|&(_, o, _)| o != cl.1 && atom_by(acc, o).map(|x| matches!(x.atomic_num, 6 | 7 | 8)).unwrap_or(false));
         if has_org { Some((a.id, cl.1)) } else { None }
     }) else { return };
-    let Some((nu_id, nu_z)) = pick_protic_nu(don, false) else { return };
+    let Some((nu_id, nu_z)) = pick_protic_nu_with_arom(don, Some(ctx.donor_arom), false) else { return };
     let (mut prod, m0, m1) = merge_pair_with_maps(don, acc);
     let (Some(&pn), Some(&ps), Some(&pcl)) = (m0.get(&nu_id), m1.get(&s_id), m1.get(&cl_id)) else { return };
     prod.bonds.retain(|b| !((b.from == ps && b.to == pcl) || (b.to == ps && b.from == pcl)));
@@ -524,6 +537,17 @@ fn run_saponification_acylation_alkylation(ctx: &PairCtx<'_>, out: &mut Vec<Grap
             })?.1;
             Some((c.id, oh_id))
         });
+        let acc_is_tfa = compute_summary(acc).formula == "C2HF3O2";
+        let don_has_tbu_ester_or_boc = don.atoms.iter().any(|c| {
+            is_carbonyl_c(don, c.id) && neighbor_ids(don, c.id).iter().any(|&(_, o, ord)| {
+                ord == 1 && atom_by(don, o).map(|a| a.atomic_num == 8).unwrap_or(false)
+                    && neighbor_ids(don, o).iter().any(|&(_, tc, _)| {
+                        tc != c.id && atom_by(don, tc).map(|a| a.atomic_num == 6).unwrap_or(false)
+                            && neighbor_ids(don, tc).iter().filter(|&&(_, me, _)| atom_by(don, me).map(|x| x.atomic_num == 6).unwrap_or(false)).count() == 3
+                    })
+            })
+        });
+        if !(acc_is_tfa && don_has_tbu_ester_or_boc) {
         if let (Some((c_id, oh_id)), Some((nu_id, 7))) = (cooh_site, pick_protic_nu(don, false)) {
             let is_hetero_bonded_n = neighbor_ids(don, nu_id).iter().any(|&(_, nb, _)| {
                 atom_by(don, nb).map(|a| matches!(a.atomic_num, 7 | 8 | 16)).unwrap_or(false)
@@ -546,6 +570,7 @@ fn run_saponification_acylation_alkylation(ctx: &PairCtx<'_>, out: &mut Vec<Grap
                     emit_if_conserved(ctx, seen_keys, out, "amide_cond", "acyl_substitution", lbl, find_base_catalyst(ctx), None, prod, Vec::new(), dg, "substitution");
                 }
             }
+        }
         }
         // 6b-3) Reagent-stripped Fischer Esterification: R-COOH + R'-OH -> R-COOR' + H2O
         if let (Some((c_id, oh_id)), Some((nu_id, 8))) = (cooh_site, pick_protic_nu(don, false)) {
@@ -626,7 +651,14 @@ fn run_saponification_acylation_alkylation(ctx: &PairCtx<'_>, out: &mut Vec<Grap
     let acc_f_alk = compute_summary(acc).formula;
     let is_chlorinated_solvent = matches!(acc_f_alk.as_str(), "CH2Cl2" | "CHCl3" | "C2H4Cl2")
         && ctx.reactants.iter().enumerate().any(|(k, rg)| k != ctx.j && rg.atoms.len() >= 6 && rg.atoms.iter().any(|a| a.atomic_num == 6));
-    if !is_chlorinated_solvent && !has_non_spectator_metal(don) && !has_non_spectator_metal(acc) {
+    // Never let SN2 alkylation hijack an electrophile that bears a far more reactive acyl halide C(=O)X or sulfonyl chloride S(=O)2Cl
+    let acc_has_acyl_or_sulfonyl_halide = acc.atoms.iter().any(|a| {
+        (is_carbonyl_c(acc, a.id) || (a.atomic_num == 16 && is_sulfonyl_s(acc, a.id)))
+            && neighbor_ids(acc, a.id).iter().any(|&(_, nb, ord)| {
+                ord == 1 && atom_by(acc, nb).map(|x| matches!(x.atomic_num, 17 | 35)).unwrap_or(false)
+            })
+    });
+    if !is_chlorinated_solvent && !acc_has_acyl_or_sulfonyl_halide && !has_non_spectator_metal(don) && !has_non_spectator_metal(acc) {
         let base_cats = find_base_catalyst(ctx);
         let cx_list: Vec<(u32, u32, u8)> = acc
             .bonds
@@ -644,7 +676,7 @@ fn run_saponification_acylation_alkylation(ctx: &PairCtx<'_>, out: &mut Vec<Grap
                 Some((ca.id, xa.id, xa.atomic_num))
             })
             .collect();
-        if let (Some((nu_id, nu_z)), Some(&(c_id, x_id, x_z))) = (pick_protic_nu(don, false), cx_list.iter().max_by_key(|x| x.2)) {
+        if let (Some((nu_id, nu_z)), Some(&(c_id, x_id, x_z))) = (pick_protic_nu_with_arom(don, Some(ctx.donor_arom), false), cx_list.iter().max_by_key(|x| x.2)) {
             let is_phenol_o = nu_z == 8 && neighbor_ids(don, nu_id).iter().any(|&(_, nb, _)| ctx.donor_arom.contains(&nb));
             let is_unhindered_cx = heavy_carbon_neighbors(acc, c_id) <= 1;
             if !base_cats.is_empty() || nu_z == 7 || nu_z == 16 || (is_phenol_o && is_unhindered_cx) {
@@ -945,6 +977,293 @@ fn run_oxidation_and_deprotection(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandi
                 if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == po) { oa.formal_charge = oa.formal_charge.saturating_sub(1); }
                 if let Some(fa) = prod.atoms.iter_mut().find(|a| a.id == pf) { fa.formal_charge = 0; }
                 emit_if_conserved(ctx, seen_keys, out, "si_dep", "deprotection", format!("氟离子硅醚脱保护（{} + F⁻ → R–O⁻ + R₃SiF）", compute_summary(don).formula), Vec::new(), None, prod, Vec::new(), -64.0, "substitution");
+            }
+        }
+    }
+
+    // 7b-3) BBr3 / BCl3 Aryl Alkyl Ether Demethylation: Ar-O-CH3 + BBr3 -> Ar-OH + CH3Br (conserved cleavage)
+    let is_bx3 = acc.atoms.len() == 4
+        && acc.atoms.iter().filter(|a| a.atomic_num == 5 && a.formal_charge == 0).count() == 1
+        && acc.atoms.iter().filter(|a| matches!(a.atomic_num, 17 | 35)).count() == 3;
+    if is_bx3 && !has_non_spectator_metal(don) && !ctx.donor_arom.is_empty() {
+        if let Some((oid, alkyl_c)) = don.atoms.iter().find_map(|o| {
+            if o.atomic_num != 8 || o.formal_charge != 0 || bond_degree(don, o.id) != 2 { return None; }
+            let nbs = neighbor_ids(don, o.id);
+            let ar_nb = nbs.iter().find(|&&(_, nb, ord)| ord == 1 && ctx.donor_arom.contains(&nb))?.1;
+            let alk_nb = nbs.iter().find(|&&(_, nb, ord)| {
+                ord == 1 && nb != ar_nb && atom_by(don, nb).map(|a| a.atomic_num == 6 && !ctx.donor_arom.contains(&nb) && !is_carbonyl_c(don, nb)).unwrap_or(false)
+            })?.1;
+            Some((o.id, alk_nb))
+        }) {
+            let mut prod = don.clone();
+            prod.bonds.retain(|b| !((b.from == oid && b.to == alkyl_c) || (b.to == oid && b.from == alkyl_c)));
+            if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == oid) { oa.implicit_h = oa.implicit_h.saturating_add(1); }
+            let mut keep_ids: HashSet<u32> = HashSet::new();
+            let mut stack = vec![oid];
+            keep_ids.insert(oid);
+            while let Some(curr) = stack.pop() {
+                for &(_, nb, _) in &neighbor_ids(&prod, curr) {
+                    if keep_ids.insert(nb) { stack.push(nb); }
+                }
+            }
+            prod.atoms.retain(|a| keep_ids.contains(&a.id));
+            prod.bonds.retain(|b| keep_ids.contains(&b.from) && keep_ids.contains(&b.to));
+            refresh_l1_overlays(&mut prod);
+            let formulas = vec![compute_summary(&prod).formula];
+            let smis = vec![to_canonical_smiles(&prod)];
+            if seen_keys.insert(format!("bbr3_demeth:{}", smis[0])) {
+                let kin = estimate_kinetic_barrier_bep("substitution", -74.0, ctx.temp_k);
+                out.push(GraphRxnCandidate {
+                    kind: "deprotection".to_string(),
+                    label: format!("BBr₃ 芳基醚脱甲基脱保护（{} → {}）", compute_summary(don).formula, formulas[0]),
+                    reactant_indices: [ctx.i, ctx.j],
+                    catalyst_indices: Vec::new(),
+                    hazard_warning: None,
+                    product_graph: prod.clone(),
+                    product_graphs: vec![prod],
+                    product_formulas: formulas,
+                    product_smiles: smis,
+                    delta_g_kj_mol: Some(-74.0),
+                    delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
+                    kinetic: Some(kin.kinetic_verdict),
+                });
+            }
+        }
+    }
+
+    // 7b-4) Acidic tert-Butyl Ester Deprotection: R-C(=O)O-C(CH3)3 + H+/TFA -> R-C(=O)OH + isobutylene
+    if acc_is_acid && !has_non_spectator_metal(don) {
+        if let Some((oid, tbu_c)) = don.atoms.iter().find_map(|c| {
+            if !is_carbonyl_c(don, c.id) { return None; }
+            let nbs = neighbor_ids(don, c.id);
+            // Exclude carbamate (N-Boc already handled in 7b-1)
+            if nbs.iter().any(|&(_, nb, _)| atom_by(don, nb).map(|a| a.atomic_num == 7).unwrap_or(false)) {
+                return None;
+            }
+            let o_tbu = nbs.iter().find(|&&(_, o, ord)| {
+                ord == 1 && atom_by(don, o).map(|a| a.atomic_num == 8).unwrap_or(false)
+                    && neighbor_ids(don, o).iter().any(|&(_, tc, _)| {
+                        tc != c.id && atom_by(don, tc).map(|a| a.atomic_num == 6).unwrap_or(false)
+                            && neighbor_ids(don, tc).iter().filter(|&&(_, me, _)| atom_by(don, me).map(|x| x.atomic_num == 6).unwrap_or(false)).count() == 3
+                    })
+            })?.1;
+            let tc = neighbor_ids(don, o_tbu).into_iter().find(|&(_, tc, _)| tc != c.id)?.1;
+            Some((o_tbu, tc))
+        }) {
+            let mut prod = don.clone();
+            prod.bonds.retain(|b| !((b.from == oid && b.to == tbu_c) || (b.to == oid && b.from == tbu_c)));
+            if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == oid) { oa.implicit_h = oa.implicit_h.saturating_add(1); }
+            let mut keep_ids: HashSet<u32> = HashSet::new();
+            let mut stack = vec![oid];
+            keep_ids.insert(oid);
+            while let Some(curr) = stack.pop() {
+                for &(_, nb, _) in &neighbor_ids(&prod, curr) {
+                    if keep_ids.insert(nb) { stack.push(nb); }
+                }
+            }
+            prod.atoms.retain(|a| keep_ids.contains(&a.id));
+            prod.bonds.retain(|b| keep_ids.contains(&b.from) && keep_ids.contains(&b.to));
+            refresh_l1_overlays(&mut prod);
+            let isobut = mk_simple_graph("bp_tbu_ib", &[(1, 6, 0, 0, 0, 0.0, 0.0), (2, 6, 0, 2, 0, 40.0, 0.0), (3, 6, 0, 3, 0, -25.0, 32.0), (4, 6, 0, 3, 0, -25.0, -32.0)], &[(1, 2, 2), (2, 3, 1), (2, 4, 1)]);
+            let comps = vec![prod.clone(), isobut];
+            if check_element_and_charge_conservation(&[don], &comps) {
+                let smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                if seen_keys.insert(format!("tbu_ester_dep:{}", smis.join("+"))) {
+                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                    let kin = estimate_kinetic_barrier_bep("elimination", -72.0, ctx.temp_k);
+                    out.push(GraphRxnCandidate {
+                        kind: "deprotection".to_string(),
+                        label: format!("酸促叔丁酯脱保护（{} → {} + 异丁烯↑）", compute_summary(don).formula, formulas[0]),
+                        reactant_indices: [ctx.i, ctx.j],
+                        catalyst_indices: vec![ctx.j],
+                        hazard_warning: None,
+                        product_graph: prod,
+                        product_graphs: comps,
+                        product_formulas: formulas,
+                        product_smiles: smis,
+                        delta_g_kj_mol: Some(-72.0),
+                        delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
+                        kinetic: Some(kin.kinetic_verdict),
+                    });
+                }
+            }
+        }
+    }
+
+    // 7b-5) Electrophilic Aromatic Halogenation (FGA): Ar-H + Br2 / NBS / NCS -> Ar-Br / Ar-Cl
+    let hal_reagent_z: Option<u8> = if acc.atoms.len() == 2 && acc.atoms.iter().all(|a| a.atomic_num == 35) {
+        Some(35)
+    } else if acc.atoms.len() == 2 && acc.atoms.iter().all(|a| a.atomic_num == 17) {
+        Some(17)
+    } else {
+        // NBS / NCS (N-X bonded to two carbonyl carbons)
+        acc.atoms.iter().find_map(|n| {
+            if n.atomic_num != 7 { return None; }
+            let nbs = neighbor_ids(acc, n.id);
+            let c_ox = nbs.iter().filter(|&&(_, nb, _)| is_carbonyl_c(acc, nb)).count();
+            if c_ox >= 2 {
+                nbs.iter().find_map(|&(_, nb, _)| {
+                    let xa = atom_by(acc, nb)?;
+                    if matches!(xa.atomic_num, 17 | 35) { Some(xa.atomic_num) } else { None }
+                })
+            } else { None }
+        })
+    };
+    if let Some(xz) = hal_reagent_z {
+        if !has_non_spectator_metal(don) && !ctx.donor_arom.is_empty() {
+            // Pick unsubstituted aromatic carbon with highest electron density (prefer ortho/para to O/N donors)
+            let target_c = don.atoms.iter()
+                .filter(|a| a.atomic_num == 6 && ctx.donor_arom.contains(&a.id) && a.implicit_h >= 1)
+                .max_by_key(|a| {
+                    let mut score = 1u8;
+                    for &(_, nb, _) in &neighbor_ids(don, a.id) {
+                        for &(_, nb2, _) in &neighbor_ids(don, nb) {
+                            if nb2 != a.id && atom_by(don, nb2).map(|x| matches!(x.atomic_num, 7 | 8)).unwrap_or(false) {
+                                score = score.saturating_add(2);
+                            }
+                        }
+                    }
+                    score
+                });
+            if let Some(ca) = target_c {
+                let mut prod = don.clone();
+                let next_aid = prod.atoms.iter().map(|a| a.id).max().unwrap_or(0) + 1;
+                let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                if let Some(pc) = prod.atoms.iter_mut().find(|a| a.id == ca.id) {
+                    pc.implicit_h = pc.implicit_h.saturating_sub(1);
+                }
+                let mut hal_node = ca.clone();
+                hal_node.id = next_aid;
+                hal_node.atomic_num = xz;
+                hal_node.formal_charge = 0;
+                hal_node.implicit_h = 0;
+                hal_node.lone_pairs = 3;
+                hal_node.radical_electrons = 0;
+                hal_node.isotope = None;
+                hal_node.pos_2d = [ca.pos_2d[0] + 28.0, ca.pos_2d[1]];
+                prod.atoms.push(hal_node);
+                prod.bonds.push(BondEdge { id: next_bid, from: ca.id, to: next_aid, order: 1, stereo: BondStereo::None });
+                refresh_l1_overlays(&mut prod);
+                let hx = mk_simple_graph("bp_eas_hx", &[(1, xz, 0, 1, 3, 0.0, 0.0)], &[]);
+                let comps = vec![prod.clone(), hx];
+                let smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                if seen_keys.insert(format!("eas_hal:{}", smis.join("+"))) {
+                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                    let kin = estimate_kinetic_barrier_bep("substitution", -68.0, ctx.temp_k);
+                    out.push(GraphRxnCandidate {
+                        kind: "sear_substitution".to_string(),
+                        label: format!("芳香亲电{}代（{} + {} → {}）", if xz == 35 { "溴" } else { "氯" }, compute_summary(don).formula, compute_summary(acc).formula, formulas[0]),
+                        reactant_indices: [ctx.i, ctx.j],
+                        catalyst_indices: Vec::new(),
+                        hazard_warning: None,
+                        product_graph: prod,
+                        product_graphs: comps,
+                        product_formulas: formulas,
+                        product_smiles: smis,
+                        delta_g_kj_mol: Some(-68.0),
+                        delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
+                        kinetic: Some(kin.kinetic_verdict),
+                    });
+                }
+            }
+        }
+    }
+
+    // 7b-6) DAST (R2N-SF3) Deoxyfluorination of sp3 Alcohol: R-OH + R2N-SF3 -> R-F
+    let is_dast = acc.atoms.iter().any(|s| {
+        s.atomic_num == 16 && neighbor_ids(acc, s.id).iter().filter(|&&(_, nb, _)| atom_by(acc, nb).map(|x| x.atomic_num == 9).unwrap_or(false)).count() >= 3
+    });
+    if is_dast && !has_non_spectator_metal(don) {
+        if let Some((cid, oid)) = don.atoms.iter().find_map(|o| {
+            if o.atomic_num != 8 || o.formal_charge != 0 || o.implicit_h < 1 || bond_degree(don, o.id) != 1 { return None; }
+            let cid = neighbor_ids(don, o.id)[0].1;
+            let ca = atom_by(don, cid)?;
+            if ca.atomic_num == 6 && !ctx.donor_arom.contains(&cid) && !is_carbonyl_c(don, cid) {
+                Some((cid, o.id))
+            } else { None }
+        }) {
+            let mut prod = don.clone();
+            if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == oid) {
+                oa.atomic_num = 9;
+                oa.implicit_h = 0;
+                oa.lone_pairs = 3;
+            }
+            let _ = cid;
+            refresh_l1_overlays(&mut prod);
+            let formulas = vec![compute_summary(&prod).formula];
+            let smis = vec![to_canonical_smiles(&prod)];
+            if seen_keys.insert(format!("dast_f:{}", smis[0])) {
+                let kin = estimate_kinetic_barrier_bep("substitution", -86.0, ctx.temp_k);
+                out.push(GraphRxnCandidate {
+                    kind: "deoxyfluorination".to_string(),
+                    label: format!("DAST 醇脱氧氟化（{} → {}）", compute_summary(don).formula, formulas[0]),
+                    reactant_indices: [ctx.i, ctx.j],
+                    catalyst_indices: Vec::new(),
+                    hazard_warning: None,
+                    product_graph: prod.clone(),
+                    product_graphs: vec![prod],
+                    product_formulas: formulas,
+                    product_smiles: smis,
+                    delta_g_kj_mol: Some(-86.0),
+                    delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
+                    kinetic: Some(kin.kinetic_verdict),
+                });
+            }
+        }
+    }
+
+    // 7b-7) POCl3 / PBr3 Heteroaryl Hydroxy / Lactam Halogenation: hetAr-OH or cyclic -NH-C(=O)- -> hetAr-Cl / hetAr-Br
+    let px3_hal_z: Option<u8> = if acc.atoms.len() == 5
+        && acc.atoms.iter().filter(|a| a.atomic_num == 15).count() == 1
+        && acc.atoms.iter().filter(|a| a.atomic_num == 8).count() == 1
+        && acc.atoms.iter().filter(|a| a.atomic_num == 17).count() == 3
+    {
+        Some(17)
+    } else if acc.atoms.len() == 4
+        && acc.atoms.iter().filter(|a| a.atomic_num == 15).count() == 1
+        && acc.atoms.iter().filter(|a| a.atomic_num == 35).count() == 3
+    {
+        Some(35)
+    } else {
+        None
+    };
+    if let Some(xz) = px3_hal_z {
+        if !has_non_spectator_metal(don) && !ctx.donor_arom.is_empty() {
+            // Case A: hydroxy-N-heterocycle hetAr(N)-C-OH -> hetAr(N)-C-X
+            let het_oh = don.atoms.iter().find_map(|o| {
+                if o.atomic_num != 8 || o.formal_charge != 0 || o.implicit_h < 1 || bond_degree(don, o.id) != 1 { return None; }
+                let cid = neighbor_ids(don, o.id)[0].1;
+                if !ctx.donor_arom.contains(&cid) { return None; }
+                let adj_n = neighbor_ids(don, cid).iter().any(|&(_, nb, _)| atom_by(don, nb).map(|a| a.atomic_num == 7).unwrap_or(false));
+                if adj_n { Some((cid, o.id)) } else { None }
+            });
+            if let Some((_cid, oid)) = het_oh {
+                let mut prod = don.clone();
+                if let Some(oa) = prod.atoms.iter_mut().find(|a| a.id == oid) {
+                    oa.atomic_num = xz;
+                    oa.implicit_h = 0;
+                    oa.lone_pairs = 3;
+                }
+                refresh_l1_overlays(&mut prod);
+                let formulas = vec![compute_summary(&prod).formula];
+                let smis = vec![to_canonical_smiles(&prod)];
+                if seen_keys.insert(format!("het_hal:{}", smis[0])) {
+                    let kin = estimate_kinetic_barrier_bep("substitution", -76.0, ctx.temp_k);
+                    out.push(GraphRxnCandidate {
+                        kind: "heteroaryl_halogenation".to_string(),
+                        label: format!("POCl₃/PBr₃ 羟基氮杂环卤代（{} → {}）", compute_summary(don).formula, formulas[0]),
+                        reactant_indices: [ctx.i, ctx.j],
+                        catalyst_indices: Vec::new(),
+                        hazard_warning: None,
+                        product_graph: prod.clone(),
+                        product_graphs: vec![prod],
+                        product_formulas: formulas,
+                        product_smiles: smis,
+                        delta_g_kj_mol: Some(-76.0),
+                        delta_g_dagger_kj_mol: Some(kin.delta_g_dagger_kj_mol),
+                        kinetic: Some(kin.kinetic_verdict),
+                    });
+                }
             }
         }
     }

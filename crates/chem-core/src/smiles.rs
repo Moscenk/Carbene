@@ -489,7 +489,120 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
         }
     }
 
+    // 基于法扬斯规则（极化理论）与 Pauling 电负性差 Δχ 的共价金属卤化物规范化：
+    // PubChem 等来源常将 FeBr₃ / FeCl₃ / AlCl₃ / TiCl₄ / SnCl₄ / HgCl₂ 等强极化共价卤化物记为离散离子式
+    // （如 [Fe+3].[Br-].[Br-].[Br-]）；按法扬斯规则与 Δχ 阈值自动重连为共价键图，保留典型离子盐（NaCl/CaCl₂/AlF₃ 等）。
+    normalize_covalent_metal_halide(&mut graph);
+
     Ok(graph)
+}
+
+pub fn normalize_covalent_metal_halide(graph: &mut ChemGraph) -> bool {
+    if !graph.bonds.is_empty() || graph.atoms.len() < 3 || graph.atoms.len() > 7 {
+        return false;
+    }
+    let net_charge: i32 = graph.atoms.iter().map(|a| i32::from(a.formal_charge)).sum();
+    if net_charge != 0 {
+        return false;
+    }
+
+    let mut metal_idx: Option<usize> = None;
+    let mut halide_indices: Vec<usize> = Vec::with_capacity(graph.atoms.len());
+    for (idx, atom) in graph.atoms.iter().enumerate() {
+        if atom.implicit_h != 0 {
+            return false;
+        }
+        if atom.formal_charge >= 2 {
+            // OpenChemLib/PubChem 常给奇电子过渡金属阳离子（如 Fe³⁺ d⁵）标上自由基星号，允许 ≤1 并在共价成键后清零
+            if metal_idx.is_some() || atom.radical_electrons > 1 {
+                return false;
+            }
+            let elem = element_by_num(atom.atomic_num);
+            let is_main_group_metal = matches!(
+                atom.atomic_num,
+                4 | 12 | 13 | 20 | 31 | 38 | 49 | 50 | 56 | 81 | 82 | 83
+            );
+            let is_metalloid_cation = matches!(atom.atomic_num, 5 | 14 | 32 | 33 | 51 | 52);
+            if !(elem.is_transition_metal || is_main_group_metal || is_metalloid_cation) {
+                return false;
+            }
+            metal_idx = Some(idx);
+        } else if atom.formal_charge == -1
+            && atom.radical_electrons == 0
+            && matches!(atom.atomic_num, 9 | 17 | 35 | 53)
+        {
+            halide_indices.push(idx);
+        } else {
+            return false;
+        }
+    }
+
+    let Some(m_idx) = metal_idx else {
+        return false;
+    };
+    let q = graph.atoms[m_idx].formal_charge as usize;
+    if halide_indices.len() != q || halide_indices.len() + 1 != graph.atoms.len() {
+        return false;
+    }
+
+    let metal_z = graph.atoms[m_idx].atomic_num;
+    let en_metal = crate::elements::pauling_electronegativity(metal_z);
+    if en_metal <= 0.0 {
+        return false;
+    }
+    // 法扬斯极化规则 + Pauling 电负性差 Δχ 判定：
+    // - 高价态阳离子（q ≥ 3，如 Fe³⁺/Al³⁺/Ti⁴⁺/Sn⁴⁺/Ga³⁺/Sb³⁺/Bi³⁺）极化能力极强：Δχ < 1.70 即呈共价键（保留 AlF₃/FeF₃/LaCl₃ 等高 Δχ 离子态）
+    // - 二价阳离子（q = 2，如 Hg²⁺/Cu²⁺/Zn²⁺/Fe²⁺/Sn²⁺/Pb²⁺/Cd²⁺/Be²⁺）：Δχ < 1.55（或小半径 Be²⁺ 且 Δχ < 1.70）呈共价键，保留 MgCl₂/MgBr₂/CaCl₂/BaCl₂ 等典型离子盐
+    let all_covalent = halide_indices.iter().all(|&h_idx| {
+        let en_x = crate::elements::pauling_electronegativity(graph.atoms[h_idx].atomic_num);
+        if en_x <= 0.0 {
+            return false;
+        }
+        let delta_en = (en_x - en_metal).abs();
+        if q >= 3 {
+            delta_en < 1.70
+        } else {
+            delta_en < 1.55 || (metal_z == 4 && delta_en < 1.70)
+        }
+    });
+    if !all_covalent {
+        return false;
+    }
+
+    let metal_id = graph.atoms[m_idx].id;
+    let metal_elem = element_by_num(metal_z);
+    graph.atoms[m_idx].formal_charge = 0;
+    graph.atoms[m_idx].radical_electrons = 0;
+    graph.atoms[m_idx].pos_2d = [0.0, 0.0];
+    if metal_elem.is_transition_metal {
+        graph.atoms[m_idx].lone_pairs = 0;
+    } else {
+        let non_bonding = i16::from(metal_elem.valence_electrons) - (q as i16);
+        graph.atoms[m_idx].lone_pairs = if non_bonding >= 2 {
+            (non_bonding / 2) as u8
+        } else {
+            0
+        };
+    }
+
+    let bond_len = 56.0_f64;
+    let start_angle = if q == 2 { 0.0_f64 } else { -std::f64::consts::FRAC_PI_2 };
+    for (b_i, &h_idx) in halide_indices.iter().enumerate() {
+        let h_id = graph.atoms[h_idx].id;
+        let angle = start_angle + (b_i as f64) * std::f64::consts::TAU / (q as f64);
+        graph.atoms[h_idx].formal_charge = 0;
+        graph.atoms[h_idx].radical_electrons = 0;
+        graph.atoms[h_idx].lone_pairs = 3;
+        graph.atoms[h_idx].pos_2d = [bond_len * angle.cos(), bond_len * angle.sin()];
+        graph.bonds.push(BondEdge {
+            id: (b_i + 1) as u32,
+            from: metal_id,
+            to: h_id,
+            order: 1,
+            stereo: BondStereo::None,
+        });
+    }
+    true
 }
 
 fn parse_organic_atom(bytes: &[u8], i: usize) -> Result<(u8, bool, usize), String> {

@@ -69,6 +69,7 @@ const MiniMolThumb: React.FC<{ entry: Extract<FavoriteEntry, { kind: 'substance'
         <MoleculeSvg
           graph={g}
           renderScale={Math.max(0.08, scale)}
+          forceExpandSuperatoms
           showLonePairs={false}
           showHbdHbaBadges={false}
           showFormalCharges

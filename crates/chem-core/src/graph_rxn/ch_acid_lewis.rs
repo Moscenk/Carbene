@@ -388,6 +388,23 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                 .iter()
                                 .map(|a| a.formal_charge as i32)
                                 .sum();
+                            // Neutral CO2 (O=C=O) is an extremely weak Lewis base and must NOT form
+                            // spurious coordination adducts with carbocations (e.g. t-Bu+ in FlowER Boc steps).
+                            let donor_is_co2 = donor_g.atoms.len() == 3
+                                && donor_g.atoms.iter().filter(|a| a.atomic_num == 6).count() == 1
+                                && donor_g.atoms.iter().filter(|a| a.atomic_num == 8).count() == 2
+                                && donor_net_q == 0;
+                            if donor_is_co2 && la_z_pre == 6 {
+                                continue;
+                            }
+                            // Neutral CO (carbon monoxide) likewise should not form spurious carbocation O-adducts
+                            let donor_is_co = donor_g.atoms.len() == 2
+                                && donor_g.atoms.iter().any(|a| a.atomic_num == 6)
+                                && donor_g.atoms.iter().any(|a| a.atomic_num == 8)
+                                && donor_net_q == 0;
+                            if donor_is_co && la_z_pre == 6 {
+                                continue;
+                            }
                             if la_z_pre == 5 {
                                 let b_has_hal = acceptor_g.bonds.iter().any(|b| {
                                     (b.from == la_id || b.to == la_id) && {
@@ -396,6 +413,20 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                                     }
                                 });
                                 if !b_has_hal && acceptor_g.atoms.len() > 6 {
+                                    continue;
+                                }
+                                // Skip static Lewis adduct for BBr3/BCl3 + aryl alkyl ether (demethylation takes precedence)
+                                let is_bx3_demeth = b_has_hal
+                                    && acceptor_g.atoms.len() == 4
+                                    && acceptor_g.atoms.iter().filter(|a| matches!(a.atomic_num, 17 | 35)).count() == 3
+                                    && d_site.atomic_num == 8
+                                    && donor_g.bonds.iter().any(|b| {
+                                        (b.from == d_site.atom_id || b.to == d_site.atom_id) && {
+                                            let o = if b.from == d_site.atom_id { b.to } else { b.from };
+                                            donor_arom.contains(&o)
+                                        }
+                                    });
+                                if is_bx3_demeth {
                                     continue;
                                 }
                                 if donor_net_q >= 0 {

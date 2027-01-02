@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "3.0",
+  "description": "Carbene Multi-1000 v3 Balanced 5-Dataset Benchmark Ledger (20% FlowER + 20% ORDerly + 20% RxnINSIGHT_Zenodo + 20% USPTO + 20% Real I/CChO; excludes Curated-Olympiad-20y and legacy rxn_insight; cross-dataset deduplicated; brand-new seed every wave).",
+  "targetExactSmilesPct": 90.0,
+  "multi1000_v3": [
+    {
+      "wave": "v3-W1",
+      "label": "v3-W1 (Wave 13 Baseline, v1.7.0)",
+      "date": "2027-01-01",
+      "seed": 20271301,
+      "n": 1000,
+      "skipped": 0,
+      "crashes": 0,
+      "matchedPct": 64.7,
+      "formulaHitPct": 32.4,
+      "exactSmilesPct": 30.1,
+      "conservedPct": 63.2,
+      "meanMs": 48,
+      "report": "docs/audits/multi1000_v3_wave13_seed_20271301.md",
+      "bySource": {
+        "FlowER": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 75.0,
+          "formulaHitPct": 31.5,
+          "exactSmilesPct": 30.5,
+          "conservedPct": 72.0,
+          "meanMs": 58
+        },
+        "ORDerly": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 56.5,
+          "formulaHitPct": 44.5,
+          "exactSmilesPct": 44.5,
+          "conservedPct": 56.5,
+          "meanMs": 25
+        },
+        "RxnINSIGHT_Zenodo": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 72.5,
+          "formulaHitPct": 27.0,
+          "exactSmilesPct": 23.0,
+          "conservedPct": 72.5,
+          "meanMs": 65
+        },
+        "USPTO": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 75.0,
+          "formulaHitPct": 32.5,
+          "exactSmilesPct": 26.5,
+          "conservedPct": 74.0,
+          "meanMs": 79
+        },
+        "I/CChO": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 44.5,
+          "formulaHitPct": 26.5,
+          "exactSmilesPct": 26.0,
+          "conservedPct": 41.0,
+          "meanMs": 12
+        }
+      }
+    },
+    {
+      "wave": "v3-W2",
+      "version": "1.7.0",
+      "label": "1.7.0(2)",
+      "date": "2027-01-01",
+      "seed": 20271401,
+      "n": 1000,
+      "skipped": 0,
+      "crashes": 0,
+      "matchedPct": 74.6,
+      "formulaHitPct": 41.2,
+      "exactSmilesPct": 38.3,
+      "conservedPct": 73.5,
+      "meanMs": 52,
+      "report": "docs/audits/multi1000_v3_wave14_seed_20271401.md",
+      "bySource": {
+        "FlowER": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 76.5,
+          "formulaHitPct": 38.0,
+          "exactSmilesPct": 37.0,
+          "conservedPct": 76.0,
+          "meanMs": 65
+        },
+        "ORDerly": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 88.0,
+          "formulaHitPct": 73.0,
+          "exactSmilesPct": 71.5,
+          "conservedPct": 88.0,
+          "meanMs": 24
+        },
+        "RxnINSIGHT_Zenodo": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 81.0,
+          "formulaHitPct": 27.5,
+          "exactSmilesPct": 23.5,
+          "conservedPct": 81.0,
+          "meanMs": 76
+        },
+        "USPTO": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 78.0,
+          "formulaHitPct": 37.5,
+          "exactSmilesPct": 31.0,
+          "conservedPct": 77.5,
+          "meanMs": 80
+        },
+        "I/CChO": {
+          "n": 200,
+          "skipped": 0,
+          "crashes": 0,
+          "matchedPct": 49.5,
+          "formulaHitPct": 30.0,
+          "exactSmilesPct": 28.5,
+          "conservedPct": 45.0,
+          "meanMs": 17
+        }
+      }
+    }
+  ]
+}

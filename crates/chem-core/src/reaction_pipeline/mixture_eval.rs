@@ -58,6 +58,8 @@ pub struct MixtureEvalRequest {
     pub light_mode: Option<String>,
     #[serde(default)]
     pub wavelength_nm: Option<f64>,
+    #[serde(default)]
+    pub voltage_v: Option<f64>,
 }
 
 fn default_temp_k() -> f64 {
@@ -261,6 +263,447 @@ fn build_precat_graph(metal_z: u8, hal_z: u8, valence: u8, id: &str) -> ChemGrap
     g
 }
 
+fn norm_elec_species(s: &str) -> String {
+    s.trim()
+        .replace([' ', '^', '[', ']'], "")
+        .replace('⁻', "-")
+        .replace('⁺', "+")
+        .replace('₂', "2")
+        .replace('₃', "3")
+        .replace('₄', "4")
+        .replace('₆', "6")
+        .replace('₇', "7")
+        .replace('₈', "8")
+}
+
+fn graph_species_key(g: &ChemGraph) -> String {
+    let summary = compute_summary(g);
+    let net_q: i32 = g.atoms.iter().map(|a| i32::from(a.formal_charge)).sum();
+    let base = summary.formula;
+    if net_q == 0 {
+        base
+    } else if net_q == 1 {
+        format!("{base}+")
+    } else if net_q == -1 {
+        format!("{base}-")
+    } else if net_q > 1 {
+        format!("{base}{net_q}+")
+    } else {
+        format!("{base}{}-", -net_q)
+    }
+}
+
+fn species_to_smiles_elec(species: &str) -> Option<String> {
+    let norm = norm_elec_species(species);
+    let mapped: Option<&str> = match norm.as_str() {
+        "H2" => Some("[H][H]"),
+        "O2" => Some("O=O"),
+        "O3" => Some("[O-]=[O+]=O"),
+        "H2O" => Some("O"),
+        "H2O2" => Some("OO"),
+        "H+" => Some("[H+]"),
+        "OH-" => Some("[OH-]"),
+        "HO2-" => Some("[O-]O"),
+        "F2" => Some("FF"),
+        "Cl2" => Some("ClCl"),
+        "Br2" => Some("BrBr"),
+        "I2" => Some("II"),
+        "I3-" => Some("I[I-]I"),
+        "F-" => Some("[F-]"),
+        "Cl-" => Some("[Cl-]"),
+        "Br-" => Some("[Br-]"),
+        "I-" => Some("[I-]"),
+        "ClO-" => Some("[O-]Cl"),
+        "HClO" => Some("OCl"),
+        "ClO3-" => Some("[O-]Cl(=O)=O"),
+        "ClO4-" => Some("[O-]Cl(=O)(=O)=O"),
+        "BrO3-" => Some("[O-]Br(=O)=O"),
+        "IO3-" => Some("[O-]I(=O)=O"),
+        "MnO4-" => Some("[O-][Mn](=O)(=O)=O"),
+        "MnO42-" => Some("[O-][Mn](=O)(=O)[O-]"),
+        "MnO2" => Some("O=[Mn]=O"),
+        "Cr2O72-" => Some("[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]"),
+        "CrO42-" => Some("[O-][Cr](=O)(=O)[O-]"),
+        "Cr(OH)3" => Some("O[Cr](O)O"),
+        "NO3-" => Some("[O-][N+](=O)[O-]"),
+        "NO2" => Some("[O-][N+]=O"),
+        "NO" => Some("[N]=O"),
+        "HNO2" => Some("ON=O"),
+        "SO42-" => Some("[O-]S(=O)(=O)[O-]"),
+        "SO2" => Some("O=S=O"),
+        "S2O82-" => Some("[O-]S(=O)(=O)OOS(=O)(=O)[O-]"),
+        "S4O62-" => Some("[O-]S(=O)(=O)SSS(=O)(=O)[O-]"),
+        "S2O32-" => Some("[O-]S(=O)(=S)[O-]"),
+        "S" => Some("[S]"),
+        "H2S" => Some("S"),
+        "CO2" => Some("O=C=O"),
+        "H2C2O4" => Some("OC(=O)C(=O)O"),
+        "HCOOH" => Some("OC=O"),
+        "H3AsO4" => Some("O=[As](O)(O)O"),
+        "H3AsO3" => Some("O[As](O)O"),
+        "PbO2" => Some("O=[Pb]=O"),
+        "PbSO4" => Some("[Pb+2].[O-]S(=O)(=O)[O-]"),
+        "AgCl" => Some("[Ag+].[Cl-]"),
+        "Mg(OH)2" => Some("[Mg+2].[OH-].[OH-]"),
+        "Al(OH)4-" => Some("O[Al-](O)(O)O"),
+        "Zn(OH)42-" => Some("O[Zn-2](O)(O)O"),
+        "Fe(CN)63-" => Some("N#C[Fe-3](C#N)(C#N)(C#N)(C#N)C#N"),
+        "Fe(CN)64-" => Some("N#C[Fe-4](C#N)(C#N)(C#N)(C#N)C#N"),
+        "PtCl42-" => Some("Cl[Pt-2](Cl)(Cl)Cl"),
+        "AuCl4-" => Some("Cl[Au-](Cl)(Cl)Cl"),
+        "Hg22+" => Some("[Hg+][Hg+]"),
+        _ => None,
+    };
+    if let Some(s) = mapped {
+        return Some(s.to_string());
+    }
+    // Generic monatomic metal / ion parser (e.g. "Fe3+", "Cu2+", "Cu", "Zn2+", "Ag+", "Ce4+")
+    let bytes = norm.as_bytes();
+    if bytes.is_empty() || !bytes[0].is_ascii_uppercase() {
+        return None;
+    }
+    let elem_len = if bytes.len() >= 2 && bytes[1].is_ascii_lowercase() { 2 } else { 1 };
+    let elem = &norm[..elem_len];
+    let rest = &norm[elem_len..];
+    if rest.is_empty() {
+        return Some(format!("[{elem}]"));
+    }
+    if rest == "+" {
+        return Some(format!("[{elem}+]"));
+    }
+    if rest == "-" {
+        return Some(format!("[{elem}-]"));
+    }
+    if let Some(mag) = rest.strip_suffix('+') {
+        if mag.chars().all(|c| c.is_ascii_digit()) && !mag.is_empty() {
+            return Some(format!("[{elem}+{mag}]"));
+        }
+    }
+    if let Some(mag) = rest.strip_suffix('-') {
+        if mag.chars().all(|c| c.is_ascii_digit()) && !mag.is_empty() {
+            return Some(format!("[{elem}-{mag}]"));
+        }
+    }
+    None
+}
+
+fn evaluate_electrochemical_pathway(
+    nodes: &[ProfilerNodeInput],
+    solvent: &str,
+    temp_k: f64,
+    v_app: f64,
+) -> Option<PropertyPathwayCore> {
+    if nodes.is_empty() {
+        return None;
+    }
+    let node_keys: Vec<String> = nodes.iter().map(|n| norm_elec_species(&graph_species_key(&n.graph))).collect();
+    let has_acid = node_keys.iter().any(|k| matches!(k.as_str(), "H+" | "H3O+" | "HCl" | "H2SO4" | "HNO3"));
+    let has_base = node_keys.iter().any(|k| matches!(k.as_str(), "OH-" | "NaOH" | "KOH"));
+    let ph = if has_acid { 1.0 } else if has_base { 13.0 } else { 7.0 };
+    let is_water_only = nodes.len() == 1 && node_keys[0] == "H2O";
+
+    // 1. Pure water electrolysis at |V| >= 1.23 V
+    if is_water_only && v_app.abs() >= 1.229 {
+        let h2 = crate::smiles::parse_smiles("[H][H]", "elec_h2").ok()?;
+        let o2 = crate::smiles::parse_smiles("O=O", "elec_o2").ok()?;
+        let dg = -4.0 * 96.485_332 * (v_app.abs() - 1.229);
+        let dg_r = (dg * 10.0).round() / 10.0;
+        return Some(PropertyPathwayCore {
+            title: format!("水的电解（外加电压 {:+.2} V）", v_app),
+            reaction_class: "electrolysis".into(),
+            severity: "info".into(),
+            confidence_tier: "high".into(),
+            summary: format!(
+                "外加电压 {:+.2} V 超过水的理论分解电压（E° = 1.229 V），阴极析氢（2 H₂O + 2 e⁻ → H₂↑ + 2 OH⁻）、阳极析氧（2 H₂O → O₂↑ + 4 H⁺ + 4 e⁻），总反应 2 H₂O → 2 H₂↑ + O₂↑。",
+                v_app
+            ),
+            delta_g_kj_mol: Some(dg_r),
+            kinetics: Some(build_kinetic_from_barrier_core("electrolysis", dg_r, 45.0, temp_k)),
+            products: Some(vec![
+                mk_prod(h2, "H₂".into(), 2, Some(false), Some("阴极析氢产物".into()), None),
+                mk_prod(o2, "O₂".into(), 1, Some(false), Some("阳极析氧产物".into()), None),
+            ]),
+            reactant_coeffs: Some(vec![2]),
+            balanced_equation: Some("2 H2O --通电--> 2 H2 + O2".into()),
+            participating_node_ids: Some(nodes.iter().map(|n| n.id.clone()).collect()),
+            catalyst_ids: None,
+            precatalyst_step: None,
+            implicit_solvent_graphs: None,
+        });
+    }
+
+    // 2. General Nernst / standard electrode potential half-reaction matching
+    let all_potentials = crate::reference_db::all_standard_potentials();
+    let is_cathodic = v_app < 0.0;
+    let mut best: Option<(f64, crate::reference_db::StandardPotentialEntry, bool)> = None;
+    let slope_factor = (0.008_314_462_618 * temp_k.clamp(150.0, 1200.0) * std::f64::consts::LN_10) / 96.485_332;
+
+    for entry in all_potentials {
+        let ox_k = norm_elec_species(&entry.ox_species);
+        let red_k = norm_elec_species(&entry.red_species);
+        let n = f64::from(entry.electrons.max(1));
+        let ph_term = if entry.h_plus_coeff != 0 {
+            -(slope_factor / n) * f64::from(entry.h_plus_coeff) * ph
+        } else if entry.oh_minus_coeff != 0 {
+            (slope_factor / n) * f64::from(entry.oh_minus_coeff) * (14.0 - ph)
+        } else {
+            0.0
+        };
+        let e_nernst = entry.e0_volt + ph_term;
+
+        // Medium bonus so acidic/basic/neutral matches context
+        let med_bonus = if (has_acid && entry.medium == "acidic")
+            || (has_base && entry.medium == "basic")
+            || (!has_acid && !has_base && entry.medium == "neutral")
+        {
+            0.25
+        } else {
+            0.0
+        };
+
+        if is_cathodic && node_keys.iter().any(|k| k == &ox_k) {
+            let overpot = e_nernst - v_app;
+            if overpot > 0.02 {
+                let score = overpot + med_bonus;
+                if best.as_ref().map(|(s, _, _)| score > *s).unwrap_or(true) {
+                    best = Some((score, entry, true));
+                }
+            }
+        } else if !is_cathodic && node_keys.iter().any(|k| k == &red_k) {
+            let overpot = v_app - e_nernst;
+            if overpot > 0.02 {
+                let score = overpot + med_bonus;
+                if best.as_ref().map(|(s, _, _)| score > *s).unwrap_or(true) {
+                    best = Some((score, entry, false));
+                }
+            }
+        }
+    }
+
+    let (_, entry, is_reduction) = best?;
+    let target_species = if is_reduction { &entry.red_species } else { &entry.ox_species };
+    let target_smiles = species_to_smiles_elec(target_species)?;
+    let prod_graph = crate::smiles::parse_smiles(&target_smiles, "elec_prod").ok()?;
+    let n = f64::from(entry.electrons.max(1));
+    let overpot = if is_reduction { entry.e0_volt - v_app } else { v_app - entry.e0_volt };
+    let dg = -n * 96.485_332 * overpot.max(0.05);
+    let mode_zh = if is_reduction { "阴极还原半反应" } else { "阳极氧化半反应" };
+    let eq_display = if is_reduction {
+        entry.half_equation.clone()
+    } else {
+        format!("{} -> {} + {}e-", entry.red_species, entry.ox_species, entry.electrons)
+    };
+    let _ = solvent;
+    let dg_r = (dg * 10.0).round() / 10.0;
+    Some(PropertyPathwayCore {
+        title: format!("电化学{}（{}，{:+.2} V）", mode_zh, entry.ox_species, v_app),
+        reaction_class: "electrochemistry".into(),
+        severity: "info".into(),
+        confidence_tier: "high".into(),
+        summary: format!(
+            "外加电位 {:+.2} V vs SHE 驱动{}：{}（E° = {:+.3} V，n = {}e⁻，{}）。",
+            v_app, mode_zh, eq_display, entry.e0_volt, entry.electrons, entry.note_zh
+        ),
+        delta_g_kj_mol: Some(dg_r),
+        kinetics: Some(build_kinetic_from_barrier_core("electrochemistry", dg_r, 40.0, temp_k)),
+        products: Some(vec![mk_prod(
+            prod_graph,
+            target_species.clone(),
+            1,
+            Some(false),
+            Some(format!("电化学{}主产物（E° = {:+.3} V）", mode_zh, entry.e0_volt)),
+            None,
+        )]),
+        reactant_coeffs: Some(vec![1; nodes.len()]),
+        balanced_equation: Some(eq_display),
+        participating_node_ids: Some(nodes.iter().map(|n| n.id.clone()).collect()),
+        catalyst_ids: None,
+        precatalyst_step: None,
+        implicit_solvent_graphs: None,
+    })
+}
+
+/// 基于光子能量 Eγ = 119626.57 / λ (kJ/mol) 与键解离能（BDE）的通用单组分光化学光解评估：
+/// 覆盖臭氧（Hartley/Chappuis 带）、过氧化物（O–O 均裂）、双原子卤素（Cl₂/Br₂/I₂）、NO₂ 与有机叠氮化物光解。
+fn evaluate_single_photolysis_pathway(
+    nodes: &[ProfilerNodeInput],
+    temp_k: f64,
+    raw_wave_nm: Option<f64>,
+    light_mode: &str,
+) -> Option<PropertyPathwayCore> {
+    if nodes.len() != 1 || light_mode == "dark" || light_mode == "ir" {
+        return None;
+    }
+    let node = &nodes[0];
+    let g = &node.graph;
+    let lambda_nm = raw_wave_nm.unwrap_or(match light_mode {
+        "uvc" => 254.0,
+        "uvb" => 302.0,
+        "uva" => 365.0,
+        _ => 450.0,
+    });
+    if !lambda_nm.is_finite() || lambda_nm <= 0.0 || lambda_nm > 700.0 {
+        return None;
+    }
+    let e_photon_kj = 119_626.57 / lambda_nm;
+    let e_photon_ev = 1239.84 / lambda_nm;
+    let heavy_atoms: Vec<&crate::graph::AtomNode> = g.atoms.iter().filter(|a| a.atomic_num != 1).collect();
+    let total_h: u32 = g.atoms.iter().map(|a| {
+        if a.atomic_num == 1 { 1 } else { u32::from(a.implicit_h) }
+    }).sum();
+
+    // 1) 臭氧 O₃（3 个氧原子、无氢/碳）：BDE(O–O₂) ≈ 107 kJ/mol，Hartley 带 (200–310 nm) 与 Chappuis 带 (450–700 nm) 光解
+    //    O₃ + hν → O₂ + O(¹D)，继发 O + O₃ → 2 O₂，净反应 2 O₃ —hν→ 3 O₂
+    if heavy_atoms.len() == 3 && total_h == 0 && heavy_atoms.iter().all(|a| a.atomic_num == 8) && e_photon_kj >= 170.0 {
+        let o2_graph = crate::smiles::parse_smiles("O=O", "photo_o2").ok()?;
+        let band_desc = if lambda_nm <= 315.0 { "Hartley 强紫外吸收带" } else if lambda_nm <= 400.0 { "Huggins 近紫外吸收带" } else { "Chappuis 可见光吸收带" };
+        let dg_r = -326.4;
+        let ea = if lambda_nm <= 315.0 { 18.0 } else { 42.0 };
+        return Some(PropertyPathwayCore {
+            title: format!("紫外/光化学光解（{}，{:.0} nm）", band_desc, lambda_nm),
+            reaction_class: "photolysis".into(),
+            severity: "info".into(),
+            confidence_tier: "high".into(),
+            summary: format!(
+                "λ = {:.0} nm 光子能量 Eγ = {:.1} kJ/mol（{:.2} eV）远超 O₃ 的 O–O₂ 键解离能（BDE ≈ 107 kJ/mol），触发{}光解：O₃ + hν → O₂ + O(¹D)，继发 O + O₃ → 2 O₂，净反应 2 O₃ → 3 O₂。",
+                lambda_nm, e_photon_kj, e_photon_ev, band_desc
+            ),
+            delta_g_kj_mol: Some(dg_r),
+            kinetics: Some(build_kinetic_from_barrier_core("photolysis", dg_r, ea, temp_k)),
+            products: Some(vec![mk_prod(
+                o2_graph,
+                "氧气".into(),
+                3,
+                Some(false),
+                Some("O₃ 光解净产物（2 O₃ —hν→ 3 O₂）".into()),
+                None,
+            )]),
+            reactant_coeffs: Some(vec![2]),
+            balanced_equation: Some("2 O3 -> 3 O2".into()),
+            participating_node_ids: Some(vec![node.id.clone()]),
+            catalyst_ids: None,
+            precatalyst_step: None,
+            implicit_solvent_graphs: None,
+        });
+    }
+
+    // 2) 过氧化氢 H₂O₂（2 个氧原子、2 个氢原子，O–O 单键 BDE ≈ 213 kJ/mol，λ ≤ 520 nm）
+    //    H₂O₂ + hν → 2 ·OH，链式歧化净反应 2 H₂O₂ —hν→ 2 H₂O + O₂
+    let has_oo_single = g.bonds.iter().any(|b| {
+        if b.order != 1 { return false; }
+        let a1 = g.atoms.iter().find(|a| a.id == b.from);
+        let a2 = g.atoms.iter().find(|a| a.id == b.to);
+        matches!((a1, a2), (Some(u), Some(v)) if u.atomic_num == 8 && v.atomic_num == 8)
+    });
+    if heavy_atoms.len() == 2 && total_h == 2 && has_oo_single && e_photon_kj >= 230.0 {
+        let h2o_graph = crate::smiles::parse_smiles("O", "photo_h2o").ok()?;
+        let o2_graph = crate::smiles::parse_smiles("O=O", "photo_o2").ok()?;
+        let dg_r = -233.6;
+        return Some(PropertyPathwayCore {
+            title: format!("过氧化物光解（O–O 均裂，{:.0} nm）", lambda_nm),
+            reaction_class: "photolysis".into(),
+            severity: "info".into(),
+            confidence_tier: "high".into(),
+            summary: format!(
+                "λ = {:.0} nm 光子能量 Eγ = {:.1} kJ/mol（{:.2} eV）超过 H₂O₂ 的 O–O 键解离能（BDE ≈ 213 kJ/mol），引发均裂生成羟基自由基（H₂O₂ + hν → 2 ·OH）并歧化分解为 2 H₂O + O₂。",
+                lambda_nm, e_photon_kj, e_photon_ev
+            ),
+            delta_g_kj_mol: Some(dg_r),
+            kinetics: Some(build_kinetic_from_barrier_core("photolysis", dg_r, 32.0, temp_k)),
+            products: Some(vec![
+                mk_prod(h2o_graph, "水".into(), 2, Some(false), Some("过氧化氢光解产物".into()), None),
+                mk_prod(o2_graph, "氧气".into(), 1, Some(false), Some("过氧化氢光解产物".into()), None),
+            ]),
+            reactant_coeffs: Some(vec![2]),
+            balanced_equation: Some("2 H2O2 -> 2 H2O + O2".into()),
+            participating_node_ids: Some(vec![node.id.clone()]),
+            catalyst_ids: None,
+            precatalyst_step: None,
+            implicit_solvent_graphs: None,
+        });
+    }
+
+    // 3) 双原子卤素单质光解均裂（Cl₂/Br₂/I₂，BDE = 243 / 193 / 151 kJ/mol）
+    if heavy_atoms.len() == 2 && total_h == 0 && heavy_atoms[0].atomic_num == heavy_atoms[1].atomic_num {
+        let z = heavy_atoms[0].atomic_num;
+        let hal_spec: Option<(f64, &str, &str, &str)> = match z {
+            17 => Some((243.0, "[Cl]", "氯自由基", "Cl2 -> 2 Cl·")),
+            35 => Some((193.0, "[Br]", "溴自由基", "Br2 -> 2 Br·")),
+            53 => Some((151.0, "[I]", "碘自由基", "I2 -> 2 I·")),
+            _ => None,
+        };
+        if let Some((bde, rad_smi, rad_name, eq_str)) = hal_spec {
+            if e_photon_kj >= bde {
+                let mut rad_graph = crate::smiles::parse_smiles(rad_smi, "photo_hal_rad").ok()?;
+                if let Some(a0) = rad_graph.atoms.first_mut() {
+                    a0.radical_electrons = 1;
+                    a0.lone_pairs = 3;
+                }
+                let dg_r = ((bde - e_photon_kj).max(-120.0) * 10.0).round() / 10.0;
+                return Some(PropertyPathwayCore {
+                    title: format!("卤素单质光化学均裂（{:.0} nm）", lambda_nm),
+                    reaction_class: "photolysis".into(),
+                    severity: "info".into(),
+                    confidence_tier: "high".into(),
+                    summary: format!(
+                        "λ = {:.0} nm 光子能量 Eγ = {:.1} kJ/mol（{:.2} eV）超过卤素单键解离能（BDE ≈ {:.0} kJ/mol），发生均裂产生 2 当量{}（自由基引发步）。",
+                        lambda_nm, e_photon_kj, e_photon_ev, bde, rad_name
+                    ),
+                    delta_g_kj_mol: Some(dg_r),
+                    kinetics: Some(build_kinetic_from_barrier_core("photolysis", dg_r, 15.0, temp_k)),
+                    products: Some(vec![mk_prod(
+                        rad_graph,
+                        rad_name.into(),
+                        2,
+                        Some(false),
+                        Some("光化学均裂自由基产物".into()),
+                        None,
+                    )]),
+                    reactant_coeffs: Some(vec![1]),
+                    balanced_equation: Some(eq_str.into()),
+                    participating_node_ids: Some(vec![node.id.clone()]),
+                    catalyst_ids: None,
+                    precatalyst_step: None,
+                    implicit_solvent_graphs: None,
+                });
+            }
+        }
+    }
+
+    // 4) 二氧化氮 NO₂ 光解（1 N + 2 O，无氢/碳，BDE(O–NO) ≈ 306 kJ/mol，λ ≤ 405 nm）
+    let n_cnt = heavy_atoms.iter().filter(|a| a.atomic_num == 7).count();
+    let o_cnt = heavy_atoms.iter().filter(|a| a.atomic_num == 8).count();
+    if heavy_atoms.len() == 3 && total_h == 0 && n_cnt == 1 && o_cnt == 2 && e_photon_kj >= 295.0 {
+        let no_graph = crate::smiles::parse_smiles("[N]=O", "photo_no").ok()?;
+        let o2_graph = crate::smiles::parse_smiles("O=O", "photo_o2").ok()?;
+        let dg_r = -45.0;
+        return Some(PropertyPathwayCore {
+            title: format!("NO₂ 近紫外光解（{:.0} nm）", lambda_nm),
+            reaction_class: "photolysis".into(),
+            severity: "info".into(),
+            confidence_tier: "high".into(),
+            summary: format!(
+                "λ = {:.0} nm 光子能量 Eγ = {:.1} kJ/mol（{:.2} eV）达到 NO₂ 光解阈值（BDE ≈ 306 kJ/mol，λ ≤ 405 nm），发生光解：NO₂ + hν → NO + O(³P)，净反应 2 NO₂ → 2 NO + O₂。",
+                lambda_nm, e_photon_kj, e_photon_ev
+            ),
+            delta_g_kj_mol: Some(dg_r),
+            kinetics: Some(build_kinetic_from_barrier_core("photolysis", dg_r, 25.0, temp_k)),
+            products: Some(vec![
+                mk_prod(no_graph, "一氧化氮".into(), 2, Some(false), Some("NO₂ 光解产物".into()), None),
+                mk_prod(o2_graph, "氧气".into(), 1, Some(false), Some("NO₂ 光解产物".into()), None),
+            ]),
+            reactant_coeffs: Some(vec![2]),
+            balanced_equation: Some("2 NO2 -> 2 NO + O2".into()),
+            participating_node_ids: Some(vec![node.id.clone()]),
+            catalyst_ids: None,
+            precatalyst_step: None,
+            implicit_solvent_graphs: None,
+        });
+    }
+
+    None
+}
+
 pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReactivityReportCore {
     let nodes = &req.nodes;
     let solvent = req.solvent.as_str();
@@ -297,10 +740,22 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
         raw_lm
     };
     let is_illuminated = light_mode != "dark" && light_mode != "ir";
+    let applied_v = req.voltage_v.filter(|v| v.is_finite() && v.abs() >= 1e-3);
     let has_cat = !catalyst.trim().is_empty();
 
+    if let Some(v_app) = applied_v {
+        if let Some(elec_pw) = evaluate_electrochemical_pathway(nodes, solvent, temp_k, v_app) {
+            pathways.push(elec_pw);
+        }
+    }
+    if is_illuminated && nodes.len() == 1 {
+        if let Some(photo_pw) = evaluate_single_photolysis_pathway(nodes, temp_k, raw_wave_nm, light_mode) {
+            pathways.push(photo_pw);
+        }
+    }
+
     // --- Stage 1: negative & reversible-adduct gating ---
-    if profiles.len() >= 2 && !has_cat && temp_k <= 350.0 && !is_illuminated {
+    if profiles.len() >= 2 && !has_cat && temp_k <= 350.0 && !is_illuminated && applied_v.is_none() {
         let has_reactive = profiles.iter().any(|p| {
             p.is_strong_hydride
                 || p.is_hydride_donor
@@ -579,7 +1034,15 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
         has_x || o_cnt >= 3 || has_double_co_cn || has_triple || (has_al_or_b && (o_cnt >= 1 || n_cnt >= 1))
     });
     let has_alkali_counterion = nodes.iter().any(|n| n.graph.atoms.len() == 1 && matches!(n.graph.atoms[0].atomic_num, 3 | 11 | 19));
-    let hyd_is_na_or_al_b = strong_hyds.iter().all(|p| p.is_ionic_salt || p.formula == "H" || p.formula == "H-" || p.formula.contains("Al") || p.formula.contains('B')) || has_al_or_b;
+    let hyd_is_na_or_al_b = strong_hyds.iter().all(|p| {
+        p.is_ionic_salt
+            || p.formula == "H"
+            || p.formula == "H-"
+            || p.formula == "H⁻"
+            || p.formula.starts_with('H') && p.formula.len() <= 4
+            || p.formula.contains("Al")
+            || p.formula.contains('B')
+    }) || has_al_or_b;
     let nah_is_synth_base = !has_peroxy_protic && hyd_is_na_or_al_b && organic_large_count >= 1 && (has_org_reducible_or_halide || has_alkali_counterion);
     if !strong_hyds.is_empty() && !nah_is_synth_base && (!protics.is_empty() || solv_is_protic) {
         let hyd_n = find_node(&strong_hyds[0].id);
@@ -1577,6 +2040,9 @@ pub fn evaluate_mixture_reactivity_core(req: &MixtureEvalRequest) -> MixtureReac
             "uvc" => warnings.push("已开启深紫外 UVC：可驱动孤立烯烃 [2+2] 环加成与光解。".into()),
             _ => {}
         }
+        if let Some(v_app) = applied_v {
+            warnings.push(format!("已施加外加电位 {:+.2} V：电化学电子转移通路已激活（催化剂栏自动挂载 e⁻ 卡片）。", v_app));
+        }
     }
 
     let mut arrows = propose_curved_arrows_core(nodes, 3);
@@ -1643,6 +2109,7 @@ mod tests {
             pressure_bar: Some(1.0),
             light_mode: None,
             wavelength_nm: None,
+            voltage_v: None,
         });
         assert!(rep.pathways.iter().any(|p| p.reaction_class == "acyl_substitution"));
     }
@@ -1663,11 +2130,55 @@ mod tests {
             pressure_bar: Some(1.0),
             light_mode: None,
             wavelength_nm: None,
+            voltage_v: None,
         });
         assert!(
             !rep.pathways.iter().any(|p| p.reaction_class == "diels_alder_cycloaddition"),
             "Azulene + C3H3+ MUST NOT trigger Diels-Alder!"
         );
         assert_ne!(rep.recommended_solvent.solvent, "toluene");
+    }
+
+    #[test]
+    fn applied_voltage_drives_electrochemical_half_reactions_and_water_electrolysis() {
+        let fe3 = parse_smiles("[Fe+3]", "fe3").expect("fe3");
+        let rep_cat = evaluate_mixture_reactivity_core(&MixtureEvalRequest {
+            nodes: vec![ProfilerNodeInput { id: "fe3".into(), title: "Fe3+".into(), graph: fe3.clone(), medium_hint: None }],
+            solvent: "water".into(),
+            temp_k: 298.15,
+            catalyst: String::new(),
+            equiv: Some(1.0),
+            pressure_bar: Some(1.0),
+            light_mode: None,
+            wavelength_nm: None,
+            voltage_v: Some(-0.5),
+        });
+        assert!(rep_cat.pathways.iter().any(|p| p.reaction_class == "electrochemistry"));
+        let rep_off = evaluate_mixture_reactivity_core(&MixtureEvalRequest {
+            nodes: vec![ProfilerNodeInput { id: "fe3".into(), title: "Fe3+".into(), graph: fe3, medium_hint: None }],
+            solvent: "water".into(),
+            temp_k: 298.15,
+            catalyst: String::new(),
+            equiv: Some(1.0),
+            pressure_bar: Some(1.0),
+            light_mode: None,
+            wavelength_nm: None,
+            voltage_v: None,
+        });
+        assert!(!rep_off.pathways.iter().any(|p| p.reaction_class == "electrochemistry"));
+
+        let h2o = parse_smiles("O", "h2o").expect("h2o");
+        let rep_elec = evaluate_mixture_reactivity_core(&MixtureEvalRequest {
+            nodes: vec![ProfilerNodeInput { id: "h2o".into(), title: "水".into(), graph: h2o, medium_hint: None }],
+            solvent: "water".into(),
+            temp_k: 298.15,
+            catalyst: String::new(),
+            equiv: Some(1.0),
+            pressure_bar: Some(1.0),
+            light_mode: None,
+            wavelength_nm: None,
+            voltage_v: Some(2.0),
+        });
+        assert!(rep_elec.pathways.iter().any(|p| p.reaction_class == "electrolysis"));
     }
 }

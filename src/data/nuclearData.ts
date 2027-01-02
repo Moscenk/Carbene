@@ -21,6 +21,7 @@ export const SUBATOMIC_PARTICLE_META: Record<NuclearParticleKind, SubatomicParti
   proton: { kind: 'proton', symbol: 'p⁺', nameZh: '质子', nameEn: 'proton', massU: 1.007276, formalCharge: 1 },
   neutron: { kind: 'neutron', symbol: 'n', nameZh: '中子', nameEn: 'neutron', massU: 1.008665, formalCharge: 0 },
   gamma: { kind: 'gamma', symbol: 'γ', nameZh: 'γ 光子', nameEn: 'gamma photon', massU: 0, formalCharge: 0 },
+  photon: { kind: 'photon', symbol: 'γ', nameZh: '光子', nameEn: 'photon', massU: 0, formalCharge: 0 },
   neutrino: { kind: 'neutrino', symbol: 'νₑ', nameZh: '电子中微子', nameEn: 'electron neutrino', massU: 0, formalCharge: 0 },
   antineutrino: { kind: 'antineutrino', symbol: 'ν̄ₑ', nameZh: '反电子中微子', nameEn: 'electron antineutrino', massU: 0, formalCharge: 0 },
 };

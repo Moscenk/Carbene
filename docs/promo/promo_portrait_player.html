@@ -1,274 +1,748 @@
-<!doctype html>
-<html>
+<!DOCTYPE html>
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Carbene v1.6.2 — 开源本地化学工作台实机发布宣传片（120s · 纯 Rust 图引擎 × 全实机四乐章）</title>
 <style>
-  @font-face { font-family: 'Sarasa'; src: url('/fonts/SarasaGothicSC-Regular.woff2') format('woff2'); font-weight: 400; }
-  @font-face { font-family: 'Sarasa'; src: url('/fonts/SarasaGothicSC-Bold.woff2') format('woff2'); font-weight: 700; }
-  html, body { margin: 0; padding: 0; background: #0f172a; overflow: hidden; }
-  canvas { display: block; width: 1080px; height: 1920px; }
+  @font-face {
+    font-family: 'Sarasa UI SC';
+    src: url('/fonts/SarasaUiSC-Regular.woff2') format('woff2');
+    font-weight: 400;
+  }
+  @font-face {
+    font-family: 'Sarasa UI SC';
+    src: url('/fonts/SarasaUiSC-SemiBold.woff2') format('woff2');
+    font-weight: 600 900;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0F0F0E; color: #F5F5F0;
+    font-family: 'Sarasa UI SC', 'Microsoft YaHei', sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 20px; gap: 14px;
+  }
+  .stage-wrap {
+    width: min(480px, 90vw);
+    aspect-ratio: 1080 / 1920;
+    border: 1px solid #2A2A28; background: #0A0A0A;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+  }
+  canvas { width: 100%; height: 100%; display: block; }
+  .controls {
+    width: min(1280px, 96vw); display: flex; align-items: center; gap: 10px;
+    background: #181715; border: 1px solid #302E2A; padding: 10px 14px; font-size: 13px;
+  }
+  button { background: #FFFFFF; color: #181715; border: none; padding: 6px 14px; font-weight: 700; font-family: inherit; cursor: pointer; }
+  input[type=range] { flex: 1; accent-color: #C8231B; }
+  .meta { font-variant-numeric: tabular-nums; color: #B5B0A6; min-width: 112px; text-align: right; }
 </style>
 </head>
 <body>
-<canvas id="stage" width="1080" height="1920"></canvas>
+  <div class="stage-wrap"><canvas id="stage" width="1080" height="1920"></canvas></div>
+  <div class="controls">
+    <button id="playBtn">播放</button>
+    <button id="restartBtn">重播</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" />
+    <span class="meta" id="timeLabel">0.0 / 0.0 s</span>
+  </div>
+  <audio id="bgm" src="./bgm.mp3" preload="auto"></audio>
 <script>
-const W = 1080;
-const H = 1920;
-const IS_PORTRAIT = true;
-const BRAND = {"name":"Carbene","version":"v1.2.3","tagline":"把整座化学实验室，装进一个本地窗口","subtitle":"纯 Rust 图引擎 · 确定性 IUPAC · 2D/3D · 56.7 万离线库","url":"github.com/Moscenk/Carbene","webUrl":"carbene.pages.dev","platforms":"Windows · macOS · Linux · Android · Web","license":"开源免费 · 本地优先 · AGPL-3.0"};
-const SCENES = [{"kind":"intro","durationSec":2.8},{"kind":"live","clipId":"clip_01_predict","durationSec":7.5,"badge":"纯 RUST 图引擎","title":"多选反应物 · 一键自动推演","subtitle":"8 大守恒基元算子 + 2 步缩合涌现 · 自动生成产物与 ΔG / ΔG‡ 动力学评估","accent":"#C8231B"},{"kind":"live","clipId":"clip_02_2d_pi","durationSec":7,"badge":"出版级 2D + IUPAC","title":"薁精确大 Π 弧 · 桥环确定性命名","subtitle":"360°×k/N 精确内切圆弧（288° / 308.6°）· 纯 Rust Von Baeyer 桥环系统命名","accent":"#1446A0"},{"kind":"live","clipId":"clip_03_retro","durationSec":6.5,"badge":"逆合成规划","title":"多步逆合成树 · 一键铺开路线","subtitle":"支持最高 10 步递归断键分析，自动评估商业可购原料与正向合成路线","accent":"#0D9488"},{"kind":"live","clipId":"clip_04_labs","durationSec":6.5,"badge":"实验室矩阵","title":"宏观烧瓶仿真 · 交互元素周期表","subtitle":"Eyring ODE 实时温升/转化率曲线 · 118 元素多维电负性与轨道档案","accent":"#C25E00"},{"kind":"live","clipId":"clip_05_theme","durationSec":5,"badge":"双语 · 竖屏 · 主题","title":"中英双语瞬切 · 6 套包豪斯主题","subtitle":"竖屏紧凑布局原生适配 · 浅色暖白与暗夜模式实时切换","accent":"#6D28D9"},{"kind":"closing","durationSec":4.7}];
-const CLIPS_PREFIX = "/clips_portrait";
-const ctx = document.getElementById('stage').getContext('2d');
-const clipCache = new Map();
+const DATA = {"config":{"title":"Carbene v1.6.2 — 开源本地化学工作台实机发布宣传片（120s · 纯 Rust 图引擎 × 全实机四乐章）","titleEn":"Carbene v1.6.2 — Open-Source Local-First Chemistry Workbench (120s · Pure-Rust Engine × Full Live Demo)","resolution":{"width":1920,"height":1080},"viewport":{"width":1760,"height":920},"frameRect":{"x":80,"y":118,"w":1760,"h":920},"fps":30,"audio":{"file":"bgm.mp3","bpm":122,"delaySec":1.09,"loops":2,"durationSec":120,"dropTimesSec":[9.09,24.83,40.57,55.79,68,83.74,99.48,114.7]},"brand":{"name":"Carbene","version":"v1.6.2","tagline":"把整座化学实验室，装进一个本地窗口","taglineEn":"A complete chemistry lab, inside one local window","subtitle":"纯 Rust 化学内核 · 确定性 IUPAC 命名 · 2D/3D · 前线轨道与 ADCR · 宏观实验 · 四谱与 ELN · 56.7 万离线库","subtitleEn":"Pure-Rust Kernel · Deterministic IUPAC · 2D/3D · FMO & ADCR · Macro Lab · Spectra & ELN · 567K Offline DB","url":"github.com/Moscenk/Carbene","webUrl":"carbene.pages.dev","platforms":"Windows (Lite / Standard / Extended)  ·  macOS  ·  Linux  ·  Android  ·  Web Demo","platformsEn":"Windows (Lite / Standard / Extended)  ·  macOS  ·  Linux  ·  Android  ·  Web Demo"},"metrics":[{"value":"567,468","unit":"离线化合物库 · < 1 ms 检索","unitEn":"Offline Compounds · < 1 ms Search","sub":"内置 256 MB mmap SQLite + 12 张开源热力学/波谱参考表，零云端强制登录","subEn":"Embedded 256 MB mmap SQLite + 12 open thermodynamic & spectral tables, zero cloud lock-in","accent":"#1446A0","dark":false},{"value":"31 + 1","unit":"本地 ONNX 化学模型矩阵","unitEn":"Local ONNX Chemistry Models","sub":"纯 Rust ort + tokenizers 驱动 ReactionT5v2 / GNN / 物化预测，零 Python 运行时","subEn":"Pure-Rust ort + tokenizers running ReactionT5v2 / GNN / physchem models, zero Python runtime","accent":"#C8231B","dark":true},{"value":"chem-core","unit":"纯 Rust 确定性化学内核 v1.6.2","unitEn":"Pure-Rust Deterministic Kernel v1.6.2","sub":"TS/Rust < 1.0 · 正整计量守恒与通用图引擎 · EHT 前线轨道 / ADCR · 反应一键在线反馈","subEn":"TS/Rust < 1.0 · Positive-stoich conservation · EHT/FMO & ADCR · One-click bug feedback","accent":"#0D9488","dark":false},{"value":"0.10L̄ · 6 风格","valueEn":"0.10L̄ · 6 Styles","unit":"出版级 2D 排版与芳香性引擎","unitEn":"Publication-Grade 2D & Aromaticity Engine","sub":"6 种芳香性风格滑块 · 60+ IUPAC GR-2.3 超原子缩写 · 纯实线正圆弧大 π 键 · 2D/3D 严格同步","subEn":"6 aromaticity styles · 60+ IUPAC GR-2.3 superatoms · Exact circular π arcs synced in 2D & 3D","accent":"#6D28D9","dark":true}],"scenes":[{"id":"00_prologue","kind":"kinetic_intro","actLabel":"INTRO","actLabelEn":"INTRO","accentToken":"#C8231B","durationSec":2.8},{"id":"ch01_react","kind":"chapter_card","chapterNo":"01","actLabel":"CHAPTER 01","actLabelEn":"CHAPTER 01","titleZh":"多类自动反应推演与 56.7 万离线库","titleEn":"Auto Reaction Prediction & 567K Offline DB","subtitleZh":"卤代烃取代、芳香亲电溴代、烯烃亲电加成、酸催化酯化——四类反应一键推演，原子/电荷严格守恒并给出 ΔG / ΔG‡","subtitleEn":"SN2 substitution, electrophilic bromination, alkene addition & esterification — conserved products with ΔG / ΔG‡","tags":["SN2 取代","芳香亲电溴代","烯烃加成与酯化","567,468 离线库 < 1 ms"],"tagsEn":["SN2 Substitution","Arene Bromination","Addition & Ester","567,468 DB < 1 ms"],"accentToken":"#C8231B","dark":false,"durationSec":2.4},{"id":"02_auto_predict","kind":"live_clip","durationSec":7,"actLabel":"CH 01 · 自动推演","actLabelEn":"CH 01 · Auto Predict","statBadge":"Stage 1+2 自动推演","statBadgeEn":"Stage 1+2 Pipeline","titleZh":"选定反应物一键自动推演 · 热力学与产物实时生成","titleEn":"One-Click Auto Predict · Live Thermo & Products","subtitleZh":"多选反应物点击「自动推演」· 100% 原子/电荷守恒 · 遇误判可点「算错了？一键反馈问题」一键在线直报","subtitleEn":"Select reactants & predict with strict conservation · Click 'Wrong result? Report bug' to submit online","accentToken":"#C8231B"},{"id":"02c_predict_arene","kind":"live_clip","durationSec":5.9,"actLabel":"CH 01 · 芳香亲电溴代","actLabelEn":"CH 01 · SEAr Bromination","statBadge":"苯 + Br₂ ─FeBr₃→ 溴苯 + HBr","statBadgeEn":"PhH + Br₂ ─FeBr₃→ PhBr + HBr","titleZh":"芳香亲电取代：苯 + 液溴 + FeBr₃ 一键推演","titleEn":"Electrophilic Substitution: Benzene + Br₂ + FeBr₃","subtitleZh":"三反应物同锅匹配 · FeBr₃ 催化苯环溴代 · 自动配平生成溴苯 + HBr 与热力学报告","subtitleEn":"3-reactant catalytic match · FeBr₃ bromination yielding bromobenzene + HBr with ΔG report","accentToken":"#C8231B"},{"id":"02d_predict_addition","kind":"live_clip","durationSec":5.2,"actLabel":"CH 01 · 烯烃亲电加成","actLabelEn":"CH 01 · Alkene Addition","statBadge":"C₂H₄ + Br₂ → C₂H₄Br₂","statBadgeEn":"C₂H₄ + Br₂ → C₂H₄Br₂","titleZh":"烯烃亲电加成：乙烯 + 溴 → 1,2-二溴乙烷","titleEn":"Electrophilic Addition: Ethene + Br₂ → 1,2-Dibromoethane","subtitleZh":"双键 π 电子进攻 Br₂ · 100% 原子/电荷守恒 · 一键写入产物卡片并给出能垒曲线","subtitleEn":"Alkene π attack on Br₂ · Strictly conserved product card with barrier profile","accentToken":"#C8231B"},{"id":"02e_predict_ester","kind":"live_clip","durationSec":6.2,"actLabel":"CH 01 · 酯化反应","actLabelEn":"CH 01 · Esterification","statBadge":"CH₃COOH + C₂H₅OH → 乙酸乙酯","statBadgeEn":"AcOH + EtOH → EtOAc + H₂O","titleZh":"酸催化酯化：乙酸 + 乙醇 ─H₂SO₄→ 乙酸乙酯 + 水","titleEn":"Fischer Esterification: Acetic Acid + Ethanol (H₂SO₄)","subtitleZh":"363 K 温和加热条件 · 羧酸/醇/硫酸三反应物同锅推演 · 自动生成酯与水并写入全套产物","subtitleEn":"363 K thermal reaction · Acid/alcohol/H₂SO₄ pot producing ethyl acetate + water","accentToken":"#C8231B"},{"id":"01_kb_quick_add","kind":"live_clip","durationSec":6.69,"actLabel":"CH 01 · 离线物质库","actLabelEn":"CH 01 · Offline DB","statBadge":"567,468 离线库 · < 1 ms","statBadgeEn":"567,468 DB · < 1 ms","titleZh":"56.7 万离线物质库 · 多维筛选秒速上画布","titleEn":"567K Offline Compound Library · Instant Filter & Add","subtitleZh":"顶栏速搜 + 左下角物质面板：4 大领域 / 7 类角色 / 物态与 GHS 标签一键导入","subtitleEn":"Topbar quick search + Library modal: 4 domains, 7 roles, phase & GHS tags in one click","accentToken":"#1446A0"},{"id":"ch02_render","kind":"chapter_card","chapterNo":"02","actLabel":"CHAPTER 02","actLabelEn":"CHAPTER 02","titleZh":"出版级 2D 排版与 3D 构象引擎","titleEn":"Publication-Grade 2D & 3D Conformer Engine","subtitleZh":"粗细倍率 0.5×–2.0×、0.10L̄ 多键间距、6 种芳香性风格与纯 Rust L-BFGS 3D 构象","subtitleEn":"0.5×–2.0× stroke scaling, 0.10L̄ bond spacing, 6 aromaticity styles & L-BFGS 3D conformers","tags":["粗细倍率 0.5×–2.0×","Clar 开壳双自由基","60+ 超原子缩写","L-BFGS 3D 构象"],"tagsEn":["Stroke 0.5×–2.0×","Clar Diradicals","60+ Superatoms","L-BFGS 3D"],"accentToken":"#1446A0","dark":true,"durationSec":2.4},{"id":"01a_boards_cards","kind":"board_showcase","durationSec":5.2,"actLabel":"CH 02 · 物质卡片展板 1/2","actLabelEn":"CH 02 · Card Board 1/2","statBadge":"0.10L̄ · 6 种芳香性风格","statBadgeEn":"0.10L̄ · 6 Arom. Styles","titleZh":"高配位排布、纯实线大 π 键、富勒烯与 IF₇ 零警告核验","titleEn":"Coordination, Solid π Arcs, C₆₀ & IF₇ Verified Clean","subtitleZh":"SO₄²⁻ / Na₂SO₄ / H₂SO₄ / SF₆ / IF₇ / C₆₀ / 萘 1:1 Clar 迁移箭头 · 60+ IUPAC GR-2.3 超原子缩写","subtitleEn":"SO₄²⁻ / SF₆ / IF₇ / C₆₀ / Naphthalene Clar migration arrows · 60+ IUPAC GR-2.3 superatoms","image":"screenshot-2d-coordination-v100.png","imageEn":"en-board-coordination.png","accentToken":"#1446A0"},{"id":"09b_boards_clar","kind":"board_showcase","durationSec":5.2,"actLabel":"CH 02 · 物质卡片展板 2/2","actLabelEn":"CH 02 · Card Board 2/2","statBadge":"Clar 26π · P/M","statBadgeEn":"Clar 26π · P/M","titleZh":"Clar 开壳双自由基 · 六螺烯 P/M · 开放锯齿离域链","titleEn":"Open-Shell Clar Diradicals · [6]Helicene P/M · Zigzag π","subtitleZh":"齐齐巴宾烃与并七苯对称外向红点 · [6]螺烯 2.0× 粗键双键断口 · 二茂铁 η⁵ 夹心","subtitleEn":"Chichibabin & [7]acene diradicals · [6]helicene stereo crossings · Ferrocene η⁵ sandwich","image":"screenshot-clar-deloc-v100.png","imageEn":"en-board-clar.png","accentToken":"#C8231B"},{"id":"02b_stereo_pi_live","kind":"live_clip","durationSec":7.2,"actLabel":"CH 02 · 2D/3D 立体联动","actLabelEn":"CH 02 · 2D/3D Stereo","statBadge":"R/S · E/Z · P/M + 3D Π","statBadgeEn":"R/S · E/Z · P/M + 3D Π","titleZh":"全维立体化学同步标注与 3D 离域大 π 键圆环实机联动","titleEn":"Live Stereochemistry Labels & Synced 3D π Rings","subtitleZh":"实时切换立体标注与大 π 键显示 · 左侧 [6]螺烯断口与右侧 3D 芳香圆环同步更新","subtitleEn":"Toggle stereo & delocalized π display · [6]helicene crossings & 3D rings sync instantly","accentToken":"#0D9488"},{"id":"04_3d_traj_smooth","kind":"live_clip","durationSec":4,"actLabel":"CH 02 · 3D 动画","actLabelEn":"CH 02 · 3D Trajectory","statBadge":"60 帧丝滑反应路径","statBadgeEn":"60-Frame Smooth Path","titleZh":"3D 反应路径动画与 ESP 静电势表面","titleEn":"3D Reaction Trajectory & ESP Polarity Surface","subtitleZh":"「单分子 | 反应动画」一键切换 · 成键/断键动态追踪与实时静电势着色","subtitleEn":"Switch Single / Trajectory · Live bond making/breaking & electrostatic potential maps","accentToken":"#0891B2"},{"id":"ch03_mech","kind":"chapter_card","chapterNo":"03","actLabel":"CHAPTER 03","actLabelEn":"CHAPTER 03","titleZh":"微观机理、宏观实验与异构探索","titleEn":"Mechanisms, Macro Lab & Isomer Enumeration","subtitleZh":"把电子弯箭头、烧瓶动态仿真与图论构造异构枚举串成一条完整链路","subtitleEn":"Connect curved-arrow electron flow, flask ODE simulation & graph isomer enumeration","tags":["50 套图谱 + 189 机理","7 种器皿 Eyring ODE","构造异构分批枚举"],"tagsEn":["50 Atlases + 189 Mechs","7 Vessels Eyring ODE","Batch Isomers"],"accentToken":"#C25E00","dark":false,"durationSec":2.4},{"id":"06_mech_atlas","kind":"live_clip","durationSec":4.54,"actLabel":"CH 03 · 机理图谱","actLabelEn":"CH 03 · Mechanism Atlas","statBadge":"50 套图谱 + 189 机理","statBadgeEn":"50 Atlases + 189 Mechs","titleZh":"真实底物分步弯箭头与统一百科图谱","titleEn":"Real-Substrate Curved Arrows & Mechanism Atlas","subtitleZh":"确定性规则漏斗逐帧演示电子流向 · 左下角直达 50 套动态图谱与 189+ 机理库","subtitleEn":"Step-by-step electron flow on real substrates · 50 interactive atlases & 189+ mechanisms","accentToken":"#C8231B"},{"id":"05_macro_lab","kind":"live_clip","durationSec":6.7,"actLabel":"CH 03 · 宏观实验","actLabelEn":"CH 03 · Macro Lab","statBadge":"7 种玻璃仪器 · Eyring ODE","statBadgeEn":"7 Glassware · Eyring ODE","titleZh":"宏观实验过程仿真 Macro Lab","titleEn":"Macro Lab Reaction & Flask Simulation","subtitleZh":"深色光学烧瓶视窗 · 实时转化率 / 绝热温升 T(t) / 产气 V(t) 曲线与后处理 SOP","subtitleEn":"Optical flask viewport · Live conversion, adiabatic T(t), gas V(t) & workup SOP","accentToken":"#C25E00"},{"id":"07_isomer_c6h5br","kind":"live_clip","durationSec":4.5,"actLabel":"CH 03 · 异构枚举","actLabelEn":"CH 03 · Isomer Enum","statBadge":"50 / 100 / 200 分批枚举","statBadgeEn":"50 / 100 / 200 Batches","titleZh":"通用分批构造异构枚举（溴苯 C₆H₅Br）","titleEn":"Batch Constitutional Isomer Enumerator (C₆H₅Br)","subtitleZh":"工具箱一键启动图论枚举 · 首批 50 种唯一结构毫秒出图 · 支持续算与上画布","subtitleEn":"Graph-theoretic batch enumeration · First 50 unique isomers rendered in milliseconds","accentToken":"#1446A0"},{"id":"ch04_lab","kind":"chapter_card","chapterNo":"04","actLabel":"CHAPTER 04","actLabelEn":"CHAPTER 04","titleZh":"核化学、四谱闭环与全平台生态","titleEn":"Nuclear Lab, Spectra & Cross-Platform Ecosystem","subtitleZh":"从 AME2020 衰变链、元素周期表、四谱与 AI 副驾驶，到六套主题全端一致体验","subtitleEn":"From AME2020 decay chains & periodic table to spectra, ELN, AI copilot & 6 themes","tags":["核化学实验室","118 元素周期表","四谱 + ELN + AI","6 套主题全端覆盖"],"tagsEn":["Nuclear Lab","118-Element Table","Spectra + ELN + AI","6 Studio Themes"],"accentToken":"#6D28D9","dark":true,"durationSec":2.4},{"id":"08a_nuclear","kind":"live_clip","durationSec":4.5,"actLabel":"CH 04 · 核化学实验室","actLabelEn":"CH 04 · Nuclear Lab","statBadge":"AME2020 · Bateman 方程","statBadgeEn":"AME2020 · Bateman ODE","titleZh":"核化学实验室 · 完整衰变链与核素图","titleEn":"Nuclear Chemistry Lab · Decay Chains & Segrè Chart","subtitleZh":"工具箱一键启动 · 解析 Bateman 衰变链 · Segrè 核素图与结合能曲线","subtitleEn":"Analytic Bateman decay chains · Interactive Segrè chart & binding energy curve","accentToken":"#DB2777"},{"id":"08a2_nuclear_canvas_live","kind":"live_clip","durationSec":7,"actLabel":"CH 04 · 核衰变画布联动","actLabelEn":"CH 04 · Decay on Canvas","statBadge":"¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ","statBadgeEn":"¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ","titleZh":"核衰变链一键上画布与无伪氢亚原子粒子 3D 球实机演示","titleEn":"One-Click Decay Chain & Subatomic 3D Particle Spheres","subtitleZh":"一键写入 ¹⁹²Ir 全步衰变链 · 真实 γ 光子产物卡片 · 独立 3D 亚原子粒子球实时交互","subtitleEn":"Insert ¹⁹²Ir chain with real γ photon cards & interactive 3D subatomic particle spheres","accentToken":"#DB2777"},{"id":"08b_periodic","kind":"live_clip","durationSec":4.5,"actLabel":"CH 04 · 元素周期表","actLabelEn":"CH 04 · Periodic Table","statBadge":"118 元素 · 8 种周期律热图","statBadgeEn":"118 Elements · 8 Heatmaps","titleZh":"大学级交互元素周期表 · 多维周期律热图","titleEn":"Interactive 118-Element Periodic Table & Heatmaps","subtitleZh":"工具箱联动切换 · 4 种电负性标度热图着色 · 选中 Cr(24) 查看完整轨道排布与热力学档案","subtitleEn":"4 electronegativity scales · Click Cr(24) for electron shells & thermodynamic profile","accentToken":"#DB2777"},{"id":"09_spectra_eln_ai","kind":"live_clip","durationSec":4.42,"actLabel":"CH 04 · 波谱与演算","actLabelEn":"CH 04 · Spectra & ELN","statBadge":"四谱 + ELN + AI + 体检","statBadgeEn":"4 Spectra + ELN + AI","titleZh":"四谱联动 · ELN 投料核算 · AI 副驾驶与画布体检","titleEn":"4-Spectra Suite · ELN Stoich · AI Copilot & Health","subtitleZh":"¹H NMR / IR 四谱总览 · 绿评与限量配比 · 量化任务 / ChemMarkdown AI / 0 异常体检","subtitleEn":"¹H NMR / IR overview · Green metrics & limiting ratios · AI Copilot & canvas audit","accentToken":"#6D28D9"},{"id":"09b_manual_live","kind":"live_clip","durationSec":6.4,"actLabel":"CH 04 · 图文说明文档","actLabelEn":"CH 04 · Visual Manual","statBadge":"6 标签页 · 双 SVG 图解","statBadgeEn":"6 Tabs · SVG Diagrams","titleZh":"内置 6 标签页浅色图文说明文档实机浏览","titleEn":"Built-In 6-Tab Illustrated Manual Tour","subtitleZh":"逐页切换查看图面显示与渲染规则、专业实验室与核化学及快捷键速查","subtitleEn":"Browse rendering rules, specialized labs, nuclear chem & keyboard shortcuts","accentToken":"#1446A0"},{"id":"10_layout_dark","kind":"live_clip","durationSec":5,"actLabel":"CH 04 · 布局与主题","actLabelEn":"CH 04 · Layout & Theme","statBadge":"6 套主题 · 零空隙 · 一键反馈","statBadgeEn":"6 Themes · Adaptive · Feedback","titleZh":"单栏 / 多栏自适应零空隙 · 暗夜主题瞬切","titleEn":"Adaptive Zero-Gap Docks & Instant Dark Theme","subtitleZh":"统一 135° 光向 · 手动拉宽实时铺满 · 六套主题与反应「算错了？一键反馈问题」在线直达","subtitleEn":"Unified 135° lighting · Drag-to-fill docks · 6 palettes & one-click bug reporting","accentToken":"#F59E0B","darkAfterSec":3},{"id":"11_closing","kind":"closing_card","durationSec":7.45,"actLabel":"OUTRO","actLabelEn":"OUTRO","subtitleZh":"开源 · 本地优先 · 零 Python 运行时 · AGPL-3.0","subtitleEn":"Open Source · Local-First · Zero Python Runtime · AGPL-3.0","accentToken":"#C8231B"}]},"manifests":{"02_auto_predict":{"clipId":"02_auto_predict","durationSec":7,"fps":30,"rawCount":142,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0004.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0008.jpg","f_0009.jpg","f_0010.jpg","f_0010.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0019.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0021.jpg","f_0021.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0022.jpg","f_0022.jpg","f_0022.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0025.jpg","f_0026.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0033.jpg","f_0033.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0038.jpg","f_0039.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0048.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0086.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0092.jpg","f_0093.jpg","f_0094.jpg","f_0094.jpg","f_0095.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0097.jpg","f_0098.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0100.jpg","f_0101.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0104.jpg","f_0104.jpg","f_0105.jpg","f_0106.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg","f_0108.jpg","f_0109.jpg","f_0110.jpg","f_0110.jpg","f_0111.jpg","f_0111.jpg","f_0112.jpg","f_0113.jpg","f_0113.jpg","f_0114.jpg","f_0115.jpg","f_0115.jpg","f_0116.jpg","f_0116.jpg","f_0117.jpg","f_0117.jpg","f_0118.jpg","f_0118.jpg","f_0119.jpg","f_0120.jpg","f_0120.jpg","f_0121.jpg","f_0121.jpg","f_0122.jpg","f_0122.jpg","f_0123.jpg","f_0124.jpg","f_0125.jpg","f_0125.jpg","f_0126.jpg","f_0127.jpg","f_0128.jpg","f_0129.jpg","f_0129.jpg","f_0130.jpg","f_0131.jpg","f_0132.jpg","f_0133.jpg","f_0133.jpg","f_0134.jpg","f_0135.jpg","f_0136.jpg","f_0137.jpg","f_0137.jpg","f_0138.jpg","f_0139.jpg","f_0140.jpg"]},"02c_predict_arene":{"clipId":"02c_predict_arene","durationSec":5.9,"fps":30,"rawCount":112,"frameFiles":["f_0000.jpg","f_0000.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0006.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0010.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0016.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0018.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0024.jpg","f_0025.jpg","f_0026.jpg","f_0026.jpg","f_0027.jpg","f_0027.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0033.jpg","f_0033.jpg","f_0034.jpg","f_0035.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0037.jpg","f_0037.jpg","f_0037.jpg","f_0037.jpg","f_0038.jpg","f_0038.jpg","f_0039.jpg","f_0040.jpg","f_0041.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0043.jpg","f_0044.jpg","f_0045.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0056.jpg","f_0057.jpg","f_0057.jpg","f_0058.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0080.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0084.jpg","f_0085.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0088.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0092.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0096.jpg","f_0096.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg","f_0099.jpg","f_0100.jpg","f_0100.jpg","f_0101.jpg","f_0102.jpg","f_0102.jpg","f_0103.jpg","f_0104.jpg","f_0105.jpg","f_0105.jpg","f_0106.jpg","f_0107.jpg","f_0107.jpg","f_0108.jpg","f_0109.jpg","f_0110.jpg","f_0110.jpg"]},"02d_predict_addition":{"clipId":"02d_predict_addition","durationSec":5.2,"fps":30,"rawCount":112,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0006.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0019.jpg","f_0019.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0025.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0031.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0034.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0037.jpg","f_0037.jpg","f_0038.jpg","f_0039.jpg","f_0040.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0050.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0053.jpg","f_0053.jpg","f_0054.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0057.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0088.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0092.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0100.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0104.jpg","f_0104.jpg","f_0105.jpg","f_0106.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg","f_0109.jpg","f_0110.jpg","f_0110.jpg"]},"02e_predict_ester":{"clipId":"02e_predict_ester","durationSec":6.2,"fps":30,"rawCount":121,"frameFiles":["f_0000.jpg","f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0016.jpg","f_0016.jpg","f_0017.jpg","f_0018.jpg","f_0018.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0022.jpg","f_0022.jpg","f_0023.jpg","f_0024.jpg","f_0024.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0027.jpg","f_0028.jpg","f_0029.jpg","f_0029.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0033.jpg","f_0033.jpg","f_0034.jpg","f_0035.jpg","f_0035.jpg","f_0035.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0037.jpg","f_0038.jpg","f_0038.jpg","f_0039.jpg","f_0039.jpg","f_0040.jpg","f_0040.jpg","f_0041.jpg","f_0041.jpg","f_0042.jpg","f_0042.jpg","f_0042.jpg","f_0042.jpg","f_0043.jpg","f_0043.jpg","f_0043.jpg","f_0043.jpg","f_0044.jpg","f_0044.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0051.jpg","f_0052.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0055.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0061.jpg","f_0062.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0087.jpg","f_0088.jpg","f_0088.jpg","f_0088.jpg","f_0089.jpg","f_0089.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0092.jpg","f_0093.jpg","f_0093.jpg","f_0094.jpg","f_0094.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0100.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0103.jpg","f_0104.jpg","f_0105.jpg","f_0106.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg","f_0109.jpg","f_0110.jpg","f_0110.jpg","f_0111.jpg","f_0112.jpg","f_0113.jpg","f_0113.jpg","f_0114.jpg","f_0115.jpg","f_0116.jpg","f_0116.jpg","f_0117.jpg","f_0117.jpg","f_0118.jpg","f_0119.jpg"]},"01_kb_quick_add":{"clipId":"01_kb_quick_add","durationSec":6.69,"fps":30,"rawCount":151,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0022.jpg","f_0022.jpg","f_0023.jpg","f_0024.jpg","f_0025.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0029.jpg","f_0029.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0033.jpg","f_0033.jpg","f_0034.jpg","f_0035.jpg","f_0035.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0039.jpg","f_0040.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0048.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0068.jpg","f_0069.jpg","f_0069.jpg","f_0069.jpg","f_0070.jpg","f_0070.jpg","f_0070.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0086.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0100.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0104.jpg","f_0105.jpg","f_0105.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg","f_0109.jpg","f_0109.jpg","f_0110.jpg","f_0111.jpg","f_0112.jpg","f_0113.jpg","f_0113.jpg","f_0114.jpg","f_0115.jpg","f_0116.jpg","f_0117.jpg","f_0117.jpg","f_0118.jpg","f_0119.jpg","f_0120.jpg","f_0121.jpg","f_0122.jpg","f_0122.jpg","f_0123.jpg","f_0124.jpg","f_0125.jpg","f_0126.jpg","f_0126.jpg","f_0127.jpg","f_0128.jpg","f_0129.jpg","f_0129.jpg","f_0130.jpg","f_0131.jpg","f_0132.jpg","f_0133.jpg","f_0134.jpg","f_0134.jpg","f_0135.jpg","f_0136.jpg","f_0137.jpg","f_0138.jpg","f_0138.jpg","f_0139.jpg","f_0140.jpg","f_0141.jpg","f_0141.jpg","f_0142.jpg","f_0143.jpg","f_0143.jpg","f_0144.jpg","f_0145.jpg","f_0146.jpg","f_0147.jpg","f_0148.jpg","f_0148.jpg","f_0149.jpg"]},"02b_stereo_pi_live":{"clipId":"02b_stereo_pi_live","durationSec":7.2,"fps":30,"rawCount":152,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0008.jpg","f_0009.jpg","f_0010.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0018.jpg","f_0018.jpg","f_0019.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0025.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0029.jpg","f_0030.jpg","f_0031.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0034.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0038.jpg","f_0039.jpg","f_0040.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0043.jpg","f_0044.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0053.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0071.jpg","f_0072.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0080.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0084.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0101.jpg","f_0101.jpg","f_0102.jpg","f_0102.jpg","f_0103.jpg","f_0103.jpg","f_0104.jpg","f_0104.jpg","f_0105.jpg","f_0106.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg","f_0108.jpg","f_0109.jpg","f_0109.jpg","f_0110.jpg","f_0111.jpg","f_0111.jpg","f_0112.jpg","f_0113.jpg","f_0113.jpg","f_0114.jpg","f_0114.jpg","f_0115.jpg","f_0116.jpg","f_0116.jpg","f_0117.jpg","f_0118.jpg","f_0118.jpg","f_0119.jpg","f_0119.jpg","f_0120.jpg","f_0121.jpg","f_0121.jpg","f_0122.jpg","f_0122.jpg","f_0123.jpg","f_0123.jpg","f_0123.jpg","f_0124.jpg","f_0124.jpg","f_0125.jpg","f_0126.jpg","f_0126.jpg","f_0127.jpg","f_0127.jpg","f_0128.jpg","f_0128.jpg","f_0129.jpg","f_0130.jpg","f_0130.jpg","f_0131.jpg","f_0131.jpg","f_0132.jpg","f_0132.jpg","f_0133.jpg","f_0134.jpg","f_0134.jpg","f_0135.jpg","f_0135.jpg","f_0136.jpg","f_0136.jpg","f_0136.jpg","f_0137.jpg","f_0137.jpg","f_0138.jpg","f_0139.jpg","f_0140.jpg","f_0141.jpg","f_0141.jpg","f_0142.jpg","f_0143.jpg","f_0144.jpg","f_0145.jpg","f_0146.jpg","f_0146.jpg","f_0147.jpg","f_0148.jpg","f_0149.jpg","f_0150.jpg","f_0150.jpg"]},"04_3d_traj_smooth":{"clipId":"04_3d_traj_smooth","durationSec":4,"fps":30,"rawCount":120,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0010.jpg","f_0011.jpg","f_0012.jpg","f_0013.jpg","f_0014.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0018.jpg","f_0019.jpg","f_0020.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0024.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0033.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0039.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0104.jpg","f_0105.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg","f_0109.jpg","f_0110.jpg","f_0111.jpg","f_0112.jpg","f_0113.jpg","f_0114.jpg","f_0115.jpg","f_0116.jpg","f_0117.jpg","f_0118.jpg","f_0119.jpg"]},"06_mech_atlas":{"clipId":"06_mech_atlas","durationSec":4.54,"fps":30,"rawCount":97,"frameFiles":["f_0000.jpg","f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0010.jpg","f_0010.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0019.jpg","f_0019.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0024.jpg","f_0024.jpg","f_0025.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0027.jpg","f_0028.jpg","f_0029.jpg","f_0029.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0033.jpg","f_0034.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0037.jpg","f_0038.jpg","f_0039.jpg","f_0039.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0050.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0062.jpg","f_0063.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0080.jpg","f_0081.jpg","f_0082.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0084.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0088.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0094.jpg","f_0094.jpg","f_0095.jpg"]},"05_macro_lab":{"clipId":"05_macro_lab","durationSec":6.7,"fps":30,"rawCount":110,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0003.jpg","f_0004.jpg","f_0004.jpg","f_0005.jpg","f_0006.jpg","f_0006.jpg","f_0006.jpg","f_0006.jpg","f_0007.jpg","f_0007.jpg","f_0007.jpg","f_0008.jpg","f_0008.jpg","f_0009.jpg","f_0010.jpg","f_0010.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0018.jpg","f_0019.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0024.jpg","f_0025.jpg","f_0025.jpg","f_0026.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0031.jpg","f_0032.jpg","f_0033.jpg","f_0033.jpg","f_0034.jpg","f_0034.jpg","f_0035.jpg","f_0035.jpg","f_0036.jpg","f_0037.jpg","f_0037.jpg","f_0038.jpg","f_0038.jpg","f_0039.jpg","f_0039.jpg","f_0040.jpg","f_0040.jpg","f_0041.jpg","f_0041.jpg","f_0042.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0044.jpg","f_0045.jpg","f_0045.jpg","f_0046.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0048.jpg","f_0049.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0055.jpg","f_0056.jpg","f_0056.jpg","f_0057.jpg","f_0057.jpg","f_0057.jpg","f_0058.jpg","f_0058.jpg","f_0059.jpg","f_0059.jpg","f_0060.jpg","f_0060.jpg","f_0061.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0063.jpg","f_0064.jpg","f_0064.jpg","f_0065.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0067.jpg","f_0068.jpg","f_0068.jpg","f_0069.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0071.jpg","f_0072.jpg","f_0072.jpg","f_0073.jpg","f_0073.jpg","f_0074.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0076.jpg","f_0077.jpg","f_0077.jpg","f_0078.jpg","f_0078.jpg","f_0079.jpg","f_0079.jpg","f_0080.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0082.jpg","f_0083.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0085.jpg","f_0086.jpg","f_0086.jpg","f_0087.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0089.jpg","f_0090.jpg","f_0090.jpg","f_0091.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0093.jpg","f_0094.jpg","f_0094.jpg","f_0095.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0097.jpg","f_0098.jpg","f_0098.jpg","f_0099.jpg","f_0099.jpg","f_0100.jpg","f_0100.jpg","f_0101.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0103.jpg","f_0104.jpg","f_0104.jpg","f_0105.jpg","f_0105.jpg","f_0106.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg","f_0108.jpg"]},"07_isomer_c6h5br":{"clipId":"07_isomer_c6h5br","durationSec":4.5,"fps":30,"rawCount":100,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0002.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0006.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0019.jpg","f_0019.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0024.jpg","f_0024.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0033.jpg","f_0034.jpg","f_0034.jpg","f_0035.jpg","f_0035.jpg","f_0036.jpg","f_0037.jpg","f_0037.jpg","f_0038.jpg","f_0039.jpg","f_0039.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0043.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0057.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg"]},"08a_nuclear":{"clipId":"08a_nuclear","durationSec":4.5,"fps":30,"rawCount":89,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0008.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0019.jpg","f_0019.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0024.jpg","f_0025.jpg","f_0025.jpg","f_0026.jpg","f_0026.jpg","f_0027.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0029.jpg","f_0029.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0034.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0038.jpg","f_0039.jpg","f_0040.jpg","f_0040.jpg","f_0041.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0043.jpg","f_0044.jpg","f_0045.jpg","f_0045.jpg","f_0046.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0053.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0057.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg"]},"08a2_nuclear_canvas_live":{"clipId":"08a2_nuclear_canvas_live","durationSec":7,"fps":30,"rawCount":152,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0015.jpg","f_0016.jpg","f_0016.jpg","f_0017.jpg","f_0018.jpg","f_0018.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0025.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0034.jpg","f_0034.jpg","f_0034.jpg","f_0035.jpg","f_0035.jpg","f_0035.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0038.jpg","f_0039.jpg","f_0039.jpg","f_0040.jpg","f_0040.jpg","f_0041.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0045.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0053.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0057.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0070.jpg","f_0070.jpg","f_0071.jpg","f_0071.jpg","f_0071.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0086.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0090.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg","f_0099.jpg","f_0100.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0103.jpg","f_0104.jpg","f_0105.jpg","f_0105.jpg","f_0106.jpg","f_0107.jpg","f_0107.jpg","f_0108.jpg","f_0109.jpg","f_0110.jpg","f_0111.jpg","f_0111.jpg","f_0112.jpg","f_0113.jpg","f_0114.jpg","f_0114.jpg","f_0115.jpg","f_0116.jpg","f_0117.jpg","f_0117.jpg","f_0118.jpg","f_0119.jpg","f_0120.jpg","f_0120.jpg","f_0121.jpg","f_0122.jpg","f_0123.jpg","f_0123.jpg","f_0124.jpg","f_0125.jpg","f_0125.jpg","f_0126.jpg","f_0126.jpg","f_0127.jpg","f_0128.jpg","f_0128.jpg","f_0129.jpg","f_0130.jpg","f_0131.jpg","f_0132.jpg","f_0132.jpg","f_0133.jpg","f_0134.jpg","f_0135.jpg","f_0136.jpg","f_0136.jpg","f_0137.jpg","f_0138.jpg","f_0139.jpg","f_0140.jpg","f_0140.jpg","f_0141.jpg","f_0142.jpg","f_0143.jpg","f_0144.jpg","f_0144.jpg","f_0145.jpg","f_0146.jpg","f_0147.jpg","f_0148.jpg","f_0148.jpg","f_0149.jpg","f_0150.jpg"]},"08b_periodic":{"clipId":"08b_periodic","durationSec":4.5,"fps":30,"rawCount":94,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0002.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0004.jpg","f_0005.jpg","f_0006.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0011.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0016.jpg","f_0017.jpg","f_0018.jpg","f_0018.jpg","f_0019.jpg","f_0019.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0025.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0027.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0033.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0038.jpg","f_0039.jpg","f_0040.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0045.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0088.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0091.jpg","f_0092.jpg"]},"09_spectra_eln_ai":{"clipId":"09_spectra_eln_ai","durationSec":4.42,"fps":30,"rawCount":104,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0002.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0005.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0019.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0022.jpg","f_0023.jpg","f_0024.jpg","f_0024.jpg","f_0025.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0031.jpg","f_0031.jpg","f_0032.jpg","f_0033.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0039.jpg","f_0039.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0048.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0055.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0087.jpg","f_0088.jpg","f_0088.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0092.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0096.jpg","f_0096.jpg","f_0097.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0101.jpg","f_0101.jpg","f_0102.jpg"]},"09b_manual_live":{"clipId":"09b_manual_live","durationSec":6.4,"fps":30,"rawCount":131,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0001.jpg","f_0002.jpg","f_0002.jpg","f_0002.jpg","f_0003.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0005.jpg","f_0005.jpg","f_0005.jpg","f_0006.jpg","f_0006.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0008.jpg","f_0009.jpg","f_0010.jpg","f_0010.jpg","f_0011.jpg","f_0012.jpg","f_0013.jpg","f_0013.jpg","f_0013.jpg","f_0014.jpg","f_0014.jpg","f_0014.jpg","f_0014.jpg","f_0015.jpg","f_0016.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0018.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0022.jpg","f_0022.jpg","f_0023.jpg","f_0024.jpg","f_0025.jpg","f_0026.jpg","f_0026.jpg","f_0027.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0033.jpg","f_0034.jpg","f_0034.jpg","f_0035.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0039.jpg","f_0039.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0042.jpg","f_0043.jpg","f_0044.jpg","f_0045.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0049.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0053.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0059.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0065.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0069.jpg","f_0069.jpg","f_0069.jpg","f_0070.jpg","f_0070.jpg","f_0070.jpg","f_0071.jpg","f_0071.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0075.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0097.jpg","f_0098.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0101.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0104.jpg","f_0104.jpg","f_0105.jpg","f_0106.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg","f_0108.jpg","f_0109.jpg","f_0109.jpg","f_0110.jpg","f_0110.jpg","f_0111.jpg","f_0112.jpg","f_0112.jpg","f_0113.jpg","f_0113.jpg","f_0114.jpg","f_0115.jpg","f_0115.jpg","f_0116.jpg","f_0117.jpg","f_0117.jpg","f_0118.jpg","f_0119.jpg","f_0119.jpg","f_0120.jpg","f_0120.jpg","f_0121.jpg","f_0121.jpg","f_0122.jpg","f_0123.jpg","f_0123.jpg","f_0124.jpg","f_0125.jpg","f_0126.jpg","f_0126.jpg","f_0127.jpg","f_0128.jpg","f_0128.jpg","f_0129.jpg"]},"10_layout_dark":{"clipId":"10_layout_dark","durationSec":5,"fps":30,"rawCount":110,"frameFiles":["f_0000.jpg","f_0001.jpg","f_0002.jpg","f_0002.jpg","f_0003.jpg","f_0004.jpg","f_0005.jpg","f_0006.jpg","f_0006.jpg","f_0007.jpg","f_0008.jpg","f_0009.jpg","f_0009.jpg","f_0010.jpg","f_0011.jpg","f_0012.jpg","f_0012.jpg","f_0013.jpg","f_0014.jpg","f_0015.jpg","f_0015.jpg","f_0016.jpg","f_0017.jpg","f_0017.jpg","f_0018.jpg","f_0018.jpg","f_0019.jpg","f_0020.jpg","f_0020.jpg","f_0021.jpg","f_0021.jpg","f_0022.jpg","f_0022.jpg","f_0022.jpg","f_0023.jpg","f_0023.jpg","f_0024.jpg","f_0024.jpg","f_0025.jpg","f_0026.jpg","f_0026.jpg","f_0026.jpg","f_0026.jpg","f_0027.jpg","f_0027.jpg","f_0027.jpg","f_0027.jpg","f_0027.jpg","f_0028.jpg","f_0028.jpg","f_0029.jpg","f_0030.jpg","f_0030.jpg","f_0031.jpg","f_0032.jpg","f_0032.jpg","f_0033.jpg","f_0034.jpg","f_0035.jpg","f_0035.jpg","f_0036.jpg","f_0037.jpg","f_0038.jpg","f_0039.jpg","f_0039.jpg","f_0040.jpg","f_0041.jpg","f_0042.jpg","f_0043.jpg","f_0043.jpg","f_0044.jpg","f_0045.jpg","f_0046.jpg","f_0047.jpg","f_0048.jpg","f_0048.jpg","f_0049.jpg","f_0050.jpg","f_0051.jpg","f_0052.jpg","f_0052.jpg","f_0053.jpg","f_0054.jpg","f_0055.jpg","f_0056.jpg","f_0056.jpg","f_0057.jpg","f_0058.jpg","f_0059.jpg","f_0060.jpg","f_0060.jpg","f_0061.jpg","f_0062.jpg","f_0063.jpg","f_0064.jpg","f_0064.jpg","f_0065.jpg","f_0066.jpg","f_0067.jpg","f_0068.jpg","f_0068.jpg","f_0069.jpg","f_0070.jpg","f_0071.jpg","f_0072.jpg","f_0072.jpg","f_0073.jpg","f_0074.jpg","f_0075.jpg","f_0076.jpg","f_0076.jpg","f_0077.jpg","f_0078.jpg","f_0079.jpg","f_0080.jpg","f_0081.jpg","f_0081.jpg","f_0082.jpg","f_0083.jpg","f_0084.jpg","f_0085.jpg","f_0085.jpg","f_0086.jpg","f_0087.jpg","f_0088.jpg","f_0089.jpg","f_0089.jpg","f_0090.jpg","f_0091.jpg","f_0092.jpg","f_0093.jpg","f_0093.jpg","f_0094.jpg","f_0095.jpg","f_0096.jpg","f_0097.jpg","f_0098.jpg","f_0098.jpg","f_0099.jpg","f_0100.jpg","f_0101.jpg","f_0101.jpg","f_0102.jpg","f_0103.jpg","f_0104.jpg","f_0105.jpg","f_0105.jpg","f_0106.jpg","f_0107.jpg","f_0108.jpg"]}},"variant":"portrait","isEn":false,"isPortrait":true,"stageW":1080,"stageH":1920,"frameRect":{"x":36,"y":318,"w":1008,"h":1176},"clipsRelPrefix":"./clips_portrait"};
+const CFG = DATA.config;
+const MANIFESTS = DATA.manifests;
+const IS_EN = DATA.isEn;
+const IS_PORTRAIT = DATA.isPortrait;
+const W = DATA.stageW;
+const H = DATA.stageH;
+const FR = DATA.frameRect;
+const CLIPS_PREFIX = DATA.clipsRelPrefix;
 
-async function loadImage(url) {
-  return new Promise((res, rej) => {
-    const img = new Image();
-    img.onload = () => res(img);
-    img.onerror = rej;
-    img.src = url;
-  });
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const playBtn = document.getElementById('playBtn');
+const restartBtn = document.getElementById('restartBtn');
+const scrub = document.getElementById('scrub');
+const timeLabel = document.getElementById('timeLabel');
+const bgm = document.getElementById('bgm');
+
+const timeline = [];
+let totalSec = 0;
+for (const s of CFG.scenes) {
+  timeline.push({ ...s, start: totalSec, end: totalSec + s.durationSec });
+  totalSec += s.durationSec;
+}
+const drops = (CFG.audio && CFG.audio.dropTimesSec) || [];
+
+function pickText(obj, zhKey, enKey, fallback = '') {
+  if (IS_EN && obj && obj[enKey]) return String(obj[enKey]);
+  if (obj && obj[zhKey]) return String(obj[zhKey]);
+  return fallback;
 }
 
-async function preloadAll() {
-  try { await document.fonts.ready; } catch {}
-  for (const s of SCENES) {
-    if (s.clipId && !clipCache.has(s.clipId)) {
-      const mf = await (await fetch(CLIPS_PREFIX + '/' + s.clipId + '/manifest.json')).json();
-      const imgs = [];
-      for (const f of mf.files) {
-        imgs.push(await loadImage(CLIPS_PREFIX + '/' + s.clipId + '/' + f));
+function fitFontSize(text, weight, maxPx, minPx, maxW, family = '"Sarasa UI SC", "Microsoft YaHei", sans-serif') {
+  let px = maxPx;
+  while (px > minPx) {
+    ctx.font = weight + ' ' + px + 'px ' + family;
+    if (ctx.measureText(text).width <= maxW) return px;
+    px -= 1;
+  }
+  ctx.font = weight + ' ' + minPx + 'px ' + family;
+  return minPx;
+}
+
+function wrapTextLines(text, maxW, maxLines = 3) {
+  const s = String(text || '').trim();
+  if (!s) return [];
+  const hasSpaces = s.split(' ').length > 3;
+  const units = hasSpaces ? s.split(/\s+/) : Array.from(s);
+  const sep = hasSpaces ? ' ' : '';
+  const lines = [];
+  let cur = '';
+  for (let i = 0; i < units.length; i++) {
+    const next = cur ? cur + sep + units[i] : units[i];
+    if (ctx.measureText(next).width > maxW && cur) {
+      lines.push(cur);
+      cur = units[i];
+      if (lines.length >= maxLines - 1) {
+        // pack remaining carefully on last line
+        const rest = units.slice(i).join(sep);
+        let tail = rest;
+        while (ctx.measureText(tail).width > maxW && tail.length > 4) {
+          tail = tail.slice(0, -2) + '…';
+        }
+        lines.push(tail);
+        return lines;
       }
-      clipCache.set(s.clipId, imgs);
-    }
-  }
-  window.__ready = true;
-}
-
-function easeOutCubic(x) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3); }
-
-function drawCard(x, y, w, h, fill, border, lineW = 3) {
-  ctx.fillStyle = fill;
-  ctx.fillRect(x, y, w, h);
-  if (border) {
-    ctx.strokeStyle = border;
-    ctx.lineWidth = lineW;
-    ctx.strokeRect(x, y, w, h);
-  }
-}
-
-function drawWrappedText(text, x, y, maxW, lineH, align = 'left') {
-  ctx.textAlign = align;
-  const words = text.includes(' ') ? text.split(' ') : Array.from(text);
-  const sep = text.includes(' ') ? ' ' : '';
-  let line = '';
-  let cy = y;
-  for (let i = 0; i < words.length; i++) {
-    const test = line ? line + sep + words[i] : words[i];
-    if (ctx.measureText(test).width > maxW && line) {
-      ctx.fillText(line, x, cy);
-      line = words[i];
-      cy += lineH;
     } else {
-      line = test;
+      cur = next;
     }
   }
-  if (line) ctx.fillText(line, x, cy);
+  if (cur) lines.push(cur);
+  return lines;
 }
 
-function renderIntro(p) {
-  ctx.fillStyle = '#F7F3EA';
-  ctx.fillRect(0, 0, W, H);
-  const e = easeOutCubic(Math.min(1, p * 2.2));
-  // Bauhaus geometric accents
-  ctx.fillStyle = '#C8231B';
-  ctx.fillRect(0, 0, IS_PORTRAIT ? W : 28, IS_PORTRAIT ? 24 : H);
-  ctx.fillStyle = '#1446A0';
-  ctx.fillRect(W - (IS_PORTRAIT ? 180 : 220) * e, IS_PORTRAIT ? 180 : 72, (IS_PORTRAIT ? 140 : 180) * e, 16);
-  ctx.fillStyle = '#EAB308';
-  ctx.fillRect(IS_PORTRAIT ? 72 : 120, H - (IS_PORTRAIT ? 280 : 140), 120 * e, 16);
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#111827';
-  ctx.font = '700 ' + (IS_PORTRAIT ? 112 : 128) + 'px Sarasa, sans-serif';
-  ctx.fillText(BRAND.name, W / 2, H * (IS_PORTRAIT ? 0.40 : 0.44) + (1 - e) * 32);
-
-  // Version pill
-  const pillW = IS_PORTRAIT ? 220 : 200;
-  const pillH = 52;
-  drawCard(W / 2 - pillW / 2, H * (IS_PORTRAIT ? 0.44 : 0.49), pillW, pillH, '#C8231B', '#111827', 3);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 28px Sarasa, monospace';
-  ctx.fillText(BRAND.version, W / 2, H * (IS_PORTRAIT ? 0.44 : 0.49) + 36);
-
-  ctx.fillStyle = '#1E293B';
-  ctx.font = '700 ' + (IS_PORTRAIT ? 44 : 42) + 'px Sarasa, sans-serif';
-  drawWrappedText(BRAND.tagline, W / 2, H * (IS_PORTRAIT ? 0.54 : 0.62), W - 140, IS_PORTRAIT ? 60 : 56, 'center');
-
-  ctx.fillStyle = '#475569';
-  ctx.font = '400 ' + (IS_PORTRAIT ? 28 : 26) + 'px Sarasa, sans-serif';
-  drawWrappedText(BRAND.subtitle, W / 2, H * (IS_PORTRAIT ? 0.64 : 0.72), W - 160, 40, 'center');
+function drawLines(lines, x, y, lineH, align = 'left') {
+  ctx.textAlign = align;
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], x, y + i * lineH);
+  }
 }
 
-function renderMetrics(s, p) {
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#C8231B';
-  ctx.fillRect(0, 0, W, 12);
+const imgCache = new Map();
+async function loadClipImage(clipId, file) {
+  if (!file) return null;
+  const key = clipId + '/' + file;
+  if (imgCache.has(key)) {
+    const im = imgCache.get(key);
+    imgCache.delete(key);
+    imgCache.set(key, im);
+    return im;
+  }
+  const im = new Image();
+  im.src = CLIPS_PREFIX + '/' + key;
+  try { await im.decode(); } catch { return null; }
+  imgCache.set(key, im);
+  if (imgCache.size > 48) {
+    const oldest = imgCache.keys().next().value;
+    imgCache.delete(oldest);
+  }
+  return im;
+}
+
+const boardImageCache = new Map();
+async function loadBoardImage(file) {
+  if (!file) return null;
+  if (boardImageCache.has(file)) return boardImageCache.get(file);
+  const im = new Image();
+  im.src = './boards/' + file;
+  try { await im.decode(); } catch { return null; }
+  boardImageCache.set(file, im);
+  return im;
+}
+
+const easeOutCubic = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+const easeOutQuint = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 5);
+
+function drawGrid(dark) {
+  ctx.strokeStyle = dark ? 'rgba(255,255,255,0.045)' : 'rgba(24,23,21,0.055)';
+  ctx.lineWidth = 1;
+  const step = IS_PORTRAIT ? 60 : 64;
+  for (let x = 0; x <= W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+}
+
+function drawCarbeneLogo(cx, cy, size, dark, progress = 1) {
+  const s = size / 100;
+  ctx.save();
+  ctx.translate(cx - size / 2, cy - size / 2);
+  ctx.scale(s, s);
+  ctx.fillStyle = dark ? '#000000' : '#FFFFFF';
+  ctx.fillRect(0, 0, 100, 100);
+  ctx.strokeStyle = dark ? '#383834' : '#181715';
+  ctx.lineWidth = 2.6;
+  ctx.strokeRect(1.3, 1.3, 97.4, 97.4);
+
+  const bondP = Math.min(1, progress / 0.65);
+  ctx.strokeStyle = dark ? '#FFFFFF' : '#000000';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
+  ctx.beginPath();
+  if (bondP > 0) {
+    ctx.moveTo(50 - 33.5 * bondP, 52.5 + 14.5 * bondP);
+    ctx.lineTo(50, 52.5);
+    ctx.lineTo(50 + 33.5 * bondP, 52.5 + 14.5 * bondP);
+  }
+  ctx.stroke();
+
+  const dotP = Math.max(0, Math.min(1, (progress - 0.5) / 0.4));
+  if (dotP > 0) {
+    const r = 7.2 * easeOutCubic(dotP);
+    ctx.fillStyle = '#FF0000';
+    ctx.beginPath(); ctx.arc(37.5, 32, r, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(62.5, 32, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawMeasuredBrandLockup(cy, logoSize, namePx, verPx, dark, alpha = 1, logoP = 1) {
+  const name = CFG.brand.name || 'Carbene';
+  const ver = CFG.brand.version || 'v1.6.2';
+  drawCarbeneLogo(W / 2, cy - logoSize * 0.96, logoSize, dark, logoP);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = '800 ' + namePx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  const nameW = ctx.measureText(name).width;
+  ctx.font = '700 ' + verPx + 'px "Sarasa UI SC", monospace';
+  const verW = ctx.measureText(ver).width;
+  const pillPadX = 18;
+  const pillW = Math.ceil(verW) + pillPadX * 2;
+  const pillH = Math.round(verPx * 1.65);
+  const gap = 22;
+  const totalW = nameW + gap + pillW;
+  const startX = W / 2 - totalW / 2;
+
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = '700 24px Sarasa, monospace';
-  ctx.fillText(s.badge || 'ARCHITECTURE', 96, 110);
-  ctx.fillStyle = '#F8FAFC';
-  ctx.font = '700 54px Sarasa, sans-serif';
-  ctx.fillText(s.title, 96, 178);
+  ctx.fillStyle = dark ? '#FFFFFF' : '#181715';
+  ctx.font = '800 ' + namePx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(name, startX, cy);
 
-  const items = s.items || [];
-  const cols = IS_PORTRAIT ? 1 : 2;
-  const cardW = IS_PORTRAIT ? W - 140 : (W - 240) / 2;
-  const cardH = IS_PORTRAIT ? 280 : 320;
-  items.forEach((it, idx) => {
-    const col = idx % cols;
-    const row = Math.floor(idx / cols);
-    const x = (IS_PORTRAIT ? 70 : 96) + col * (cardW + 48);
-    const y = (IS_PORTRAIT ? 260 : 240) + row * (cardH + 36);
-    const e = easeOutCubic(Math.min(1, p * 2.5 - idx * 0.12));
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, e);
-    drawCard(x, y + (1 - e) * 20, cardW, cardH, it.dark ? '#1E293B' : '#F7F3EA', it.accent, 4);
-    ctx.fillStyle = it.accent;
-    ctx.fillRect(x, y + (1 - e) * 20, 14, cardH);
-    ctx.fillStyle = it.dark ? '#F8FAFC' : '#0F172A';
-    ctx.font = '700 56px Sarasa, monospace';
-    ctx.fillText(it.value, x + 40, y + (1 - e) * 20 + 96);
-    ctx.fillStyle = it.accent;
-    ctx.font = '700 28px Sarasa, sans-serif';
-    ctx.fillText(it.label, x + 40, y + (1 - e) * 20 + 148);
-    ctx.fillStyle = it.dark ? '#CBD5E1' : '#334155';
-    ctx.font = '400 24px Sarasa, sans-serif';
-    drawWrappedText(it.desc, x + 40, y + (1 - e) * 20 + 198, cardW - 72, 34, 'left');
-    ctx.restore();
-  });
+  const pillX = startX + nameW + gap;
+  const pillY = cy - pillH + Math.round(namePx * 0.08);
+  ctx.fillStyle = '#C8231B';
+  ctx.fillRect(pillX, pillY, pillW, pillH);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'center';
+  ctx.font = '700 ' + verPx + 'px "Sarasa UI SC", monospace';
+  ctx.fillText(ver, pillX + pillW / 2, pillY + Math.round(pillH * 0.70));
+  ctx.restore();
 }
 
-function renderLiveClip(s, p) {
-  ctx.fillStyle = '#F7F3EA';
+function drawPrologue(localT) {
+  ctx.fillStyle = '#FAF9F6';
   ctx.fillRect(0, 0, W, H);
-  const accent = s.accent || '#C8231B';
-  ctx.fillStyle = accent;
-  ctx.fillRect(0, 0, W, 10);
+  drawGrid(false);
 
-  const imgs = clipCache.get(s.clipId) || [];
-  const img = imgs.length ? imgs[Math.min(imgs.length - 1, Math.floor(p * imgs.length))] : null;
+  const barE = easeOutQuint(Math.min(1, localT / 0.45));
+  if (IS_PORTRAIT) {
+    ctx.fillStyle = '#C8231B';
+    ctx.fillRect(0, 0, W, 18 * barE);
+    ctx.fillStyle = '#1446A0';
+    ctx.fillRect(0, H - 18 * barE, W, 18 * barE);
+  } else {
+    ctx.fillStyle = '#C8231B';
+    ctx.fillRect(0, 0, 18 * barE, H);
+    ctx.fillStyle = '#1446A0';
+    ctx.fillRect(W - 18 * barE, 0, 18 * barE, H);
+  }
+
+  const logoP = Math.min(1, Math.max(0, localT / 0.85));
+  const t1 = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.45) / 0.5)));
+  const t2 = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.9) / 0.5)));
+
+  const baseY = IS_PORTRAIT ? H * 0.48 : H / 2 + 54;
+  drawMeasuredBrandLockup(
+    baseY + (1 - t1) * 14,
+    IS_PORTRAIT ? 190 : 172,
+    IS_PORTRAIT ? 96 : 84,
+    IS_PORTRAIT ? 30 : 26,
+    false,
+    t1,
+    logoP
+  );
+
+  const tagline = pickText(CFG.brand, 'tagline', 'taglineEn', '');
+  const subtitle = pickText(CFG.brand, 'subtitle', 'subtitleEn', '');
+  ctx.save();
+  ctx.globalAlpha = t2;
+  const maxTextW = W - (IS_PORTRAIT ? 120 : 240);
+  const tagPx = fitFontSize(tagline, '600', IS_PORTRAIT ? 40 : 34, 24, maxTextW);
+  ctx.fillStyle = '#403E38';
+  ctx.textAlign = 'center';
+  ctx.font = '600 ' + tagPx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  const tagLines = wrapTextLines(tagline, maxTextW, 2);
+  drawLines(tagLines, W / 2, baseY + (IS_PORTRAIT ? 94 : 74) + (1 - t2) * 10, Math.round(tagPx * 1.38), 'center');
+
+  ctx.font = '500 ' + (IS_PORTRAIT ? 24 : 21) + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#6E695F';
+  const subLines = wrapTextLines(subtitle, maxTextW, 3);
+  drawLines(subLines, W / 2, baseY + (IS_PORTRAIT ? 94 + tagLines.length * 56 + 24 : 126) + (1 - t2) * 10, IS_PORTRAIT ? 36 : 30, 'center');
+  ctx.restore();
+}
+
+function drawClosing(scene, localT, globalT) {
+  const hitTime = drops.length >= 4 ? drops[3] : scene.start + 3.4;
+  const hitDelta = globalT - hitTime;
+  const pulse = hitDelta >= 0 && hitDelta < 0.7 ? Math.exp(-hitDelta * 6) * 0.035 : 0;
+
+  ctx.fillStyle = '#0F1115';
+  ctx.fillRect(0, 0, W, H);
+  drawGrid(true);
 
   if (IS_PORTRAIT) {
-    // Top safe header (Douyin/Xiaohongshu safe zone starts ~120px down)
-    ctx.textAlign = 'left';
-    drawCard(56, 118, 220, 40, accent, null);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 22px Sarasa, monospace';
-    ctx.fillText(s.badge || 'LIVE', 72, 146);
-
-    ctx.fillStyle = '#0F172A';
-    ctx.font = '700 44px Sarasa, sans-serif';
-    drawWrappedText(s.title, 56, 214, W - 112, 54, 'left');
-
-    // Frame area
-    const fx = 54, fy = 296, fw = W - 108, fh = 1240;
-    drawCard(fx - 4, fy - 4, fw + 8, fh + 8, '#0F172A', '#1E293B', 4);
-    if (img) {
-      const scale = Math.min(fw / img.width, fh / img.height);
-      const dw = img.width * scale, dh = img.height * scale;
-      ctx.drawImage(img, fx + (fw - dw) / 2, fy + (fh - dh) / 2, dw, dh);
-    }
-
-    // Bottom caption bar (above Douyin bottom safe zone ~260px)
-    drawCard(54, 1564, W - 108, 128, '#111827', accent, 3);
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = '400 28px Sarasa, sans-serif';
-    drawWrappedText(s.subtitle, 80, 1612, W - 160, 40, 'left');
+    ctx.fillStyle = '#C8231B';
+    ctx.fillRect(0, 0, W, 20);
+    ctx.fillStyle = '#1446A0';
+    ctx.fillRect(0, H - 20, W, 20);
   } else {
-    // 16:9 Studio Frame
-    ctx.textAlign = 'left';
-    drawCard(64, 28, 210, 34, accent, null);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 18px Sarasa, monospace';
-    ctx.fillText(s.badge || 'LIVE DEMO', 78, 51);
-
-    ctx.fillStyle = '#0F172A';
-    ctx.font = '700 32px Sarasa, sans-serif';
-    ctx.fillText(s.title, 294, 56);
-
-    const fx = 64, fy = 82, fw = W - 128, fh = 884;
-    drawCard(fx - 3, fy - 3, fw + 6, fh + 6, '#0F172A', '#1E293B', 3);
-    if (img) {
-      const scale = Math.min(fw / img.width, fh / img.height);
-      const dw = img.width * scale, dh = img.height * scale;
-      ctx.drawImage(img, fx + (fw - dw) / 2, fy + (fh - dh) / 2, dw, dh);
-    }
-
-    // Subtitle bar
-    drawCard(64, 986, W - 128, 66, '#111827', accent, 2);
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = '400 24px Sarasa, sans-serif';
-    ctx.fillText(s.subtitle, 88, 1028);
+    ctx.fillStyle = '#C8231B';
+    ctx.fillRect(0, 0, 26, H);
+    ctx.fillStyle = '#1446A0';
+    ctx.fillRect(W - 26, 0, 26, H);
   }
-}
 
-function renderClosing(p) {
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 0, W, H);
-  const e = easeOutCubic(Math.min(1, p * 2.2));
-  ctx.fillStyle = '#C8231B';
-  ctx.fillRect(0, 0, W, 16);
-  ctx.fillStyle = '#1446A0';
-  ctx.fillRect(0, H - 16, W, 16);
+  const enter = easeOutCubic(Math.min(1, localT / 0.65));
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(0.96 + 0.04 * enter + pulse, 0.96 + 0.04 * enter + pulse);
+  ctx.translate(-W / 2, -H / 2);
+
+  const lockupY = IS_PORTRAIT ? H * 0.43 : H / 2 - 12;
+  drawMeasuredBrandLockup(
+    lockupY,
+    IS_PORTRAIT ? 186 : 168,
+    IS_PORTRAIT ? 96 : 90,
+    IS_PORTRAIT ? 30 : 28,
+    true,
+    1,
+    1
+  );
+
+  const subText = pickText(scene, 'subtitleZh', 'subtitleEn', '');
+  const maxContentW = W - (IS_PORTRAIT ? 104 : 160);
+  const subPx = fitFontSize(subText, '600', IS_PORTRAIT ? 32 : 30, 20, maxContentW);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#C8C3B8';
+  ctx.font = '600 ' + subPx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(subText, W / 2, lockupY + (IS_PORTRAIT ? 74 : 62));
+
+  // === Guaranteed Anti-Overflow URL & Platforms Box ===
+  const urlText = (CFG.brand.webUrl || 'carbene.pages.dev') + '   ·   ' + (CFG.brand.url || 'github.com/Moscenk/Carbene');
+  const platText = pickText(CFG.brand, 'platforms', 'platformsEn', '');
+  const maxBoxInnerW = W - (IS_PORTRAIT ? 140 : 220);
+
+  const urlPx = fitFontSize(urlText, '700', IS_PORTRAIT ? 30 : 32, 18, maxBoxInnerW, '"Sarasa UI SC", monospace');
+  ctx.font = '700 ' + urlPx + 'px "Sarasa UI SC", monospace';
+  const urlW = ctx.measureText(urlText).width;
+
+  const platPx = fitFontSize(platText, '500', IS_PORTRAIT ? 22 : 24, 15, maxBoxInnerW);
+  ctx.font = '500 ' + platPx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  const platW = ctx.measureText(platText).width;
+
+  const padX = 48;
+  const boxW = Math.min(W - 72, Math.max(Math.ceil(Math.max(urlW, platW)) + padX * 2, IS_PORTRAIT ? 840 : 960));
+  const boxH = IS_PORTRAIT ? 156 : 138;
+  const boxX = W / 2 - boxW / 2;
+  const boxY = lockupY + (IS_PORTRAIT ? 124 : 102);
+
+  ctx.fillStyle = '#171B24';
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeStyle = '#C8231B';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#F8FAFC';
-  ctx.font = '700 ' + (IS_PORTRAIT ? 96 : 112) + 'px Sarasa, sans-serif';
-  ctx.fillText(BRAND.name + ' ' + BRAND.version, W / 2, H * (IS_PORTRAIT ? 0.38 : 0.40) + (1 - e) * 24);
+  ctx.fillStyle = '#38BDF8';
+  ctx.font = '700 ' + urlPx + 'px "Sarasa UI SC", monospace';
+  ctx.fillText(urlText, W / 2, boxY + (IS_PORTRAIT ? 64 : 56));
 
   ctx.fillStyle = '#E2E8F0';
-  ctx.font = '700 ' + (IS_PORTRAIT ? 38 : 38) + 'px Sarasa, sans-serif';
-  drawWrappedText(BRAND.tagline, W / 2, H * (IS_PORTRAIT ? 0.47 : 0.51), W - 140, 52, 'center');
+  ctx.font = '500 ' + platPx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(platText, W / 2, boxY + (IS_PORTRAIT ? 116 : 104));
 
-  const boxW = IS_PORTRAIT ? 760 : 720;
-  const boxH = IS_PORTRAIT ? 130 : 108;
-  const bx = W / 2 - boxW / 2;
-  const by = H * (IS_PORTRAIT ? 0.55 : 0.58);
-  drawCard(bx, by, boxW, boxH, '#1E293B', '#C8231B', 3);
-  ctx.fillStyle = '#38BDF8';
-  ctx.font = '700 ' + (IS_PORTRAIT ? 32 : 30) + 'px Sarasa, monospace';
-  ctx.fillText(BRAND.url + '   ·   ' + BRAND.webUrl, W / 2, by + (IS_PORTRAIT ? 56 : 46));
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = '400 ' + (IS_PORTRAIT ? 24 : 22) + 'px Sarasa, sans-serif';
-  ctx.fillText(BRAND.platforms, W / 2, by + (IS_PORTRAIT ? 102 : 84));
-
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = '400 22px Sarasa, monospace';
-  ctx.fillText(BRAND.license, W / 2, H * (IS_PORTRAIT ? 0.72 : 0.80));
+  ctx.restore();
 }
 
-window.__renderAt = async (t) => {
-  let acc = 0;
-  let cur = SCENES[SCENES.length - 1];
-  let localP = 1;
-  for (const s of SCENES) {
-    if (t >= acc && t < acc + s.durationSec) {
-      cur = s;
-      localP = (t - acc) / Math.max(0.001, s.durationSec);
-      break;
-    }
-    acc += s.durationSec;
-  }
-  if (cur.kind === 'intro') renderIntro(localP);
-  else if (cur.kind === 'metrics') renderMetrics(cur, localP);
-  else if (cur.kind === 'closing') renderClosing(localP);
-  else renderLiveClip(cur, localP);
-};
+function drawChapterCard(scene, localT, globalT) {
+  const dark = Boolean(scene.dark);
+  const accent = scene.accentToken || '#C8231B';
+  ctx.fillStyle = dark ? '#0F1115' : '#FAF9F6';
+  ctx.fillRect(0, 0, W, H);
+  drawGrid(dark);
 
-preloadAll();
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, W * Math.min(1, globalT / totalSec), 6);
+
+  const barE = easeOutQuint(Math.min(1, localT / 0.38));
+  ctx.fillStyle = accent;
+  if (IS_PORTRAIT) ctx.fillRect(0, 0, W, 16 * barE);
+  else ctx.fillRect(0, 0, 22 * barE, H);
+
+  const exitAlpha = Math.min(1, Math.max(0, (scene.durationSec - localT) / 0.28));
+  const e1 = easeOutQuint(Math.min(1, localT / 0.42));
+  const e2 = easeOutCubic(Math.min(1, Math.max(0, (localT - 0.18) / 0.42)));
+
+  const leftX = IS_PORTRAIT ? 72 : 150;
+  const maxW = W - (IS_PORTRAIT ? 144 : 300);
+  const baseY = IS_PORTRAIT ? H * 0.36 : H / 2 - 14;
+
+  ctx.save();
+  ctx.globalAlpha = e1 * exitAlpha;
+
+  // Ghost chapter number
+  ctx.fillStyle = dark ? 'rgba(255,255,255,0.055)' : 'rgba(24,23,21,0.055)';
+  ctx.font = '900 ' + (IS_PORTRAIT ? 280 : 340) + 'px "Sarasa UI SC", monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(scene.chapterNo || '01', W - (IS_PORTRAIT ? 56 : 110), IS_PORTRAIT ? baseY - 40 : H / 2 + 125);
+
+  const act = pickText(scene, 'actLabel', 'actLabelEn', 'CHAPTER');
+  const title = pickText(scene, 'titleZh', 'titleEn', '');
+  const sub = pickText(scene, 'subtitleZh', 'subtitleEn', '');
+  const tags = (IS_EN && Array.isArray(scene.tagsEn) && scene.tagsEn.length) ? scene.tagsEn : (scene.tags || []);
+
+  ctx.textAlign = 'left';
+  const eyebrow = act + '  ·  CARBENE ' + (CFG.brand.version || 'v1.6.2');
+  ctx.fillStyle = accent;
+  ctx.font = '700 ' + (IS_PORTRAIT ? 24 : 22) + 'px "Sarasa UI SC", monospace';
+  ctx.fillText(eyebrow, leftX, baseY - (IS_PORTRAIT ? 72 : 94) + (1 - e1) * 18);
+
+  const titlePx = fitFontSize(title, '800', IS_PORTRAIT ? 58 : 64, 34, maxW);
+  ctx.fillStyle = dark ? '#FFFFFF' : '#181715';
+  ctx.font = '800 ' + titlePx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  const titleLines = wrapTextLines(title, maxW, IS_PORTRAIT ? 3 : 2);
+  drawLines(titleLines, leftX, baseY + (1 - e1) * 24, Math.round(titlePx * 1.24), 'left');
+
+  const ruleY = baseY + titleLines.length * Math.round(titlePx * 1.24) - Math.round(titlePx * 0.45);
+  ctx.fillStyle = accent;
+  ctx.fillRect(leftX, ruleY, 180 * e2, 5);
+
+  ctx.globalAlpha = e2 * exitAlpha;
+  ctx.fillStyle = dark ? '#C8C3B8' : '#57534B';
+  const subPx = IS_PORTRAIT ? 28 : fitFontSize(sub, '500', 27, 20, maxW);
+  ctx.font = '500 ' + subPx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  const subLines = wrapTextLines(sub, maxW, 3);
+  const subY = ruleY + 52;
+  drawLines(subLines, leftX, subY + (1 - e2) * 14, Math.round(subPx * 1.44), 'left');
+
+  // Measured wrapping tag pills (never overflow!)
+  if (tags.length > 0) {
+    let tx = leftX;
+    let ty = subY + subLines.length * Math.round(subPx * 1.44) + 46;
+    ctx.font = '600 ' + (IS_PORTRAIT ? 22 : 18) + 'px "Sarasa UI SC", monospace';
+    const pillH = IS_PORTRAIT ? 46 : 40;
+    for (const tag of tags) {
+      const tw = Math.ceil(ctx.measureText(tag).width) + 32;
+      if (tx + tw > leftX + maxW && tx > leftX) {
+        tx = leftX;
+        ty += pillH + 14;
+      }
+      ctx.fillStyle = dark ? '#171B24' : '#FFFFFF';
+      ctx.fillRect(tx, ty - pillH + 10, tw, pillH);
+      ctx.strokeStyle = dark ? '#2E3545' : '#D4CFC4';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(tx, ty - pillH + 10, tw, pillH);
+      ctx.fillStyle = dark ? '#E2E8F0' : '#2A2823';
+      ctx.fillText(tag, tx + 16, ty - Math.round(pillH * 0.22));
+      tx += tw + 14;
+    }
+  }
+  ctx.restore();
+}
+
+function drawSceneHeader(scene, isDark, alpha) {
+  const accent = scene.accentToken || '#C8231B';
+  const act = pickText(scene, 'actLabel', 'actLabelEn', '');
+  const badge = pickText(scene, 'statBadge', 'statBadgeEn', '');
+  const title = pickText(scene, 'titleZh', 'titleEn', '');
+  const sub = pickText(scene, 'subtitleZh', 'subtitleEn', '');
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  if (IS_PORTRAIT) {
+    // Portrait safe zone top starts at y=110; frame starts at y=318
+    let px = FR.x;
+    const py = 122;
+    if (act) {
+      ctx.font = '700 20px "Sarasa UI SC", monospace';
+      const pw = Math.ceil(ctx.measureText(act).width) + 28;
+      ctx.fillStyle = isDark ? '#171B24' : '#FFFFFF';
+      ctx.fillRect(px, py, pw, 38);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, py, pw, 38);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isDark ? '#FFFFFF' : '#181715';
+      ctx.fillText(act, px + pw / 2, py + 26);
+      px += pw + 12;
+    }
+    if (badge) {
+      ctx.font = '700 18px "Sarasa UI SC", monospace';
+      const maxBw = FR.x + FR.w - px;
+      const bw = Math.min(maxBw, Math.ceil(ctx.measureText(badge).width) + 26);
+      if (bw > 80) {
+        ctx.fillStyle = accent;
+        ctx.fillRect(px, py, bw, 38);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#FFFFFF';
+        let bTxt = badge;
+        while (ctx.measureText(bTxt).width > bw - 18 && bTxt.length > 4) bTxt = bTxt.slice(0, -2) + '…';
+        ctx.fillText(bTxt, px + bw / 2, py + 26);
+      }
+    }
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(FR.x, 182, 10, 108);
+    ctx.textAlign = 'left';
+    const titlePx = fitFontSize(title, '800', 40, 26, FR.w - 28);
+    ctx.fillStyle = isDark ? '#FFFFFF' : '#181715';
+    ctx.font = '800 ' + titlePx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    const tLines = wrapTextLines(title, FR.w - 28, 2);
+    drawLines(tLines, FR.x + 24, 224, Math.round(titlePx * 1.24), 'left');
+
+    // Bottom caption bar safely above Douyin/XHS bottom safe zone (~220px)
+    const capY = FR.y + FR.h + 26;
+    const capH = 148;
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(FR.x, capY, FR.w, capH);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(FR.x, capY, FR.w, capH);
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '500 26px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    const sLines = wrapTextLines(sub, FR.w - 56, 3);
+    const startSy = capY + Math.max(46, Math.round((capH - (sLines.length - 1) * 38) / 2) + 8);
+    drawLines(sLines, FR.x + 28, startSy, 38, 'left');
+  } else {
+    // 16:9 Studio Header strictly above FR (y = 0..112)
+    ctx.font = '700 17px "Sarasa UI SC", monospace';
+    const pw = act ? Math.ceil(ctx.measureText(act).width) + 34 : 0;
+    const pillX = FR.x + FR.w - pw;
+
+    ctx.font = '700 16px "Sarasa UI SC", monospace';
+    const sw = badge ? Math.ceil(ctx.measureText(badge).width) + 28 : 0;
+    const sx = pillX - (badge ? sw + 12 : 0);
+
+    const maxTextW = Math.max(520, (badge ? sx : pillX) - (FR.x + 48));
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(FR.x, 28, 10, 62);
+
+    ctx.textAlign = 'left';
+    const titlePx = fitFontSize(title, '700', 33, 21, maxTextW);
+    ctx.fillStyle = isDark ? '#FFFFFF' : '#181715';
+    ctx.font = '700 ' + titlePx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(title, FR.x + 26, 58);
+
+    const subPx = fitFontSize(sub, '500', 19, 14, maxTextW);
+    ctx.fillStyle = isDark ? '#A6A29A' : '#5E5A52';
+    ctx.font = '500 ' + subPx + 'px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(sub, FR.x + 26, 89);
+
+    if (act) {
+      ctx.fillStyle = isDark ? '#171B24' : '#FFFFFF';
+      ctx.fillRect(pillX, 39, pw, 38);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pillX, 39, pw, 38);
+      ctx.textAlign = 'center';
+      ctx.font = '700 17px "Sarasa UI SC", monospace';
+      ctx.fillStyle = isDark ? '#FFFFFF' : '#181715';
+      ctx.fillText(act, pillX + pw / 2, 64);
+    }
+    if (badge) {
+      ctx.fillStyle = accent;
+      ctx.fillRect(sx, 39, sw, 38);
+      ctx.textAlign = 'center';
+      ctx.font = '700 16px "Sarasa UI SC", monospace';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(badge, sx + sw / 2, 64);
+    }
+  }
+  ctx.restore();
+}
+
+async function drawBoardShowcase(scene, localT) {
+  const dark = Boolean(scene.dark);
+  ctx.fillStyle = dark ? '#0F1115' : '#F3F1EC';
+  ctx.fillRect(0, 0, W, H);
+  drawGrid(dark);
+  ctx.fillStyle = scene.accentToken || '#C8231B';
+  ctx.fillRect(0, 0, W, 6);
+
+  drawSceneHeader(scene, dark, easeOutQuint(Math.min(1, localT / 0.35)));
+
+  const boardFile = (IS_EN && scene.imageEn) ? scene.imageEn : (scene.image || '');
+  let img = await loadBoardImage(boardFile);
+  if (!img && IS_EN && scene.image) img = await loadBoardImage(scene.image);
+  if (!img) return;
+
+  const enter = easeOutQuint(Math.min(1, localT / 0.28));
+  const scale = Math.min(FR.w / img.naturalWidth, FR.h / img.naturalHeight);
+  const dw = img.naturalWidth * scale;
+  const dh = img.naturalHeight * scale;
+  const dx = FR.x + (FR.w - dw) / 2;
+  const dy = FR.y + (FR.h - dh) / 2;
+
+  ctx.save();
+  ctx.globalAlpha = enter;
+  ctx.fillStyle = dark ? '#11151D' : '#FFFFFF';
+  ctx.fillRect(dx, dy, dw, dh);
+  ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.strokeStyle = dark ? '#2D3442' : '#CFCBC0';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(dx, dy, dw, dh);
+  ctx.restore();
+}
+
+async function renderAt(tSec) {
+  const globalT = Math.max(0, Math.min(totalSec, tSec));
+  let idx = timeline.findIndex((s) => globalT >= s.start && globalT < s.end);
+  if (idx === -1) idx = timeline.length - 1;
+  const scene = timeline[idx];
+  const localT = globalT - scene.start;
+
+  if (scene.kind === 'kinetic_intro') {
+    drawPrologue(localT * (2.4 / Math.max(0.2, scene.durationSec)));
+  } else if (scene.kind === 'chapter_card') {
+    drawChapterCard(scene, localT, globalT);
+  } else if (scene.kind === 'board_showcase') {
+    await drawBoardShowcase(scene, localT);
+  } else if (scene.kind === 'closing_card') {
+    drawClosing(scene, localT, globalT);
+  } else {
+    const isDark = typeof scene.darkAfterSec === 'number' && localT >= scene.darkAfterSec;
+    ctx.fillStyle = isDark ? '#0D1016' : '#F3F1EC';
+    ctx.fillRect(0, 0, W, H);
+    drawGrid(isDark);
+
+    ctx.fillStyle = scene.accentToken || '#C8231B';
+    ctx.fillRect(0, 0, W * Math.min(1, globalT / totalSec), 5);
+
+    const enter = easeOutQuint(Math.min(1, localT / 0.28));
+    drawSceneHeader(scene, isDark, enter);
+
+    const manifest = MANIFESTS[scene.id];
+    const frameIdx = manifest
+      ? Math.min(manifest.frameFiles.length - 1, Math.max(0, Math.floor(localT * (manifest.fps || 30))))
+      : 0;
+    const img = manifest ? await loadClipImage(scene.id, manifest.frameFiles[frameIdx]) : null;
+    const slideX = (1 - enter) * 20;
+
+    ctx.save();
+    ctx.shadowColor = isDark ? 'rgba(0,0,0,0.62)' : 'rgba(24,23,21,0.16)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = isDark ? '#11151D' : '#FFFFFF';
+    ctx.fillRect(FR.x + slideX, FR.y, FR.w, FR.h);
+    ctx.restore();
+
+    if (img) {
+      // Aspect-preserving contain fit (zero distortion, zero clipping!)
+      const scale = Math.min(FR.w / img.naturalWidth, FR.h / img.naturalHeight);
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      const dx = FR.x + slideX + (FR.w - dw) / 2;
+      const dy = FR.y + (FR.h - dh) / 2;
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+    ctx.strokeStyle = isDark ? '#2D3442' : '#CFCBC0';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(FR.x + slideX, FR.y, FR.w, FR.h);
+  }
+
+  for (const dt of drops.slice(0, 3)) {
+    const d = globalT - dt;
+    if (d >= 0 && d < 0.22) {
+      ctx.fillStyle = 'rgba(255,255,255,' + ((1 - d / 0.22) * 0.24).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  if (totalSec - globalT < 1.2) {
+    const a = 1 - Math.max(0, (totalSec - globalT) / 1.2);
+    ctx.fillStyle = 'rgba(15,15,14,' + a.toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  scrub.value = String(Math.round((globalT / totalSec) * 1000));
+  timeLabel.textContent = globalT.toFixed(1) + ' / ' + totalSec.toFixed(1) + ' s';
+}
+
+window.__promoRenderAt = renderAt;
+window.__promoReady = false;
+document.fonts.ready.then(async () => {
+  await renderAt(0);
+  window.__promoReady = true;
+});
+
+let playing = false;
+let curTime = 0;
+let lastTs = performance.now();
+const audioDelay = (CFG.audio && Number(CFG.audio.delaySec)) || 0;
+const audioLoops = Math.max(1, (CFG.audio && Number(CFG.audio.loops)) || 1);
+if (bgm && audioLoops > 1) bgm.loop = true;
+const syncBgm = (t, allowPlay) => {
+  if (!bgm) return;
+  if (t < audioDelay) {
+    bgm.pause();
+    if (bgm.currentTime > 0.05) bgm.currentTime = 0;
+    return;
+  }
+  const rawTarget = Math.max(0, t - audioDelay);
+  const dur = bgm.duration && isFinite(bgm.duration) && bgm.duration > 1 ? bgm.duration : 58.91;
+  const target = audioLoops > 1 ? (rawTarget % dur) : rawTarget;
+  if (allowPlay && bgm.paused) {
+    bgm.currentTime = target;
+    bgm.play().catch(() => {});
+  } else if (!allowPlay && Math.abs(bgm.currentTime - target) > 0.25) {
+    bgm.currentTime = target;
+  }
+};
+const loop = async (now) => {
+  const dt = Math.min(0.05, (now - lastTs) / 1000);
+  lastTs = now;
+  if (playing) {
+    curTime += dt;
+    syncBgm(curTime, true);
+    if (curTime >= totalSec) { curTime = 0; syncBgm(0, false); }
+    await renderAt(curTime);
+  }
+  requestAnimationFrame(loop);
+};
+requestAnimationFrame(loop);
+
+playBtn.onclick = () => {
+  playing = !playing;
+  playBtn.textContent = playing ? (IS_EN ? 'Pause' : '暂停') : (IS_EN ? 'Play' : '播放');
+  if (bgm) {
+    if (playing) syncBgm(curTime, true);
+    else bgm.pause();
+  }
+};
+restartBtn.onclick = () => {
+  curTime = 0; playing = true; playBtn.textContent = IS_EN ? 'Pause' : '暂停';
+  syncBgm(0, false);
+  void renderAt(0);
+};
+scrub.oninput = () => {
+  curTime = (Number(scrub.value) / 1000) * totalSec;
+  syncBgm(curTime, playing);
+  void renderAt(curTime);
+};
 </script>
 </body>
 </html>

@@ -63,6 +63,7 @@ import { getChemRuntime } from '../kernel/runtime/chemRuntime';
 import { clampReactionHalfLifeThresholdSec, DEFAULT_REACTION_HALF_LIFE_THRESHOLD_SEC, decideReactionAutoMaterialization, eyringHalfLifeSecondsFromBarrier } from '../kernel/reactionTimePolicy';
 import type { EnergyStationaryPoint } from '../data/mechanismKnowledgeBase';
 import { resolveMediumState } from '../kernel/mediumState';
+import { buildEnergyCatalystNodes } from './energyCatalystHelper';
 import {
   ALL_SLOT_IDS,
   ALL_WIDGET_IDS,
@@ -112,6 +113,7 @@ import {
 import {
   applyAutoLayoutToNodes,
   computeReactionCanvasLayout,
+  getAutoLayoutMetrics,
   scoreProductMainness,
   setAutoLayoutSpacingScale,
   splitSharedReactantsInDocument,
@@ -147,7 +149,6 @@ import {
 } from '../kernel/physicalStateEngine';
 import {
   isEffectiveNuclearEdge,
-  isPureNuclideOrParticleGraph,
 } from '../kernel/nuclearChemEngine';
 import {
   DEFAULT_CUSTOM_ATOM_DISPLAY,
@@ -2595,61 +2596,33 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const idSet = new Set(nodeIds);
     const catalystNodeIdSet = new Set<string>();
     for (const e of doc.edges) {
-      for (const c of e.catalysts ?? []) {
-        catalystNodeIdSet.add(c.node_id);
-      }
-      for (const s of e.solvents ?? []) {
-        catalystNodeIdSet.add(s.node_id);
-      }
+      for (const c of e.catalysts ?? []) catalystNodeIdSet.add(c.node_id);
+      for (const s of e.solvents ?? []) catalystNodeIdSet.add(s.node_id);
     }
     const isMarkedNode = (n: (typeof doc.nodes)[number]) =>
-      // 核素 / 亚原子粒子卡片不是「待清除标记」的异常卡：它们保持核反应红，不提供转蓝入口
-      !isPureNuclideOrParticleGraph(n.graph) &&
-      Boolean(
-        (n.node_role && n.node_role !== 'normal') ||
-          catalystNodeIdSet.has(n.id) ||
-          n.kind === 'intermediate' ||
-          n.kind === 'transition_state'
-      );
+      Boolean((n.node_role && n.node_role !== 'normal') || catalystNodeIdSet.has(n.id) || n.kind === 'intermediate' || n.kind === 'transition_state');
     const targets = doc.nodes.filter((n) => idSet.has(n.id) && isMarkedNode(n));
     if (targets.length === 0) return;
     const nextUndo = [...undoStack.slice(-(get().undoLimit - 1)), doc];
     const cleanTitleOf = (t: string) => t.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim();
     const nextNodes = doc.nodes.map((n) =>
       idSet.has(n.id) && isMarkedNode(n)
-        ? {
-            ...n,
-            title: cleanTitleOf(n.title),
-            node_role: 'normal' as const,
-            kind: undefined,
-            intermediate_of_edge_id: undefined,
-            solvent_conflict_meta: undefined,
-          }
+        ? { ...n, title: cleanTitleOf(n.title), node_role: 'normal' as const, kind: undefined, intermediate_of_edge_id: undefined, solvent_conflict_meta: undefined }
         : n
     );
     const nextEdges = doc.edges.map((e) => {
-      const hasCat = Boolean(e.catalysts && e.catalysts.length > 0);
-      const hasSolv = Boolean(e.solvents && e.solvents.length > 0);
+      const hasCat = Boolean(e.catalysts?.length), hasSolv = Boolean(e.solvents?.length);
       if (!hasCat && !hasSolv) return e;
       const filteredCat = hasCat ? e.catalysts!.filter((c) => !idSet.has(c.node_id)) : e.catalysts;
       const filteredSolv = hasSolv ? e.solvents!.filter((s) => !idSet.has(s.node_id)) : e.solvents;
       const catChanged = hasCat && filteredCat!.length !== e.catalysts!.length;
       const solvChanged = hasSolv && filteredSolv!.length !== e.solvents!.length;
       if (!catChanged && !solvChanged) return e;
-      return {
-        ...e,
-        ...(catChanged ? { catalysts: filteredCat } : {}),
-        ...(solvChanged ? { solvents: filteredSolv } : {}),
-      };
+      return { ...e, ...(catChanged ? { catalysts: filteredCat } : {}), ...(solvChanged ? { solvents: filteredSolv } : {}) };
     });
     set({
-      doc: { ...doc, nodes: nextNodes, edges: nextEdges },
-      undoStack: nextUndo,
-      redoStack: [],
-      statusMessage:
-        targets.length === 1
-          ? `已清除「${cleanTitleOf(targets[0].title)}」的特殊标记，转为常规反应物卡片`
-          : `已批量清除 ${targets.length} 张卡片的特殊标记，转为常规反应物卡片`,
+      doc: { ...doc, nodes: nextNodes, edges: nextEdges }, undoStack: nextUndo, redoStack: [],
+      statusMessage: targets.length === 1 ? `已清除「${cleanTitleOf(targets[0].title)}」的特殊标记，转为常规反应物卡片` : `已批量清除 ${targets.length} 张卡片的特殊标记，转为常规反应物卡片`,
     });
   },
 
@@ -3030,11 +3003,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   autoLayoutCanvas: () => {
     const { doc, expandedIntermediateShifts } = get();
+    const lm = getAutoLayoutMetrics();
     const expandedEdgeHeights: Record<string, number> = {};
     const resetExpanded: Record<string, { shifts: Array<{ nodeId: string; dx: number; dy: number }>; intCount?: number }> = {};
     for (const [edgeId, info] of Object.entries(expandedIntermediateShifts)) {
       const cnt = info.intCount ?? 1;
-      expandedEdgeHeights[edgeId] = cnt >= 2 ? 234 : 106;
+      expandedEdgeHeights[edgeId] = cnt >= 2 ? lm.intDualHalfH : lm.intSingleHalfH;
       resetExpanded[edgeId] = { shifts: [], intCount: cnt };
     }
     const splitDoc = splitSharedReactantsInDocument(doc);
@@ -4113,6 +4087,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           });
         }
       }
+      // 通电反应在催化剂栏自动挂载电子卡片 (e⁻)，光反应在催化剂栏自动挂载光子卡片 (hν)
+      if ((ce.arrow_kind ?? 'forward') !== 'nuclear') {
+        const edgeMetaText = `${ce.reagents_text ?? ''} ${ce.step_label ?? ''} ${res.title ?? ''} ${res.reactionClass ?? ''}`;
+        const existingCatNodes = catalystEntries.map((entry) => createdNodeById.get(entry.node_id) ?? doc.nodes.find((dn) => dn.id === entry.node_id));
+        for (const pNode of buildEnergyCatalystNodes(mergedCond, edgeMetaText, existingCatNodes, stamp)) {
+          createdNodes.push(pNode); createdNodeById.set(pNode.id, pNode);
+          catalystEntries.push({ node_id: pNode.id, coeff: 1, equiv: 0.1, mass_g: null, moles_mmol: 0, is_limiting: false });
+        }
+      }
       if (catalystEntries.length > 0) {
         ce.catalysts = catalystEntries;
       }
@@ -4734,9 +4717,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           return mv ? { ...n, x: n.x - mv.dx, y: n.y - mv.dy } : n;
         });
       } else {
+        const lm = getAutoLayoutMetrics();
         const remainingHeights: Record<string, number> = {};
         for (const [eid, info] of Object.entries(nextExpanded)) {
-          remainingHeights[eid] = (info.intCount ?? 1) >= 2 ? 234 : 106;
+          remainingHeights[eid] = (info.intCount ?? 1) >= 2 ? lm.intDualHalfH : lm.intSingleHalfH;
         }
         const layout = computeReactionCanvasLayout(doc, { expandedEdgeHeights: remainingHeights });
         nextNodes = doc.nodes.map((n) => {
@@ -4763,9 +4747,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       .filter((n): n is CanvasNode => Boolean(n));
     if (rNodes.length === 0 || pNodes.length === 0) return;
 
-    const CARD_W = 280;
-    const CARD_H = 244;
-    const MIN_EXPANDED_GAP = 500;
+    const lm = getAutoLayoutMetrics();
+    const CARD_W = lm.cardW;
+    const CARD_H = lm.cardH;
+    const MIN_EXPANDED_GAP = lm.expandedIntColGap;
     const rxMax = Math.max(...rNodes.map((n) => n.x + CARD_W));
     const pxMin = Math.min(...pNodes.map((n) => n.x));
     const ryMid = rNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / rNodes.length;
@@ -4774,8 +4759,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const gap = pxMin - rxMax;
     const dx = Math.max(0, Math.round(MIN_EXPANDED_GAP - gap));
 
-    // 中间体列半高（单卡 212px → 106；双卡纵向堆叠 212*2+44=468px → 234）
-    const intHalfH = intCount >= 2 ? 234 : 106;
+    // 中间体列半高（基于 U=25 网格：单卡 200px → 100；双卡 200+150+200=550px → 275）
+    const intHalfH = intCount >= 2 ? lm.intDualHalfH : lm.intSingleHalfH;
     const intTopY = arrowMidY - intHalfH;
 
     const shifts: Array<{ nodeId: string; dx: number; dy: number }> = [];
@@ -4815,7 +4800,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (downstreamSet.has(c.node_id) || reactantSet.has(c.node_id)) continue;
       const cn = nodeMap.get(c.node_id);
       if (!cn) continue;
-      const desiredBottom = intTopY - 88;
+      const desiredBottom = intTopY - lm.sideChannelGap;
       const currentBottom = cn.y + CARD_H;
       const catDy = Math.round(desiredBottom - currentBottom);
       if (catDx !== 0 || catDy !== 0) {
@@ -4826,7 +4811,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (downstreamSet.has(s.node_id) || reactantSet.has(s.node_id)) continue;
       const sn = nodeMap.get(s.node_id);
       if (!sn) continue;
-      const solvDy = Math.round(intTopY + intCount * 212 + (intCount - 1) * 44 + 88 - sn.y);
+      const bottomClearY = intCount >= 2 ? arrowMidY + intHalfH + lm.sideChannelGap : arrowMidY + lm.intSingleBottomH + lm.sideChannelGap;
+      const solvDy = Math.round(bottomClearY - sn.y);
       if (catDx !== 0 || solvDy > 0) shifts.push({ nodeId: s.node_id, dx: catDx, dy: Math.max(0, solvDy) });
     }
 
@@ -5500,6 +5486,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ? `光照 ${sandboxConditions.wavelengthNm} nm`
           : `光照 ${sandboxConditions.lightMode.toUpperCase()}`
         : null;
+    const voltLabel =
+      typeof sandboxConditions.voltageV === 'number' && Math.abs(sandboxConditions.voltageV) >= 1e-3
+        ? `通电 ${sandboxConditions.voltageV > 0 ? '+' : ''}${sandboxConditions.voltageV} V`
+        : null;
     const condParts = [
       solventMap[sandboxConditions.solvent] ?? sandboxConditions.solvent,
       `${tempC}°C`,
@@ -5507,6 +5497,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ? [`${sandboxConditions.pressureBar} bar`]
         : []),
       ...(lightLabel ? [lightLabel] : []),
+      ...(voltLabel ? [voltLabel] : []),
       ...(sandboxConditions.catalyst?.trim() ? [`催化: ${sandboxConditions.catalyst.trim()}`] : []),
     ];
     const autoConditionsText = condParts.join(' · ');
@@ -5590,6 +5581,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ? `光照 ${sandboxConditions.wavelengthNm} nm`
           : `光照 ${sandboxConditions.lightMode.toUpperCase()}`
         : null;
+    const voltLabel =
+      typeof sandboxConditions.voltageV === 'number' && Math.abs(sandboxConditions.voltageV) >= 1e-3
+        ? `通电 ${sandboxConditions.voltageV > 0 ? '+' : ''}${sandboxConditions.voltageV} V`
+        : null;
     const condParts = [
       solventMap[sandboxConditions.solvent] ?? sandboxConditions.solvent,
       `${tempC}°C`,
@@ -5597,6 +5592,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ? [`${sandboxConditions.pressureBar} bar`]
         : []),
       ...(lightLabel ? [lightLabel] : []),
+      ...(voltLabel ? [voltLabel] : []),
       ...(sandboxConditions.catalyst?.trim() ? [`催化: ${sandboxConditions.catalyst.trim()}`] : []),
     ];
     const autoConditionsText = condParts.join(' · ');
@@ -9718,9 +9714,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const };
       });
 
+      const energyCatNodes = buildEnergyCatalystNodes(get().sandboxConditions, `${reagentsText} ${opts?.stepLabel ?? ''}`, catalystNodes, stamp);
+      const allPredCatalystNodes = [...catalystNodes, ...energyCatNodes];
+
       const nextDoc: CanvasDocument = {
         ...doc,
-        nodes: syncedMatNodes,
+        nodes: energyCatNodes.length > 0 ? [...syncedMatNodes, ...energyCatNodes] : syncedMatNodes,
         edges:
           activeReactantNodes.length > 0
             ? [
@@ -9743,8 +9742,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                     coeff: finalPCoeffs[pIdx] ?? pe.coeff,
                   })),
                   catalysts:
-                    catalystNodes.length > 0
-                      ? catalystNodes.map((cn) => ({
+                    allPredCatalystNodes.length > 0
+                      ? allPredCatalystNodes.map((cn) => ({
                           node_id: cn.id,
                           coeff: 1,
                           equiv: 0.1,

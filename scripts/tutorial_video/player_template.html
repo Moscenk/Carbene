@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carbene 1.0.0 完整教程 · 45 分钟在线播放</title>
+<style>
+:root{--paper:#F7F5F0;--card:#FFFDF9;--ink:#1B1A18;--muted:#6E6A61;--line:#D8D3C8;--red:#C8231B;--cobalt:#1446A0}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;background:var(--paper);color:var(--ink);background-image:radial-gradient(rgba(27,26,24,.13) 1px,transparent 1.3px);background-size:28px 28px}
+.wrap{max-width:1400px;margin:0 auto;padding:26px 22px 60px}
+header{display:flex;align-items:center;gap:14px;padding-bottom:14px;border-bottom:2px solid var(--ink);margin-bottom:22px}
+.mark{width:42px;height:42px;background:var(--ink);border-radius:6px;position:relative;flex:0 0 42px}
+.mark:before,.mark:after{content:"";position:absolute;top:8px;width:9px;height:9px;background:var(--red);border-radius:50%}.mark:before{left:8px}.mark:after{right:8px}
+.mark i{position:absolute;left:8px;right:8px;bottom:8px;border-top:4px solid #fff;transform:rotate(-12deg);border-radius:2px}
+.brand{font-family:Bahnschrift,"Segoe UI",sans-serif;font-weight:700;letter-spacing:.12em;font-size:25px}
+.ver{font-family:Consolas,monospace;font-size:14px;border:1.5px solid var(--ink);border-radius:999px;padding:2px 10px}
+.sp{flex:1}
+.tag{background:var(--red);color:#fff;font-weight:800;padding:6px 12px;border-radius:5px;font-size:14px}
+a{color:var(--cobalt);text-decoration:none}a:hover{text-decoration:underline}
+.grid{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(300px,.82fr);gap:24px;align-items:start}
+.videobox{background:#171614;border-radius:14px;overflow:hidden;border:1.5px solid var(--ink);box-shadow:0 22px 46px rgba(30,25,18,.2)}
+video{width:100%;display:block;aspect-ratio:16/9;background:#000}
+.vmeta{padding:14px 18px;color:#F7F3EA;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #34312C}
+.vmeta b{font-size:19px}.vmeta span{font-size:14px;color:#BEB9AF}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--red);color:#fff;border:none;border-radius:8px;padding:9px 14px;font-weight:800;font-size:15px;cursor:pointer;text-decoration:none}
+.btn.ghost{background:#fff;color:var(--ink);border:1.5px solid var(--ink)}
+.btn.blue{background:var(--cobalt);color:#fff}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.panel{background:var(--card);border:1.5px solid var(--ink);border-radius:14px;overflow:hidden}
+.panel h2{font-size:17px;padding:13px 16px;border-bottom:1.5px solid var(--ink);display:flex;gap:9px;align-items:center}
+.panel h2:before{content:"";width:9px;height:9px;background:var(--red)}
+.chap{display:flex;gap:12px;padding:11px 15px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .15s}
+.chap:hover{background:#F4F0E8}.chap.on{background:#FBE9E7}
+.chap .t{font-family:Consolas,monospace;font-weight:700;font-size:13.5px;color:var(--red);flex:0 0 46px;padding-top:2px;text-align:right}
+.chap .ct{font-weight:800;font-size:15.5px;line-height:1.35}
+.chap .cs{font-size:12.5px;color:var(--muted);margin-top:4px;line-height:1.55;display:none}
+.chap.open .cs{display:block}
+.chap .no{font-family:Bahnschrift,sans-serif;font-weight:700;font-size:14px;color:var(--muted);flex:0 0 28px;padding-top:3px}
+.note{font-size:13.5px;color:var(--muted);line-height:1.65;margin-top:16px}
+.note b{color:var(--ink)}
+p.lead{font-size:15px;line-height:1.75;color:#393630;margin-bottom:16px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 18px}
+.chips span{border:1.5px solid var(--ink);border-radius:999px;padding:4px 11px;background:#fff;font-size:13px;font-weight:700}
+@media (max-width:980px){.grid{grid-template-columns:1fr}.wrap{padding:16px 12px 40px}.chap .cs{display:block}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark"><i></i></div><span class="brand">CARBENE</span><span class="ver">v1.0.0</span>
+    <span class="sp"></span><span class="tag">45 MIN · 9 CHAPTERS</span>
+  </header>
+  <div class="grid">
+    <main>
+      <div class="videobox">
+        <video id="v" controls preload="metadata" poster="Carbene-v1.0.0-tutorial-cover-16x9.png">
+          <source src="Carbene-v1.0.0-tutorial-1080p.mp4" type="video/mp4">
+          你的浏览器不支持 HTML5 视频，请直接打开 Carbene-v1.0.0-tutorial-1080p.mp4。
+        </video>
+        <div class="vmeta"><b>Carbene 1.0.0 完整教程</b><span>1920×1080 · 24 fps · 45:00 · 中文字幕已烧录</span></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="play">▶ 从上次进度继续</button>
+        <button class="btn ghost" id="restart">⟲ 从头播放</button>
+        <a class="btn blue" href="https://carbene.pages.dev/" target="_blank" rel="noopener">打开 Web 在线体验 ↗</a>
+        <a class="btn ghost" href="https://github.com/Moscenk/Carbene" target="_blank" rel="noopener">GitHub 仓库 ↗</a>
+      </div>
+      <p class="lead" style="margin-top:22px">Carbene 1.0.0 是一款开源、本地优先的现代化学工作台：把 2D 出版级结构式绘制、3D 实时构象与离域大 π 键可视化、R/S · E/Z · P/M 全维立体标注、可追溯的反应推演与多相态溶剂安全门控、56.7 万条离线化合物库，以及完整衰变链与亚原子粒子 3D 的核化学实验室，放进同一个本地窗口。</p>
+      <div class="chips"><span>2D / 3D</span><span>Clar 六隅体</span><span>开壳双自由基</span><span>一键芳香化 Π</span><span>R/S · E/Z · P/M</span><span>反应与溶剂安全</span><span>核化学实验室</span><span>AGPL-3.0</span></div>
+      <div class="panel" style="margin-top:18px">
+        <h2>本期速览</h2>
+        <div style="padding:16px 18px;font-size:14.5px;line-height:1.8;color:#393630">
+          从界面布局与无限画布开始，依次走完：极速输入（名称 / CAS / SMILES / 结构简式直译 / 文件拖入）→ 2D 出版级绘图（无 Halo 精确断口、统一线宽、孤对电子）→ 芳香性与大 π 键（Clar 规则、开壳双自由基预言、C₆₀ 零误报、一键芳香化）→ 全维立体化学 → 3D 查看器与 3D 建模 → 反应推演与多相态溶剂安全 → 核化学实验室 → 出版导出与工作流。<br><br>
+          <b>离线播放：</b>本页与 MP4、封面放在同一目录即可本地打开；视频文件较大时建议用支持硬解的播放器（PotPlayer / VLC / 浏览器）观看。字幕同时提供外挂 SRT。
+        </div>
+      </div>
+      <p class="note"><b>安全提示：</b>自动推演与溶剂推荐是辅助工具，硬门控不能替代 MSDS、风险评估与所在机构实验规范。片中 56.7 万离线库指桌面端本地 SQLite；Web 端为在线检索与按需缓存。</p>
+    </main>
+    <aside>
+      <div class="panel"><h2>章节 · 点击跳转</h2><div id="chaps"></div></div>
+      <div class="panel" style="margin-top:16px"><h2>本期配套</h2><div style="padding:14px 16px;font-size:13.5px;line-height:1.9;color:#393630">
+        · 视频成片：<a href="Carbene-v1.0.0-tutorial-1080p.mp4">1080p MP4（45:00）</a><br>
+        · 外挂字幕：<a href="Carbene-v1.0.0-tutorial-1080p.srt">SRT 字幕</a><br>
+        · 封面：<a href="Carbene-v1.0.0-tutorial-cover-16x9.png">16:9</a> / <a href="Carbene-v1.0.0-tutorial-cover-4x3.png">4:3</a><br>
+        · 发布文案：<a href="发布文案.md">标题 / 简介 / 标签 / 置顶评论</a>
+      </div></div>
+    </aside>
+  </div>
+</div>
+<script>
+const CHAPTERS = __CHAPTERS__;
+const v = document.getElementById('v');
+const chaps = document.getElementById('chaps');
+const fmt = s => { s = Math.max(0, Math.floor(s)); return String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); };
+chaps.innerHTML = CHAPTERS.map((c,i) => '<div class="chap" data-i="'+i+'"><span class="no">'+(c.no===0?'PRO':String(c.no).padStart(2,'0'))+'</span><div><div class="ct">'+c.title+'</div><div class="cs">'+c.shots.map(s=>'<div><span style="font-family:Consolas,monospace;color:#C8231B">'+fmt(s.t)+'</span> '+s.title+'</div>').join('')+'</div></div><span class="t">'+fmt(c.start)+'</span></div>').join('');
+chaps.addEventListener('click', e => { const el = e.target.closest('.chap'); if(!el) return; const c = CHAPTERS[+el.dataset.i]; v.currentTime = c.start + 0.02; v.play().catch(()=>{}); });
+v.addEventListener('timeupdate', () => { const t = v.currentTime; document.querySelectorAll('.chap').forEach((el,i)=>{ const c = CHAPTERS[i]; const on = t >= c.start && t < c.end; el.classList.toggle('on', on); el.classList.toggle('open', on); if(on && !el._seen){ el._seen = true; el.scrollIntoView({block:'nearest', behavior:'smooth'}); } }); });
+function save(){ try{ localStorage.setItem('carbene_tutorial_t', String(v.currentTime)); }catch(e){} }
+v.addEventListener('pause', save); window.addEventListener('beforeunload', save);
+document.getElementById('play').onclick = () => { let t = 0; try{ t = parseFloat(localStorage.getItem('carbene_tutorial_t')||'0')||0; }catch(e){} if(t > 1 && t < v.duration - 5) v.currentTime = t; v.play().catch(()=>{}); };
+document.getElementById('restart').onclick = () => { v.currentTime = 0; v.play().catch(()=>{}); };
+v.addEventListener('loadedmetadata', () => { let t = 0; try{ t = parseFloat(localStorage.getItem('carbene_tutorial_t')||'0')||0; }catch(e){} if(t > 1 && t < v.duration - 5) document.getElementById('play').textContent = '▶ 从上次进度继续（' + fmt(t) + '）'; });
+</script>
+</body>
+</html>

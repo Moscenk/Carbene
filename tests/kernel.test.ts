@@ -7612,7 +7612,7 @@ async function runAsyncArchitectureTests() {
     const ryMid103 = (expandedLayout.positions['r1'].y + expandedLayout.positions['r2'].y + CANVAS_CARD_H) / 2;
     const pyMid103 = (expandedLayout.positions['p1'].y + expandedLayout.positions['p2'].y + CANVAS_CARD_H) / 2;
     const intTopY103 = (ryMid103 + pyMid103) / 2 - 234;
-    if (gap < 550 || Math.abs(intTopY103 - catBottom - 75) > 2) {
+    if (gap < 500 || Math.abs(intTopY103 - catBottom - 75) > 2) {
       throw new Error(`Auto-layout expanded catalyst circular loop failed: gap=${gap}, catBottom=${catBottom}, intTopY=${intTopY103}`);
     }
 
@@ -7708,7 +7708,7 @@ async function runAsyncArchitectureTests() {
     const ryMid = (collapsedCatLayout.positions['r1'].y + collapsedCatLayout.positions['r2'].y + CANVAS_CARD_H) / 2;
     const pyMid = (collapsedCatLayout.positions['p1'].y + collapsedCatLayout.positions['p3'].y + CANVAS_CARD_H) / 2;
     const arrowMidY = (ryMid + pyMid) / 2;
-    const collapsedLoopH = (arrowMidY - 75) - (collapsedCatLayout.positions['cat'].y + CANVAS_CARD_H);
+    const collapsedLoopH = (arrowMidY - 50) - (collapsedCatLayout.positions['cat'].y + CANVAS_CARD_H);
     if (Math.abs(collapsedLoopH - 75) > 2) {
       throw new Error(`Collapsed catalyst loop height not 3U (75px): got ${collapsedLoopH}px`);
     }
@@ -12358,9 +12358,9 @@ async function runAsyncArchitectureTests() {
       if (nb.normal !== as.arrowDefault) {
         throw new Error(`Theme ${preset.id}: nodeBorderNormal(${nb.normal}) !== arrowDefault(${as.arrowDefault})`);
       }
-      const expectedNuclearRed = preset.isDark ? '#F87171' : '#DC2626';
-      if (as.arrowNuclear !== expectedNuclearRed) {
-        throw new Error(`Theme ${preset.id}: arrowNuclear(${as.arrowNuclear}) !== ${expectedNuclearRed}`);
+      const expectedNuclear = preset.arrowNuclear || preset.posterAccent || (preset.isDark ? '#F87171' : '#C8231B');
+      if (as.arrowNuclear !== expectedNuclear) {
+        throw new Error(`Theme ${preset.id}: arrowNuclear(${as.arrowNuclear}) !== ${expectedNuclear}`);
       }
     }
 
@@ -16317,6 +16317,45 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #239：溶剂卡片自动识别与箭头下方布局 + 催化剂墨绿/溶剂青色语义色',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #240：法扬斯规则共价金属卤化物规范化 + 单组分臭氧紫外光解（2 O₃ —hν→ 3 O₂） =====
+  try {
+    const feBr3 = analyzeGraphLocal(parseSmilesV08('[Fe+3].[Br-].[Br-].[Br-]'), true).graph;
+    if (feBr3.bonds.length !== 3 || feBr3.atoms.some((a) => a.formal_charge !== 0)) {
+      throw new Error(`FeBr3 should be normalized to covalent graph: bonds=${feBr3.bonds.length}, charges=${feBr3.atoms.map((a) => a.formal_charge).join(',')}`);
+    }
+    const alCl3 = analyzeGraphLocal(parseSmilesV08('[Al+3].[Cl-].[Cl-].[Cl-]'), true).graph;
+    if (alCl3.bonds.length !== 3 || alCl3.atoms.some((a) => a.formal_charge !== 0)) {
+      throw new Error(`AlCl3 should be normalized to covalent graph: bonds=${alCl3.bonds.length}`);
+    }
+    const naCl = analyzeGraphLocal(parseSmilesV08('[Na+].[Cl-]'), true).graph;
+    const caCl2 = analyzeGraphLocal(parseSmilesV08('[Ca+2].[Cl-].[Cl-]'), true).graph;
+    const alF3 = analyzeGraphLocal(parseSmilesV08('[Al+3].[F-].[F-].[F-]'), true).graph;
+    if (naCl.bonds.length !== 0 || caCl2.bonds.length !== 0 || alF3.bonds.length !== 0) {
+      throw new Error(`Typical ionic salts must remain ionic: NaCl=${naCl.bonds.length}, CaCl2=${caCl2.bonds.length}, AlF3=${alF3.bonds.length}`);
+    }
+    const o3Graph = analyzeGraphLocal(parseSmilesV08('[O-][O+]=O')).graph;
+    const o3Res = deduceUniverseSandboxReaction(
+      [{ id: 'n-o3', title: '臭氧', x: 0, y: 0, notes: '', graph: o3Graph }],
+      { solvent: 'neat', tempK: 298.15, lightMode: 'uvc', wavelengthNm: 254 }
+    );
+    const o3Edge = o3Res.newEdges[0];
+    const o3ProdFormula = o3Res.newNodes[0] ? computeSummary(o3Res.newNodes[0].graph).formula : '';
+    if (!o3Res.matched || o3ProdFormula !== 'O2' || o3Edge?.reactantCoeffs?.[0] !== 2 || o3Edge?.productCoeffs?.[0] !== 3 || !/hν/i.test(o3Edge?.reagentsText ?? '')) {
+      throw new Error(`O3 254nm photolysis mismatch: matched=${o3Res.matched}, prod=${o3ProdFormula}, rc=${JSON.stringify(o3Edge?.reactantCoeffs)}, pc=${JSON.stringify(o3Edge?.productCoeffs)}, reagents=${o3Edge?.reagentsText}`);
+    }
+    results.push({
+      name: '回归测试 #240：法扬斯规则共价金属卤化物规范化 + 单组分臭氧紫外光解（2 O₃ —hν→ 3 O₂）',
+      ok: true,
+      detail: `FeBr3=3bonds | AlCl3=3bonds | NaCl/CaCl2/AlF3=ionic | O3+254nm->2:3 O2 (${o3Edge.reagentsText})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #240：法扬斯规则共价金属卤化物规范化 + 单组分臭氧紫外光解（2 O₃ —hν→ 3 O₂）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

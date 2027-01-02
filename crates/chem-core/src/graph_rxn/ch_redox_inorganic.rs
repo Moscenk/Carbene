@@ -883,6 +883,113 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                         });
                     }
                 }
+                // M1b) Silver pseudohalide precipitation: Ag+ + SCN- -> AgSCN↓
+                let is_scn_anion = acceptor_g.atoms.len() == 3
+                    && acceptor_g.atoms.iter().any(|a| a.atomic_num == 16 && a.formal_charge == -1)
+                    && acceptor_g.atoms.iter().any(|a| a.atomic_num == 6)
+                    && acceptor_g.atoms.iter().any(|a| a.atomic_num == 7);
+                if ag_ion && is_scn_anion && seen_keys.insert("ppt_agscn".to_string()) {
+                    let agscn = mk_simple_graph(
+                        "prod_agscn",
+                        &[
+                            (1, 47, 1, 0, 0, -48.0, 0.0),
+                            (2, 16, 0, 0, 2, -16.0, 0.0),
+                            (3, 6, 0, 0, 0, 16.0, 0.0),
+                            (4, 7, 0, 0, 1, 48.0, 0.0),
+                        ],
+                        &[(1, 2, 1), (2, 3, 1), (3, 4, 3)],
+                    );
+                    let formulas = vec![compute_summary(&agscn).formula];
+                    let smi = vec![to_canonical_smiles(&agscn)];
+                    out.push(GraphRxnCandidate {
+                        kind: "ionic_metathesis".to_string(),
+                        label: "硫氰酸银难溶沉淀（Ag⁺ + SCN⁻ → AgSCN↓）".to_string(),
+                        reactant_indices: [i, j],
+                        catalyst_indices: Vec::new(),
+                        hazard_warning: None,
+                        product_graph: agscn.clone(),
+                        product_graphs: vec![agscn],
+                        product_formulas: formulas,
+                        product_smiles: smi,
+                        delta_g_kj_mol: Some(-68.0),
+                        delta_g_dagger_kj_mol: Some(18.0),
+                        kinetic: Some("instantaneous".to_string()),
+                    });
+                }
+                // M1c) Iodometric redox: I3- / I2 + S2O3^2- -> I- + S4O6^2-
+                let is_i3_or_i2 = (donor_g.atoms.len() == 3
+                    && donor_g.atoms.iter().all(|a| a.atomic_num == 53)
+                    && donor_g.atoms.iter().map(|a| a.formal_charge as i32).sum::<i32>() == -1)
+                    || (donor_g.atoms.len() == 2 && donor_g.atoms.iter().all(|a| a.atomic_num == 53));
+                let is_s2o3 = acceptor_g.atoms.len() == 5
+                    && acceptor_g.atoms.iter().filter(|a| a.atomic_num == 16).count() == 2
+                    && acceptor_g.atoms.iter().filter(|a| a.atomic_num == 8).count() == 3
+                    && acceptor_g.atoms.iter().map(|a| a.formal_charge as i32).sum::<i32>() == -2;
+                if is_i3_or_i2 && is_s2o3 && seen_keys.insert("redox_i2_s2o3".to_string()) {
+                    let i_minus = mk_simple_graph("prod_i_minus", &[(1, 53, -1, 0, 4, 0.0, 0.0)], &[]);
+                    let s4o6 = mk_simple_graph(
+                        "prod_s4o6",
+                        &[
+                            (1, 8, -1, 0, 3, -96.0, 0.0),
+                            (2, 16, 0, 0, 0, -64.0, 0.0),
+                            (3, 8, 0, 0, 2, -64.0, -32.0),
+                            (4, 8, 0, 0, 2, -64.0, 32.0),
+                            (5, 16, 0, 0, 2, -24.0, 0.0),
+                            (6, 16, 0, 0, 2, 24.0, 0.0),
+                            (7, 16, 0, 0, 0, 64.0, 0.0),
+                            (8, 8, 0, 0, 2, 64.0, -32.0),
+                            (9, 8, 0, 0, 2, 64.0, 32.0),
+                            (10, 8, -1, 0, 3, 96.0, 0.0),
+                        ],
+                        &[(1, 2, 1), (2, 3, 2), (2, 4, 2), (2, 5, 1), (5, 6, 1), (6, 7, 1), (7, 8, 2), (7, 9, 2), (7, 10, 1)],
+                    );
+                    let comps = vec![i_minus.clone(), s4o6];
+                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                    let smi: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                    out.push(GraphRxnCandidate {
+                        kind: "electron_transfer_redox".to_string(),
+                        label: "碘量法氧化还原（I₃⁻/I₂ + 2 S₂O₃²⁻ → I⁻ + S₄O₆²⁻）".to_string(),
+                        reactant_indices: [i, j],
+                        catalyst_indices: Vec::new(),
+                        hazard_warning: None,
+                        product_graph: i_minus,
+                        product_graphs: comps,
+                        product_formulas: formulas,
+                        product_smiles: smi,
+                        delta_g_kj_mol: Some(-88.0),
+                        delta_g_dagger_kj_mol: Some(26.0),
+                        kinetic: Some("instantaneous".to_string()),
+                    });
+                }
+                // M1d) Electropositive metal + N2 direct nitride synthesis: 3 Mg + N2 -> Mg3N2 (3 Mg2+ + 2 N3-)
+                let is_nitride_metal = donor_g.atoms.len() == 1
+                    && donor_g.atoms[0].formal_charge == 0
+                    && matches!(donor_g.atoms[0].atomic_num, 3 | 12 | 20);
+                let is_n2_gas = acceptor_g.atoms.len() == 2
+                    && acceptor_g.atoms.iter().all(|a| a.atomic_num == 7 && a.formal_charge == 0);
+                if is_nitride_metal && is_n2_gas && seen_keys.insert(format!("nitride_{}", donor_g.atoms[0].atomic_num)) {
+                    let mz = donor_g.atoms[0].atomic_num;
+                    let mq: i8 = if mz == 3 { 1 } else { 2 };
+                    let m_ion = mk_simple_graph("prod_m_ion", &[(1, mz, mq, 0, 0, 0.0, 0.0)], &[]);
+                    let n3_ion = mk_simple_graph("prod_n3_ion", &[(1, 7, -3, 0, 4, 0.0, 0.0)], &[]);
+                    let comps = vec![m_ion.clone(), n3_ion];
+                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                    let smi: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                    out.push(GraphRxnCandidate {
+                        kind: "electron_transfer_redox".to_string(),
+                        label: format!("活泼金属固氮合成氮化物（{} + N₂ → {}ⁿ⁺ + N³⁻）", element_by_num(mz).symbol, element_by_num(mz).symbol),
+                        reactant_indices: [i, j],
+                        catalyst_indices: Vec::new(),
+                        hazard_warning: None,
+                        product_graph: m_ion,
+                        product_graphs: comps,
+                        product_formulas: formulas,
+                        product_smiles: smi,
+                        delta_g_kj_mol: Some(-140.0),
+                        delta_g_dagger_kj_mol: Some(85.0),
+                        kinetic: Some("needs_heating_or_catalyst".to_string()),
+                    });
+                }
                 let ba_ion = donor_g.atoms.iter().any(|a| a.atomic_num == 56 && a.formal_charge >= 2);
                 let has_so4 = acceptor_g.atoms.iter().any(|a| a.atomic_num == 16)
                     && acceptor_g.atoms.iter().filter(|a| a.atomic_num == 8).count() == 4

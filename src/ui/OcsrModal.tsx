@@ -246,6 +246,7 @@ export const OcsrModal: React.FC = () => {
                       <MoleculeSvg
                         graph={result.graph}
                         renderScale={computeViewBoxRenderScale(ocsrVb, 280, 180)}
+                        forceExpandSuperatoms
                         showLonePairs={false}
                         interactive={false}
                       />

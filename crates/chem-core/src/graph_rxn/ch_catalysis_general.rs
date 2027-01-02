@@ -1242,6 +1242,94 @@ pub(crate) fn run(ctx: &PairCtx<'_>, out: &mut Vec<GraphRxnCandidate>, seen_keys
                     }
                 }
             } else {
+                // T1b) Reagent-stripped Buchwald–Hartwig / Ullmann C–N cross-coupling (Ar–Br/I or hetAr–Cl + H–NR1R2 -> Ar–NR1R2 + HX)
+                // Only runs at low priority (`reagent_stripped_cross_coupling`) so uncatalyzed spontaneous reactions always win.
+                let acc_has_ring_n = acc_arom.iter().any(|&aid| acceptor_g.atoms.iter().any(|a| a.id == aid && a.atomic_num == 7));
+                let ar_x_cn = acceptor_g
+                    .bonds
+                    .iter()
+                    .filter_map(|b| {
+                        if b.order != 1 { return None; }
+                        let a1 = acceptor_g.atoms.iter().find(|a| a.id == b.from)?;
+                        let a2 = acceptor_g.atoms.iter().find(|a| a.id == b.to)?;
+                        let (c_id, x_id, x_z) = if a1.atomic_num == 6 && acc_arom.contains(&a1.id) && matches!(a2.atomic_num, 17 | 35 | 53) {
+                            (a1.id, a2.id, a2.atomic_num)
+                        } else if a2.atomic_num == 6 && acc_arom.contains(&a2.id) && matches!(a1.atomic_num, 17 | 35 | 53) {
+                            (a2.id, a1.id, a1.atomic_num)
+                        } else {
+                            return None;
+                        };
+                        if x_z == 17 && !acc_has_ring_n && acceptor_g.atoms.len() < 7 {
+                            return None;
+                        }
+                        Some((c_id, x_id, x_z))
+                    })
+                    .max_by_key(|&(_, _, z)| z);
+                if let Some((c_ar_id, x_id, x_z)) = ar_x_cn {
+                    let donor_nh_opt = donor_g
+                        .atoms
+                        .iter()
+                        .filter(|a| {
+                            a.atomic_num == 7
+                                && a.formal_charge == 0
+                                && a.implicit_h >= 1
+                                && !donor_g.bonds.iter().any(|b| b.order >= 2 && (b.from == a.id || b.to == a.id))
+                        })
+                        .max_by_key(|a| {
+                            let is_arom_n = ctx.donor_arom.contains(&a.id);
+                            let is_amide_or_sulfon = donor_g.bonds.iter().any(|b| {
+                                if b.from != a.id && b.to != a.id { return false; }
+                                let other = if b.from == a.id { b.to } else { b.from };
+                                let Some(oa) = donor_g.atoms.iter().find(|x| x.id == other) else { return false };
+                                matches!(oa.atomic_num, 6 | 16)
+                                    && donor_g.bonds.iter().any(|ob| {
+                                        ob.order == 2 && (ob.from == other || ob.to == other) && {
+                                            let ox = if ob.from == other { ob.to } else { ob.from };
+                                            donor_g.atoms.iter().any(|x| x.id == ox && x.atomic_num == 8)
+                                        }
+                                    })
+                            });
+                            if !is_arom_n && !is_amide_or_sulfon { 3u8 } else if is_arom_n { 2u8 } else { 1u8 }
+                        });
+                    if let Some(n_at) = donor_nh_opt {
+                        let (mut prod, map0, map1) = merge_pair_with_maps(donor_g, acceptor_g);
+                        if let (Some(&n_id), Some(&c_id), Some(&mx_id)) = (map0.get(&n_at.id), map1.get(&c_ar_id), map1.get(&x_id)) {
+                            prod.bonds.retain(|b| !((b.from == c_id && b.to == mx_id) || (b.to == c_id && b.from == mx_id)));
+                            let next_bid = prod.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                            prod.bonds.push(BondEdge { id: next_bid, from: c_id, to: n_id, order: 1, stereo: BondStereo::None });
+                            if let Some(na) = prod.atoms.iter_mut().find(|a| a.id == n_id) {
+                                na.implicit_h = na.implicit_h.saturating_sub(1);
+                            }
+                            if let Some(xa) = prod.atoms.iter_mut().find(|a| a.id == mx_id) {
+                                xa.implicit_h = xa.implicit_h.saturating_add(1);
+                            }
+                            refresh_l1_overlays(&mut prod);
+                            let mut comps = split_connected_components(&prod);
+                            for c in &mut comps { refresh_l1_overlays(c); }
+                            if check_element_and_charge_conservation(&[donor_g, acceptor_g], &comps) {
+                                let mut smis: Vec<String> = comps.iter().map(to_canonical_smiles).collect();
+                                smis.sort();
+                                if seen_keys.insert(format!("bh_rs:{}", smis.join("+"))) {
+                                    let formulas: Vec<String> = comps.iter().map(|c| compute_summary(c).formula).collect();
+                                    out.push(GraphRxnCandidate {
+                                        kind: "reagent_stripped_cross_coupling".to_string(),
+                                        label: format!("Buchwald–Hartwig C–N 交叉偶联（{} + {} → C–N + H{}）", compute_summary(acceptor_g).formula, compute_summary(donor_g).formula, element_by_num(x_z).symbol),
+                                        reactant_indices: [i, j],
+                                        catalyst_indices: Vec::new(),
+                                        hazard_warning: None,
+                                        product_graph: prod,
+                                        product_graphs: comps,
+                                        product_formulas: formulas,
+                                        product_smiles: smis,
+                                        delta_g_kj_mol: Some(-58.0),
+                                        delta_g_dagger_kj_mol: Some(68.0),
+                                        kinetic: Some("room_temp_feasible".to_string()),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
                 // T2b) Reagent-stripped Suzuki–Miyaura C–C coupling (Ar-B(OR)2 / B(OH)2 + Ar'-Br/I -> Ar-Ar' + X-B(OR)2)
                 let ar_x_bond = acceptor_g
                     .bonds

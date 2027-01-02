@@ -77,7 +77,7 @@ export function resolveSemanticNodeBorders(theme: ThemePalette): {
 } {
   return {
     // 常规卡片边框与常规反应箭头必须使用同一个颜色源；旧的 nodeBorderNormal 个性化值不再单独覆盖箭头色
-    normal: theme.arrowDefault || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
+    normal: theme.arrowDefault || theme.accent || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
     // 催化剂保持墨绿色（浅色 #047857 / 暗色 #10B981）；天青蓝（浅色 #0891B2 / 暗色 #22D3EE）专用于溶剂卡片与溶剂连线以拉大色差
     catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#10B981' : '#047857'),
     solvent: theme.nodeBorderSolvent || (theme.isDark ? '#22D3EE' : '#0891B2'),
@@ -97,14 +97,15 @@ export function resolveSemanticArrowsAndStates(theme: ThemePalette): {
   semDanger: string;
   semKinetics: string;
 } {
+  const intermediateOrange = theme.nodeBorderIntermediate || (theme.isDark ? '#FB923C' : '#EA580C');
   return {
-    arrowDefault: theme.arrowDefault || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
+    arrowDefault: theme.arrowDefault || theme.accent || (theme.isDark ? '#60A5FA' : '#1D4ED8'),
     arrowActive: theme.arrowActive || (theme.isDark ? '#FBBF24' : '#F59E0B'),
-    arrowNuclear: theme.arrowNuclear || (theme.isDark ? '#F87171' : '#DC2626'),
+    arrowNuclear: theme.arrowNuclear || theme.posterAccent || (theme.isDark ? '#F87171' : '#C8231B'),
     semSuccess: theme.semSuccess || (theme.isDark ? '#34D399' : '#15803D'),
     semWarning: theme.semWarning || (theme.isDark ? '#FDE047' : '#FACC15'),
     semDanger: theme.semDanger || (theme.isDark ? '#FF6B70' : '#DC2626'),
-    semKinetics: theme.semKinetics || (theme.isDark ? '#818CF8' : '#4F46E5'),
+    semKinetics: theme.semKinetics || intermediateOrange,
   };
 }
 

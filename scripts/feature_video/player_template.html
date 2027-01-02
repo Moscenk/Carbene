@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root {
+    --bg: #F4F1EA; --surface: #FFFFFF; --ink: #18191C; --muted: #595D66;
+    --border: #CFC8BA; --accent: #C8231B; --blue: #1B4E9B;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--ink); font-family: "Sarasa UI SC", "Microsoft YaHei", sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
+  header { background: var(--surface); border-bottom: 2px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+  header h1 { font-size: 18px; }
+  header span { font-size: 13px; color: var(--muted); font-family: monospace; }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 340px; gap: 18px; padding: 18px 24px; max-width: 1680px; width: 100%; margin: 0 auto; }
+  video { width: 100%; border-radius: 8px; border: 2px solid var(--border); background: #000; display: block; }
+  aside { background: var(--surface); border: 2px solid var(--border); border-radius: 8px; padding: 14px; max-height: 76vh; overflow-y: auto; }
+  aside h2 { font-size: 14px; color: var(--muted); margin-bottom: 10px; }
+  .ch-btn { width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 9px 10px; margin-bottom: 4px; cursor: pointer; display: flex; gap: 10px; align-items: center; color: var(--ink); font-size: 14px; }
+  .ch-btn:hover { background: #EBE6DC; }
+  .ch-btn.active { background: #FCE8E6; border-color: #E09A95; color: #A11A13; font-weight: 600; }
+  .ch-ts { font-family: monospace; font-size: 12px; color: var(--blue); min-width: 44px; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } aside { max-height: none; } }
+</style>
+</head>
+<body>
+  <header>
+    <h1>__TITLE__</h1>
+    <span>v__VERSION__ · 总时长 __TOTAL_FMT__</span>
+  </header>
+  <main>
+    <div>
+      <video id="vid" controls preload="metadata" src="__VIDEO_FILE__"></video>
+    </div>
+    <aside>
+      <h2>章节目录（点击跳转）</h2>
+      <div id="list"></div>
+    </aside>
+  </main>
+  <script>
+    const chapters = __CHAPTERS_JSON__;
+    const vid = document.getElementById('vid');
+    const list = document.getElementById('list');
+    const fmt = (s) => {
+      const m = Math.floor(s / 60), r = Math.floor(s % 60);
+      return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+    };
+    chapters.forEach((ch, idx) => {
+      const b = document.createElement('button');
+      b.className = 'ch-btn';
+      b.innerHTML = '<span class="ch-ts">' + fmt(ch.startSec) + '</span><span>' + ch.no + ' ' + ch.title + '</span>';
+      b.onclick = () => { vid.currentTime = ch.startSec; vid.play(); };
+      b.dataset.idx = idx;
+      list.appendChild(b);
+    });
+    vid.addEventListener('timeupdate', () => {
+      const t = vid.currentTime;
+      let cur = 0;
+      for (let i = 0; i < chapters.length; i++) if (t >= chapters[i].startSec - 0.5) cur = i;
+      Array.from(list.children).forEach((el, i) => el.classList.toggle('active', i === cur));
+    });
+  </script>
+</body>
+</html>

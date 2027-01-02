@@ -37,6 +37,7 @@ const MiniMolPreview: React.FC<{ graph: ChemGraph; label: string }> = ({ graph, 
         <MoleculeSvg
           graph={graph}
           renderScale={computeViewBoxRenderScale(vb, 112, 64)}
+          forceExpandSuperatoms
           showLonePairs={false}
           interactive={false}
         />

@@ -5,45 +5,62 @@ import { isEffectiveNuclearEdge } from '../kernel/nuclearChemEngine';
 export const CANVAS_GRID_U = 25;
 export const CANVAS_CARD_W = 300; // 12U
 export const CANVAS_CARD_H = 250; // 10U
+export const CANVAS_INT_W = 250;  // 10U
+export const CANVAS_INT_H = 200;  // 8U
+export const CANVAS_INT_DUAL_GAP = 150; // 6U（双展开中间体之间的净高，居中容纳 8U×4U 反应卡）
+export const CANVAS_INT_SINGLE_HALF_H = 100; // 4U
+export const CANVAS_INT_DUAL_HALF_H = 275;   // 11U（8U + 6U + 8U = 22U → 半高 11U）
+export const CANVAS_INT_SINGLE_BOTTOM_H = 225; // 9U（4U 单卡 + 1U 间距 + 4U 反应卡）
+export const CANVAS_HUB_W = 200;      // 8U
+export const CANVAS_HUB_HALF_H = 50;  // 2U（居中反应枢纽卡半高）
 
 export type AutoLayoutSpacingPreset = 'compact' | 'standard' | 'relaxed';
 
-const BASE_COL_GAP = 300; // 12U（扣掉双侧 25px 汇合线后主干净宽 250px，200px 条件胶囊左右各留 25px）
-const BASE_ROW_GAP = 75;  // 3U（同列多反应物/多产物之间放 "+" 圆标）
-const BASE_LANE_GAP = 100; // 4U（独立连通分量垂直间距）
-const HUB_HALF_H = 75;    // 3U（居中反应枢纽卡对称留白半高，standard 模式下与催化剂/溶剂 3U 环间距精确对齐为 ±6U）
-
-let COL_GAP = BASE_COL_GAP;
-const CATALYST_COL_GAP = 400; // 16U（300px 催化剂/溶剂居中，两侧各留 50px）
-const GENERATED_CATALYST_COL_GAP = 750; // 30U（300px 催化剂居中，两侧各留 225px 容纳左侧 200px 活化胶囊）
-const EXPANDED_INT_COL_GAP = 550; // 22U（250px 中间体卡片 + 左右双过渡态箭头各 150px）
-let ROW_GAP = BASE_ROW_GAP;
-let LANE_GAP = BASE_LANE_GAP;
-let SIDE_CHANNEL_GAP = 75; // 3U（催化剂/溶剂距枢纽卡或展开中间体的对称垂直间距）
+// 单一基准箭头伸出段长度 S：compact = 2U (50), standard = 3U (75), relaxed = 4U (100)
+// 所有列间距、行间距、通道间距均由 S 与 U=25 精确推导，确保横向伸出段与纵向催化/溶剂通道 1:1 等长
+let BASE_STUB_S = 75;
+let COL_GAP = 250 + 2 * BASE_STUB_S;             // 10U + 2S: compact 350 / standard 400 / relaxed 450
+let EXPANDED_INT_COL_GAP = 350 + 2 * BASE_STUB_S; // 14U + 2S: compact 450 / standard 500 / relaxed 550
+const GENERATED_CATALYST_COL_GAP = 750;           // 30U（原位活化前催化剂含左侧 8U 活化胶囊）
+let ROW_GAP = BASE_STUB_S;                        // S: 50 / 75 / 100
+let LANE_GAP = BASE_STUB_S + CANVAS_GRID_U;       // S + 1U: 75 / 100 / 125
+let SIDE_CHANNEL_GAP = BASE_STUB_S;               // S: 50 / 75 / 100
 
 export function setAutoLayoutSpacingScale(preset: AutoLayoutSpacingPreset): void {
-  if (preset === 'compact') {
-    COL_GAP = 250;          // 10U
-    ROW_GAP = 50;           // 2U
-    LANE_GAP = 75;          // 3U
-    SIDE_CHANNEL_GAP = 50;  // 2U（总偏距 ±100px = ±4U）
-  } else if (preset === 'relaxed') {
-    COL_GAP = 350;          // 14U
-    ROW_GAP = 100;          // 4U
-    LANE_GAP = 125;         // 5U
-    SIDE_CHANNEL_GAP = 100; // 4U（总偏距 ±150px = ±6U）
-  } else {
-    COL_GAP = BASE_COL_GAP;   // 300 = 12U
-    ROW_GAP = BASE_ROW_GAP;   // 75  = 3U
-    LANE_GAP = BASE_LANE_GAP; // 100 = 4U
-    SIDE_CHANNEL_GAP = 75;    // 3U（总偏距 ±125px = ±5U）
-  }
+  BASE_STUB_S = preset === 'compact' ? 50 : preset === 'relaxed' ? 100 : 75;
+  COL_GAP = 250 + 2 * BASE_STUB_S;
+  EXPANDED_INT_COL_GAP = 350 + 2 * BASE_STUB_S;
+  ROW_GAP = BASE_STUB_S;
+  LANE_GAP = BASE_STUB_S + CANVAS_GRID_U;
+  SIDE_CHANNEL_GAP = BASE_STUB_S;
+}
+
+export function getAutoLayoutMetrics() {
+  return {
+    gridU: CANVAS_GRID_U,
+    stubS: BASE_STUB_S,
+    cardW: CANVAS_CARD_W,
+    cardH: CANVAS_CARD_H,
+    intW: CANVAS_INT_W,
+    intH: CANVAS_INT_H,
+    intDualGap: CANVAS_INT_DUAL_GAP,
+    intSingleHalfH: CANVAS_INT_SINGLE_HALF_H,
+    intDualHalfH: CANVAS_INT_DUAL_HALF_H,
+    intSingleBottomH: CANVAS_INT_SINGLE_BOTTOM_H,
+    hubW: CANVAS_HUB_W,
+    hubHalfH: CANVAS_HUB_HALF_H,
+    colGap: COL_GAP,
+    expandedIntColGap: EXPANDED_INT_COL_GAP,
+    rowGap: ROW_GAP,
+    laneGap: LANE_GAP,
+    sideChannelGap: SIDE_CHANNEL_GAP,
+  };
 }
 const ORIGIN_X = 50; // 2U
 const ORIGIN_Y = 50; // 2U
 
 export interface AutoLayoutOptions {
-  /** 已在画布上展开中间体的反应边 ID → 中间体列半高（px，单卡 106 / 双卡堆叠 234） */
+  /** 已在画布上展开中间体的反应边 ID → 中间体列半高（px，单卡 100 / 双卡堆叠 275） */
   expandedEdgeHeights?: Record<string, number>;
 }
 
@@ -557,11 +574,6 @@ export function computeReactionCanvasLayout(
           gapForCol = Math.max(gapForCol, EXPANDED_INT_COL_GAP);
         } else if ((edge.catalysts ?? []).some((c) => generatedCatalystSet.has(c.node_id))) {
           gapForCol = Math.max(gapForCol, GENERATED_CATALYST_COL_GAP);
-        } else if (
-          (edge.catalysts && edge.catalysts.length > 0) ||
-          (edge.solvents && edge.solvents.length > 0)
-        ) {
-          gapForCol = Math.max(gapForCol, CATALYST_COL_GAP);
         }
       }
       colX.push(colX[c - 1] + CANVAS_CARD_W + gapForCol);
@@ -614,7 +626,7 @@ export function computeReactionCanvasLayout(
       const pyMid = pPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / pPos.length;
       const arrowMidY = (ryMid + pyMid) / 2;
       const expHalfH = expandedEdgeHeights[edge.id] ?? 0;
-      const offset = (expHalfH > 0 ? expHalfH : HUB_HALF_H) + SIDE_CHANNEL_GAP;
+      const offset = (expHalfH > 0 ? expHalfH : CANVAS_HUB_HALF_H) + SIDE_CHANNEL_GAP;
       const catX = Math.round((rxMax + pxMin) / 2 - CANVAS_CARD_W / 2);
       // 催化剂与溶剂严格按 arrowMidY 上下镜像对称（compact ±5U / standard ±6U / relaxed ±7U）
       catIds.forEach((catId, idx) => {
@@ -648,7 +660,7 @@ export function computeReactionCanvasLayout(
       const pyMid = pPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / pPos.length;
       const arrowMidY = (ryMid + pyMid) / 2;
       const expHalfH = expandedEdgeHeights[edge.id] ?? 0;
-      const offset = (expHalfH > 0 ? expHalfH : HUB_HALF_H) + SIDE_CHANNEL_GAP;
+      const offset = (expHalfH > 0 ? expHalfH : CANVAS_HUB_HALF_H) + SIDE_CHANNEL_GAP;
       const solvX = Math.round((rxMax + pxMin) / 2 - CANVAS_CARD_W / 2);
       solvIds.forEach((solvId, idx) => {
         let solvY = Math.ceil(arrowMidY + offset + idx * (CANVAS_CARD_H + ROW_GAP));
@@ -943,7 +955,7 @@ export function attachAndPositionSolventOnEdge(
   }
   const rxMax = Math.max(...rNodes.map((n) => n.x + CANVAS_CARD_W));
   const pxMin = Math.min(...pNodes.map((n) => n.x));
-  const minArrowSpan = CATALYST_COL_GAP;
+  const minArrowSpan = COL_GAP;
   const expandDx = pxMin - rxMax < minArrowSpan ? Math.round(minArrowSpan - (pxMin - rxMax)) : 0;
 
   // 若需要拉宽箭头跨度，收集产物及其所有下游节点一起平滑右移
@@ -973,7 +985,7 @@ export function attachAndPositionSolventOnEdge(
   const arrowMidY = (ryMid + pyMid) / 2;
   const solvIdx = Math.max(0, nextSolvents.findIndex((s) => s.node_id === solventNodeId));
   const solvX = Math.round((rxMax + pxMin + expandDx) / 2 - CANVAS_CARD_W / 2);
-  let solvY = Math.round(arrowMidY + HUB_HALF_H + SIDE_CHANNEL_GAP + solvIdx * (CANVAS_CARD_H + ROW_GAP));
+  let solvY = Math.round(arrowMidY + CANVAS_HUB_HALF_H + SIDE_CHANNEL_GAP + solvIdx * (CANVAS_CARD_H + ROW_GAP));
 
   // 防重叠校验：避开同边反应物/产物及画布其他卡片
   const solvIdSet = new Set(nextSolvents.map((s) => s.node_id));

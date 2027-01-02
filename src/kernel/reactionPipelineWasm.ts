@@ -139,6 +139,7 @@ export function evaluateMixtureReactivityWasmSync<T>(req: {
   pressureBar?: number;
   lightMode?: string;
   wavelengthNm?: number | null;
+  voltageV?: number | null;
 }): T | null {
   if (!isChemCoreWasmReady()) return null;
   try {

@@ -46,6 +46,8 @@ pub struct SandboxCondCore {
     pub light_mode: String,
     #[serde(default)]
     pub wavelength_nm: Option<f64>,
+    #[serde(default)]
+    pub voltage_v: Option<f64>,
     #[serde(default = "default_true")]
     pub enable_stage2_verify: bool,
 }
@@ -67,6 +69,7 @@ impl Default for SandboxCondCore {
             catalyst: None,
             light_mode: "dark".into(),
             wavelength_nm: None,
+            voltage_v: None,
             enable_stage2_verify: true,
         }
     }
@@ -289,6 +292,10 @@ pub fn normalize_sandbox_conditions_core(raw: &SandboxCondCore) -> SandboxCondCo
     } else {
         1.0
     };
+    let voltage_v = raw
+        .voltage_v
+        .filter(|v| v.is_finite() && v.abs() >= 1e-4)
+        .map(|v| (v.clamp(-10.0, 10.0) * 1000.0).round() / 1000.0);
     SandboxCondCore {
         equiv,
         solvent: if raw.solvent.is_empty() { "neat".into() } else { raw.solvent.clone() },
@@ -297,6 +304,7 @@ pub fn normalize_sandbox_conditions_core(raw: &SandboxCondCore) -> SandboxCondCo
         catalyst: raw.catalyst.clone(),
         light_mode: light_mode.to_string(),
         wavelength_nm,
+        voltage_v,
         enable_stage2_verify: raw.enable_stage2_verify,
     }
 }
@@ -2229,12 +2237,19 @@ mod tests {
             catalyst: None,
             light_mode: "dark".into(),
             wavelength_nm: Some(365.0),
+            voltage_v: Some(15.0),
             enable_stage2_verify: true,
         });
         assert_eq!(n.light_mode, "uva");
         assert_eq!(n.temp_k, 9999.0);
         assert_eq!(n.pressure_bar, SANDBOX_PRESSURE_BAR_MIN);
+        assert_eq!(n.voltage_v, Some(10.0));
         assert_eq!(n.equiv, 1.0);
+        let n0 = normalize_sandbox_conditions_core(&SandboxCondCore {
+            voltage_v: Some(0.0),
+            ..SandboxCondCore::default()
+        });
+        assert_eq!(n0.voltage_v, None);
     }
 
     #[test]

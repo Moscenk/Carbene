@@ -696,9 +696,18 @@ export function analyzeGraphLocal(
         : graph;
     const wasmRes = analyzeGraphWasmSync(covalentOnlyGraph, perceiveH);
     if (wasmRes && wasmRes.graph.atoms.length === graph.atoms.length) {
+      const fajansConverted = graph.bonds.length === 0 && wasmRes.graph.bonds.length > 0;
       for (let i = 0; i < graph.atoms.length; i++) {
         graph.atoms[i].implicit_h = wasmRes.graph.atoms[i].implicit_h;
         graph.atoms[i].lone_pairs = wasmRes.graph.atoms[i].lone_pairs;
+        if (fajansConverted) {
+          graph.atoms[i].formal_charge = wasmRes.graph.atoms[i].formal_charge;
+          graph.atoms[i].radical_electrons = wasmRes.graph.atoms[i].radical_electrons;
+          graph.atoms[i].pos_2d = [...wasmRes.graph.atoms[i].pos_2d];
+        }
+      }
+      if (fajansConverted) {
+        graph.bonds = wasmRes.graph.bonds.map((b) => ({ ...b }));
       }
       normalizeStereoDirection(graph);
       graph.overlays = wasmRes.graph.overlays;

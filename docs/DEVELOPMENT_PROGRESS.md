@@ -1,11 +1,25 @@
 # Carbene 开发进度与架构路线文档
 
-> 更新时间：2027-01-01 | 当前版本：**`v1.6.5`** | 回归测试：**全套 `pnpm test` PASS（`IPC_CONTRACT: PASS` 180 导出 + `ARCH_GUARD: PASS`）** | Rust `chem-core` 单测：**`148 / 148 PASS`（`0` `.unwrap()`，85 文件）** | 纯 Rust 占比：**`TS=37,974 | Rust=69,439 | ratio=0.55:1 (< 1.0)`** | `bench:pdf`：**`100.0% (121/121)`** | `bench:v140`：**`100.0% (92/92)`** | `bench:v150`：**`99.2% (128/129)`**（`dev=100%` / `frozen-ood=98.4%` / `FPR=0`） | `TSX=55,534 / 55,600` | Wave-3 五库 1,000 例盲测：**`0` 崩溃 / `100.0%` SolventOK / `100.0%` 2D_OK / `100.0%` ThermoOK / `65.6s`（`mean=66 ms, p50=33 ms, p95=238 ms`）** | `ORDerly_AZ_ELN`：**`92.0%` Formula / `92.0%` Exact SMILES**
+> 更新时间：2027-01-02 | 当前版本：**`v1.7.0`** | 回归测试：**`242 / 242 PASS`（`IPC_CONTRACT: PASS` 180 导出 + `ARCH_GUARD: PASS`）** | Rust `chem-core` 单测：**`151 / 151 PASS`（`0` `.unwrap()`，86 文件）** | 纯 Rust 占比：**`TS=37,699 | Rust=74,691 | ratio=0.50:1 (< 1.0)`** | `TSX=55,935 / 56,200` | Multi-1000 v3（五源等权 N=1,000）：**`Matched 74.6% | FormulaHit 41.2% | ExactSMILES 38.3% | Conserved 73.5% | mean 52ms`** | Real CChO/IChO 608：**`Matched 46.4% | FormulaHit 29.1% | ExactSMILES 27.5%`**
 > 开发红线与规范约束见根目录 `AGENTS.md`。冻结基准详情见 `docs/BENCHMARK_v1.3.0.md` 与 `benchmarks/v150_digest.md`，务实路线见 `docs/ROADMAP_P0_P3.md`，合规扫描见 `docs/LICENSE_COMPLIANCE_AUDIT.md`。
 
 ---
 
-## 一、当前已完成进度（v1.1.0 → v1.6.5）
+## 一、当前已完成进度（v1.1.0 → v1.7.0）
+
+### 0k. `v1.7.0` 电化学/单组分光解、法扬斯共价规范化、`U = 25px` 画布标准化、语义色收口与 Waves 13–14 跃升
+- **外加电压（通电）电化学全链路与单组分光化学光解（纯 Rust `mixture_eval.rs` + `universalReactionSandbox.ts`）**：
+  - 条件栏新增「通电」电压输入与 `V/mV` 预设下拉（`-3.0 V` 至 `+3.0 V`），补齐光照预设全波段说明徽标；
+  - 纯 Rust 引擎新增 Nernst 标准电极电势半反应/水电解通路，以及基于 $E_\gamma = 119626.57/\lambda$ vs BDE 的通用单组分光解引擎（覆盖 `2 O₃ —hν(254 nm)→ 3 O₂`、`2 H₂O₂ → 2 H₂O + O₂`、`Cl₂/Br₂/I₂` 均裂与 `2 NO₂ → 2 NO + O₂`）；
+  - 通电与光化学反应自动在催化剂栏附着紫色 `e⁻` / `γ` 粒子催化剂卡片（`#9333EA`），完整接入「清除标记」机制。
+- **法扬斯规则共价金属卤化物规范化与 2D 渲染全链路居中审计**：
+  - `crates/chem-core/src/smiles.rs`（`normalize_covalent_metal_halide`）与 `chem-core-wasm/src/lib.rs`、`localKernel.ts`：依据法扬斯极化规则与 Pauling 电负性差 $\Delta\chi$，自动将 PubChem 离散离子式强极化卤化物（`FeBr₃`/`FeCl₃`/`AlCl₃`/`TiCl₄`/`SnCl₄`/`HgCl₂` 等）转为对称共价结构，同时保留 `NaCl`/`CaCl₂`/`AlF₃` 等典型离子盐；
+  - `crates/chem-core/src/pub_tools.rs` 修复带电环正离子（如 `6-bromocyclohexa-2,4-dien-1-ylium`）被误缩为 `Cy` 超原子的问题，并完成全应用 8 处 `<MoleculeSvg>` / `computeGraphViewBox` 居中对齐排查。
+- **画布 `U = 25px` 网格标准化、箭头/展开中间体精修与主题语义色收口**：
+  - 常规卡片/箭头对齐主题细分强调色 `#1446A0`，核反应对齐大类强调色 `#C8231B`，与错误/溶剂冲突红 `#DC2626` 分离；「动力学 / 能垒高亮」并入中间体/过渡态橙色 `#EA580C` / `#FB923C`；统一工具箱 ADCR 图标样式；
+  - `canvasAutoLayout.ts` / `InfiniteCanvas.tsx` / `useWorkspaceStore.ts` 全面标准化为 `U = 25px` 整数倍与单一伸出段基准 `S`（紧凑 `2U=50` / 标准 `3U=75` / 宽松 `4U=100`），横纵伸出段 1:1 等长；收起/展开箭头由反应卡两侧分段伸出并统一三角大小，双展开中间体居中留白放置反应卡，删除多余 `+`、外层 `[ ]` 及催化剂冗余文字。
+- **Multi-1000 v3 与基准趋势图升级**：
+  - Waves 13–14 推动 Multi-1000 v3 达到 `Matched 74.6% | FormulaHit 41.2% | ExactSMILES 38.3% | Conserved 73.5%`（均值 `52ms`），并生成更纱黑体版 `docs/assets/benchmark-trends.png`。
 
 ### 0j. `v1.6.5` Wave-2/Wave-3 五库联合审计与全量根因修复、7 大通用有机算子、Kekulé 无关哈希与 Cloudflare D1 5,000× 止血
 - **Cloudflare D1 `rows_read` 每日 5M 限额止血与优雅降级**（[functions/api/[[path]].ts](../functions/api/[[path]].ts)、[webOnnxSuite.ts](../src/kernel/webOnnxSuite.ts)）：

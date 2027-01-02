@@ -1,0 +1,35 @@
+{
+  "chapter": 9,
+  "title": "出版导出、本地引擎与总结",
+  "bumper": {
+    "no": "09",
+    "en": "EXPORT, ENGINES & OUTRO",
+    "pills": ["ACS SVG / CDXML / chemfig", "32 ONNX + xTB 联动", "开源 · 安全 · 免费"]
+  },
+  "shots": [
+    {
+      "id": "c9s1",
+      "mode": "live",
+      "recipe": "live_export_center",
+      "pill": "出版级导出 · ACS SVG、Smart-PNG 与 CDXML",
+      "title": "多元导出中心与期刊排版标准",
+      "narration": "完成绘图与推演后，点击顶栏导出按钮就能打开出版级导出中心。软件支持导出符合 ACS 期刊规范的矢量 SVG、可嵌入完整化学图数据以便二次编辑的 Smart-PNG、可与其他主流化学绘图软件互通的 CDXML，以及科研论文排版常用的 LaTeX chemfig 代码和实验流程文字描述。如果你想把整个多步反应网络打包归档或分享给同学老师，还可以保存为 Carbene 原生的 r2c 项目文件。无论在导出时选择透明背景、高倍率分辨率还是期刊样式预设，画面都保持矢量级锐利，直接插入汇报幻灯片或论文初稿都毫无压力。"
+    },
+    {
+      "id": "c9s2",
+      "mode": "live",
+      "recipe": "live_local_engines",
+      "pill": "本地算力 · 32 端侧模型、GFN2-xTB 与 OpenBabel",
+      "title": "本地计算引擎与安全透明状态",
+      "narration": "对于希望进一步拓展离线计算能力的用户，打开设置或工具箱中的本地引擎管理面板，可以一目了然地查看当前已安装的全部端侧资源状态。包含 ReactionT5v2、GraphEdit-BE 和 Physchem-GNN-v2 在内的三十二个 ONNX 模型是否就绪、纯 Rust 内核版本以及外部工具链 GFN2-xTB 和 OpenBabel 的检测路径都清晰展示。整个项目遵循严格的安全与版本治理机制，SECURITY 文档随版本号自动同步更新，核心 Rust 库保持零 unwrap 静态检查门禁，所有联网功能均按需显式触发，绝不静默上传你的化学结构数据。"
+    },
+    {
+      "id": "c9s3",
+      "mode": "plate",
+      "recipe": "outro_links",
+      "pill": "开源社区 · 下载地址、安全声明与鸣谢",
+      "title": "获取 Carbene 与开源社区参与",
+      "narration": "感谢你完整观看这期三十多分钟的 Carbene v1.5.0 全功能实机指南。如果你想立即在浏览器中免安装体验，可以访问 carbene.pages.dev；如果需要下载 Windows 三档发行版、macOS、Linux 或 Android 安装包，或者查看源代码与参与提交反馈，欢迎前往 GitHub 仓库 Moscenk/Carbene。最后提醒一点，任何软件模拟结果仅用于学习探索与实验前初步辅助参考，涉及强氧化剂、有毒气体或剧烈放热体系时，务必以权威文献、安全技术说明书和专业指导为准，严格遵守实验室安全规范。期待与你一起把开源本地化学工具做得更好，我们下个版本见。"
+    }
+  ]
+}

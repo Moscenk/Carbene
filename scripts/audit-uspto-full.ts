@@ -42,6 +42,7 @@ interface AuditRow {
   mechanismOk: boolean;
   solventOk: boolean;
   render2dOk: boolean;
+  latencyMs: number;
   failureTags: string[];
 }
 
@@ -433,6 +434,7 @@ async function main() {
       render2dOk = false;
       tags.push(`crash:${err instanceof Error ? err.message.slice(0, 60) : String(err).slice(0, 60)}`);
     }
+    const rowLatencyMs = Date.now() - tRxn;
 
     rows.push({
       idx: i + 1,
@@ -458,6 +460,7 @@ async function main() {
       mechanismOk,
       solventOk,
       render2dOk,
+      latencyMs: rowLatencyMs,
       failureTags: tags,
     });
   }
@@ -540,12 +543,13 @@ async function main() {
     '',
     '## Breakdown by Dataset',
     '',
-    '| Dataset | N | Matched | Formula Hit | Exact SMILES | Solvent OK | 2D OK |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| Dataset | N | Matched | Formula Hit | Exact SMILES | Conserved | Mean ms | Solvent OK | 2D OK |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
     ...Array.from(bySrc.entries()).map(([src, arr]) => {
       const n = arr.length || 1;
       const p = (fn: (r: AuditRow) => boolean) => `${((arr.filter(fn).length / n) * 100).toFixed(1)}%`;
-      return `| \`${src}\` | ${arr.length} | ${p((r) => r.matched)} | ${p((r) => r.formulaHit)} | ${p((r) => r.exactSmilesHit)} | ${p((r) => r.solventOk)} | ${p((r) => r.render2dOk)} |`;
+      const srcMeanMs = Math.round(arr.reduce((acc, r) => acc + r.latencyMs, 0) / n);
+      return `| \`${src}\` | ${arr.length} | ${p((r) => r.matched)} | ${p((r) => r.formulaHit)} | ${p((r) => r.exactSmilesHit)} | ${p((r) => r.conserved)} | ${srcMeanMs} | ${p((r) => r.solventOk)} | ${p((r) => r.render2dOk)} |`;
     }),
     ...clsSection,
     '',
@@ -576,7 +580,7 @@ async function main() {
     'idx', 'source', 'lineNo', 'rxnClass', 'reactantCount', 'reactants', 'expectedProducts', 'expectedFormulas',
     'predictedProducts', 'predictedFormulas', 'mechanism', 'deltaG', 'deltaGDagger', 'solventRec',
     'confidenceTier', 'matched', 'formulaHit', 'exactSmilesHit', 'conserved', 'thermoOk',
-    'mechanismOk', 'solventOk', 'render2dOk', 'failureTags',
+    'mechanismOk', 'solventOk', 'render2dOk', 'latencyMs', 'failureTags',
   ];
   const csvLines = [
     csvHeader.join(','),
@@ -585,7 +589,7 @@ async function main() {
         r.idx, r.source, r.lineNo, r.rxnClass, r.reactantCount, r.reactants, r.expectedProducts, r.expectedFormulas,
         r.predictedProducts, r.predictedFormulas, r.mechanism, r.deltaG ?? '', r.deltaGDagger ?? '', r.solventRec,
         r.confidenceTier, r.matched, r.formulaHit, r.exactSmilesHit, r.conserved, r.thermoOk,
-        r.mechanismOk, r.solventOk, r.render2dOk, r.failureTags.join(';'),
+        r.mechanismOk, r.solventOk, r.render2dOk, r.latencyMs, r.failureTags.join(';'),
       ]
         .map(csvEscape)
         .join(',')

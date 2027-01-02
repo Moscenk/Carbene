@@ -62,7 +62,7 @@
   --cb-block-muted-hover: color-mix(in srgb, var(--cb-ink) 19%, var(--cb-surface));
   /* 主题化 6 维语义色角色（热力学 / 动力学能垒 / 弯箭头机理 / 宏观实验 / 量子轨道 / 风险拦截） */
   --cb-sem-thermo: #15803d;
-  --cb-sem-kinetics: #4f46e5;
+  --cb-sem-kinetics: #ea580c;
   --cb-sem-mech: #18459b;
   --cb-sem-macro: #facc15;
   --cb-sem-macro-fg: color-mix(in srgb, var(--cb-sem-macro) 46%, var(--cb-ink));
@@ -90,7 +90,7 @@
   --cb-block-muted: rgba(30, 41, 59, 0.85);
   --cb-block-muted-hover: rgba(51, 65, 85, 0.95);
   --cb-sem-thermo: #34d399;
-  --cb-sem-kinetics: #818cf8;
+  --cb-sem-kinetics: #fb923c;
   --cb-sem-mech: #56a8ff;
   --cb-sem-macro: #fde047;
   --cb-sem-macro-fg: var(--cb-sem-macro);

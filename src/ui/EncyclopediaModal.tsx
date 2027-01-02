@@ -682,6 +682,7 @@ export const EncyclopediaModal: React.FC = () => {
                                   <MoleculeSvg
                                     graph={previewGraph}
                                     renderScale={computeViewBoxRenderScale(previewVb, 280, 180)}
+                                    forceExpandSuperatoms
                                     showLonePairs={false}
                                     showHbdHbaBadges={false}
                                     interactive={false}

@@ -1,0 +1,114 @@
+@font-face { font-family: "Sarasa UI SC"; src: url("/fonts/SarasaUiSC-Regular.woff2") format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Sarasa UI SC SemiBold"; src: url("/fonts/SarasaUiSC-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: block; }
+@font-face { font-family: "Sarasa Mono SC"; src: url("/fonts/SarasaMonoSC-Regular.woff2") format("woff2"); font-weight: 400; font-display: block; }
+
+:root {
+  --bg: #F4F1EA;
+  --surface: #FFFFFF;
+  --surface-alt: #EBE6DC;
+  --ink: #18191C;
+  --muted: #595D66;
+  --border: #CFC8BA;
+  --accent: #C8231B;
+  --blue: #1B4E9B;
+  --amber: #B86E14;
+  --green: #1E6F4E;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 1920px; height: 1080px; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font-family: "Sarasa UI SC", "Microsoft YaHei", sans-serif;
+}
+
+.plate {
+  position: relative; width: 1920px; height: 1080px;
+  background-color: var(--bg);
+  background-image: radial-gradient(rgba(24,25,28,0.08) 1.5px, transparent 1.5px);
+  background-size: 40px 40px;
+  padding: 52px 72px 118px;
+  display: flex; flex-direction: column;
+}
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: 20px; border-bottom: 2px solid var(--border);
+  margin-bottom: 34px;
+}
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 12px;
+  font-family: "Sarasa Mono SC", monospace; font-size: 20px;
+  color: var(--accent); font-weight: 600; letter-spacing: 0.5px;
+}
+.eyebrow .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.ver-pill {
+  padding: 6px 16px; border-radius: 6px;
+  background: var(--surface); border: 1.5px solid var(--border);
+  font-family: "Sarasa Mono SC", monospace; font-size: 18px; color: var(--muted);
+}
+h1.title {
+  font-family: "Sarasa UI SC SemiBold", "Microsoft YaHei", sans-serif;
+  font-size: 52px; line-height: 1.18; color: var(--ink); margin-bottom: 12px;
+}
+p.subtitle { font-size: 24px; color: var(--muted); margin-bottom: 34px; }
+
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; flex: 1; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 28px; flex: 1; }
+.grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; }
+
+.card {
+  background: var(--surface); border: 2px solid var(--border);
+  border-radius: 10px; padding: 28px 30px;
+  display: flex; flex-direction: column; gap: 14px;
+  box-shadow: 0 8px 24px rgba(24,25,28,0.05);
+}
+.card.accent { border-top: 6px solid var(--accent); }
+.card.blue { border-top: 6px solid var(--blue); }
+.card.green { border-top: 6px solid var(--green); }
+.card.amber { border-top: 6px solid var(--amber); }
+
+.card h2 {
+  font-family: "Sarasa UI SC SemiBold", sans-serif;
+  font-size: 28px; color: var(--ink);
+}
+.card h3 {
+  font-family: "Sarasa UI SC SemiBold", sans-serif;
+  font-size: 22px; color: var(--ink);
+}
+.card p, .card li { font-size: 20px; line-height: 1.56; color: #2E323A; }
+.card ul { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.card li::before { content: "▪ "; color: var(--accent); font-weight: 700; }
+
+.stat-big {
+  font-family: "Sarasa Mono SC", monospace;
+  font-size: 48px; font-weight: 700; color: var(--ink); line-height: 1.08;
+}
+.stat-big.accent { color: var(--accent); }
+.stat-big.blue { color: var(--blue); }
+.stat-big.green { color: var(--green); }
+.stat-label { font-size: 18px; color: var(--muted); }
+
+.bar-row { display: flex; flex-direction: column; gap: 8px; }
+.bar-head { display: flex; justify-content: space-between; font-size: 20px; font-family: "Sarasa UI SC SemiBold", sans-serif; }
+.bar-track { width: 100%; height: 22px; background: var(--surface-alt); border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+.bar-fill { height: 100%; border-radius: 5px; }
+
+.code-box {
+  background: #1B1E24; color: #E8ECEF; border-radius: 8px; padding: 18px 22px;
+  font-family: "Sarasa Mono SC", monospace; font-size: 20px; line-height: 1.65;
+}
+.chip {
+  display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 6px;
+  background: var(--surface-alt); border: 1px solid var(--border);
+  font-family: "Sarasa Mono SC", monospace; font-size: 17px; color: var(--ink);
+}
+.cover {
+  width: 100vw; height: 100vh; padding: 64px 80px;
+  display: flex; flex-direction: column; justify-content: space-between;
+  background-color: var(--bg);
+  background-image: radial-gradient(rgba(24,25,28,0.10) 1.6px, transparent 1.6px);
+  background-size: 44px 44px;
+  position: relative;
+}
+.cover-stripe { position: absolute; left: 0; top: 0; width: 16px; height: 100%; background: var(--accent); }
+.cover-stripe-r { position: absolute; right: 0; bottom: 0; width: 16px; height: 52%; background: var(--blue); }

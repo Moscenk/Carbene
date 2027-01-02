@@ -67,6 +67,7 @@ export type NuclearParticleKind =
   | 'electron'
   | 'positron'
   | 'gamma'
+  | 'photon'
   | 'neutrino'
   | 'antineutrino';
 
@@ -197,7 +198,8 @@ export function resolveSubatomicParticleInfo(
     if (s === 'e⁺' || s === 'e+' || s === 'β⁺' || s === 'β+' || s.includes('正电子')) return SUBATOMIC_PARTICLE_META.positron;
     if (s === 'p⁺' || s === 'p+' || s === 'p' || s.includes('质子')) return SUBATOMIC_PARTICLE_META.proton;
     if (s === 'n' || s === '¹n' || s.includes('中子')) return SUBATOMIC_PARTICLE_META.neutron;
-    if (s === 'γ' || s === 'gamma' || s.includes('光子') || s.includes('伽马')) return SUBATOMIC_PARTICLE_META.gamma;
+    if (s === 'γ' || s === 'gamma' || s.includes('伽马') || s.includes('γ 光子')) return SUBATOMIC_PARTICLE_META.gamma;
+    if (s === 'hν' || s === 'hv' || s === 'photon' || s.includes('光子')) return SUBATOMIC_PARTICLE_META.photon;
     if (s === 'ν̄ₑ' || s === 'ν̄e' || s.includes('反电子中微子') || s.includes('反中微子') || s.includes('antineutrino')) return SUBATOMIC_PARTICLE_META.antineutrino;
     if (s === 'νₑ' || s === 'νe' || s.includes('电子中微子') || s.includes('中微子') || s.includes('neutrino')) return SUBATOMIC_PARTICLE_META.neutrino;
     return null;
@@ -238,6 +240,7 @@ export function formatNuclideLabel(z: number, a: number, particleKind?: NuclearP
   if (particleKind === 'electron') return 'e⁻';
   if (particleKind === 'positron') return 'e⁺';
   if (particleKind === 'gamma') return 'γ';
+  if (particleKind === 'photon') return 'hν';
   if (particleKind === 'neutrino') return 'νₑ';
   if (particleKind === 'antineutrino') return 'ν̄ₑ';
   if (z === 0 && a === 1) return 'n';

@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Carbene Feature Video Motion Graphics</title>
+<style>
+  @font-face { font-family: "Sarasa UI SC"; src: url("/fonts/SarasaUiSC-Regular.woff2") format("woff2"); font-weight: 400; font-display: block; }
+  @font-face { font-family: "Sarasa UI SC SemiBold"; src: url("/fonts/SarasaUiSC-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: block; }
+  @font-face { font-family: "Sarasa Mono SC"; src: url("/fonts/SarasaMonoSC-Regular.woff2") format("woff2"); font-weight: 400; font-display: block; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1920px; height: 1080px; overflow: hidden;
+    background: #F4F1EA; color: #18191C;
+    font-family: "Sarasa UI SC SemiBold", "Sarasa UI SC", "Microsoft YaHei", sans-serif;
+  }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<script>
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = 1920, H = 1080;
+
+let P = {
+  bg: '#F4F1EA', surface: '#FFFFFF', surfaceAlt: '#EBE6DC',
+  ink: '#18191C', inkMuted: '#595D66', border: '#CFC8BA',
+  accent: '#C8231B', blue: '#1B4E9B', amber: '#B86E14', green: '#1E6F4E'
+};
+let VERSION = '1.5.0';
+let POSTERS = [];
+let POSTER_IMGS = [];
+
+const easeOut = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+const easeInOut = (t) => {
+  t = Math.max(0, Math.min(1, t));
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+
+function drawGridBg(alpha = 0.28) {
+  ctx.fillStyle = P.bg;
+  ctx.fillRect(0, 0, W, H);
+  // Subtle warm radial glow
+  const g = ctx.createRadialGradient(W * 0.5, H * 0.42, 60, W * 0.5, H * 0.42, 960);
+  g.addColorStop(0, 'rgba(255,255,255,0.68)');
+  g.addColorStop(1, 'rgba(244,241,234,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // Dot grid matching app canvas
+  ctx.fillStyle = `rgba(24,25,28,${alpha * 0.28})`;
+  const step = 48;
+  for (let y = step; y < H; y += step) {
+    for (let x = step; x < W; x += step) {
+      ctx.fillRect(x - 1, y - 1, 2, 2);
+    }
+  }
+}
+
+function drawRoundedRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function drawCarbeneMark(cx, cy, radius, progress = 1) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const scale = 0.86 + 0.14 * easeOut(progress);
+  ctx.scale(scale, scale);
+
+  // Outer hexagon frame (clean rounded joins — zero spike artifacts)
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i - Math.PI / 2;
+    const px = Math.cos(a) * radius;
+    const py = Math.sin(a) * radius;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = P.surface;
+  ctx.fill();
+  ctx.lineWidth = Math.max(4, radius * 0.105);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const grad = ctx.createLinearGradient(-radius, -radius, radius, radius);
+  grad.addColorStop(0, '#18191C');
+  grad.addColorStop(1, '#3B4252');
+  ctx.strokeStyle = grad;
+  ctx.stroke();
+
+  // Inner Clar aromatic circle
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.56, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * easeOut(progress));
+  ctx.lineWidth = Math.max(3, radius * 0.068);
+  ctx.strokeStyle = P.accent;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Carbene lone pair dots at bottom apex
+  if (progress > 0.45) {
+    const da = easeOut((progress - 0.45) / 0.55);
+    ctx.globalAlpha = da;
+    ctx.fillStyle = P.blue;
+    ctx.beginPath();
+    ctx.arc(-radius * 0.16, radius * 1.18, radius * 0.085, 0, Math.PI * 2);
+    ctx.arc(radius * 0.16, radius * 1.18, radius * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawHero(t, dur) {
+  const p = t / dur;
+  drawGridBg(0.32);
+
+  // Accent corner bars
+  const barIn = easeOut(t / 0.55);
+  ctx.fillStyle = P.accent;
+  ctx.fillRect(0, 0, 14, H * barIn);
+  ctx.fillStyle = P.blue;
+  ctx.fillRect(W - 14, H - H * barIn, 14, H * barIn);
+
+  // Subtle decorative benzene rings in background
+  ctx.save();
+  ctx.globalAlpha = 0.06;
+  ctx.strokeStyle = P.ink;
+  ctx.lineWidth = 4;
+  ctx.lineJoin = 'round';
+  const drift = Math.sin(t * 0.7) * 14;
+  for (const [ox, oy, rr] of [[240, 260, 170], [1690, 810, 210], [1620, 220, 110]]) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i - Math.PI / 6 + drift * 0.002;
+      const px = ox + Math.cos(a) * rr;
+      const py = oy + Math.sin(a) * rr + drift * 0.4;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Logo mark
+  drawCarbeneMark(W / 2, 330, 86, Math.min(1, t / 0.85));
+
+  // Eyebrow badge
+  const ey = easeOut((t - 0.25) / 0.55);
+  ctx.save();
+  ctx.globalAlpha = ey;
+  ctx.translate(0, (1 - ey) * 18);
+  const badgeText = `CARBENE  v${VERSION}  ·  OPEN-SOURCE LOCAL CHEMISTRY LAB`;
+  ctx.font = '600 22px "Sarasa Mono SC", monospace';
+  const bw = ctx.measureText(badgeText).width + 44;
+  drawRoundedRect(W / 2 - bw / 2, 472, bw, 44, 6);
+  ctx.fillStyle = P.surface;
+  ctx.fill();
+  ctx.strokeStyle = P.border;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = P.accent;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(badgeText, W / 2, 494);
+  ctx.restore();
+
+  // Main title
+  const ti = easeOut((t - 0.45) / 0.65);
+  ctx.save();
+  ctx.globalAlpha = ti;
+  ctx.translate(0, (1 - ti) * 26);
+  ctx.font = '600 104px "Sarasa UI SC SemiBold", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = P.ink;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Carbene 全功能实机指南', W / 2, 608);
+  ctx.restore();
+
+  // Subtitle + 3 feature chips
+  const su = easeOut((t - 0.85) / 0.65);
+  ctx.save();
+  ctx.globalAlpha = su;
+  ctx.translate(0, (1 - su) * 20);
+  ctx.font = '400 32px "Sarasa UI SC", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = P.inkMuted;
+  ctx.textAlign = 'center';
+  ctx.fillText('56.7 万离线物质  ·  纯 Rust 量子与反应引擎  ·  桌面与网页双端通用', W / 2, 704);
+
+  const pills = ['30+ 分钟实机演示', '10 大核心章节', 'v1.5.0 正式版'];
+  const pillW = 248, gap = 22;
+  const totalW = pills.length * pillW + (pills.length - 1) * gap;
+  let px = W / 2 - totalW / 2;
+  for (let i = 0; i < pills.length; i++) {
+    drawRoundedRect(px, 768, pillW, 50, 8);
+    ctx.fillStyle = i === 0 ? P.ink : P.surface;
+    ctx.fill();
+    ctx.strokeStyle = i === 0 ? P.ink : P.border;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.font = '600 22px "Sarasa UI SC SemiBold", sans-serif';
+    ctx.fillStyle = i === 0 ? '#FFFFFF' : P.ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pills[i], px + pillW / 2, 793);
+    px += pillW + gap;
+  }
+  ctx.restore();
+
+  // Bottom progress underline
+  const ruleW = 760 * easeOut((t - 0.6) / 1.1);
+  ctx.fillStyle = P.accent;
+  ctx.fillRect(W / 2 - ruleW / 2, 878, ruleW, 4);
+
+  // Subtle fade out last 0.45s
+  if (p > 0.90) {
+    ctx.fillStyle = `rgba(244,241,234,${easeInOut((p - 0.90) / 0.10)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function drawBumper(t, dur, payload) {
+  drawGridBg(0.24);
+  const pin = easeOut(t / 0.42);
+  const pout = t > dur - 0.35 ? easeInOut((t - (dur - 0.35)) / 0.35) : 0;
+
+  // Left vertical accent stripe
+  ctx.fillStyle = P.accent;
+  ctx.fillRect(140, 290, 10, 480 * pin);
+
+  // Large chapter number
+  ctx.save();
+  ctx.globalAlpha = pin * (1 - pout);
+  ctx.translate((1 - pin) * -32, 0);
+  ctx.font = '600 210px "Sarasa Mono SC", monospace';
+  ctx.fillStyle = 'rgba(200,35,27,0.13)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(payload.no || '01', 190, 465);
+
+  ctx.font = '600 24px "Sarasa Mono SC", monospace';
+  ctx.fillStyle = P.blue;
+  ctx.fillText(`CHAPTER ${payload.no || '01'}  ·  ${payload.en || ''}`, 196, 518);
+
+  ctx.font = '600 76px "Sarasa UI SC SemiBold", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = P.ink;
+  ctx.fillText(payload.title || '', 196, 618);
+
+  const pills = payload.pills || [];
+  let px = 196;
+  ctx.font = '600 24px "Sarasa UI SC SemiBold", sans-serif';
+  for (const label of pills) {
+    const tw = ctx.measureText(label).width + 42;
+    drawRoundedRect(px, 668, tw, 50, 6);
+    ctx.fillStyle = P.surface;
+    ctx.fill();
+    ctx.strokeStyle = P.border;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = P.ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, px + tw / 2, 693);
+    px += tw + 18;
+  }
+  ctx.restore();
+
+  // Top-right small logo badge
+  drawCarbeneMark(W - 180, 175, 42, 1);
+
+  if (pout > 0) {
+    ctx.fillStyle = `rgba(244,241,234,${pout})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function drawMontage(t, dur) {
+  drawGridBg(0.22);
+  const p = t / dur;
+
+  // Header strip
+  ctx.fillStyle = P.surface;
+  ctx.fillRect(0, 0, W, 94);
+  ctx.fillStyle = P.border;
+  ctx.fillRect(0, 94, W, 2);
+  ctx.font = '600 30px "Sarasa UI SC SemiBold", sans-serif';
+  ctx.fillStyle = P.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('本期实机亮点抢先看', 56, 48);
+  ctx.font = '600 20px "Sarasa Mono SC", monospace';
+  ctx.fillStyle = P.accent;
+  ctx.textAlign = 'right';
+  ctx.fillText(`CARBENE v${VERSION}  ·  LIVE APP PREVIEW`, W - 56, 48);
+
+  // 4x2 grid of live captured app screenshots (with crisp 1:1 cover-crop, subtle entrance)
+  const labels = [
+    '56.7 万离线物质库', 'IUPAC 超原子与广义 Clar', '3D ESP 与立体化学', '分子轨道与前线轨道',
+    '水相 GEM 与自动推演', 'ADCR 反应自动设计', '宏观实验模拟装置', '核化学与元素周期表',
+  ];
+  const cols = 4, rows = 2;
+  const padX = 56, topY = 128, gapX = 24, gapY = 26;
+  const cardW = (W - padX * 2 - gapX * (cols - 1)) / cols;
+  const cardH = (H - topY - 82 - gapY * (rows - 1)) / rows;
+
+  const activeIdx = Math.min(7, Math.floor(p * 8));
+
+  for (let i = 0; i < 8; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = padX + col * (cardW + gapX);
+    const y = topY + row * (cardH + gapY);
+    const enter = easeOut((t - i * 0.22) / 0.55);
+    const isActive = i === activeIdx;
+
+    ctx.save();
+    ctx.globalAlpha = enter;
+    ctx.translate(0, (1 - enter) * 20);
+
+    // Card shell
+    drawRoundedRect(x, y, cardW, cardH, 10);
+    ctx.fillStyle = P.surface;
+    ctx.fill();
+    ctx.lineWidth = isActive ? 4 : 2;
+    ctx.strokeStyle = isActive ? P.accent : P.border;
+    ctx.stroke();
+
+    // Inner image region
+    const imgH = cardH - 54;
+    ctx.save();
+    drawRoundedRect(x + 6, y + 6, cardW - 12, imgH - 6, 6);
+    ctx.clip();
+    const img = POSTER_IMGS[i];
+    if (img && img.complete && img.naturalWidth > 0) {
+      const ir = img.naturalWidth / img.naturalHeight;
+      const tr = (cardW - 12) / (imgH - 6);
+      let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+      if (ir > tr) { sw = sh * tr; sx = (img.naturalWidth - sw) / 2; }
+      else { sh = sw / tr; sy = (img.naturalHeight - sh) / 2; }
+      ctx.drawImage(img, sx, sy, sw, sh, x + 6, y + 6, cardW - 12, imgH - 6);
+    } else {
+      ctx.fillStyle = P.surfaceAlt;
+      ctx.fillRect(x + 6, y + 6, cardW - 12, imgH - 6);
+      ctx.font = '600 22px "Sarasa UI SC SemiBold", sans-serif';
+      ctx.fillStyle = P.inkMuted;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labels[i], x + cardW / 2, y + imgH / 2);
+    }
+    ctx.restore();
+
+    // Footer caption
+    ctx.fillStyle = isActive ? P.accent : P.blue;
+    ctx.fillRect(x + 16, y + imgH + 17, 10, 18);
+    ctx.font = '600 20px "Sarasa UI SC SemiBold", sans-serif';
+    ctx.fillStyle = P.ink;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(labels[i], x + 36, y + imgH + 26);
+
+    ctx.restore();
+  }
+
+  // Bottom progress bar
+  ctx.fillStyle = P.surfaceAlt;
+  ctx.fillRect(56, H - 46, W - 112, 8);
+  ctx.fillStyle = P.accent;
+  ctx.fillRect(56, H - 46, (W - 112) * Math.min(1, p), 8);
+
+  if (p > 0.94) {
+    ctx.fillStyle = `rgba(244,241,234,${easeInOut((p - 0.94) / 0.06)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+window.__initAnim = async (cfg) => {
+  if (cfg.palette) P = { ...P, ...cfg.palette };
+  if (cfg.version) VERSION = cfg.version;
+  POSTERS = cfg.posters || [];
+  POSTER_IMGS = await Promise.all(POSTERS.map((url) => new Promise((res) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => res(null);
+    img.src = url;
+  })));
+  await document.fonts.ready;
+  return true;
+};
+
+window.__renderFrame = (kind, t, dur, payload = {}) => {
+  ctx.clearRect(0, 0, W, H);
+  if (kind === 'hero') drawHero(t, dur);
+  else if (kind === 'bumper') drawBumper(t, dur, payload);
+  else if (kind === 'montage') drawMontage(t, dur);
+  return true;
+};
+
+window.__animReady = true;
+</script>
+</body>
+</html>

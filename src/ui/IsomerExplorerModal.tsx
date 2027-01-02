@@ -327,6 +327,7 @@ export const IsomerExplorerModal: React.FC = () => {
                               <MoleculeSvg
                                 graph={item.graph}
                                 renderScale={computeViewBoxRenderScale(vb, 220, 144)}
+                                forceExpandSuperatoms
                                 showLonePairs={false}
                               />
                             </svg>
@@ -383,6 +384,7 @@ export const IsomerExplorerModal: React.FC = () => {
                             <MoleculeSvg
                               graph={item.graph}
                               renderScale={computeViewBoxRenderScale(vb, 220, 144)}
+                              forceExpandSuperatoms
                               showLonePairs
                             />
                           </svg>
@@ -438,6 +440,7 @@ export const IsomerExplorerModal: React.FC = () => {
                             <MoleculeSvg
                               graph={item.graph}
                               renderScale={computeViewBoxRenderScale(vb, 220, 144)}
+                              forceExpandSuperatoms
                               showLonePairs
                             />
                           </svg>
@@ -526,6 +529,7 @@ export const IsomerExplorerModal: React.FC = () => {
                                   <MoleculeSvg
                                     graph={card.graph}
                                     renderScale={computeViewBoxRenderScale(vb, 220, 144)}
+                                    forceExpandSuperatoms
                                     showLonePairs={false}
                                   />
                                 </svg>

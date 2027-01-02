@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Carbene Tutorial Animations</title>
+<style>
+:root{--paper:#F7F5F0;--card:#FFFDF9;--ink:#1B1A18;--muted:#6E6A61;--line:#D8D3C8;--red:#C8231B;--cobalt:#1446A0;--teal:#0D7F74;
+  --sans:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;--latin:"Bahnschrift","Segoe UI",sans-serif;--mono:"Consolas","Noto Sans SC",monospace;}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--paper);font-family:var(--sans);color:var(--ink)}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--paper)}
+.scene{position:absolute;inset:0;overflow:hidden;display:none}
+.gridbg{position:absolute;inset:0;background-image:radial-gradient(rgba(27,26,24,.16) 1.2px, transparent 1.4px);background-size:32px 32px;opacity:.55}
+.brandmark{position:relative;width:46px;height:46px;background:var(--ink);border-radius:6px;flex:0 0 46px}
+.brandmark::before,.brandmark::after{content:"";position:absolute;top:8px;width:9px;height:9px;border-radius:50%;background:var(--red)}
+.brandmark::before{left:9px}.brandmark::after{right:9px}
+.brandmark i{position:absolute;left:8px;right:8px;bottom:8px;border-top:4px solid #fff;transform:rotate(-12deg);border-radius:2px}
+
+/* ---------------- HERO ---------------- */
+#hero{background:radial-gradient(circle at 80% 20%, rgba(20,70,160,.08), transparent 42%),radial-gradient(circle at 15% 85%, rgba(200,35,27,.07), transparent 40%),var(--paper)}
+.hbar{position:absolute;left:0;top:0;bottom:0;width:24px;background:linear-gradient(to bottom,var(--red) 0 36%,var(--ink) 36% 68%,var(--cobalt) 68% 100%);transform-origin:top}
+.htop{position:absolute;left:116px;right:80px;top:54px;display:flex;justify-content:space-between;font-family:var(--latin);font-size:20px;font-weight:600;letter-spacing:.1em;color:var(--ink2)}
+.htop b{font-weight:800;color:var(--red)}
+.hleft{position:absolute;left:116px;top:190px;width:1160px}
+.hkicker{font-family:var(--latin);font-size:25px;font-weight:700;letter-spacing:.14em;color:var(--cobalt)}
+.htitle{font-size:128px;font-weight:900;line-height:1.06;letter-spacing:-.04em;margin-top:16px;white-space:nowrap}
+.htitle2{font-size:106px;font-weight:900;line-height:1.12;letter-spacing:-.04em;color:var(--red);white-space:nowrap}
+.hsub{font-size:26px;font-weight:600;line-height:1.55;color:var(--ink2);margin-top:26px;max-width:1000px}
+.hchips{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}
+.hchips span{font-size:21px;font-weight:700;border:1.6px solid var(--ink);border-radius:999px;padding:7px 16px;background:#fff}
+.hchips span:nth-child(3n+1){background:var(--red);color:#fff;border-color:var(--red)}
+.hchips span:nth-child(3n+2){background:var(--cobalt);color:#fff;border-color:var(--cobalt)}
+.hbottom{position:absolute;left:116px;right:80px;bottom:44px;display:flex;gap:14px;align-items:center;font-family:var(--mono);font-size:22px;font-weight:700;color:var(--ink2);border-top:2px solid var(--ink);padding-top:16px}
+.hbottom span{color:var(--muted)}
+.hright{position:absolute;right:96px;top:150px;width:620px;height:760px}
+.hdisc{position:absolute;left:120px;top:160px;width:390px;height:390px;border-radius:50%;background:var(--red);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 24px 50px rgba(160,30,22,.28);z-index:3}
+.hdisc .num{font-family:var(--latin);font-weight:800;font-size:150px;line-height:.95;letter-spacing:-.03em}
+.hdisc .num span{font-size:64px;opacity:.9}
+.hdisc .lab{font-family:var(--latin);font-size:17px;font-weight:700;letter-spacing:.14em;margin-top:8px;opacity:.95}
+.hring{position:absolute;left:52px;top:92px;width:526px;height:526px;border-radius:50%;border:3px dashed var(--ink);z-index:1}
+.hring2{position:absolute;left:4px;top:44px;width:622px;height:622px;border-radius:50%;border:2px solid rgba(27,26,24,.22);z-index:0}
+.hoval{position:absolute;left:236px;top:40px;width:400px;height:130px;border:7px solid var(--cobalt);border-radius:50%;z-index:4;opacity:.92}
+.hoval2{position:absolute;left:262px;top:656px;width:350px;height:112px;border:7px solid var(--teal);border-radius:50%;z-index:4;opacity:.9}
+.hball{position:absolute;border-radius:50%;z-index:5}
+.hball.b1{left:76px;top:520px;width:42px;height:42px;background:var(--cobalt)}
+.hball.b2{left:512px;top:270px;width:34px;height:34px;background:var(--teal)}
+.hball.b3{left:34px;top:280px;width:28px;height:28px;background:var(--ink)}
+.hball.b4{left:520px;top:610px;width:26px;height:26px;background:var(--red)}
+.hdots{position:absolute;left:170px;top:592px;display:grid;grid-template-columns:repeat(9,26px);gap:10px;z-index:6}
+.hdots i{width:26px;height:26px;border:2px solid var(--ink);background:#fff;border-radius:3px;display:block}
+.hdots i.on{background:var(--ink)}
+
+/* ---------------- BUMPER ---------------- */
+#bumper{background:radial-gradient(circle at 82% 12%, rgba(20,70,160,.08), transparent 38%),var(--paper)}
+.bline{position:absolute;left:52px;top:0;width:18px;height:100%;background:var(--red);transform-origin:top;z-index:5}
+.btop{position:absolute;left:116px;right:72px;top:42px;display:flex;align-items:center;gap:14px;font-family:var(--latin);font-weight:700;font-size:23px;letter-spacing:.1em;z-index:6}
+.btop .sp{flex:1}
+.btop .sec{font-size:19px;color:var(--muted);letter-spacing:.08em}
+.btop .sec b{color:var(--red);font-size:24px}
+.bnum{position:absolute;left:100px;top:190px;font-family:var(--latin);font-weight:800;font-size:330px;line-height:.86;letter-spacing:-.04em;color:var(--ink);z-index:2;white-space:nowrap}
+.bnum .r{color:var(--red)}
+.btext{position:absolute;left:116px;top:540px;width:1360px;z-index:5}
+.bkick{font-family:var(--latin);font-size:24px;font-weight:700;letter-spacing:.12em;color:var(--cobalt);margin-bottom:8px}
+.btitle{font-size:78px;font-weight:900;line-height:1.13;letter-spacing:-.03em;white-space:nowrap}
+.bpills{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap}
+.bpills span{font-size:25px;font-weight:800;border:2px solid var(--ink);border-radius:999px;padding:9px 20px;background:#fff;white-space:nowrap}
+.bpills span:nth-child(1){background:var(--red);color:#fff;border-color:var(--red)}
+.bpills span:nth-child(2){background:var(--ink);color:#fff}
+.bpills span:nth-child(3){background:#fff;color:var(--ink)}
+.bside{position:absolute;right:26px;top:150px;writing-mode:vertical-rl;font-family:var(--latin);font-weight:700;font-size:22px;letter-spacing:.2em;color:rgba(27,26,24,.22);z-index:1;white-space:nowrap}
+.bdeco{position:absolute;right:96px;top:190px;width:360px;height:300px;z-index:3}
+.bdeco .sq{position:absolute;right:0;top:0;width:150px;height:150px;background:var(--ink);transform:rotate(12deg)}
+.bdeco .ci{position:absolute;right:120px;top:92px;width:170px;height:170px;border-radius:50%;background:var(--red)}
+.bdeco .ba{position:absolute;right:34px;top:186px;width:230px;height:30px;background:var(--cobalt)}
+.bdeco .bd{position:absolute;right:300px;top:30px;width:44px;height:44px;border-radius:50%;background:var(--teal)}
+
+/* ---------------- MONTAGE ---------------- */
+#montage{background:var(--ink)}
+.mseg{position:absolute;inset:0;overflow:hidden;display:none}
+.mseg.ink{background:radial-gradient(circle at 22% 18%, rgba(200,35,27,.22), transparent 44%),#161513;color:#F7F3EA}
+.mseg.paper{background:radial-gradient(circle at 80% 16%, rgba(20,70,160,.10), transparent 44%),var(--paper);color:var(--ink)}
+.mseg.blue{background:radial-gradient(circle at 78% 12%, rgba(200,35,27,.35), transparent 46%),#123A85;color:#F7F3EA}
+.mtop{position:absolute;left:72px;right:72px;top:36px;display:flex;align-items:center;gap:14px;font-family:var(--latin);font-weight:700;font-size:20px;letter-spacing:.12em;z-index:10}
+.mtop .sp{flex:1}
+.mtop .rt{font-family:var(--mono);font-size:18px;letter-spacing:.04em;opacity:.78}
+.mseg .bigidx{position:absolute;left:60px;top:118px;font-family:var(--latin);font-weight:800;font-size:290px;line-height:.85;letter-spacing:-.05em;opacity:.13;z-index:1}
+.mseg.ink .bigidx{color:#fff}.mseg.paper .bigidx{color:var(--ink)}.mseg.blue .bigidx{color:#fff}
+.mtext{position:absolute;left:84px;top:390px;width:790px;z-index:4}
+.mkick{font-family:var(--latin);font-size:22px;font-weight:700;letter-spacing:.14em;margin-bottom:12px}
+.mseg.ink .mkick{color:#FF9A93}.mseg.paper .mkick{color:var(--cobalt)}.mseg.blue .mkick{color:#FFD1CC}
+.mtitle{font-size:86px;font-weight:900;line-height:1.08;letter-spacing:-.035em;white-space:nowrap}
+.msub{font-size:29px;font-weight:600;line-height:1.45;margin-top:18px;opacity:.9;max-width:760px}
+.mbar{position:absolute;left:84px;top:330px;width:96px;height:9px;background:var(--red);z-index:4}
+.mimgwrap{position:absolute;right:72px;top:132px;width:910px;height:782px;z-index:3;border-radius:18px;overflow:hidden;border:2px solid rgba(255,255,255,.2);box-shadow:0 30px 60px rgba(0,0,0,.35);background:#EFECE5}
+.mseg.paper .mimgwrap{border-color:var(--ink);box-shadow:0 26px 54px rgba(30,25,18,.22)}
+.mimgwrap .crop{position:absolute;inset:0;overflow:hidden}
+.mimgwrap .crop img{position:absolute;max-width:none;display:block}
+.mtag{position:absolute;left:22px;bottom:20px;z-index:2;font-family:var(--mono);font-size:19px;font-weight:700;background:rgba(20,19,17,.86);color:#fff;padding:7px 13px;border-radius:6px;letter-spacing:.02em}
+.mprog{position:absolute;left:72px;right:72px;bottom:34px;display:flex;gap:8px;z-index:10}
+.mprog i{flex:1;height:8px;background:rgba(27,26,24,.16);display:block}
+.mseg.ink .mprog i,.mseg.blue .mprog i{background:rgba(255,255,255,.18)}
+.mprog i.on{background:var(--red)}
+.mflash{position:absolute;inset:0;background:var(--red);z-index:50;pointer-events:none;opacity:0}
+</style>
+</head>
+<body>
+<div id="stage">
+  <!-- HERO -->
+  <div id="hero" class="scene">
+    <div class="gridbg"></div>
+    <div class="hbar" id="h-bar"></div>
+    <div class="htop" id="h-top"><span><b>OPEN-SOURCE</b> LOCAL CHEMISTRY WORKBENCH</span><span>CARBENE / v1.0.0</span></div>
+    <div class="hleft">
+      <div class="hkicker" id="h-kick">CARBENE 1.0.0 · FULL TUTORIAL</div>
+      <div class="htitle" id="h-l1">开源化学工作台</div>
+      <div class="htitle2" id="h-l2">45 分钟完整教程</div>
+      <div class="hsub" id="h-sub">从 2D 出版级绘图、Clar 芳香性与 3D 离域大 π 键，到全维立体化学、反应推演、56.7 万离线库与核化学实验室。</div>
+      <div class="hchips" id="h-chips"><span>2D / 3D</span><span>Clar 六隅体</span><span>R/S · E/Z · P/M</span><span>一键芳香化 Π</span><span>反应推演</span><span>核化学</span></div>
+    </div>
+    <div class="hright">
+      <div class="hring2" id="h-ring2"></div><div class="hring" id="h-ring1"></div>
+      <div class="hoval" id="h-oval1"></div><div class="hoval2" id="h-oval2"></div>
+      <div class="hball b1" id="h-b1"></div><div class="hball b2" id="h-b2"></div><div class="hball b3" id="h-b3"></div><div class="hball b4" id="h-b4"></div>
+      <div class="hdisc" id="h-disc"><div class="num">45<span>:00</span></div><div class="lab">MINUTES · 9 CHAPTERS</div></div>
+      <div class="hdots" id="h-dots"></div>
+    </div>
+    <div class="hbottom" id="h-bottom">github.com/Moscenk/Carbene <span>·</span> carbene.pages.dev <span>·</span> AGPL-3.0</div>
+  </div>
+
+  <!-- BUMPER -->
+  <div id="bumper" class="scene">
+    <div class="gridbg"></div>
+    <div class="bline" id="b-line"></div>
+    <div class="btop" id="b-top"><div class="brandmark"><i></i></div><span>CARBENE 1.0.0</span><span class="sp"></span><span class="sec">CHAPTER <b id="b-no-top">04</b> / 09</span></div>
+    <div class="bnum" id="b-num"><span class="r">0</span><span>4</span></div>
+    <div class="bdeco" id="b-deco"><div class="bd"></div><div class="sq" id="b-sq"></div><div class="ci" id="b-ci"></div><div class="ba" id="b-ba"></div></div>
+    <div class="btext"><div class="bkick" id="b-kick">CHAPTER 04 · AROMATICITY &amp; DELOCALIZED Π ENGINE</div><div class="btitle" id="b-title">芳香性与大 π 键引擎</div><div class="bpills" id="b-pills"></div></div>
+    <div class="bside" id="b-side">AROMATICITY &amp; Π ENGINE</div>
+  </div>
+
+  <!-- MONTAGE -->
+  <div id="montage" class="scene">
+    <div class="mtop"><div class="brandmark" style="width:38px;height:38px;flex:0 0 38px"><i></i></div><span>CARBENE 1.0.0</span><span class="sp"></span><span class="rt">45 MIN FULL TUTORIAL</span></div>
+    <div id="msegs"></div>
+    <div class="mflash" id="m-flash"></div>
+  </div>
+</div>
+<script>
+(function(){
+  const M = {
+    coord:{src:"/project/carbene/docs/assets/screenshot-2d-coordination-v100.png",w:2160,h:1350},
+    clar:{src:"/project/carbene/docs/assets/screenshot-clar-deloc-v100.png",w:2160,h:1350},
+    stereo:{src:"/project/carbene/docs/assets/screenshot-stereo-3d-pi.png",w:2160,h:1350},
+    nuc_canvas:{src:"/project/carbene/docs/assets/screenshot-nuclear-decay-canvas.png",w:2160,h:1350},
+    quickadd:{src:"/project/carbene/docs/assets/screenshot-quick-add.png",w:2160,h:1350},
+    route:{src:"/project/carbene/docs/assets/screenshot-carbene-route.png",w:2160,h:1350}
+  };
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+  const outCubic = (x) => 1 - Math.pow(1 - x, 3);
+  const outQuint = (x) => 1 - Math.pow(1 - x, 5);
+  const inOut = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  const backOut = (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  function set(el, o) { if (!el) return; if (o.o !== undefined) el.style.opacity = o.o; if (o.x !== undefined || o.y !== undefined) el.style.transform = 'translate(' + (o.x || 0) + 'px,' + (o.y || 0) + 'px) ' + (o.scale !== undefined ? 'scale(' + o.scale + ')' : '') + (o.rot !== undefined ? ' rotate(' + o.rot + 'deg)' : ''); if (o.clip !== undefined) el.style.clipPath = o.clip; }
+  function fitCrop(el, key, crop) {
+    const m = M[key]; if (!m) return; const img = el.querySelector('img'); if (!img) return;
+    img.src = m.src; const W = el.clientWidth || el.parentElement.clientWidth, H = el.clientHeight || el.parentElement.clientHeight;
+    let cx=0, cy=0, cw=m.w, ch=m.h; if (crop) { cx=crop[0]; cy=crop[1]; cw=crop[2]; ch=crop[3]; }
+    const s = Math.max(W / cw, H / ch);
+    img.style.width = (m.w * s) + 'px'; img.style.height = (m.h * s) + 'px';
+    img.style.left = (W/2 - (cx + cw/2) * s) + 'px'; img.style.top = (H/2 - (cy + ch/2) * s) + 'px';
+    img.style.position = 'absolute';
+    img.style.clipPath = 'inset(' + (cy*s).toFixed(2) + 'px ' + ((m.w - cx - cw)*s).toFixed(2) + 'px ' + ((m.h - cy - ch)*s).toFixed(2) + 'px ' + (cx*s).toFixed(2) + 'px)';
+  }
+
+  // hero dots
+  for (let i = 0; i < 9; i++) { const d = document.createElement('i'); d.id = 'hd' + i; $('h-dots').appendChild(d); }
+
+  // hero animation
+  function hero(t) {
+    $('hero').style.display = 'block';
+    const bar = outCubic(seg(t, 0, .55)); set($('h-bar'), { scale: undefined }); $('h-bar').style.transform = 'scaleY(' + bar + ')';
+    set($('h-top'), { o: outCubic(seg(t, .05, .5)) });
+    const p1 = outQuint(seg(t, .22, .85)), p2 = outQuint(seg(t, .42, 1.05));
+    $('h-l1').style.clipPath = 'inset(0 0 ' + (100 - p1 * 100) + '% 0)'; $('h-l1').style.transform = 'translateY(' + ((1 - p1) * 70) + 'px)';
+    $('h-l2').style.clipPath = 'inset(0 0 ' + (100 - p2 * 100) + '% 0)'; $('h-l2').style.transform = 'translateY(' + ((1 - p2) * 80) + 'px)';
+    set($('h-kick'), { o: outCubic(seg(t, .15, .6)), y: (1 - outCubic(seg(t, .15, .6))) * 16 });
+    const p3 = outCubic(seg(t, .82, 1.3)); set($('h-sub'), { o: p3, y: (1 - p3) * 18 });
+    const chips = $('h-chips').children; for (let i = 0; i < chips.length; i++) { const p = backOut(seg(t, .95 + i * .075, 1.3 + i * .075)); chips[i].style.opacity = seg(t, .95 + i * .075, 1.15 + i * .075); chips[i].style.transform = 'translateY(' + ((1 - p) * 22) + 'px) scale(' + (0.86 + 0.14 * p) + ')'; }
+    set($('h-bottom'), { o: outCubic(seg(t, 1.25, 1.75)) });
+    const pd = backOut(seg(t, .3, 1.05)); $('h-disc').style.opacity = seg(t, .3, .7); $('h-disc').style.transform = 'scale(' + (0.72 + .28 * pd) + ') rotate(' + ((1 - pd) * -18) + 'deg)';
+    $('h-ring1').style.opacity = seg(t, .45, 1.0); $('h-ring1').style.transform = 'rotate(' + (t * 14) + 'deg) scale(' + (0.86 + .14 * outCubic(seg(t, .45, 1.1))) + ')';
+    $('h-ring2').style.opacity = .9 * seg(t, .25, 1.0); $('h-ring2').style.transform = 'translate(' + Math.sin(t * .8) * 10 + 'px,' + Math.cos(t * .6) * 8 + 'px)';
+    const o1 = outCubic(seg(t, .7, 1.25)), o2 = outCubic(seg(t, .9, 1.45));
+    $('h-oval1').style.opacity = o1; $('h-oval1').style.transform = 'rotate(-24deg) translate(' + ((1 - o1) * 40) + 'px,0)';
+    $('h-oval2').style.opacity = o2; $('h-oval2').style.transform = 'rotate(18deg) translate(' + ((1 - o2) * -40) + 'px,0)';
+    for (let i = 1; i <= 4; i++) { const p = backOut(seg(t, .9 + i * .1, 1.3 + i * .1)); const b = $('h-b' + i); b.style.opacity = seg(t, .9 + i * .1, 1.15 + i * .1); b.style.transform = 'translateY(' + (Math.sin(t * 1.3 + i) * 14) + 'px) scale(' + p + ')'; }
+    for (let i = 0; i < 9; i++) { const p = seg(t, 1.05 + i * .055, 1.25 + i * .055); const d = $('hd' + i); d.className = i === 3 ? 'on' : ''; d.style.opacity = p; d.style.transform = 'translateY(' + ((1 - outCubic(p)) * 18) + 'px)'; }
+  }
+
+  // bumper
+  let bCurrent = null;
+  function applyBumper(d) {
+    bCurrent = d; $('b-no-top').textContent = d.no; $('b-kick').textContent = d.kick; $('b-title').textContent = d.zh; $('b-side').textContent = d.en;
+    $('b-num').innerHTML = '<span class="r">' + d.no[0] + '</span><span>' + d.no[1] + '</span>';
+    $('b-pills').innerHTML = d.pills.map((x) => '<span>' + x + '</span>').join('');
+    const accent = ['#C8231B', '#1446A0', '#0D7F74', '#C8231B'][parseInt(d.no, 10) % 4];
+    $('b-line').style.background = accent; $('b-kick').style.color = accent; $('b-sq').style.background = accent;
+  }
+  function bumper(t) {
+    $('bumper').style.display = 'block';
+    const d = bCurrent || { no: '01', zh: '', en: '', pills: [], kick: '' };
+    const line = outCubic(seg(t, 0, .34)); $('b-line').style.transform = 'scaleY(' + line + ')';
+    set($('b-top'), { o: outCubic(seg(t, .05, .35)) });
+    const pn = outQuint(seg(t, .08, .52)); $('b-num').style.clipPath = 'inset(0 ' + ((1 - pn) * 100) + '% 0 0)'; $('b-num').style.transform = 'translateX(' + ((1 - pn) * -70) + 'px)';
+    const pk = outCubic(seg(t, .22, .5)); set($('b-kick'), { o: pk, x: (1 - pk) * -26 });
+    const pt = outQuint(seg(t, .3, .76)); $('b-title').style.clipPath = 'inset(0 ' + ((1 - pt) * 100) + '% 0 0)'; $('b-title').style.transform = 'translateY(' + ((1 - pt) * 26) + 'px)';
+    const pills = $('b-pills').children; for (let i = 0; i < pills.length; i++) { const p = backOut(seg(t, .55 + i * .08, .86 + i * .08)); pills[i].style.opacity = seg(t, .55 + i * .08, .75 + i * .08); pills[i].style.transform = 'translateY(' + ((1 - p) * 20) + 'px) scale(' + (.85 + .15 * p) + ')'; }
+    set($('b-deco'), { o: outCubic(seg(t, .2, .5)) });
+    const ps = backOut(seg(t, .28, .82)); $('b-sq').style.transform = 'rotate(' + (12 + (1 - ps) * 60 + t * 8) + 'deg) translate(' + ((1 - ps) * 50) + 'px,' + ((1 - ps) * 40) + 'px)';
+    $('b-ci').style.transform = 'scale(' + ps + ') translate(' + ((1 - ps) * -40) + 'px,' + ((1 - ps) * 30) + 'px)';
+    $('b-ba').style.transform = 'scaleX(' + ps + ')'; $('b-ba').style.transformOrigin = 'right center';
+    $('b-deco').querySelector('.bd').style.transform = 'scale(' + outCubic(seg(t, .45, .8)) + ')';
+    set($('b-side'), { o: .95 * outCubic(seg(t, .35, .8)) });
+  }
+
+  // montage
+  const SEGS = [
+    { key:'coord', crop:[1060,762,500,575], bg:'ink', kick:'PUBLICATION-GRADE 2D', title:'C₆₀ 富勒烯', sub:'Schlegel 投影 · 无 Halo 精确断口 · 平均键长基准 L̄', tag:'C60 / Schlegel projection' },
+    { key:'clar', crop:[33,95,686,645], bg:'paper', kick:'CLAR SEXTET ENGINE', title:'Clar 六隅体', sub:'齐齐巴宾烃 · 4 → 6 (+2) · 开壳双自由基', tag:'Chichibabin / Clar 4→6' },
+    { key:'clar', crop:[741,95,686,645], bg:'ink', kick:'OPEN-SHELL PREDICTION', title:'并七苯 [7]Acene', sub:'线性并苯 n ≥ 7 · 开壳双自由基预言', tag:'[7]Acene / 2 radicals' },
+    { key:'stereo', crop:[1680,500,390,600], bg:'blue', kick:'3D DELOCALIZED Π', title:'3D 芳香圆环', sub:'Newell 平面拟合 · 2D ↔ 3D 实时联动', tag:'Newell π ring / 3D' },
+    { key:'clar', crop:[1449,95,686,645], bg:'ink', kick:'P / M HELICITY', title:'P / M 螺旋手性', sub:'六螺烯 · R/S · E/Z · P/M 同时标注', tag:'[6]Helicene / P·M' },
+    { key:'nuc_canvas', crop:[400,285,840,1010], bg:'paper', kick:'NUCLEAR CHEMISTRY LAB', title:'¹⁹²Ir 衰变链', sub:'¹⁹²Pt + e⁻ + ν̄ₑ + γ · 亚原子粒子 3D', tag:'¹⁹²Ir → ¹⁹²Pt + e⁻ + ν̄ₑ + γ' },
+    { key:'quickadd', crop:[220,150,1700,990], bg:'ink', kick:'567,468 OFFLINE SUBSTANCES', title:'56.7 万离线库', sub:'名称 / CAS / SMILES / 结构简式直译', tag:'Offline SQLite / 567,468' },
+    { key:'route', crop:[0,0,2160,1350], bg:'paper', kick:'REACTION + SOLVENT SAFETY', title:'反应推演', sub:'守恒配平 · ΔG / ΔG‡ · 多相态溶剂安全', tag:'Reaction pipeline / Safety gate' }
+  ];
+  const SEG_T = 14.0 / SEGS.length;
+  function buildMontage() {
+    const host = $('msegs');
+    host.innerHTML = SEGS.map((s, i) => {
+      const ink = s.bg === 'ink' || s.bg === 'blue';
+      return '<div class="mseg ' + s.bg + '" id="mseg' + i + '"><div class="bigidx">' + String(i + 1).padStart(2, '0') + '</div>' +
+        '<div class="mtext"><div class="mkick">' + s.kick + '</div><div class="mtitle" id="mt' + i + '">' + s.title + '</div><div class="msub" id="ms' + i + '">' + s.sub + '</div></div><div class="mbar" id="mb' + i + '"></div>' +
+        '<div class="mimgwrap" id="mi' + i + '"><div class="crop" id="mc' + i + '"><img alt=""></div><div class="mtag">' + s.tag + '</div></div></div>';
+    }).join('');
+    for (let i = 0; i < SEGS.length; i++) { fitCrop($('mc' + i), SEGS[i].key, SEGS[i].crop); }
+    let prog = '<div class="mprog">'; for (let i = 0; i < SEGS.length; i++) prog += '<i id="mp' + i + '"></i>'; $('montage').insertAdjacentHTML('beforeend', prog + '</div>');
+  }
+  function montage(t) {
+    $('montage').style.display = 'block';
+    const total = 14.0; const idx = clamp(Math.floor(t / SEG_T), 0, SEGS.length - 1);
+    const local = (t - idx * SEG_T) / SEG_T;
+    for (let i = 0; i < SEGS.length; i++) $('mseg' + i).style.display = i === idx ? 'block' : 'none';
+    const mcel = $('mc' + idx);
+    if (!mcel.dataset.fitted) { fitCrop(mcel, SEGS[idx].key, SEGS[idx].crop); mcel.dataset.fitted = '1'; }
+    const segEl = $('mseg' + idx); const ink = SEGS[idx].bg !== 'paper';
+    $('montage').querySelector('.mtop').style.color = ink ? '#F7F3EA' : '#1B1A18';
+    const pIn = outQuint(seg(local, 0, .28)); const drift = seg(local, 0, 1);
+    // text
+    $('mt' + idx).style.opacity = outCubic(seg(local, .04, .22)); $('mt' + idx).style.transform = 'translateY(' + ((1 - pIn) * 44) + 'px)';
+    $('ms' + idx).style.opacity = outCubic(seg(local, .1, .32)); $('ms' + idx).style.transform = 'translateY(' + ((1 - outCubic(seg(local, .1, .36))) * 24) + 'px)';
+    $('mb' + idx).style.transform = 'scaleX(' + outCubic(seg(local, .02, .3)) + ')'; $('mb' + idx).style.transformOrigin = 'left center';
+    // image card
+    const img = $('mi' + idx); const dir = idx % 2 === 0 ? 1 : -1;
+    img.style.opacity = seg(local, 0, .12);
+    img.style.transform = 'translate(' + (lerp(180 * dir, 0, pIn) + drift * -18 * dir) + 'px,' + (drift * -10) + 'px) rotate(' + ((ink ? 2.2 : -2.0) * dir * (1 - pIn * .75) + (ink ? 1.4 : -1.4) * dir) + 'deg) scale(' + (lerp(1.12, 1.0, pIn) + drift * .025) + ')';
+    const big = segEl.querySelector('.bigidx'); big.style.transform = 'translate(' + (lerp(-100, 0, pIn) + drift * 30) + 'px,' + (drift * 14) + 'px)';
+    // progress
+    for (let i = 0; i < SEGS.length; i++) $('mp' + i).className = i < idx ? 'on' : i === idx ? 'on' : '';
+    // flash at each cut
+    const sinceCut = t - idx * SEG_T; const fl = sinceCut < .14 ? (1 - sinceCut / .14) * .55 : 0;
+    $('m-flash').style.opacity = fl;
+  }
+
+  window.__setAnim = function (kind, payload, t) {
+    ['hero', 'bumper', 'montage'].forEach((id) => { $(id).style.display = 'none'; });
+    if (kind === 'hero') hero(t);
+    else if (kind === 'bumper') { if (payload) applyBumper(payload); bumper(t); }
+    else if (kind === 'montage') montage(t);
+    return true;
+  };
+  window.__animReady = (async () => {
+    buildMontage();
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    for (let i = 0; i < SEGS.length; i++) fitCrop($('mc' + i), SEGS[i].key, SEGS[i].crop);
+    return true;
+  })();
+})();
+</script>
+</body>
+</html>

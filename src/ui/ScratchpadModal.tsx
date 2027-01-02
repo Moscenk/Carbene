@@ -1735,6 +1735,7 @@ export const ScratchpadModal: React.FC<{ embedded?: boolean }> = ({ embedded = f
                         <MoleculeSvg
                           graph={card.graph}
                           renderScale={computeViewBoxRenderScale(vb, 180, 96)}
+                          forceExpandSuperatoms
                           interactive={false}
                         />
                       </svg>
