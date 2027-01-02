@@ -4491,7 +4491,7 @@ export const InfiniteCanvas: React.FC = () => {
             const singleFan = singleRShared ? fanOffsetFor(sortedR[0].id) : { offsetY: 0, badgeText: null };
             const effectiveRyMid = singleRShared ? ryMid + singleFan.offsetY : ryMid;
 
-            // 统一规范的正交线段中点三角箭头（反应物/生成物/主干线/中间体/催化剂/溶剂全部统一尺寸）
+            // 统一规范的正交线段中点三角箭头（以底边中点 (0,0) 为参考点居于线段正中；反应物/生成物/主干线/中间体/催化剂/溶剂全部统一尺寸）
             const renderSegMidArrow = (
               x0: number,
               y0: number,
@@ -4509,7 +4509,7 @@ export const InfiniteCanvas: React.FC = () => {
               const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
               return (
                 <polygon
-                  points="-4.2,-2.9 4.2,0 -4.2,2.9"
+                  points="0,-2.9 8.4,0 0,2.9"
                   fill={fillCol}
                   transform={`translate(${mx.toFixed(1)},${my.toFixed(1)}) rotate(${deg.toFixed(1)})`}
                 />
